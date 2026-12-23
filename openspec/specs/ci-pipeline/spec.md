@@ -257,10 +257,14 @@ A `changes` job SHALL run the component map check on every run and compute affec
 - **THEN** exactly `tooling` and `docs` run, through its `global-overrides` entry, so the drift check in the agent-file check runs
 
 ### Requirement: Single aggregate gate
-`ci.yml` SHALL end with `ci-ok`, which depends on every node, runs with `always()`, and fails when `changes` did not succeed or any needed job's result is `failure` or `cancelled`. `ci-ok` MUST be the only required check from `ci.yml`. A node skipped because the selection excluded it, including because of last-green evidence, MUST NOT fail `ci-ok`.
+`ci.yml` SHALL end with `ci-ok`, which depends on every node, runs with `always()`, and fails when `changes` did not succeed or any needed job's result is anything but `success` or `skipped`. `ci-ok` MUST be the only required check from `ci.yml`. A node skipped because the selection excluded it, including because of last-green evidence, MUST NOT fail `ci-ok`.
 
 #### Scenario: Child failure
 - **WHEN** `android / unit-tests` fails
+- **THEN** `ci-ok` fails
+
+#### Scenario: Job without a runner
+- **WHEN** a needed job never gets a runner and GitHub reports its node as `abandoned`
 - **THEN** `ci-ok` fails
 
 #### Scenario: Skipped nodes

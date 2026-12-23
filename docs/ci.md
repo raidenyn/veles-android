@@ -9,7 +9,7 @@ Only two checks are required on `master`:
 
 | Required check | Workflow | What it means |
 |---|---|---|
-| `ci-ok` | `ci.yml` | `changes` succeeded and no selected node (or `commit-guard`) failed or was cancelled |
+| `ci-ok` | `ci.yml` | `changes` succeeded and every selected node (and `commit-guard` on a push) succeeded |
 | `pr-title` | `pr-title.yml` | the PR title and body, the future squash commit, are a Conventional Commit |
 
 Every other check reports a status but is not required. Skipped nodes do not block `ci-ok`.
@@ -191,7 +191,8 @@ unaffected either way.
 ## ci-ok
 
 `ci-ok` runs with `if: always()` and needs `changes`, every node and `commit-guard`. It fails when
-`changes` did not succeed, or when any needed job's result is `failure` or `cancelled`. Skipped jobs pass.
+`changes` did not succeed, or when any needed job's result is anything but `success` or `skipped`. That
+includes `abandoned`, which GitHub reports when a job never got a runner: rerun that job.
 
 ## PR title check
 
