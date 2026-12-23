@@ -52,7 +52,7 @@ clone lost no scenario of a MODIFIED requirement, and its 32 specs validate.
 
 ### Acceptance evidence
 
-- 1,015 Python tests (38 skipped, they need `git-cliff` and `gitleaks`) and 134 Node tests pass.
+- 1,017 Python tests (38 skipped, they need `git-cliff` and `gitleaks`) and 134 Node tests pass.
 - All 291 links inside the schema folder resolve.
 - Live sessions of Claude Code 2.1.355 and OpenCode 2.6.6: the table is in `apply.md`.
 
