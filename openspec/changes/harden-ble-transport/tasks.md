@@ -24,7 +24,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Update `docs/otp-06-transport.md` with a section that gives each #120 item its resolution and evidence link, correct the "still deferred" list, and name both guards; update the `release-hook-guard` row in `docs/ci.md`.
+- [x] 5.1 Update `docs/otp-06-transport.md` with a section that gives each #120 item its resolution and evidence link, correct the "still deferred" list, and name both guards; update the `release-hook-guard` row in `docs/ci.md`. (evidence: verify gate turn-end passed at 16adfc40)
 
 ## 6. Local checks
 
