@@ -20,6 +20,6 @@ Not a task here: the two capability pages under `docs/dev/specs/` and their `doc
 ## 4. Verification
 
 - [x] 4.1 Run the affected-node checks and the release guard; all pass (evidence: turn-end gate, testDebugUnitTest, detekt, lintDebug and releaseHookGuard at 87637f95)
-- [ ] 4.2 Run the device scenarios on a real phone (policies, unlock before expiry, expiry, disable, Bluetooth off, process death, reboot, the settings file in a minified build, log and storage scan) and record the results for the pull request
+- [x] 4.2 Run the device scenarios on a real phone (policies, unlock before expiry, expiry, disable, Bluetooth off, process death, reboot, the settings file in a minified build, log and storage scan) and record the results for the pull request (evidence: device run on NE2215 and OnePlus 6T, Android 15, at c915628)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
