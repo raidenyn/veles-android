@@ -28,12 +28,35 @@ internal object SharingState {
     /** The coordinator's status sink (OTP-11 design D6): one value, never a second message. */
     private val trustStatusMutable = MutableStateFlow(TrustStatus.OK)
     val trustStatus = trustStatusMutable.asStateFlow()
-    fun load(context: Context) {
-        enabledMutable.value = context.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("enabled", false)
+
+    /** Keeps the preference, the flow and the listener in one order. */
+    private val enabledLock = Any()
+    private var enabledListener: (Boolean) -> Unit = {}
+
+    /** Reports the stored value to [listener] now and every later one; a later call replaces it. */
+    fun bind(context: Context, listener: (Boolean) -> Unit) {
+        synchronized(enabledLock) {
+            enabledListener = listener
+            load(context)
+        }
     }
+
+    fun load(context: Context) {
+        synchronized(enabledLock) { publish(preferences(context).getBoolean("enabled", false)) }
+    }
+
     fun setEnabled(context: Context, value: Boolean) {
-        context.getSharedPreferences("sharing", Context.MODE_PRIVATE).edit().putBoolean("enabled", value).apply()
+        synchronized(enabledLock) {
+            preferences(context).edit().putBoolean("enabled", value).apply()
+            publish(value)
+        }
+    }
+
+    private fun preferences(context: Context) = context.getSharedPreferences("sharing", Context.MODE_PRIVATE)
+
+    private fun publish(value: Boolean) {
         enabledMutable.value = value
+        enabledListener(value)
     }
     fun update(value: SharingAvailability) {
         mutable.value = value

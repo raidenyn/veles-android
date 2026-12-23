@@ -9,7 +9,7 @@ Thank you for your interest in contributing to Veles! We welcome contributions, 
 Veles is an on-device utility for handling sensitive financial OTPs. Any contribution must strictly preserve our privacy guarantees:
 - **Zero network access:** The Android app does not request or use the internet permission.
 - **Zero telemetry or analytics:** No tracking, crash reporting, or external logging SDKs.
-- **Local storage only:** Message configs and bank templates reside solely in the local Room database; notification bodies are processed in-memory and discarded.
+- **Local storage only:** Message configs and bank templates reside solely in the local Room database; notification bodies are processed in-memory and discarded. While Desktop Sharing is enabled, the code, merchant and amount of a matched OTP also stay in memory for up to ten minutes; see [docs/android.md](docs/android.md#desktop-delivery-buffer).
 
 ---
 
@@ -20,8 +20,10 @@ Incoming notification
   → NotificationListener (NotificationListenerService)
       → CompositeMessageHandler
           → RegexMessageHandler (one per bank, configs loaded from local Room DB)
-              → UserNotifierOtpMessageHandler (posts a simplified notification)
-                  → CopyDataReceiver (BroadcastReceiver — copies the OTP on tap)
+              → DeliveringOtpMessageHandler (local path first, then desktop delivery)
+                  → UserNotifierOtpMessageHandler (posts a simplified notification)
+                      → CopyDataReceiver (BroadcastReceiver — copies the OTP on tap)
+                  → DesktopDeliveryCoordinator (buffers the OTP while sharing is enabled)
 ```
 
 Each bank is represented by a row in the local Room database (`bank_handler_configs`) containing three regular expressions:

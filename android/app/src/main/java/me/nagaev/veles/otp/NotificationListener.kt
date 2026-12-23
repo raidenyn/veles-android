@@ -71,7 +71,7 @@ class NotificationListener(
             serviceScope = scope
             val r = HandlerChainReloader(
                 entryPoint.bankHandlerRepository().observeAll(),
-                entryPoint.userNotifierOtpMessageHandler(),
+                entryPoint.otpMessageHandler(),
             )
             r.start(scope)
             reloader = r

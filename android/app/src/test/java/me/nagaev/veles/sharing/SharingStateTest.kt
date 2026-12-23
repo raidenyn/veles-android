@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +23,54 @@ import org.robolectric.annotation.Config
 class SharingStateTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val adapter: BluetoothAdapter get() = context.getSystemService(BluetoothManager::class.java).adapter
+
+    private fun preferences() = context.getSharedPreferences("sharing", Context.MODE_PRIVATE)
+
+    @After fun resetSharingState() {
+        SharingState.bind(context) {}
+        SharingState.setEnabled(context, false)
+    }
+
+    @Test fun `bind reports the persisted value`() {
+        preferences().edit().putBoolean("enabled", true).commit()
+        val calls = mutableListOf<Boolean>()
+
+        SharingState.bind(context) { calls += it }
+
+        assertEquals(listOf(true), calls)
+        assertEquals(true, SharingState.enabled.value)
+    }
+
+    @Test fun `every change is reported in order`() {
+        val calls = mutableListOf<Boolean>()
+        SharingState.bind(context) { calls += it }
+
+        SharingState.setEnabled(context, true)
+        SharingState.setEnabled(context, false)
+        SharingState.setEnabled(context, true)
+
+        assertEquals(listOf(false, true, false, true), calls)
+    }
+
+    @Test fun `load reports the stored value`() {
+        val calls = mutableListOf<Boolean>()
+        SharingState.bind(context) { calls += it }
+        preferences().edit().putBoolean("enabled", true).commit()
+
+        SharingState.load(context)
+
+        assertEquals(true, calls.last())
+    }
+
+    @Test fun `a later bind replaces the listener`() {
+        val first = mutableListOf<Boolean>()
+        SharingState.bind(context) { first += it }
+        SharingState.bind(context) {}
+
+        SharingState.setEnabled(context, true)
+
+        assertEquals(listOf(false), first)
+    }
 
     /** BLE-capable, permitted, enabled, and a controller that reports no multi-advertisement support. */
     private fun ready() {

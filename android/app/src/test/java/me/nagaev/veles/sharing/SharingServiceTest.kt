@@ -238,6 +238,30 @@ class SharingServiceTest {
         controller.destroy()
     }
 
+    @Test fun `stop reports disabled to the delivery listener`() {
+        val controller = Robolectric.buildService(SharingService::class.java).create().also { started += it }
+        val service = controller.get()
+        val calls = mutableListOf<Boolean>()
+        SharingState.setEnabled(service, true)
+        SharingState.bind(service) { calls += it }
+
+        service.onStartCommand(Intent(service, SharingService::class.java).setAction(SharingService.STOP), 0, 1)
+
+        assertEquals(listOf(true, false), calls)
+    }
+
+    @Test fun `bluetooth loss keeps sharing enabled`() {
+        val context = singleAdvertisementPhone()
+        val calls = mutableListOf<Boolean>()
+        SharingState.bind(context) { calls += it }
+        val service = startedService()
+
+        service.onGattState(SharingAvailability.BluetoothOff)
+
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+        assertFalse(calls.toString(), false in calls)
+    }
+
     @Test fun disabledProcessRestorationDoesNotAdvertise() {
         val controller = Robolectric.buildService(SharingService::class.java).create()
         val service = controller.get()
@@ -268,6 +292,7 @@ class SharingServiceTest {
         started.clear()
         val context = ApplicationProvider.getApplicationContext<Context>()
         SharingState.update(SharingAvailability.Disabled)
+        SharingState.bind(context) {}
         SharingState.setEnabled(context, false)
     }
 

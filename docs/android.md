@@ -18,8 +18,10 @@ Incoming notification
   → NotificationListener (NotificationListenerService)
       → CompositeMessageHandler
           → RegexMessageHandler (one per bank, configs loaded from Room DB)
-              → UserNotifierOtpMessageHandler — posts simplified notification
-                  → CopyDataReceiver (BroadcastReceiver) — copies OTP to clipboard on tap
+              → DeliveringOtpMessageHandler — local path first, then desktop delivery
+                  → UserNotifierOtpMessageHandler — posts simplified notification
+                      → CopyDataReceiver (BroadcastReceiver) — copies OTP to clipboard on tap
+                  → DesktopDeliveryCoordinator — buffers the OTP while sharing is enabled
 ```
 
 If a handler returns `ACCEPTED`, the original notification is cancelled and the chain stops. Otherwise
@@ -28,6 +30,30 @@ If a handler returns `ACCEPTED`, the original notification is cancelled and the 
 `NotificationListener` accepts injected `MessageHandler` and `NotificationStatePreferences` via its
 constructor (defaulting to production instances), which enables mocking in tests without an Android
 runtime.
+
+A failure in the desktop path is logged by its class name and changes nothing on the phone.
+
+### Desktop delivery buffer
+
+While sharing is enabled, `delivery/DesktopDeliveryCoordinator` keeps matched OTPs for a paired desktop.
+Nothing is sent yet: transfer to a desktop is a later task.
+
+- **Limits:** at most five events, each for at most ten minutes, in memory only. A full buffer drops the
+  oldest event, and the same message offered again is not added.
+- **Cleared** when sharing is disabled and when the process ends. Bluetooth being off keeps it.
+- **Policies**, stored as `delivery_policy` in the settings: `UNLOCKED_ONLY` (default; display on and
+  unlocked), `DISPLAY_ON` and `ALWAYS`.
+- **Checked before each transfer:** `recentEvents()` and `event(id)` read the policy and the phone state
+  at the moment of the request and answer `Disabled`, `Blocked` or `Eligible`.
+
+Debug builds have two shell-only commands: `me.nagaev.veles.debug.DELIVERY_STATUS` and
+`me.nagaev.veles.debug.DELIVERY_POLICY` (string extra `policy`: `unlocked_only`, `display_on` or
+`always`). Their results hold no code, merchant or amount.
+
+```bash
+adb shell am broadcast -n me.nagaev.veles.debug/me.nagaev.veles.debugprobe.DeliveryDebugReceiver \
+  -a me.nagaev.veles.debug.DELIVERY_STATUS
+```
 
 ### Bank Handler Configuration
 
@@ -98,6 +124,7 @@ entirely in-app:
 | `otp/` | `NotificationListener` service, `CopyDataReceiver` |
 | `otp/handlers/` | `MessageHandler` / `OtpMessageHandler` interfaces, `RegexMessageHandler`, `CompositeMessageHandler`, `UserNotifierOtpMessageHandler` |
 | `otp/config/` | `BankHandlerConfig` (Room entity), `BankHandlerConfigDao`, `BankHandlerDatabase` (with seed), `BankHandlerRepository` |
+| `delivery/` | `DesktopDeliveryCoordinator`, `OtpEventBuffer`, `DeliveryPolicy`, `PhoneStateSource`, `DeliveringOtpMessageHandler` |
 | `pairing/` | OTP-10 SPAKE2 pairing window, admission, `PairingExecution`, enrollment session and activation |
 | `permissions/` | `PermissionsActivity` launcher |
 | `permissions/services/` | `PermissionProvider` per type (`ACCESS_NOTIFICATIONS`, `SEND_NOTIFICATIONS`, `RECEIVE_SENSITIVE_NOTIFICATIONS`), `SensitiveNotificationsStatus`, `CompanionAssociationService`, `SensitiveNotificationPermissionProvider`, `IntentSenderLauncher` |
