@@ -187,6 +187,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.8.1'
       - name: Validate pushed commit messages
         env:
           BEFORE: ${{ github.event.before }}
@@ -200,7 +203,7 @@ jobs:
           fail=0
           for sha in $commits; do
             message="$(git log -1 --format=%B "$sha")"
-            if ! python3 -I scripts/commitlint.py --message "$message"; then
+            if ! node .agents/harness/commits/cli.mjs lint --title "$message"; then
               echo "::error::commit $sha is not a Conventional Commit: $(git log -1 --format=%s "$sha")"
               fail=1
             fi
