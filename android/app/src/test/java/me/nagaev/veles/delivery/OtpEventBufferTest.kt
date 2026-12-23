@@ -17,8 +17,11 @@ internal class FakeClock : DeliveryClock {
     override fun epochSeconds(): Long = epoch
 }
 
-internal fun otpMessage(code: String = "123456", reference: String = "ABCD", merchant: String = "Shop") =
-    OtpMessage(Otp(value = code, id = reference), Money(BigDecimal("100.50"), "THB"), merchant)
+internal fun otpMessage(
+    code: String = "123456",
+    reference: String = "ABCD",
+    merchant: String = "Shop",
+) = OtpMessage(Otp(value = code, id = reference), Money(BigDecimal("100.50"), "THB"), merchant)
 
 class OtpEventBufferTest {
     private val clock = FakeClock()
