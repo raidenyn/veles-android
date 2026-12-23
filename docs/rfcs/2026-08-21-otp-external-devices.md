@@ -115,6 +115,11 @@ The separate metadata-only attestation records that reviewed commit, not a revie
 future commit object. R-01 PASS; **29 PASS / 0 BLOCKED / 3 waived NOT RUN — GO** for OTP-23
 feasibility eligibility. GO does not automatically authorize OTP-24 implementation or a merge.
 
+Amended on 2026-12-23 (owner decision, given in the OTP-13 task thread; not a GitHub approval): OTP-13 may
+integrate real `OtpMessage` data before Gate B is accepted. The waiver covers OTP-13 only, which holds
+OTPs in phone memory and sends nothing. Gate B stays `OPEN` in `docs/gate-b/matrix.json`, and its
+acceptance is still required before OTP-14 sends a real OTP.
+
 This RFC is the canonical product and technical specification for sharing OTP
 transaction data between Veles Android and locally connected external devices:
 a Veles Chrome extension today, and a LILYGO T-WATCH-S3 family (ESP32-S3)
