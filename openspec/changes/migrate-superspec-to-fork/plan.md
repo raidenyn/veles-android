@@ -214,4 +214,4 @@ page. Two commits prepare it; one revertible commit makes the switch.
 
 ### Task 3.4: Notes for the pull request
 
-- [ ] **Step 1:** Write the list of task 3.4 into `apply.md` under "Notes for the pull request", with the results of 3.2.
+- [x] **Step 1:** Write the list of task 3.4 into `apply.md` under "Notes for the pull request", with the results of 3.2.

@@ -20,6 +20,6 @@ The planning files are committed before 2.1 and stay untouched until 2.7 made it
 - [x] 3.1 One-time checks: the folder equals the fork's, every path its files link to exists, no live file names what was removed (design D9).
 - [x] 3.2 Live sessions on Claude Code and OpenCode in a throwaway clone: reminder, ship rule, the denied `gh pr create`, the turn-end stop, the lifecycle action (design D9).
 - [x] 3.3 All suites and `openspec validate --all` pass.
-- [ ] 3.4 Collect in the apply receipt what the pull request must name: the review cap and the model fallback, that nobody reviews `brainstorm.md` on its own, the CI decision narrowed to the checks behind `ci-ok` and `pr-title`, the dropped polling interval, the worktree that stays after finalize, no full version 6 run yet, and the restart of open sessions.
+- [x] 3.4 Collect in the apply receipt what the pull request must name: the review cap and the model fallback, that nobody reviews `brainstorm.md` on its own, the CI decision narrowed to the checks behind `ci-ok` and `pr-title`, the dropped polling interval, the worktree that stays after finalize, no full version 6 run yet, and the restart of open sessions.
 
 After the last task, with the archive of this change: the wrapper `docs/dev/specs/superspec-workflow.mdx` and its entry in `docs.json` (design D7).
