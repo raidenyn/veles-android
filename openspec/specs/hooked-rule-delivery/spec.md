@@ -7,7 +7,8 @@ Deliver agent rules at the moments they apply instead of loading them at session
 
 ### Requirement: Hooked rule files
 The repository SHALL keep each hook-delivered rule as one file in the flat directory `.agents/hooked-rules/`, named
-`<scope>-<topic>.md` with the scope vocabulary of `.agents/rules/`.
+`<scope>-<topic>.md` with the scope vocabulary of `.agents/rules/`
+and the scope `superspec`, which only this directory allows.
 
 **Format.** The format is the one of the harness tool `rule-engine`: a frontmatter with the required `pointer` and the
 lists `skills`, `commands`, `gates`, `requires`, `exempt`, `stops` and `protects`, and a body of at most 4,096 bytes. A
@@ -42,6 +43,10 @@ tool accepts any file name.
 - **WHEN** a file in `.agents/hooked-rules/` has a scope that is not in the vocabulary, or lies in a subfolder
 - **THEN** the agent-file check fails and names it
 
+#### Scenario: Superspec scope
+- **WHEN** `superspec-reminder.md` lies in `.agents/hooked-rules/`, or a `superspec-…` file lies in `.agents/rules/`
+- **THEN** the agent-file check accepts the first and rejects the second
+
 #### Scenario: Body too large
 - **WHEN** a rule body is 4,097 bytes
 - **THEN** the agent-file check fails, and at 4,096 bytes it passes
@@ -64,11 +69,9 @@ the moments in words), so the block needs no separate explanatory sentence.
 stale. Each pointer MUST keep its rule's must-never-miss fact always on:
 
 - commit types: the Conventional Commits format rule;
-- closeout: after apply, verify and then finalize run without asking, and finalize pushes and creates or readies
-  the PR (owner-authorized);
-- review gate: every planning file and the closeout docs go through the review gate, the preset is asked first,
-  and the workflow stops after the plan;
-- roster: models and presets live only in the roster, and no model is substituted;
+- reminder: before each superspec step its instructions are read again, and `openspec/decision-policy.md` decides;
+- ship flow: which project checks the verify step uses, what `master` needs beside the schema's flow, a branch that is not behind, answered and resolved threads and
+  the two required checks, and that a tracked change has more steps;
 - real-device testing: a behaviour change needs a real device, emulator or Chrome run before it is called done,
   stated in the PR or report;
 - pre-push checks: before a push, commit and run `node .agents/harness/verify-gate/cli.mjs run task-end`, whose pass
@@ -81,7 +84,7 @@ stale. Each pointer MUST keep its rule's must-never-miss fact always on:
 
 #### Scenario: Pointer without hooks
 - **WHEN** the hooks are disabled in the host and a session starts at the repository root, with no parent `CLAUDE.md` or `CLAUDE.local.md`
-- **THEN** the agent's context contains the pointer block, including the closeout pointer's authorization to finalize without asking
+- **THEN** the agent's context contains the pointer block, including the reminder's pointer to the decision policy
 
 #### Scenario: Pre-push pointer names the verify command
 - **WHEN** the pointer block is generated from `.agents/hooked-rules/repo-pre-push-checks.md`
@@ -97,11 +100,10 @@ shell command that succeeded.
 | `repo-commit-types` | apply-change | `openspec instructions finalize` |
 | `repo-pre-push-checks` | none | `openspec instructions finalize` |
 | `repo-real-device-testing` | ff-change, propose, continue-change, apply-change, verify-change | `openspec instructions` of tasks, plan, finalize |
-| `repo-review-models` | ff-change, propose, new-change, continue-change, archive-change | `openspec new change`; `openspec instructions` of each planning file |
-| `repo-superspec-closeout` | apply-change, verify-change, continue-change, archive-change | `openspec instructions` of verify, finalize |
-| `repo-superspec-review-gate` | ff-change, propose, new-change, continue-change, apply-change, verify-change, archive-change | `openspec new change`; `openspec instructions` of each planning file |
+| `repo-ship-flow` | continue-change, verify-change, archive-change | `openspec instructions` of verify, finalize; `gh pr create`, `gh pr ready`, `gh pr merge` |
+| `superspec-reminder` | new-change, continue-change, ff-change, apply-change, verify-change, sync-specs, archive-change | `git push`; every `openspec instructions` |
 
-The planning files are brainstorm, proposal, design, specs, tasks and plan. The same trigger MUST NOT add a rule twice
+The same trigger MUST NOT add a rule twice
 in one context until a compaction or an edit of the rule. A different trigger adds it again.
 
 **Tests.** A test MUST send each listed moment through the real hook entry with the real rule files and settings, and
@@ -141,8 +143,12 @@ does not fit its 9,000-byte limit, this test also fails when a moment grows over
 - **THEN** the second call adds no text
 
 #### Scenario: Different trigger
-- **WHEN** the closeout rule was delivered by the apply skill and `openspec instructions finalize` then succeeds
-- **THEN** the closeout rule is added again
+- **WHEN** the reminder was delivered by the apply skill and `openspec instructions finalize` then succeeds
+- **THEN** the reminder is added again
+
+#### Scenario: Finalize instructions
+- **WHEN** `openspec instructions finalize --change x` succeeds
+- **THEN** the commit-types rule, the pre-push rule, the real-device rule, the ship rule and the reminder arrive together, each whole
 
 #### Scenario: After compaction
 - **WHEN** a rule was delivered by a trigger, the context compacts, and the same trigger fires
@@ -153,8 +159,8 @@ does not fit its 9,000-byte limit, this test also fails when a moment grows over
 - **THEN** the test of that moment fails and names the missing rule
 
 ### Requirement: Gates block once
-The commit-types rule SHALL gate `git commit`, `gh pr create` and `gh pr edit`, and the real-device rule SHALL gate
-`gh pr create`. A gated command in a context that has not received the rule MUST be denied once, with the rule's text as
+The commit-types rule SHALL gate `git commit`, `gh pr create` and `gh pr edit`, the real-device rule SHALL gate
+`gh pr create`, and the reminder SHALL gate `gh pr create` and `gh pr ready`. A gated command in a context that has not received the rule MUST be denied once, with the rule's text as
 the reason, and the retry MUST pass, also with a changed message or title. A subagent and its parent MUST NOT share the
 delivery, and a compaction MUST make the gate act again. Until a retry or a moment confirms the delivery, a command that
 matches another gate of the same rule is denied once more.
@@ -167,6 +173,10 @@ variables, aliases or scripts are out of scope, and a quoted mention of a gated 
 #### Scenario: Block once, then retry
 - **WHEN** an agent with no delivery runs `git commit -m "feat: x"` and then `git commit -m "docs: x"`
 - **THEN** the first call is denied with the commit-types rule, and the second passes
+
+#### Scenario: Draft marked ready
+- **WHEN** an agent that has not received the reminder runs `gh pr ready` twice
+- **THEN** the first call is denied with the reminder, and the second passes
 
 #### Scenario: Matched forms
 - **WHEN** the call is any of these forms:
@@ -264,11 +274,11 @@ tool is pointer-only or the change is held.
 - **THEN** the pull request names the Claude Code and OpenCode versions and the result of every outcome
 
 ### Requirement: Stop gate
-The closeout rule SHALL declare the stop predicate `superspec-finalize-pending`, which the harness tool
+The reminder SHALL declare the stop predicate `superspec-finalize-pending`, which the harness tool
 `superspec-guards` provides. In a session that invoked the `openspec-apply-change` skill, a turn end of the main context
-MUST be blocked with the closeout rule while a change named in that session has an `apply.md` and no `finalize.md`, once
-after apply and once more after a passing verify of the same iteration. The predicate MUST read the receipts as veles
-writes them: the `**Iteration**:` line with or without backticks, and the ticked decision box of `verify.md`.
+MUST be blocked with the reminder while a change named in that session has an `apply.md` and no `finalize.md`, once
+after apply and once more after a passing verify of the same iteration. The predicate MUST read the receipts as the
+schema writes them: the `**Iteration**:` line with or without backticks, and the ticked decision box of `verify.md`.
 
 These turn ends MUST pass: a second one in the same phase, one whose newest `verify.md` has the FAIL box ticked for that
 iteration, one after finalize or archive in any checkout, one in a session that never invoked the apply skill, one
@@ -280,7 +290,7 @@ while a subagent of the session still runs, and a subagent's own. The scenarios 
 
 #### Scenario: Stall after apply
 - **WHEN** the session ran `openspec status --change demo`, `apply.md` exists, there is no `verify.md` and no `finalize.md`, and the main agent stops
-- **THEN** the stop is blocked with a line naming `demo` and the closeout rule
+- **THEN** the stop is blocked with a line naming `demo` and the reminder
 
 #### Scenario: Second stop passes
 - **WHEN** the stop was blocked and the agent stops again in the same phase
