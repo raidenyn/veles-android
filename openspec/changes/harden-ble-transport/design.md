@@ -90,6 +90,10 @@ The check is a function over (path, text) pairs, so the test also feeds it small
 
 The test's KDoc says what the boundary is for: the reviewed protected-delivery task edits this list, and nothing else may.
 
+### D8: tear down when the adapter is off, not while it turns off
+
+Added after the first P1 run: the app's advertisement stayed registered in the radio's scan-only state, on `master`'s code too. Two causes. `getBluetoothLeAdvertiser()` returns nothing while the adapter turns off, so `close()` skipped the stop; the server now keeps the advertiser that started, which replaces D3's re-read. And the stack drops a stop sent in that state, after the platform already forgot the callback, so it cannot be repeated: no teardown of a running server happens during `STATE_TURNING_OFF`, whatever asks for it. `STATE_OFF` follows about 100 ms later and finishes it, as `Disabled` after a Stop and as `BluetoothOff` otherwise.
+
 ### D7: physical evidence
 
 A new opt-in instrumented class, `SharingLifecyclePhysicalTest`, gives every role, in the style of `SharingInteropPhysicalTest`:

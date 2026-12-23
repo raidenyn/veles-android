@@ -11,6 +11,14 @@ The sharing service MUST register its Bluetooth adapter state receiver as not ex
 - **WHEN** the service is running and the user turns Bluetooth off
 - **THEN** the availability becomes `BluetoothOff`, the GATT server is closed and the service stops
 
+#### Scenario: No advertisement outlives the service
+- **WHEN** Bluetooth is turned off and the radio stays on for scanning
+- **THEN** no advertisement of the service remains registered after the service stopped
+
+#### Scenario: Stop while the adapter turns off
+- **WHEN** the user stops sharing while the adapter is turning off
+- **THEN** the service stops once the adapter is off, with the availability `Disabled` and no advertisement left
+
 #### Scenario: System broadcast reaches a non-exported receiver
 - **WHEN** the adapter state changes on a supported Android version and a receiver is registered with the not-exported flag
 - **THEN** the receiver gets the broadcast

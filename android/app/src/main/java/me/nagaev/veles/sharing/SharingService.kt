@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -61,6 +62,9 @@ internal class SharingService : Service() {
     private var sessionScope: CoroutineScope? = null
     private var registered = false
 
+    /** The user's Stop arrived while the adapter was turning off; `STATE_OFF` finishes it. */
+    private var stopRequested = false
+
     /** The OTP-11 coordinator; the repository's store-failure callback reaches it. */
     @Volatile
     private var coordinator: PeerRevocationCoordinator? = null
@@ -74,10 +78,12 @@ internal class SharingService : Service() {
     private val preferences get() = getSharedPreferences("sharing", MODE_PRIVATE)
     private val bluetoothChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            // While the adapter turns off the stack drops an advertising stop, and the advertisement
-            // would outlive the service when the radio stays on for scanning; `STATE_OFF` follows.
-            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_TURNING_OFF) return
-            SharingState.prerequisite(context)?.let(::fail)
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF -> Unit
+                // Taken from the broadcast: the server is dead even if Bluetooth is on again by now.
+                BluetoothAdapter.STATE_OFF -> fail(if (stopRequested) SharingAvailability.Disabled else SharingAvailability.BluetoothOff)
+                else -> SharingState.prerequisite(context)?.let(::fail)
+            }
         }
     }
 
@@ -235,6 +241,13 @@ internal class SharingService : Service() {
     }
 
     private fun fail(state: SharingAvailability) {
+        // While the adapter turns off the stack drops an advertising stop, and the advertisement would
+        // outlive the service when the radio stays on for scanning. `STATE_OFF` follows and ends it.
+        if (gatt != null && adapterTurningOff()) {
+            stopRequested = stopRequested || state == SharingAvailability.Disabled
+            return
+        }
+        stopRequested = false
         gatt?.close()
         gatt = null
         shutdownSessions()
@@ -242,6 +255,8 @@ internal class SharingService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
+
+    private fun adapterTurningOff() = getSystemService(BluetoothManager::class.java)?.adapter?.state == BluetoothAdapter.STATE_TURNING_OFF
 
     /**
      * The engine and every owned record are erased before the scope is cancelled. `shutdown`

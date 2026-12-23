@@ -127,7 +127,7 @@ The physical desktop runs found one transport defect (the 514-byte notification 
 
 | Item | Resolution | Check | Owner of what remains |
 | -- | -- | -- | -- |
-| M1 receiver export | The Bluetooth state receiver is not exported; Bluetooth off still ends the service | `SharingServiceTest`, instrumented `BluetoothStateReceiverTest` | none |
+| M1 receiver export and Bluetooth off | The Bluetooth state receiver is not exported; the service ends once the adapter is off, and its advertisement ends with it also when the radio stays on for scanning | `SharingServiceTest`, instrumented `BluetoothStateReceiverTest` | none |
 | M2 ingress cleanup | `PendingIngress` owns every copy that waits for the main looper; closing the server erases it and frees its slot. The payload bound is 8 × 16 × 512 = 65,536 bytes, excluding object overhead | `PendingIngressTest`, `IngressBudgetTest`, `SharingGattServerTest` | none |
 | M3 duplicate connected callback | Fixed in OTP-23 (#123) | `SharingGattServerTest` | none |
 | M4 CCCD/MTU ordering | MTU before CCCD kept, decided in OTP-23 (#123) | `SharingGattServerTest`, OTP-23 captures | none |

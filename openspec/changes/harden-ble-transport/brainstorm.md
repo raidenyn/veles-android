@@ -80,6 +80,7 @@ Batched review: 2 rounds, clean
 - M7 checks the full release permission list, which is stricter than the issue asks.
 - M8 is recast. Since the issue was written the transport carries protected sessions, so "synthetic-only" now means that no production OTP code or data is connected to it. The guard holds that boundary.
 - Ninth-client refusal under real radio load and all repeats under protected load are not run here. They need nine centrals or the protected delivery that does not exist yet. #102 already lists them and stays open; #101 lists ninth-client behaviour too.
+- Apply found that the advertisement outlived Bluetooth off (a phone run; `master` has it too). Fixed here as part of M1: design D8, two spec scenarios, task 3.3.
 
 ## Open Questions
 

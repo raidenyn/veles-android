@@ -327,18 +327,6 @@ class SharingGattServerTest {
         verify(exactly = 1) { advertiser.stopAdvertising(advertising) }
     }
 
-    @Test fun lateSuccessWithoutAdvertiserIsHarmless() {
-        val advertising = advertisingCallback()
-        every { adapter.bluetoothLeAdvertiser } returns null
-        subject.close()
-        val before = states.toList()
-
-        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
-        flush()
-
-        assertEquals(before, states)
-    }
-
     @Test fun lateSuccessLeavesTheNextServerAlone() {
         val first = advertisingCallback()
         subject.close()

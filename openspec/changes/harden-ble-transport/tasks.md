@@ -13,8 +13,10 @@
 
 ## 3. Late advertising success (M5)
 
-- [x] 3.1 Failing `SharingGattServerTest` cases: success after close stops the own callback and publishes nothing; the same when close had no advertiser; a stop during start with a second server running leaves that server's advertisement alone; `SecurityException` and `IllegalStateException` from the late stop are ignored. (evidence: the two stop-count cases red before D3; the other three guard cases passed then at 6db5cd28)
+- [x] 3.1 Failing `SharingGattServerTest` cases: success after close stops the own callback and publishes nothing; the same when close had no advertiser (replaced by task 3.3: the server keeps its advertiser); a stop during start with a second server running leaves that server's advertisement alone; `SecurityException` and `IllegalStateException` from the late stop are ignored. (evidence: the two stop-count cases red before D3; the other three guard cases passed then at 6db5cd28)
 - [x] 3.2 Implement D3; 3.1 passes. (evidence: sharing.* unit tests and detekt at 6db5cd28)
+
+- [x] 3.3 End the advertisement on Bluetooth off (D8): failing tests for a close without an advertiser, for the `STATE_TURNING_OFF` broadcast, for a Stop and a server failure in that state and for a late `STATE_OFF`, then the fix. (evidence: each red before its fix; sharing.* unit tests and detekt pass)
 
 ## 4. Permanent guards (M7, M8)
 

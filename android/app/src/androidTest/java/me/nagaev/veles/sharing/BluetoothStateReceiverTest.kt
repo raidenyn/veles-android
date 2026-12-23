@@ -37,9 +37,11 @@ class BluetoothStateReceiverTest {
         )
         val wasEnabled = adapter!!.isEnabled
         val latch = CountDownLatch(1)
+        // The final state: the service tears down on it, not on the turning states before it.
+        val expected = if (wasEnabled) BluetoothAdapter.STATE_OFF else BluetoothAdapter.STATE_ON
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) latch.countDown()
+                if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == expected) latch.countDown()
             }
         }
         context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
