@@ -32,6 +32,8 @@ class Repo:
         empty = Path(self.tmp) / "gitconfig"
         empty.write_text("", encoding="utf-8")
         self.env = dict(os.environ)
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"):
+            self.env.pop(name, None)  # set by an outer git: the fixture must use its own repository
         self.env.update(
             {
                 "GIT_CONFIG_GLOBAL": str(empty),

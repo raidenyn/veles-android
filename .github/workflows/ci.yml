@@ -227,7 +227,8 @@ jobs:
           fi
           for result in $RESULTS; do
             case "$result" in
-              failure|cancelled)
+              success|skipped) ;;
+              *)
                 echo "::error::a required job finished with $result"
                 exit 1
                 ;;

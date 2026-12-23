@@ -783,7 +783,7 @@ function assertComponentCi(source, nodes) {
   assert.match(ok, /CHANGES_RESULT: \$\{\{ needs\.changes\.result \}\}/, 'ci-ok must read the changes result');
   assert.match(ok, /if \[ "\$CHANGES_RESULT" != success \]/, 'ci-ok must fail when changes did not succeed');
   assert.match(ok, /RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}/, 'ci-ok must read every needed result');
-  assert.match(ok, /failure\|cancelled\)/, 'ci-ok must fail on failure or cancelled');
+  assert.match(ok, /success\|skipped\) ;;/, 'ci-ok must accept only success and skipped');
 }
 
 test('ci.yml calls one change-gated check workflow per component node and gates on ci-ok', async () => {
@@ -1063,16 +1063,21 @@ function assertCiOkContract(source) {
   assert.equal(verdict('success', 'success skipped success'), 0, 'skipped needs must not fail ci-ok');
   assert.equal(verdict('success', 'failure'), 1, 'a failed need must fail ci-ok');
   assert.equal(verdict('success', 'cancelled'), 1, 'a cancelled need must fail ci-ok');
+  // GitHub reports `abandoned` when a needed job never got a runner; a result it adds later must not pass either.
+  assert.equal(verdict('success', 'success abandoned success'), 1, 'a need that never ran must fail ci-ok');
+  assert.equal(verdict('success', 'success later-result'), 1, 'an unknown result must fail ci-ok');
   assert.equal(verdict('failure', 'success skipped'), 1, 'a failed changes job must fail ci-ok');
   assert.equal(verdict('cancelled', 'success'), 1, 'a cancelled changes job must fail ci-ok');
 }
 
-test('ci-ok accepts skipped needs and rejects failure and cancelled', async () => {
+test('ci-ok accepts only succeeded and skipped needs', async () => {
   const source = await workflow('ci.yml');
   assertCiOkContract(source);
   const mutations = {
-    'cancelled accepted': (text) => text.replace('failure|cancelled)', 'failure)'),
-    'failure accepted': (text) => text.replace('failure|cancelled)', 'cancelled)'),
+    'cancelled accepted': (text) => text.replace('success|skipped)', 'success|skipped|cancelled)'),
+    'failure accepted': (text) => text.replace('success|skipped)', 'success|skipped|failure)'),
+    'only known failures rejected': (text) => text.replace('success|skipped) ;;', '').replace('              *)', '              failure|cancelled)'),
+    'skipped rejected': (text) => text.replace('success|skipped)', 'success)'),
     'changes result ignored': (text) => text.replace('if [ "$CHANGES_RESULT" != success ]', 'if false'),
   };
   for (const [label, mutate] of Object.entries(mutations)) {
