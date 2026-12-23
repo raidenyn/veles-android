@@ -557,7 +557,7 @@ class LauncherTest(LauncherFixture):
         # D11.6: the hook builds its context inside the guarded path; a discovery failure is one
         # stderr line, empty stdout and exit 0, never a traceback before the hook's try.
         def failing_context(env=None):
-            raise verify.agent_rules.CheckoutError("git rev-parse failed with exit -9")
+            raise verify.checkout.CheckoutError("git rev-parse failed with exit -9")
 
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(verify, "real_context", failing_context), \

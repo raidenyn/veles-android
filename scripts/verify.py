@@ -43,8 +43,8 @@ REPO = os.path.dirname(SCRIPTS)
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-import agent_rules  # noqa: E402
 import branch_pass  # noqa: E402
+import checkout  # noqa: E402
 import components  # noqa: E402
 
 TABLE_PATH = os.path.join(SCRIPTS, "verify-commands.json")
@@ -200,7 +200,7 @@ class Context:
     deadline: Optional[float] = None
     log: Callable[[str], None] = _quiet
     # The launcher's checkout discovery (design D11); injected so tests never run git.
-    discover: Callable[[str], Optional[Tuple[str, str]]] = agent_rules.discover_checkout
+    discover: Callable[[str], Optional[Tuple[str, str]]] = checkout.discover_checkout
 
 
 Run = Callable[[List[str], str, Dict[str, str], str, float, bool], Outcome]
@@ -3161,12 +3161,12 @@ class Config:
 
     @contextlib.contextmanager
     def _lock(self):
-        lock = agent_rules.FileLock(self.lock_path, sleep=self.wait,
+        lock = checkout.FileLock(self.lock_path, sleep=self.wait,
                                     attempts=CONFIG_LOCK_ATTEMPTS)
         try:
             with lock:
                 yield
-        except agent_rules.LockTimeout:
+        except checkout.LockTimeout:
             raise ConfigError("the config lock %s stayed busy for 10 seconds" % self.lock_path)
 
     def _write(self, config):
@@ -4760,7 +4760,7 @@ def real_context(env=None):
     clock = Clock()
     wait = Wait()
     environ = dict(os.environ if env is None else env)
-    discovered = agent_rules.discover_checkout(os.getcwd())
+    discovered = checkout.discover_checkout(os.getcwd())
     repo = discovered[0] if discovered else os.getcwd()
     common_dir = os.path.realpath(discovered[1]) if discovered else os.path.realpath(repo)
     return Context(

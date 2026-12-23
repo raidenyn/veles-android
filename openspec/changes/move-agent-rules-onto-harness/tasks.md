@@ -1,6 +1,6 @@
 ## 1. Shared helpers
 
-- [ ] 1.1 Add `scripts/checkout.py` with `discover_checkout`, `CheckoutError`, `FileLock`, `LockTimeout` and their constants, copied unchanged from the old engine, with their tests; `scripts/verify.py` imports them from there. The old engine keeps its own copy (design D3).
+- [x] 1.1 Add `scripts/checkout.py` with `discover_checkout`, `CheckoutError`, `FileLock`, `LockTimeout` and their constants, copied unchanged from the old engine, with their tests; `scripts/verify.py` imports them from there. The old engine keeps its own copy (design D3).
 
 ## 2. Push check
 
