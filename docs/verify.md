@@ -260,8 +260,8 @@ Its one command, `verify-gate.command` in `.agents/harness.json`, is
   branch pass), so the gate's timeout can cut it short; run `python3 -I scripts/verify.py` by hand then.
 
 A failure is added to the edit's tool result, or blocks the turn end at most three times for the same
-failure; a turn end with nothing changed since the last full pass runs nothing. Run the same full run by
-hand with `node .agents/harness/verify-gate/cli.mjs run`, and see the skill for the messages, the
+failure; an agent that edited no file gets a notice instead of a block, and a turn end with nothing changed
+since the last full pass runs nothing. Run the same full run by hand with `node .agents/harness/verify-gate/cli.mjs run`, and see the skill for the messages, the
 limits and `AGENT_HARNESS_TRACE=1` timings. The no-change shortcut does not run the command, so after a
 commit run `python3 -I scripts/verify.py` before a push (the pre-push rule says the same). The
 agent-file check accepts exactly this wiring and no second command on the engine's `Stop` entry.

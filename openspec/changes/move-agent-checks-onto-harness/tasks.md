@@ -1,6 +1,6 @@
 ## 1. Update the installed harness tools
 
-- [ ] 1.1 Update `hook-runtime` to 0.11.0 and `verify-gate` to 0.9.1 with their own `update` from the v5.0.1 bundle; change the expected `PreToolUse` runtime timeout in `check_agent_files.py` and its tests from 10 to 30
+- [x] 1.1 Update `hook-runtime` to 0.11.0 and `verify-gate` to 0.9.1 with their own `update` from the v5.0.1 bundle; change the expected `PreToolUse` runtime timeout in `check_agent_files.py` and its tests from 10 to 30
 - [ ] 1.2 See the updated gate work in a live session: a failing edit reports, a ticked task runs the gate, a turn end runs the gate. The runtime is loaded anew for each hook call, so the applying Claude Code session can show this; the new 30-second timeout needs a session started after 1.1. Correct `docs/verify.md` where the behaviour differs
 
 ## 2. Commit message checks
