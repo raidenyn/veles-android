@@ -101,6 +101,13 @@
                 ]
               },
               {
+                "group": "OTP delivery",
+                "pages": [
+                  "docs/dev/specs/otp-delivery-buffer",
+                  "docs/dev/specs/otp-delivery-policy"
+                ]
+              },
+              {
                 "group": "Gate B testing",
                 "pages": [
                   "docs/dev/specs/gate-b-evidence-matrix",
