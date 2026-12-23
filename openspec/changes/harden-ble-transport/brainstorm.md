@@ -81,6 +81,9 @@ Batched review: 2 rounds, clean
 - M8 is recast. Since the issue was written the transport carries protected sessions, so "synthetic-only" now means that no production OTP code or data is connected to it. The guard holds that boundary.
 - Ninth-client refusal under real radio load and all repeats under protected load are not run here. They need nine centrals or the protected delivery that does not exist yet. #102 already lists them and stays open; #101 lists ninth-client behaviour too.
 - Apply found that the advertisement outlived Bluetooth off (a phone run; `master` has it too). Fixed here as part of M1: design D8, two spec scenarios, task 3.3.
+- The whole-branch review ran before the last two-phone runs, not after all ticks, so that the runs are on the final code.
+- Whole-branch review: rounds 1 to 4; round 1 had 1 high, round 3 1 critical and 1 high (both in the records), all fixed; round 4 clean apart from one citation, fixed.
+- The D7 expectation that the central sees the disconnect is recorded as not met with scan-only mode on, not changed; follow-up #208 (filed during apply).
 
 ## Open Questions
 
