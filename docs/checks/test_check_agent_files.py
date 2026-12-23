@@ -697,10 +697,14 @@ class AgentFileCheckTest(unittest.TestCase):
         for name, fragment in (
             ("commit-types.md", "no known scope"),
             ("repo-.md", "empty topic"),
+            ("superspec-.md", "empty topic"),
             ("repo-notes.txt", "does not end with `.md`"),
         ):
             with self.subTest(name=name):
                 self.assert_single(self.hooked_findings("x\n", name=name), HOOKED_DIR + name, fragment)
+
+    def test_hooked_superspec_scope(self):
+        self.assertEqual(self.hooked_findings(HOOKED_TEXT, name="superspec-reminder.md"), [])
 
     def test_hooked_symlink_fails(self):
         files = clean_files()

@@ -136,6 +136,8 @@ SCOPES = (
     "scripts",
     "docs",
 )
+# Scopes that only a rule in `.agents/hooked-rules/` may use.
+HOOKED_ONLY_SCOPES = ("superspec",)
 
 # Exact `global-overrides` targets from the change's Global Constraints. Only entries present
 # in the component map are compared: a missing entry is `_check_overrides`'s own finding.
@@ -281,12 +283,12 @@ def _check_overrides(root, tracked_nested):
 
 
 def _scope_for(name):
-    """The longest known scope that prefixes ``name`` followed by ``-``, or None.
+    """The longest scope of a hooked rule that prefixes ``name`` followed by ``-``, or None.
 
     Longest-match, never ``split("-", 1)``: ``web-extension-x`` is a ``web-extension`` rule and
     ``host-x`` is a ``host`` rule, not a ``repo`` or ``native`` one.
     """
-    candidates = [scope for scope in SCOPES if name.startswith(scope + "-")]
+    candidates = [scope for scope in SCOPES + HOOKED_ONLY_SCOPES if name.startswith(scope + "-")]
     if not candidates:
         return None
     return max(candidates, key=len)

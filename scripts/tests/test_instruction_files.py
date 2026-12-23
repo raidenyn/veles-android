@@ -134,6 +134,7 @@ VIOLATIONS = (
     ("rule in a subdirectory", put(RULES + "a/rust-x.md", node_rule()), RULES + "a/rust-x.md"),
     ("rule not Markdown", put(RULES + "rust-x.txt", "x"), RULES + "rust-x.txt"),
     ("rule with an unknown scope", put(RULES + "foo-x.md", node_rule()), RULES + "foo-x.md"),
+    ("rule with a hooked-only scope", put(RULES + "superspec-x.md", node_rule()), RULES + "superspec-x.md"),
     ("rule without a topic", put(RULES + "rust-.md", node_rule()), RULES + "rust-.md"),
     ("unknown key", demo(node_rule().replace("trigger", "keywords: a\ntrigger")), NODE),
     ("duplicate key", demo(node_rule().replace("trigger: glob", "trigger: glob\ntrigger: glob")), NODE),

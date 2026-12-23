@@ -71,13 +71,13 @@ page. Two commits prepare it; one revertible commit makes the switch.
 
 **Interfaces — produces:** `HOOKED_ONLY_SCOPES = ("superspec",)`; `SCOPES` stays as it is.
 
-- [ ] **Step 1:** Add tests: `.agents/hooked-rules/superspec-reminder.md` gives no finding; `.agents/hooked-rules/superspec-.md`
+- [x] **Step 1:** Add tests: `.agents/hooked-rules/superspec-reminder.md` gives no finding; `.agents/hooked-rules/superspec-.md`
   gives the finding "has an empty topic". In `scripts/tests/test_instruction_files.py` add the violation
   `("hooked-only scope", put(RULES + "superspec-x.md", node_rule()), RULES + "superspec-x.md")`; it passes at once,
   because the harness lint owns that directory. Run both suites. Expected: both new tests of the docs
   suite fail with "has no known scope".
-- [ ] **Step 2:** Use `SCOPES + HOOKED_ONLY_SCOPES` for hooked rules. Both suites pass.
-- [ ] **Step 3:** Commit `chore(agents): allow the superspec scope for hooked rules`.
+- [x] **Step 2:** Use `SCOPES + HOOKED_ONLY_SCOPES` for hooked rules. Both suites pass.
+- [x] **Step 3:** Commit `chore(agents): allow the superspec scope for hooked rules`.
 
 ## 2. The migration, in one commit
 
