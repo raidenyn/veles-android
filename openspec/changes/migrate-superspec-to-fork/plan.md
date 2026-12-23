@@ -50,18 +50,18 @@ page. Two commits prepare it; one revertible commit makes the switch.
 `docs/checks/test_check_agent_files.py`, `docs/openspec-skills.md`, `CONTRIBUTING.md:97`, `docs/openspec-workflow.md`
 (range line, "Generated skills live in").
 
-- [ ] **Step 1:** In the test class that holds the "not listed under" case, add two cases with the fixture's own helpers:
+- [x] **Step 1:** In the test class that holds the "not listed under" case, add two cases with the fixture's own helpers:
   a skill folder `openspec` that the page does not list gives the error `.agents/skills/openspec` "is not listed under";
   a page that lists `openspec` with the folder present gives no finding. Run
   `python3 -I -m unittest discover -s docs/checks -p test_check_agent_files.py`. Expected: both fail.
-- [ ] **Step 2:** `present` holds the names that are `openspec` or start with `openspec-`. Update the docstring. The run passes.
-- [ ] **Step 3:** `openspec --version` prints 2.4.2. Run `openspec update --dry-run`, then `openspec update`, then
+- [x] **Step 2:** `present` holds the names that are `openspec` or start with `openspec-`. Update the docstring. The run passes.
+- [x] **Step 3:** `openspec --version` prints 2.4.2. Run `openspec update --dry-run`, then `openspec update`, then
   `openspec update` again. Expected: 11 skills change, `openspec` and `openspec-onboard` appear with their links, and the
   second run changes nothing (`git status --short` equal before and after).
-- [ ] **Step 4:** Add both names to the list and `onboard` to the workflow sentence of `docs/openspec-skills.md`. The range
+- [x] **Step 4:** Add both names to the list and `onboard` to the workflow sentence of `docs/openspec-skills.md`. The range
   is `>= 2.3.0, < 3` with "2.4.2 last verified; the lifecycle action needs 2.3.0" in `CONTRIBUTING.md` and
   `docs/openspec-workflow.md`.
-- [ ] **Step 5:** `python3 -I docs/checks/check_agent_files.py` and `node .agents/harness/instruction-files/cli.mjs lint`
+- [x] **Step 5:** `python3 -I docs/checks/check_agent_files.py` and `node .agents/harness/instruction-files/cli.mjs lint`
   pass. Commit `chore(agents): regenerate the OpenSpec skills with 2.4.2`.
 
 ### Task 1.2: Scope `superspec`

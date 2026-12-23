@@ -1,6 +1,6 @@
 ## 1. Before the replace
 
-- [ ] 1.1 Regenerate the OpenSpec skills with 2.4.2; the agent-file check counts the skill `openspec` as generated, the documented list and the supported range follow (design D6).
+- [x] 1.1 Regenerate the OpenSpec skills with 2.4.2; the agent-file check counts the skill `openspec` as generated, the documented list and the supported range follow (design D6).
 - [ ] 1.2 Let `check_agent_files.py` accept the scope `superspec` in `.agents/hooked-rules/` only (design D3).
 
 ## 2. The migration, in one commit

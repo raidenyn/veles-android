@@ -371,7 +371,7 @@ def check_settings_file(root):
 
 
 def check_documented_skills(root, files):
-    """The `openspec-*` skills equal the list in `docs/openspec-skills.md`."""
+    """The generated skills, `openspec` and `openspec-*`, equal the list in `docs/openspec-skills.md`."""
     text = _read_text(root, DOCUMENTED_SKILLS)
     if text is None:
         return [
@@ -382,7 +382,7 @@ def check_documented_skills(root, files):
             )
         ]
     documented = set(parse_documented_skills(text))
-    present = set(name for name in _skill_names(files) if name.startswith("openspec-"))
+    present = set(name for name in _skill_names(files) if (name + "-").startswith("openspec-"))
     findings = [
         Finding(
             "error",

@@ -737,6 +737,20 @@ class AgentFileCheckTest(unittest.TestCase):
         )
         self.assertEqual(parse_documented_skills(""), ())
 
+    def test_skill_openspec_is_a_generated_skill(self):
+        name = "openspec"
+        files, symlinks = clean_files(), default_symlinks()
+        files[".agents/skills/openspec/SKILL.md"] = "# start\n"
+        symlinks[".claude/skills/openspec"] = "../../.agents/skills/openspec"
+        findings = check_repo(self.repo(files, symlinks))
+        self.assert_finding(
+            findings, "error", ".agents/skills/openspec", "not listed under `## OpenSpec skills`"
+        )
+        self.assertEqual(len(findings), 1, findings)
+
+        skills = list(EXPECTED_OPENSPEC_SKILLS) + [name]
+        self.assertEqual(check_repo(self.repo(clean_files(skills), default_symlinks(skills))), [])
+
     def test_skill_set_must_equal_documented_list(self):
         extra = "openspec-extra-change"
         files, symlinks = clean_files(), default_symlinks()

@@ -1,6 +1,6 @@
 # OpenSpec: version, update procedure and the superspec fork
 
-The CLI range is stated in [`CONTRIBUTING.md`](../CONTRIBUTING.md): `>= 2.0.0, < 3` (2.0.0 last verified;
+The CLI range is stated in [`CONTRIBUTING.md`](../CONTRIBUTING.md): `>= 2.3.0, < 3` (2.4.2 last verified;
 1.x is unsupported). Do not repeat the range elsewhere. The generated skill list is in
 [`docs/openspec-skills.md`](openspec-skills.md).
 
@@ -16,8 +16,8 @@ The procedure is:
 
 A newer 2.x that rewrites skill text is a normal "regenerate skills" diff, not a failure.
 
-Generated skills live in `.agents/skills/openspec-*`, with one `.claude/skills/<name>` symlink per skill.
-Never hand-edit them: `openspec update` overwrites them, and lasting changes belong in a non-`openspec-`
+Generated skills live in `.agents/skills/openspec` and `.agents/skills/openspec-*`, with one `.claude/skills/<name>` symlink per skill.
+Never hand-edit them: `openspec update` overwrites them, and lasting changes belong in another
 skill or in `openspec/config.yaml`. `.agents/skills/.openspec-target` is a tool-ID list, not version
 metadata, and is excluded when the two skill directories are compared.
 
