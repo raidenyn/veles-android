@@ -2,9 +2,9 @@ name: check-docs
 
 # Docs node of the CI component tree (ci.yml -> `docs / agent-files`, `docs / unit-tests`): the
 # offline guard over `docs/checks/`, the agent-file check (the veles script and the agent harness
-# instruction-file lint), the documentation site guard (what the Mintlify site publishes) and the
+# instruction-file lint, rule check and pointer-block check), the documentation site guard (what the Mintlify site publishes) and the
 # checks' stdlib-only Python suite. The node runs plain Python on the runner's system interpreter, plus
-# the one lint on the pinned Node: it installs no package (no npm, pip, Java or Gradle) and its commands
+# the three harness checks on the pinned Node: it installs no package (no npm, pip, Java or Gradle) and its commands
 # download nothing, so the workflow contract allow-lists every command here. This file selects the
 # `docs` and `tooling` nodes only: the tooling all-workflow boundary owns its release safety, and the
 # offline guard keeps `docs/checks/` free of network and process use.
@@ -33,6 +33,8 @@ jobs:
       - run: python3 docs/checks/check_offline.py --root .
       - run: python3 docs/checks/check_agent_files.py --root .
       - run: node .agents/harness/instruction-files/cli.mjs lint
+      - run: node .agents/harness/rule-engine/cli.mjs check
+      - run: node .agents/harness/rule-engine/cli.mjs pointers --check
       - run: python3 docs/checks/check_site.py --root .
 
   unit-tests:

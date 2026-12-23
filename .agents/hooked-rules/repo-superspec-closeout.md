@@ -2,13 +2,9 @@
 pointer: "After apply, run verify then finalize without asking (finalize pushes and creates or readies the PR, owner-authorized); delivered at apply, verify, finalize, archive and a stop before finalize; read this file then if it was not."
 skills:
   - "openspec-apply-change"
-  - "opsx:apply"
   - "openspec-verify-change"
-  - "opsx:verify"
   - "openspec-continue-change"
-  - "opsx:continue"
   - "openspec-archive-change"
-  - "opsx:archive"
 commands:
   - "\\bopenspec\\s+instructions\\s+(verify|finalize)\\b"
 stops:

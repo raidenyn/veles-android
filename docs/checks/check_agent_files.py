@@ -5,13 +5,13 @@ The agent harness lint (`node .agents/harness/instruction-files/cli.mjs lint`, c
 `.agents/harness.json`) owns the caps, notices, node files and map, legacy files, `.agents/rules/` and
 the `.claude/` links. This script checks what only veles has: the component overrides, the command-table
 drift check (`verify_table.py`), the documented OpenSpec skill set, `.claude/settings.json` as a regular
-file, `opencode.json`, `.github/CODEOWNERS` and the `opencode-rules` mentions; and, for the hooked-rules
-engine, the hooked rules and their pointer block, the stop-predicate registry, the delivery budget and the
-hook wiring. Stdlib only; Python 3.8 compatible; run from the `docs / agent-files` CI check.
+file, `opencode.json`, `.github/CODEOWNERS`, the `opencode-rules` mentions, the names of the hook-delivered
+rules and the hook wiring. The harness tool `rule-engine` owns the format of those rules and their pointer
+block (`node .agents/harness/rule-engine/cli.mjs check` and `pointers --check`). Stdlib only; Python 3.8
+compatible; run from the `docs / agent-files` CI check.
 """
 import argparse
 import collections
-import importlib.util
 import json
 import os
 import re
@@ -52,13 +52,10 @@ OPENCODE_JSON = "opencode.json"
 OPENCODE_KEYS = ("$schema", "plugins")
 PLUGIN_NAME = "opencode-rules"
 PLUGIN_OPTION_DIRS = "additionalRuleDirectories"
-# The one local plugin entry (a directory path string, per the hooked-rule-delivery spike) and its file.
-LOCAL_PLUGIN = "./scripts/opencode-hooked-rules"
-LOCAL_PLUGIN_INDEX = "scripts/opencode-hooked-rules/index.js"
-# The agent harness hook runtime's OpenCode plugin, which runs the verify gate.
+# The agent harness hook runtime's OpenCode plugin, which delivers the hooked rules and runs the
+# verify gate.
 RUNTIME_PLUGIN = "./.agents/harness/hook-runtime/opencode"
 RUNTIME_PLUGIN_INDEX = ".agents/harness/hook-runtime/opencode/index.mjs"
-LOCAL_PLUGINS = ((LOCAL_PLUGIN, LOCAL_PLUGIN_INDEX), (RUNTIME_PLUGIN, RUNTIME_PLUGIN_INDEX))
 
 CODEOWNERS = ".github/CODEOWNERS"
 CODEOWNER_PATTERNS = (
@@ -72,8 +69,6 @@ CODEOWNER_PATTERNS = (
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
     "/openspec/schemas/",
-    "/scripts/agent_rules.py",
-    "/scripts/opencode-hooked-rules/",
 )
 CODEOWNER_MCP_PATTERN = "/.mcp.json"
 MCP_JSON = ".mcp.json"
@@ -90,20 +85,13 @@ CODEOWNER_SAMPLE_PATHS = (
     ("/docs/opencode-rules.md", "docs/opencode-rules.md"),
     ("/openspec/config.yaml", "openspec/config.yaml"),
     ("/openspec/schemas/", "openspec/schemas/superspec/schema.yaml"),
-    ("/scripts/agent_rules.py", "scripts/agent_rules.py"),
-    ("/scripts/opencode-hooked-rules/", "scripts/opencode-hooked-rules/index.js"),
 )
 
-# The Claude Code hooks that deliver the hooked rules: event -> expected matcher (None: no
-# `matcher` key). Each of these events holds the engine entry, with exactly one command, then the
-# agent harness hook runtime's entry. Any other key on a command (`async`, `onFailure`, `if`,
-# `shell`, ...) or on an entry could change how or whether the hook runs, so only these keys are
-# allowed.
-CLAUDE_HOOK_COMMAND = 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_rules.py" hook --format claude'
-CLAUDE_HOOK_TIMEOUT = 5
 # The agent harness hook runtime (`.agents/harness/hook-runtime/`, installed by the
-# `agent-harness-hook-runtime` skill) runs the verify gate. Its entry has no matcher and one
-# command; the timeouts are the ones its `install` writes. The events it alone hooks hold only it.
+# `agent-harness-hook-runtime` skill) is the only hook: it delivers the hooked rules and runs the
+# verify gate. Each event holds its entry alone, with no matcher and one command; the timeouts are the
+# ones its `install` writes. Any other key on a command (`async`, `onFailure`, `if`, `shell`, ...) or on
+# an entry could change how or whether the hook runs, so only these keys are allowed.
 RUNTIME_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"'
 RUNTIME_FILE = ".agents/harness/hook-runtime/claude.mjs"
 RUNTIME_HOOKS = (
@@ -117,14 +105,7 @@ RUNTIME_HOOKS = (
     ("SessionStart", 10),
 )
 CLAUDE_HOOK_COMMAND_KEYS = ("type", "command", "timeout")
-CLAUDE_HOOK_ENTRY_KEYS = ("matcher", "hooks")
-CLAUDE_HOOKS = (
-    ("PreToolUse", "Bash"),
-    ("PostToolUse", "Bash|Skill|Read"),
-    ("UserPromptSubmit", None),
-    ("PreCompact", None),
-    ("Stop", None),
-)
+CLAUDE_HOOK_ENTRY_KEYS = ("hooks",)
 
 PLUGIN_MENTION_FILES = (ROOT_AGENTS, "CONTRIBUTING.md")
 PLUGIN_RANGE_DOCS = (
@@ -137,48 +118,7 @@ PLUGIN_RANGE_DOCS = (
 PLUGIN_RANGE_RE = re.compile(r"opencode-rules@[^\s`\"'<>()\[\],;]+")
 
 RULES_DIR = ".agents/rules"
-# Hook-delivered rules are parsed by the engine itself, imported by path from the checked root, so
-# a rule that passes this check also parses at runtime. The names the checker needs from it:
 HOOKED_RULES_DIR = ".agents/hooked-rules"
-ENGINE_FILE = "scripts/agent_rules.py"
-ENGINE_NAMES = (
-    "RULES_DIR",
-    "RuleError",
-    "parse_rule",
-    "load_rules",
-    "render_pointer_block",
-    "_locate_block",
-    "_normalise",
-    "STOP_PREDICATES",
-    "Event",
-    "STOP_LINE",
-    "CONTEXT_CAP",
-    "RULE_SEPARATOR",
-    "rule_text",
-    "_moment_rules",
-)
-POINTER_BEGIN = "<!-- hooked-rules:begin -->"
-POINTER_END = "<!-- hooked-rules:end -->"
-POINTERS_COMMAND = "python3 -I scripts/agent_rules.py pointers --write"
-# The commands the delivery budget covers; every rule the engine matches for one of them, joined
-# with the runtime separator, must fit under `CONTEXT_CAP` bytes.
-BUDGET_COMMANDS = tuple(
-    "openspec instructions %s" % artifact
-    for artifact in (
-        "brainstorm",
-        "proposal",
-        "design",
-        "specs",
-        "tasks",
-        "plan",
-        "apply",
-        "verify",
-        "finalize",
-    )
-) + (
-    "openspec new change x",
-    "openspec instructions verify && openspec instructions finalize",
-)
 
 # The scopes a rule's file name may start with.
 SCOPES = (
@@ -352,310 +292,32 @@ def _scope_for(name):
     return max(candidates, key=len)
 
 
-class _EngineError(Exception):
-    """The engine at ``<root>/scripts/agent_rules.py`` is missing or cannot be imported."""
+def check_hooked_rules(root, files):
+    """Check the names in `.agents/hooked-rules/`: flat, regular `<scope>-<topic>.md` files.
 
-
-def _load_engine(root):
-    """Import ``<root>/scripts/agent_rules.py`` by path, or raise ``_EngineError``."""
-    path = os.path.join(root, *ENGINE_FILE.split("/"))
-    if not os.path.isfile(path):
-        raise _EngineError("is missing")
-    try:
-        spec = importlib.util.spec_from_file_location("veles_checked_agent_rules", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    except BaseException as error:  # SyntaxError, ImportError, SystemExit, ...: never crash
-        if isinstance(error, KeyboardInterrupt):
-            raise
-        raise _EngineError("raised %s: %s" % (type(error).__name__, error))
-    missing = [name for name in ENGINE_NAMES if not hasattr(module, name)]
-    if missing:
-        raise _EngineError("lacks %s" % ", ".join(missing))
-    if module.RULES_DIR != HOOKED_RULES_DIR:
-        raise _EngineError("reads rules from %r, not %r" % (module.RULES_DIR, HOOKED_RULES_DIR))
-    return module
-
-
-def _engine_finding(error):
-    return Finding(
-        "error",
-        ENGINE_FILE,
-        "cannot be imported to parse `%s/` (%s)" % (HOOKED_RULES_DIR, " ".join(str(error).split())),
-    )
-
-
-def _hooked_paths(files):
-    return sorted(path for path in files if path.startswith(HOOKED_RULES_DIR + "/"))
-
-
-def _hooked_name_findings(files):
-    """Name and file-type findings for listed `.agents/hooked-rules/` paths, and the candidates."""
+    The rule engine accepts any file name, so the scope vocabulary is checked here. The format of a
+    rule is `rule-engine check`'s.
+    """
     findings = []
-    candidates = []
-    for path in _hooked_paths(files):
+    for path in sorted(path for path in files if path.startswith(HOOKED_RULES_DIR + "/")):
         relative = path[len(HOOKED_RULES_DIR) + 1:]
-        if "/" in relative:
-            findings.append(
-                Finding("error", path, "is in a subdirectory; `%s/` is flat" % HOOKED_RULES_DIR)
-            )
-            continue
-        if not relative.endswith(".md"):
-            findings.append(
-                Finding("error", path, "does not end with `.md`; name rules `<scope>-<topic>.md`")
-            )
-            continue
+        full = os.path.join(root, path)
         name = relative[:-len(".md")]
         scope = _scope_for(name)
-        if scope is None:
-            findings.append(
-                Finding("error", path, "has no known scope; name rules `<scope>-<topic>.md`")
-            )
+        if "/" in relative:
+            message = "is in a subdirectory; `%s/` is flat" % HOOKED_RULES_DIR
+        elif not relative.endswith(".md"):
+            message = "does not end with `.md`; name rules `<scope>-<topic>.md`"
+        elif scope is None:
+            message = "has no known scope; name rules `<scope>-<topic>.md`"
+        elif not name[len(scope) + 1:]:
+            message = "has an empty topic; name rules `<scope>-<topic>.md`"
+        elif os.path.islink(full) or not os.path.isfile(full):
+            message = "is a symlink or not a regular file; hooked rules are plain files"
+        else:
             continue
-        if not name[len(scope) + 1:]:
-            findings.append(
-                Finding("error", path, "has an empty topic; name rules `<scope>-<topic>.md`")
-            )
-            continue
-        candidates.append((path, relative))
-    return findings, candidates
-
-
-def _has_marker(text):
-    """Whether either pointer-block marker is a line of ``text``."""
-    return any(
-        line.strip() in (POINTER_BEGIN, POINTER_END)
-        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    )
-
-
-def _hooked_files_on_disk(root):
-    directory = os.path.join(root, *HOOKED_RULES_DIR.split("/"))
-    for _, _, names in os.walk(directory):
-        if names:
-            return True
-    return False
-
-
-def _check_hooked(root, files):
-    """``(rule findings, pointer findings)`` for the hooked rules and the root pointer block.
-
-    The engine is needed when the root AGENTS.md has a pointer marker or `.agents/hooked-rules/`
-    holds any file (listed or on disk); then a missing or unimportable engine is one finding.
-    Errors the runtime loader reports for paths the per-file checks did not already report are
-    added once per path. The pointer block is compared only when every rule loads.
-    """
-    rule_findings, candidates = _hooked_name_findings(files)
-    try:
-        with open(os.path.join(root, ROOT_AGENTS), "rb") as handle:
-            data = handle.read()
-    except (IOError, OSError):
-        data = None
-    raw = None
-    if data is not None:
-        try:
-            raw = data.decode("utf-8")
-        except UnicodeDecodeError:
-            raw = None  # the pointer comparison needs valid text; marker detection does not
-    # The ASCII markers are detected on a lenient decoding, so a damaged byte elsewhere in the
-    # file cannot hide a retained marker line.
-    needed = bool(_hooked_paths(files)) or _hooked_files_on_disk(root) or (
-        data is not None and _has_marker(data.decode("utf-8", "replace"))
-    )
-    if not needed:
-        return rule_findings, []
-    try:
-        engine = _load_engine(root)
-    except _EngineError as error:
-        return rule_findings + [_engine_finding(error)], []
-    for path, relative in candidates:
-        full = os.path.join(root, path)
-        if os.path.islink(full) or not os.path.isfile(full):
-            rule_findings.append(
-                Finding("error", path, "is a symlink or not a regular file; hooked rules are plain files")
-            )
-            continue
-        try:
-            with open(full, "rb") as handle:
-                text = handle.read().decode("utf-8")
-        except UnicodeDecodeError as error:
-            rule_findings.append(Finding("error", path, "is not valid UTF-8 (%s)" % error))
-            continue
-        except (IOError, OSError):
-            rule_findings.append(Finding("error", path, "cannot be read"))
-            continue
-        try:
-            engine.parse_rule(relative, text)
-        except engine.RuleError as error:
-            if _stop_predicate_error(str(error)):
-                continue  # `check_stop_predicates` reports it once, with the registry
-            rule_findings.append(Finding("error", path, "is not a valid hooked rule: %s" % error))
-    rules, errors = engine.load_rules(root)
-    reported = set(finding.path for finding in rule_findings)
-    for path, message in errors:
-        if _stop_predicate_error(message):
-            continue  # `check_stop_predicates` reports it once, with the registry
-        if path not in reported:
-            reported.add(path)
-            rule_findings.append(
-                Finding("error", path, "is rejected by the hooked-rule loader: %s" % message)
-            )
-    if errors or raw is None:
-        return rule_findings, []
-    return rule_findings, _pointer_findings(engine, raw, rules)
-
-
-def _pointer_findings(engine, raw, rules):
-    fix = "run `%s`" % POINTERS_COMMAND
-    try:
-        location = engine._locate_block(raw)
-        block = engine.render_pointer_block(rules)
-    except engine.RuleError as error:
-        return [Finding("error", ROOT_AGENTS, "has a malformed pointer block: %s; %s" % (error, fix))]
-    if location is None:
-        if not rules:
-            return []
-        return [Finding("error", ROOT_AGENTS, "has no hooked-rules pointer block; %s" % fix)]
-    if not location.heading_ok:
-        return [
-            Finding(
-                "error",
-                ROOT_AGENTS,
-                "lacks the `## Hook-delivered rules` heading before the pointer block; %s" % fix,
-            )
-        ]
-    if engine._normalise(raw[location.begin:location.end]) != block:
-        return [Finding("error", ROOT_AGENTS, "has a stale hooked-rules pointer block; %s" % fix)]
-    return []
-
-
-def check_hooked_rules(root, files):
-    """Check `.agents/hooked-rules/`: flat `<scope>-<topic>.md` regular files the engine parses.
-
-    The format, the 4,096-byte body cap and regex validity are the engine's own `parse_rule`
-    errors, plus any file the runtime loader rejects. The `.agents/rules/` frontmatter, size and
-    listing checks do not apply here. A missing or unimportable engine is reported here.
-    """
-    return _check_hooked(root, files)[0]
-
-
-def check_pointer_block(root, files=None):
-    """Check the root AGENTS.md pointer block against the engine's rendering of the rules.
-
-    Silent when there are no hooked rules and no block; engine and rule failures belong to
-    `check_hooked_rules`, which is why this check is silent when a rule does not load.
-    """
-    return _check_hooked(root, list_files(root) if files is None else files)[1]
-
-
-# The engine's `RuleError` for a `stops` name outside its registry; `check_stop_predicates` owns it.
-STOP_PREDICATE_ERROR = "unknown stop predicate"
-
-
-def _stop_predicate_error(message):
-    return message.startswith(STOP_PREDICATE_ERROR)
-
-
-def check_stop_predicates(root):
-    """Check that every hooked rule's `stops` name is in the engine's predicate registry.
-
-    The engine's `parse_rule` rejects a rule naming an unknown predicate, so the loader reports it
-    instead of returning it; this check reads those errors, names the registry and owns the finding
-    (`_check_hooked` does not repeat it). A missing engine is `check_hooked_rules`'s finding, so this
-    check is silent then.
-    """
-    try:
-        engine = _load_engine(root)
-    except _EngineError:
-        return []
-    _, errors = engine.load_rules(root)
-    known = ", ".join("`%s`" % name for name in engine.STOP_PREDICATES)
-    return [
-        Finding(
-            "error",
-            path,
-            "names a stop predicate outside the engine registry (%s): %s" % (known, message),
-        )
-        for path, message in errors
-        if _stop_predicate_error(message)
-    ]
-
-
-def _budget_event(engine, skill=None, command=None):
-    """A synthetic moment event: a Skill call, or a Bash call the host recorded as successful."""
-    if skill is not None:
-        return engine.Event(
-            "tool-after", "budget", None, "", "Skill", None, None, skill, None, None, None, None
-        )
-    return engine.Event(
-        "tool-after", "budget", None, "", "Bash", command, True, None, None, None, None, None
-    )
-
-
-def _budget_size(engine, prefix, rules):
-    """The UTF-8 bytes of ``prefix`` and every rule's text, joined with the runtime separator."""
-    parts = [engine.rule_text(rule.body) for rule in rules]
-    text = prefix
-    if parts:
-        text += (engine.RULE_SEPARATOR if prefix else "") + engine.RULE_SEPARATOR.join(parts)
-    return len(text.encode("utf-8", "surrogatepass"))
-
-
-def _budget_findings(engine, rules):
-    """One finding per listed trigger whose joined text is over `CONTEXT_CAP` bytes."""
-    triggers = []
-    skills = sorted(set(skill for rule in rules for skill in rule.skills))
-    for skill in skills:
-        event = _budget_event(engine, skill=skill)
-        matched = [rule for rule, _ in engine._moment_rules(rules, event)]
-        triggers.append(("skill:" + skill, "", matched))
-    for command in BUDGET_COMMANDS:
-        event = _budget_event(engine, command=command)
-        matched = [rule for rule, _ in engine._moment_rules(rules, event)]
-        triggers.append(("command:" + command, "", matched))
-    # The stop gate prefixes the engine line carrying the change name it names; the longest valid
-    # name is 64 characters, so the worst case is what the budget must count.
-    line = engine.STOP_LINE.format(name="x" * 64)
-    for predicate in engine.STOP_PREDICATES:
-        matched = [rule for rule in rules if predicate in rule.stops]
-        triggers.append(("stop:" + predicate, line, matched))
-    findings = []
-    budget = "{:,}".format(engine.CONTEXT_CAP)
-    for trigger, prefix, matched in triggers:
-        size = _budget_size(engine, prefix, matched)
-        if size <= engine.CONTEXT_CAP:
-            continue
-        names = ", ".join(
-            "`%s`" % rule.name for rule in sorted(matched, key=lambda rule: rule.name)
-        )
-        findings.append(
-            Finding(
-                "error",
-                HOOKED_RULES_DIR,
-                "trigger `%s` delivers %s bytes, over the %s-byte delivery budget, from %s"
-                % (trigger, "{:,}".format(size), budget, names),
-            )
-        )
+        findings.append(Finding("error", path, message))
     return findings
-
-
-def check_budget(root):
-    """Check every listed trigger against the 9,000-byte delivery budget the runtime enforces.
-
-    Each trigger is the moment the runtime sees: a Skill call per listed skill, a successful Bash
-    call per listed command, and the stop line followed by the rules naming each predicate. The rules
-    the engine's own `_moment_rules` selects are joined with the runtime separator, so the check and
-    the runtime count the same bytes and a total of exactly `CONTEXT_CAP` passes. A rule that does not
-    load, like a missing engine, is `check_hooked_rules`'s finding, so this check is silent then.
-    """
-    try:
-        engine = _load_engine(root)
-    except _EngineError:
-        return []
-    rules, errors = engine.load_rules(root)
-    if errors:
-        return []
-    return _budget_findings(engine, rules)
 
 
 def parse_documented_skills(text):
@@ -945,11 +607,10 @@ def _check_pinned_plugin(plugin):
 
 
 def check_opencode(root):
-    """Check `opencode.json`: only `$schema`/`plugins`, and exactly three plugin entries.
+    """Check `opencode.json`: only `$schema`/`plugins`, and exactly two plugin entries.
 
-    The allow-list is the pinned `opencode-rules` object (with the rule directory), the local
-    hooked-rules plugin as the string `LOCAL_PLUGIN`, whose directory must hold an `index.js`, and
-    the hook runtime plugin as the string `RUNTIME_PLUGIN`, whose directory must hold an `index.mjs`.
+    The allow-list is the pinned `opencode-rules` object (with the rule directory) and the hook
+    runtime plugin as the string `RUNTIME_PLUGIN`, whose directory must hold an `index.mjs`.
     """
     text = _read_text(root, OPENCODE_JSON)
     if text is None:
@@ -975,20 +636,18 @@ def check_opencode(root):
     if not isinstance(plugins, list):
         findings.append(Finding("error", OPENCODE_JSON, "has no `plugins` list"))
         return findings
-    if len(plugins) != 3:
+    if len(plugins) != 2:
         findings.append(
             Finding(
                 "error",
                 OPENCODE_JSON,
-                "declares %d plugins; exactly three entries are required: the `%s` object and "
-                "the local `%s` and `%s` strings"
-                % (len(plugins), PLUGIN_NAME, LOCAL_PLUGIN, RUNTIME_PLUGIN),
+                "declares %d plugins; exactly two entries are required: the `%s` object and "
+                "the local `%s` string" % (len(plugins), PLUGIN_NAME, RUNTIME_PLUGIN),
             )
         )
         return findings
 
     objects = [plugin for plugin in plugins if isinstance(plugin, dict)]
-    local_names = [name for name, _ in LOCAL_PLUGINS]
     for plugin in plugins:
         if isinstance(plugin, dict):
             continue
@@ -996,12 +655,12 @@ def check_opencode(root):
             findings.append(
                 Finding("error", OPENCODE_JSON, "plugin entry must be a JSON string or object")
             )
-        elif plugin not in local_names:
+        elif plugin != RUNTIME_PLUGIN:
             findings.append(
                 Finding(
                     "error",
                     OPENCODE_JSON,
-                    "plugin string `%s` is not `%s` or `%s`" % (plugin, LOCAL_PLUGIN, RUNTIME_PLUGIN),
+                    "plugin string `%s` is not `%s`" % (plugin, RUNTIME_PLUGIN),
                 )
             )
     if objects:
@@ -1016,27 +675,28 @@ def check_opencode(root):
                 "has a second `%s` entry; only one object entry is allowed" % PLUGIN_NAME,
             )
         )
-    for name, index in LOCAL_PLUGINS:
-        count = plugins.count(name)
-        if count > 1:
-            findings.append(
-                Finding(
-                    "error",
-                    OPENCODE_JSON,
-                    "local plugin `%s` is declared %d times; declare it once" % (name, count),
-                )
+    count = plugins.count(RUNTIME_PLUGIN)
+    if count > 1:
+        findings.append(
+            Finding(
+                "error",
+                OPENCODE_JSON,
+                "local plugin `%s` is declared %d times; declare it once" % (RUNTIME_PLUGIN, count),
             )
-        elif count == 0:
-            findings.append(Finding("error", OPENCODE_JSON, "has no local plugin `%s`" % name))
-        if count and not os.path.isfile(os.path.join(root, *index.split("/"))):
-            findings.append(
-                Finding(
-                    "error",
-                    OPENCODE_JSON,
-                    "local plugin `%s` has no `%s` (expected `%s`)"
-                    % (name, index.rsplit("/", 1)[1], index),
-                )
+        )
+    elif count == 0:
+        findings.append(
+            Finding("error", OPENCODE_JSON, "has no local plugin `%s`" % RUNTIME_PLUGIN)
+        )
+    if count and not os.path.isfile(os.path.join(root, *RUNTIME_PLUGIN_INDEX.split("/"))):
+        findings.append(
+            Finding(
+                "error",
+                OPENCODE_JSON,
+                "local plugin `%s` has no `index.mjs` (expected `%s`)"
+                % (RUNTIME_PLUGIN, RUNTIME_PLUGIN_INDEX),
             )
+        )
     return findings
 
 
@@ -1169,102 +829,55 @@ def _strict_object(pairs):
     return dict(pairs)
 
 
-def _hook_command_findings(event, command, expected, expected_timeout, what):
-    """Findings for one hook command: its type, exact text, timeout and key set."""
+def _hook_findings(event, timeout, entries):
+    """Findings for one event of `.claude/settings.json`: the runtime entry alone, exactly."""
 
     def error(message):
-        return [Finding("error", SETTINGS_JSON, " ".join(filter(None, ("hook", event, what, message))))]
+        return Finding("error", SETTINGS_JSON, "hook %s %s" % (event, message))
 
-    if not isinstance(command, dict):
-        return error("command must be an object")
-    findings = []
-    if command.get("type") != "command":
-        findings.extend(error("has type %r; expected 'command'" % (command.get("type"),)))
-    if command.get("command") != expected:
-        findings.extend(error("has command %r; expected %r" % (command.get("command"), expected)))
-    timeout = command.get("timeout")
-    if "timeout" not in command:
-        findings.extend(error("has no timeout; expected %d" % expected_timeout))
-    elif not isinstance(timeout, int) or isinstance(timeout, bool) or timeout != expected_timeout:
-        findings.extend(error("has timeout %r; expected %d" % (timeout, expected_timeout)))
-    for key in sorted(set(command) - set(CLAUDE_HOOK_COMMAND_KEYS)):
-        findings.extend(
-            error(
-                "has unexpected key `%s`; only `type`, `command` and `timeout` are allowed"
-                % ascii(key)[1:-1]
-            )
-        )
-    return findings
-
-
-def _entry_findings(event, entry, expected_matcher, command, timeout, what):
-    """Findings for one matcher group: its matcher, exactly one command and its key set."""
-
-    def error(message):
-        return [Finding("error", SETTINGS_JSON, " ".join(filter(None, ("hook", event, what, message))))]
-
+    if not isinstance(entries, list) or len(entries) != 1:
+        count = len(entries) if isinstance(entries, list) else "no"
+        return [error("has %s entries; expected exactly 1: the hook runtime entry" % count)]
+    entry = entries[0]
     if not isinstance(entry, dict):
-        return error("entry must be an object")
+        return [error("entry must be an object")]
     commands = entry.get("hooks")
     if not isinstance(commands, list) or len(commands) != 1:
-        return error("must hold exactly one command in its entry")
-    findings = []
-    if expected_matcher is None:
-        if "matcher" in entry:
-            findings.extend(
-                error("has matcher %r; expected none (no `matcher` key)" % (entry["matcher"],))
-            )
-    elif entry.get("matcher") != expected_matcher:
-        findings.extend(
-            error("has matcher %r; expected %r" % (entry.get("matcher"), expected_matcher))
+        return [error("must hold exactly one command in its entry")]
+    findings = [
+        error("entry has unexpected key `%s`; only `hooks` is allowed" % ascii(key)[1:-1])
+        for key in sorted(set(entry) - set(CLAUDE_HOOK_ENTRY_KEYS))
+    ]
+    command = commands[0]
+    if not isinstance(command, dict):
+        return findings + [error("command must be an object")]
+    if command.get("type") != "command":
+        findings.append(error("has type %r; expected 'command'" % (command.get("type"),)))
+    if command.get("command") != RUNTIME_COMMAND:
+        findings.append(
+            error("has command %r; expected %r" % (command.get("command"), RUNTIME_COMMAND))
         )
-    findings.extend(_hook_command_findings(event, commands[0], command, timeout, what))
-    for key in sorted(set(entry) - set(CLAUDE_HOOK_ENTRY_KEYS)):
-        findings.extend(
-            error("entry has unexpected key `%s`; only `matcher` and `hooks` are allowed" % ascii(key)[1:-1])
+    actual = command.get("timeout")
+    if "timeout" not in command:
+        findings.append(error("has no timeout; expected %d" % timeout))
+    elif not isinstance(actual, int) or isinstance(actual, bool) or actual != timeout:
+        findings.append(error("has timeout %r; expected %d" % (actual, timeout)))
+    findings.extend(
+        error(
+            "has unexpected key `%s`; only `type`, `command` and `timeout` are allowed"
+            % ascii(key)[1:-1]
         )
-    return findings
-
-
-def _hook_findings(event, engine_matcher, runtime_timeout, entries):
-    """Findings for one event's entry list in `.claude/settings.json`.
-
-    An event of `CLAUDE_HOOKS` holds the engine entry then the hook runtime entry; an event only the
-    runtime hooks holds the runtime entry alone.
-    """
-    expected = []
-    if engine_matcher is not False:
-        expected.append(("", engine_matcher, CLAUDE_HOOK_COMMAND, CLAUDE_HOOK_TIMEOUT))
-    expected.append(("runtime", None, RUNTIME_COMMAND, runtime_timeout))
-    shape = " then ".join("the %s entry" % (what or "engine") for what, _, _, _ in expected)
-    if not isinstance(entries, list) or len(entries) != len(expected):
-        count = len(entries) if isinstance(entries, list) else "no"
-        return [
-            Finding(
-                "error",
-                SETTINGS_JSON,
-                "hook %s has %s entries; expected exactly %d: %s"
-                % (event, count, len(expected), shape),
-            )
-        ]
-    findings = []
-    for entry, (what, matcher, command, timeout) in zip(entries, expected):
-        findings.extend(_entry_findings(event, entry, matcher, command, timeout, what))
+        for key in sorted(set(command) - set(CLAUDE_HOOK_COMMAND_KEYS))
+    )
     return findings
 
 
 def check_claude_hooks(root):
-    """Check that `.claude/settings.json` wires the hooked-rule engine and the hook runtime.
+    """Check that `.claude/settings.json` wires the agent harness hook runtime and nothing else.
 
-    Each of the five engine events holds two entries: the engine entry, with exactly one command,
-    the engine's `hook` subcommand, its matcher (or none) and a 5-second timeout; then the agent
-    harness hook runtime entry, with no matcher, exactly one command and the timeout its `install`
-    writes. The three events only the runtime hooks (`PostToolUseFailure`, `SubagentStop`,
-    `SessionStart`) hold the runtime entry alone, so the engine never runs at a subagent stop. No
-    other key is allowed on an entry or a command. `disableAllHooks` must not be set to a true
-    value, and the engine and the runtime the hooks run must exist. Whether the engine may ever
-    answer `allow` is a property of the engine, tested there, not here. A repository with these
-    hooks and no hooked rule is valid: the engine passes silently.
+    Each event of `RUNTIME_HOOKS` holds one entry with no matcher and exactly one command, the
+    runtime's, with the timeout its `install` writes. No other key is allowed on an entry or a
+    command, and no other event. `disableAllHooks` must not be set to a true value, and the runtime must exist.
     """
     if os.path.islink(os.path.join(root, SETTINGS_JSON)):
         return []  # `check_settings_file` reports the symlink; a dangling target is not a second error
@@ -1301,16 +914,6 @@ def check_claude_hooks(root):
     hooks = data.get("hooks")
     if not isinstance(hooks, dict):
         return findings + [Finding("error", SETTINGS_JSON, "has no `hooks` block")]
-    if any(event in hooks for event, _ in CLAUDE_HOOKS) and not os.path.isfile(
-        os.path.join(root, *ENGINE_FILE.split("/"))
-    ):
-        findings.append(
-            Finding(
-                "error",
-                ENGINE_FILE,
-                "is missing; the Claude Code hooks in `%s` run it" % SETTINGS_JSON,
-            )
-        )
     if any(event in hooks for event, _ in RUNTIME_HOOKS) and not os.path.isfile(
         os.path.join(root, *RUNTIME_FILE.split("/"))
     ):
@@ -1321,16 +924,16 @@ def check_claude_hooks(root):
                 "is missing; the Claude Code hooks in `%s` run it" % SETTINGS_JSON,
             )
         )
-    # A subagent's stop is not a delivery moment: the engine's stop gate runs in the main context
-    # only, so `SubagentStop` holds the runtime entry alone (the verify gate checks subagents).
-    engine_matchers = dict(CLAUDE_HOOKS)
-    for event, runtime_timeout in RUNTIME_HOOKS:
+    for event, timeout in RUNTIME_HOOKS:
         if event not in hooks:
             findings.append(Finding("error", SETTINGS_JSON, "hook %s is missing" % event))
-            continue
-        findings.extend(
-            _hook_findings(event, engine_matchers.get(event, False), runtime_timeout, hooks[event])
-        )
+        else:
+            findings.extend(_hook_findings(event, timeout, hooks[event]))
+    known = [event for event, _ in RUNTIME_HOOKS]
+    for event in sorted(set(hooks) - set(known)):
+        findings.append(Finding(
+            "error", SETTINGS_JSON,
+            "hook %s is not one of the agent harness hook runtime's events" % event))
     return findings
 
 
@@ -1373,22 +976,12 @@ def check_repo(root):
         Finding(finding.severity, finding.path, finding.message)
         for finding in verify_table.findings(root)
     )
-    findings.extend(check_stop_predicates(root))
-    hooked_findings, pointer_findings = _check_hooked(root, files)
-    findings.extend(hooked_findings)
-    findings.extend(pointer_findings)
-    findings.extend(check_budget(root))
+    findings.extend(check_hooked_rules(root, files))
     findings.extend(check_settings_file(root))
     findings.extend(check_documented_skills(root, files))
     findings.extend(check_opencode(root))
     findings.extend(check_codeowners(root))
-    # A missing engine is one finding: the hooked-rule check may already have reported it.
-    engine_reported = any(finding.path == ENGINE_FILE for finding in hooked_findings)
-    findings.extend(
-        finding
-        for finding in check_claude_hooks(root)
-        if not (engine_reported and finding.path == ENGINE_FILE)
-    )
+    findings.extend(check_claude_hooks(root))
     findings.extend(check_plugin_mentions(root))
     return findings
 

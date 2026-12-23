@@ -1,18 +1,15 @@
 """The runner, the run lock, orphan cleanup and the report (design D9, D10).
 
 Every case injects the clock, the wait, the process API and the git reader; the filesystem
-cases use a temporary directory. Nothing sleeps or reads the wall clock, and only `GitStatusTest`
-spawns a real command (`git status` in a throwaway fixture repository, to test the flags the real
-call passes). Everywhere else `FakeProcesses` is the process API, and the runner's signals, grace
-and reaping are recorded there instead of hitting the operating system.
+cases use a temporary directory. Nothing sleeps, reads the wall clock or spawns a command:
+`FakeProcesses` is the process API, and the runner's signals, grace and reaping are recorded there
+instead of hitting the operating system.
 
 The fake process API's shape proves the TERM/grace/KILL sequence: `FakeProcesses.spawn` hands
 back a `FakeProcess` whose `poll` keeps returning None until it is signalled; `signal_group`
 records the signal *and* the fake clock's ticks at that moment, so the test can assert the ten
 seconds between SIGTERM and SIGKILL, and `FakeProcess.wait` records the reap.
 """
-import contextlib
-import io
 import json
 import os
 import signal
@@ -28,15 +25,12 @@ REPO = os.path.dirname(SCRIPTS)
 sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, TESTS)
 
-import branch_pass  # noqa: E402
-import gitfixture  # noqa: E402
 import verify  # noqa: E402
 from verify import (  # noqa: E402
     NodeResult,
     Outcome,
     RunLock,
     Runner,
-    StateLock,
     cleanup_orphans,
     exit_code,
     load_table,
@@ -480,30 +474,6 @@ class OrphanTest(RunFixture):
                          [{"run": OTHER_RUN, "pgid": 5003}])
 
 
-class StateLockTest(RunFixture):
-    def test_state_lock_retry_10s(self):
-        # D9: a state lock is retried through the injected wait for at most 10 seconds and never
-        # past the run's deadline; failing that is the caller's internal error.
-        path = os.path.join(self.verify_dir, "hook-state.json.lock")
-        holder = RunLock(path)
-        self.assertTrue(holder.try_acquire())
-        self.addCleanup(holder.release)
-        context = self.context()
-        self.assertFalse(StateLock(path, context).acquire())
-        self.assertAlmostEqual(sum(self.wait.slept), 10.0, places=6)
-        self.assertEqual(self.clock.now(), 10.0)
-        self.clock.value = 0.0
-        del self.wait.slept[:]
-        context.deadline = 4.0
-        self.assertFalse(StateLock(path, context).acquire())
-        self.assertAlmostEqual(sum(self.wait.slept), 4.0, places=6)
-        self.assertEqual(self.clock.now(), 4.0)
-        holder.release()
-        lock = StateLock(path, context)
-        self.assertTrue(lock.acquire())
-        lock.release()
-
-
 def failure(step_id, outcome, rerun):
     return (step_id, outcome, rerun)
 
@@ -697,8 +667,6 @@ class ReportTest(RunFixture):
 
 EXT = "web-extension/src/background.ts"
 BASE = "a" * 40
-HEAD = "c" * 40
-DIRTY = " M web-extension/src/background.ts"
 
 
 def fixture_cmap():
@@ -721,273 +689,219 @@ def fixture_table():
     }
 
 
-class MutatingRunner(FakeRunner):
-    """A fake runner whose `on_call(argv)` can dirty the tree or move HEAD during the run."""
+class ScriptedRunner(FakeRunner):
+    """A fake runner whose `on_call(argv)` may move the injected clock and replace the outcome."""
 
-    def __init__(self, on_call=None):
-        super().__init__()
+    def __init__(self, script=None, on_call=None):
+        super().__init__(script)
         self.on_call = on_call
 
     def run(self, argv, cwd, env, log_path, cutoff, capture):
         outcome = super().run(argv, cwd, env, log_path, cutoff, capture)
-        if self.on_call is not None:
-            self.on_call(tuple(argv))
-        return outcome
+        replacement = self.on_call(tuple(argv)) if self.on_call is not None else None
+        return outcome if replacement is None else replacement
 
 
-class Stdin:
-    """A `sys.stdin` stand-in: the hook reads `sys.stdin.buffer`, as at the real terminal."""
+class GateRunTest(RunFixture):
+    """The task gate as the verify gate runs it: `run_gate(..., use_passes=True)` under a deadline."""
 
-    def __init__(self, data):
-        self.buffer = io.BytesIO(data)
+    def write_nodes(self, nodes, requirements=None):
+        """`{node: [command, ...]}` in table order; each node owns the folder of its name."""
+        self.cmap = {
+            "since": "0" * 40,
+            "nodes": dict((node, {"paths": [node + "/"], "release": False}) for node in nodes),
+            "global": [], "ci-global": [], "unowned": [],
+        }
+        document = {"version": 1, "requirements": requirements or {}, "producers": [],
+                    "nodes": dict((node, {"commands": commands})
+                                  for node, commands in nodes.items())}
+        path = os.path.join(self.repo, "scripts", "verify-commands.json")
+        write_json(path, document)
+        self.table = load_table(path, self.cmap)
+        self.changed = ["%s/file.txt" % node for node in nodes]
 
+    def command(self, step_id, *run, **extra):
+        return dict({"id": step_id, "kind": "check", "cwd": ".", "reuse": False,
+                     "run": list(run)}, **extra)
 
-class BranchFixture(RunFixture):
-    """A one-node table, a seeded branch-pass record and the module's path patched to the run dir.
+    def run_gate(self, runner=None, deadline=10000.0):
+        context = self.context(
+            git=FakeGit(diff=self.changed, base=BASE), runner=runner or FakeRunner(),
+            deadline=deadline,
+            files=dict((os.path.join(self.repo, path), b"") for path in self.changed))
+        return run_gate("task", None, context, self.table, self.cmap, use_passes=True)
 
-    `branch_pass` resolves its record through git's worktree root; the run's context reads git
-    through the injected `FakeGit`, so the record's path is pinned to this temporary checkout and
-    no test touches the repository it runs from.
-    """
-
-    def setUp(self):
-        super().setUp()
-        self.record_path = os.path.join(self.verify_dir, "branch-pass.json")
-        patcher = mock.patch.object(branch_pass, "record_path", return_value=self.record_path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        os.makedirs(os.path.join(self.repo, ".github"))
-        os.makedirs(os.path.join(self.repo, "scripts"))
-        write_json(os.path.join(self.repo, ".github", "components.json"), fixture_cmap())
-        write_json(os.path.join(self.repo, "scripts", "verify-commands.json"), fixture_table())
-        self.cmap = fixture_cmap()
-        self.table = load_table(os.path.join(self.repo, "scripts", "verify-commands.json"),
-                                self.cmap)
-
-    def git(self, diff=(EXT,), head=HEAD, porcelain=""):
-        return FakeGit(diff=list(diff), base=BASE, head=head, porcelain=porcelain)
-
-    def seed_record(self):
-        write_json(self.record_path, {"version": 1, "head": "d" * 40, "base": "e" * 40,
-                                      "nodes": ["web-extension"]})
-        return self.record_bytes()
-
-    def record_bytes(self):
-        try:
-            with open(self.record_path, "rb") as handle:
-                return handle.read()
-        except OSError:
+    def crossing(self, deadline, slow, outcome=None):
+        """A runner whose `slow` command ends inside the reserve before the deadline."""
+        def on_call(argv):
+            if argv == (slow,):
+                self.clock.value = deadline - 45.0 + 1.0
+                return outcome
             return None
+        return ScriptedRunner(on_call=on_call)
 
+    def statuses(self, outcome):
+        recorded = dict((step["id"], step["status"])
+                        for step in read_json(self.last_run_path)["steps"])
+        self.assertEqual(recorded, dict((step["id"], step["status"]) for step in outcome.steps))
+        return recorded
 
-class GitStatusTest(unittest.TestCase):
-    """`Git.status_porcelain` lists untracked files whatever the user's status config says."""
+    def test_command_over_the_budget_is_cut_off_and_named(self):
+        self.write_nodes({"web-extension": [
+            self.command("web-extension.first", "first"),
+            self.command("web-extension.slow", "slow"),
+            self.command("web-extension.after", "after"),
+        ]})
+        outcome = self.run_gate(deadline=1000.0, runner=self.crossing(
+            1000.0, "slow", Outcome("timeout", tail=["still running"])))
+        self.assertEqual(exit_code(outcome.results, outcome.errors), 1)
+        text = render(outcome.results, outcome.errors)
+        self.assertIn("web-extension.slow: TIMEOUT", text)
+        self.assertIn("still running", text)
+        self.assertEqual(self.statuses(outcome), {
+            "web-extension.first": "ok", "web-extension.slow": "timeout",
+            "web-extension.after": "not_reached"})
+        self.assertEqual(
+            verify._step_progress(outcome.steps),
+            "steps: web-extension.first OK; web-extension.slow TIMEOUT; "
+            "web-extension.after not reached")
 
-    def test_untracked_file_listed_despite_show_untracked_files_no(self):
-        # A branch pass compares this text for completeness (design D2): with the user's
-        # `status.showUntrackedFiles=no`, a bare `git status --porcelain` hides an untracked file,
-        # so a tree that still has one would look clean.
-        repo = gitfixture.make_repo(self)
-        repo.git("config", "status.showUntrackedFiles", "no")
-        repo.write("scratch.md", "untracked\n")
+    def test_deadline_between_two_steps_is_incomplete(self):
+        self.write_nodes({"web-extension": [
+            self.command("web-extension.first", "first"),
+            self.command("web-extension.after", "after"),
+        ]})
+        outcome = self.run_gate(deadline=100.0, runner=self.crossing(100.0, "first"))
+        self.assertTrue(outcome.incomplete)
+        self.assertEqual(outcome.problems, [])
+        self.assertEqual(self.statuses(outcome), {
+            "web-extension.first": "ok", "web-extension.after": "not_reached"})
 
-        status = verify.Git(str(repo.path)).status_porcelain()
+    def test_deadline_before_a_node_starts_no_probe(self):
+        # The first node's step ends inside the reserve. The lookup of the next node must not probe,
+        # because a probe that cannot finish would be reported as a timeout nobody can fix.
+        self.write_nodes({
+            "aaa": [self.command("aaa.slow", "slow")],
+            "web-extension": [self.command("web-extension.lint", "lint", requires=["node"])],
+        }, requirements={"node": {"kind": "path", "path": "node-tree", "fix": "install Node"}})
+        looked_up = []
+        original = verify.remembered
 
-        self.assertIn("scratch.md", status)
-        self.assertEqual("?? scratch.md\0", status)
+        def recording(*args, **kwargs):
+            looked_up.append(args[0])
+            return original(*args, **kwargs)
 
+        runner = self.crossing(1000.0, "slow")
+        with mock.patch.object(verify, "remembered", recording):
+            outcome = self.run_gate(deadline=1000.0, runner=runner)
+        self.assertEqual(looked_up, ["aaa"])
+        self.assertTrue(outcome.incomplete)
+        self.assertEqual(outcome.problems, [])
+        self.assertEqual([call["argv"] for call in runner.calls], [["slow"]])
+        self.assertEqual(self.statuses(outcome), {
+            "aaa.slow": "ok", "web-extension.lint": "not_reached"})
 
-class BranchPassRunTest(BranchFixture):
-    def test_branch_complete_writes_record(self):
-        # Spec "Complete run": exit 0, clean tree, same HEAD -> the record names HEAD, base, nodes.
-        context = self.context(git=self.git())
-        outcome = run_gate("branch", None, context, self.table, self.cmap)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 0)
-        self.assertEqual(read_json(self.record_path),
-                         {"version": 1, "head": HEAD, "base": BASE,
-                          "nodes": ["web-extension"]})
+    def test_deadline_across_every_node_is_incomplete(self):
+        self.write_nodes({
+            "aaa": [self.command("aaa.slow", "slow")],
+            "bbb": [self.command("bbb.check", "bbb", requires=["node"])],
+            "web-extension": [self.command("web-extension.check", "extension", requires=["node"])],
+        }, requirements={"node": {"kind": "path", "path": "node-tree", "fix": "install Node"}})
+        runner = self.crossing(1000.0, "slow")
+        outcome = self.run_gate(deadline=1000.0, runner=runner)
+        self.assertTrue(outcome.incomplete)
+        self.assertEqual(outcome.problems, [])
+        self.assertEqual([call["argv"] for call in runner.calls], [["slow"]])
+        self.assertEqual(self.statuses(outcome), {
+            "aaa.slow": "ok", "bbb.check": "not_reached", "web-extension.check": "not_reached"})
 
-    def test_branch_nothing_changed_writes_empty_nodes(self):
-        # A nothing-changed branch run is still complete, and its selected nodes are the empty list.
-        context = self.context(git=self.git(diff=()))
-        outcome = run_gate("branch", None, context, self.table, self.cmap)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 0)
-        document = read_json(self.record_path)
-        self.assertEqual(document["nodes"], [])
-        self.assertEqual((document["head"], document["base"]), (HEAD, BASE))
+    def test_failure_wins_over_an_incomplete_run(self):
+        self.write_nodes({"web-extension": [
+            self.command("web-extension.first", "first"),
+            self.command("web-extension.slow", "slow"),
+            self.command("web-extension.after", "after"),
+        ]})
+        outcome = self.run_gate(deadline=100.0, runner=self.crossing(
+            100.0, "slow", Outcome("fail", code=1, tail=["boom"])))
+        self.assertEqual(exit_code(outcome.results, outcome.errors), 1)
+        self.assertEqual(outcome.problems, [("web-extension", "web-extension.slow", "fail")])
+        self.assertIn("web-extension.slow: FAIL (exit 1)", render(outcome.results, outcome.errors))
+        self.assertEqual(self.statuses(outcome)["web-extension.after"], "not_reached")
 
-    def test_task_complete_writes_record(self):
-        # Spec "Complete run": the manual task gate writes the same record `--branch` writes.
-        expected = {"version": 1, "head": HEAD, "base": BASE, "nodes": ["web-extension"]}
-        self.assertEqual(main([], self.context(git=self.git())), 0)
-        self.assertEqual(read_json(self.record_path), expected)
-        # A second run through `run_gate` replaces an older record as well.
-        self.seed_record()
-        context = self.context(git=self.git())
-        outcome = run_gate("task", None, context, self.table, self.cmap)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 0)
-        self.assertEqual(read_json(self.record_path), expected)
+    def test_orphans_are_cleaned_before_planning(self):
+        self.write_nodes({"web-extension": [self.command("web-extension.lint", "lint")]})
+        write_json(self.running_path,
+                   {"version": 1, "groups": [{"run": "dead-run", "pgid": 5003}]})
+        orphan = FakeProcess(pid=5003, auto_exit=False, zombie=False)
+        processes = FakeProcesses(known=[orphan], spawn=[FakeProcess(pid=700)],
+                                  clock=self.clock, wait=self.wait)
+        planned_after = []
+        original = verify.plan
 
-    def test_task_nothing_changed_writes_empty_nodes(self):
-        # A nothing-changed manual task run is still complete, with an empty node list.
-        context = self.context(git=self.git(diff=()))
-        outcome = run_gate("task", None, context, self.table, self.cmap)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 0)
-        document = read_json(self.record_path)
-        self.assertEqual(document["nodes"], [])
-        self.assertEqual((document["head"], document["base"]), (HEAD, BASE))
+        def recording(*args, **kwargs):
+            planned_after.extend(processes.signals)
+            return original(*args, **kwargs)
 
-    def _incomplete_cases(self):
-        # The one incompleteness fact each case carries, built fresh so a subtest cannot leak
-        # its mutated git or clock into the next one.
-        def reached_reserve(clock):
-            def on_call(argv):
-                if argv == ("npm", "run", "lint"):
-                    clock.value = 1000.0 - 45.0
-            return on_call
+        with mock.patch.object(verify, "plan", recording):
+            outcome = self.run_gate(runner=self.runner(processes))
+        self.assertEqual(planned_after, [(5003, signal.SIGTERM)])
+        self.assertIn(5003, processes.alive_checks)
+        self.assertEqual(outcome.results["web-extension"].status, "PASS")
 
-        def dirty_at_end(git):
-            def on_call(argv):
-                if argv == ("npm", "run", "lint"):
-                    git.porcelain = DIRTY
-            return on_call
-
-        def head_changed(git):
-            def on_call(argv):
-                if argv == ("npm", "run", "lint"):
-                    git.head_sha = "f" * 40
-            return on_call
-
-        exit_1 = FakeRunner(script={("npm", "run", "lint"): Outcome("fail", code=1)})
-        exit_2 = FakeRunner(script={("npm", "run", "lint"): Outcome(
-            "not_run", error="node is missing", fix="install node")})
-        late = self.git()
-        moved = self.git()
-        rewritten = self.git()
-        cases = [
-            ("exit 1", lambda: (self.context(git=self.git(), runner=exit_1), None), 1),
-            ("exit 2 unexpected NOT RUN",
-             lambda: (self.context(git=self.git(), runner=exit_2), None), 2),
-            ("--deadline",
-             lambda: (self.context(git=self.git(), deadline=1000.0), None), 0),
-            ("--base", lambda: (self.context(git=self.git()), BASE), 0),
-            ("not_reached",
-             lambda: (self.context(
-                 git=late, deadline=1000.0,
-                 runner=MutatingRunner(on_call=reached_reserve(self.clock))), None), 0),
-            ("dirty at start",
-             lambda: (self.context(git=self.git(porcelain=DIRTY)), None), 0),
-            ("dirty at end",
-             lambda: (self.context(
-                 git=moved, runner=MutatingRunner(on_call=dirty_at_end(moved))), None), 0),
-            ("HEAD changed",
-             lambda: (self.context(
-                 git=rewritten, runner=MutatingRunner(on_call=head_changed(rewritten))),
-              None), 0),
-        ]
-        return cases
-
-    def _assert_incomplete_leaves_no_record(self, gate):
-        for name, build, expected in self._incomplete_cases():
-            with self.subTest(gate=gate, case=name):
-                self.clock.value = 0.0
-                self.seed_record()
-                context, base = build()
-                outcome = run_gate(gate, base, context, self.table, self.cmap)
-                self.assertEqual(exit_code(outcome.results, outcome.errors), expected)
-                self.assertFalse(os.path.exists(self.record_path), name)
-                if name == "not_reached":
-                    # The not-reached fact on its own: everything else about this run is complete.
-                    self.assertTrue(outcome.incomplete)
-                    self.assertFalse(verify._branch_pass_complete(
-                        outcome, None, None, (HEAD, ""), (HEAD, "")))
-
-    def test_branch_incomplete_no_record(self):
-        # Spec "Incomplete run": every incompleteness fact leaves no record, even one that existed.
-        self._assert_incomplete_leaves_no_record("branch")
-
-    def test_task_incomplete_no_record(self):
-        # Spec "Incomplete run" and "Failing task-gate run drops an old pass": the task gate too.
-        self._assert_incomplete_leaves_no_record("task")
-
-    def test_branch_contended_keeps_record(self):
-        # Spec "Contended run keeps a pass": no lock, no delete, exit 2.
-        content = self.seed_record()
+    def test_concurrent_run_is_contention_and_records_no_pass(self):
+        self.write_nodes({"web-extension": [self.command("web-extension.lint", "lint")]})
         holder = RunLock(os.path.join(self.verify_dir, "lock"))
         self.assertTrue(holder.try_acquire())
         self.addCleanup(holder.release)
-        context = self.context(git=self.git())
-        outcome = run_gate("branch", None, context, self.table, self.cmap)
-        self.assertTrue(outcome.contended)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 2)
-        self.assertEqual(self.record_bytes(), content)
-
-    def test_task_contended_keeps_record(self):
-        # Spec "Contended run keeps a pass": no lock, no delete, exit 2, for the task gate too.
-        content = self.seed_record()
-        holder = RunLock(os.path.join(self.verify_dir, "lock"))
-        self.assertTrue(holder.try_acquire())
-        self.addCleanup(holder.release)
-        context = self.context(git=self.git())
-        outcome = run_gate("task", None, context, self.table, self.cmap)
-        self.assertTrue(outcome.contended)
-        self.assertEqual(exit_code(outcome.results, outcome.errors), 2)
-        self.assertEqual(self.record_bytes(), content)
-
-    def test_task_list_keeps_record(self):
-        # `--list` plans only: a listing never writes or deletes the record.
-        content = self.seed_record()
-        self.assertEqual(main(["--list"], self.context(git=self.git())), 0)
-        self.assertEqual(self.record_bytes(), content)
-
-    def test_hook_never_touches_record(self):
-        # Spec "Hook run leaves the record alone": the hook's task gate never writes or deletes.
-        content = self.seed_record()
-        event = json.dumps({"session_id": "session-1", "cwd": self.repo}).encode("utf-8")
-        # A failing step makes the hook block, which proves the gate really ran.
-        failing = FakeRunner(script={("npm", "run", "lint"): Outcome("fail", code=1)})
-        out = io.StringIO()
-        with mock.patch("sys.stdin", Stdin(event)), \
-                contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(io.StringIO()):
-            code = main(["--hook", "claude", "--dispatched", "--deadline", "10000"],
-                        self.context(git=self.git(), runner=failing))
-        self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out.getvalue())["decision"], "block")
-        self.assertEqual(self.record_bytes(), content)
-        # A passing hook run emits nothing, and its runner calls prove the gate ran again.
         runner = FakeRunner()
-        out = io.StringIO()
-        with mock.patch("sys.stdin", Stdin(event)), \
-                contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(io.StringIO()):
-            code = main(["--hook", "claude", "--dispatched", "--deadline", "10000"],
-                        self.context(git=self.git(), runner=runner))
-        self.assertEqual(code, 0)
-        self.assertEqual(out.getvalue(), "")
-        self.assertIn(("npm", "run", "lint"),
-                      [tuple(call["argv"]) for call in runner.calls])
-        self.assertEqual(self.record_bytes(), content)
+        outcome = self.run_gate(runner=runner)
+        self.assertTrue(outcome.contended)
+        self.assertEqual(outcome.errors, [verify.CONTENTION])
+        self.assertEqual(runner.calls, [])
+        self.assertIsNone(read_json(os.path.join(self.verify_dir, "passes.json")))
+        self.assertIsNone(read_json(self.last_run_path))
 
-    def test_task_branch_only_note_writes_record(self):
-        # Spec "Task-gate pass with skipped tests": a test with no `related` strategy is a
-        # branch-only note, not a failure, so the complete task run still writes the record.
+    def test_mixed_run_lists_the_remembered_node(self):
+        self.write_nodes({
+            "android": [self.command("android.lint", "lint")],
+            "web-extension": [self.command("web-extension.lint", "extension")],
+        })
+        runner = FakeRunner(script={("lint",): Outcome("fail", code=1)})
+        with mock.patch.object(verify, "remembered",
+                               lambda node, *_rest: (node == "web-extension", None)):
+            outcome = self.run_gate(runner=runner)
+        text = render(outcome.results, outcome.errors)
+        self.assertIn("web-extension: PASS (remembered)", text)
+        self.assertIn("android.lint: FAIL (exit 1)", text)
+        self.assertEqual([call["argv"] for call in runner.calls], [["lint"]])
+
+    def test_missing_tool_names_its_fix(self):
+        self.write_nodes(
+            {"web-extension": [self.command("web-extension.lint", "lint",
+                                            requires=["web-extension.node_modules"])]},
+            requirements={"web-extension.node_modules": {
+                "kind": "path", "path": "web-extension/node_modules",
+                "fix": "run `npm ci` in web-extension"}})
+        outcome = self.run_gate()
+        self.assertEqual(exit_code(outcome.results, outcome.errors), 2)
+        self.assertIn("run `npm ci` in web-extension", render(outcome.results, outcome.errors))
+
+
+class BranchOnlyNoteTest(RunFixture):
+    def test_a_branch_only_note_still_exits_0(self):
+        # A test with no `related` strategy is a branch-only note in the task gate, not a failure.
         table = fixture_table()
         table["nodes"]["web-extension"]["commands"].append({
             "kind": "test", "id": "web-extension.integration", "cwd": "web-extension",
             "reuse": False, "run": ["npm", "run", "integration"]})
         table_path = os.path.join(self.repo, "scripts", "verify-commands.json")
         write_json(table_path, table)
-        loaded = load_table(table_path, self.cmap)
-        self.seed_record()
-        context = self.context(git=self.git())
-        outcome = run_gate("task", None, context, loaded, self.cmap)
+        cmap = fixture_cmap()
+        context = self.context(git=FakeGit(diff=[EXT], base=BASE), runner=FakeRunner())
+        outcome = run_gate("task", None, context, load_table(table_path, cmap), cmap)
         self.assertEqual(exit_code(outcome.results, outcome.errors), 0)
         self.assertIn(verify.BRANCH_ONLY_NOTE % "web-extension.integration",
                       outcome.results["web-extension"].notes)
-        self.assertEqual(read_json(self.record_path),
-                         {"version": 1, "head": HEAD, "base": BASE,
-                          "nodes": ["web-extension"]})
 
 
 if __name__ == "__main__":

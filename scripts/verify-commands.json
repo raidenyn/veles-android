@@ -705,12 +705,12 @@
           "ci": "tooling / unit-tests"
         },
         {
-          "id": "tooling.hooked-rules-test",
+          "id": "tooling.hooked-rules-behaviour",
           "kind": "test",
           "cwd": ".",
-          "run": ["node", "--test", "scripts/opencode-hooked-rules/index.test.mjs"],
-          "requires": ["node"],
-          "inputs": [{"path": "scripts/opencode-hooked-rules"}],
+          "run": ["node", "--test", "scripts/hooked-rules.test.mjs"],
+          "requires": ["harness.node"],
+          "inputs": [{"path": ".agents/"}, {"path": "scripts/hooked-rules.test.mjs"}],
           "ci": "tooling / unit-tests"
         },
         {
@@ -787,6 +787,24 @@
           "kind": "check",
           "cwd": ".",
           "run": ["node", ".agents/harness/instruction-files/cli.mjs", "lint"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
+          "id": "docs.rule-engine",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/rule-engine/cli.mjs", "check"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
+          "id": "docs.pointers",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/rule-engine/cli.mjs", "pointers", "--check"],
           "requires": ["harness.node"],
           "inputs": [],
           "ci": "docs / agent-files"

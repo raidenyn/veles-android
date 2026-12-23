@@ -1,7 +1,7 @@
 # real-device-testing Specification
 
 ## Purpose
-This capability defines the always-on rule that requires agents to plan and run tests for behaviour-affecting changes on a real device or emulator, in a real Chrome, through each consumer of shared logic, and end to end across components, and to report honestly when an environment is unavailable.
+This capability defines the hook-delivered rule that requires agents to plan and run tests for behaviour-affecting changes on a real device or emulator, in a real Chrome, through each consumer of shared logic, and end to end across components, and to report honestly when an environment is unavailable.
 
 ## Requirements
 

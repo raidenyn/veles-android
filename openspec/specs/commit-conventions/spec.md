@@ -67,7 +67,7 @@ A body SHALL be separated from the header by a blank line. A `BREAKING CHANGE:` 
 - **THEN** it exits non-zero and asks for `feat(protocol)!:`
 
 ### Requirement: Git-generated messages in the local hook
-The local hook SHALL accept git-generated subjects (`Merge …`, `Revert "…"`, `fixup! …`, `squash! …`); CI checks MUST NOT accept them.
+The local hook SHALL accept git-generated subjects (`Merge …`, `Revert "…"`, `fixup! …`, `squash! …`, `amend! …`); CI checks MUST NOT accept them.
 
 #### Scenario: Fixup commit locally
 - **WHEN** a contributor runs `git commit --fixup HEAD`
@@ -101,7 +101,7 @@ The repository SHALL ship `.githooks/commit-msg`, which runs the validator with 
 - **THEN** the git configuration is not changed
 
 ### Requirement: PR title check
-A workflow `pr-title.yml` SHALL validate the PR title and body as the check `pr-title` on `pull_request` types `opened`, `edited`, `reopened` and `synchronize`, without skipping any event. It MUST pass the title and body through environment variables, never by interpolating them into a script, and MUST run the validator and its settings from the PR's base commit, on a pinned Node. When the base commit has no `.agents/harness/commits/cli.mjs`, the check MUST run that base commit's `scripts/commitlint.py` instead, and MUST fail when the base has neither. It MUST NOT run a validator from the PR's head. No other workflow MUST trigger on `edited`.
+A workflow `pr-title.yml` SHALL validate the PR title and body as the check `pr-title` on `pull_request` types `opened`, `edited`, `reopened` and `synchronize`, without skipping any event. It MUST pass the title and body through environment variables, never by interpolating them into a script, and MUST run the validator and its settings from the PR's base commit, on a pinned Node. When the base commit has no `.agents/harness/commits/cli.mjs`, the check MUST fail. It MUST NOT run a validator from the PR's head. No other workflow MUST trigger on `edited`.
 
 #### Scenario: Title fixed after failure
 - **WHEN** `Update installer` is renamed to `fix(installer): handle missing registry key`
@@ -114,10 +114,6 @@ A workflow `pr-title.yml` SHALL validate the PR title and body as the check `pr-
 #### Scenario: PR edits the validator
 - **WHEN** a PR modifies `.agents/harness/commits/` or the `commits` settings to accept any title
 - **THEN** that PR's `pr-title` check uses the base commit's validator and settings
-
-#### Scenario: Base older than the tool
-- **WHEN** the base commit has `scripts/commitlint.py` and no `.agents/harness/commits/cli.mjs`
-- **THEN** `pr-title` judges the title and body with the base commit's `scripts/commitlint.py`
 
 #### Scenario: Breaking body without bang
 - **WHEN** the title is `feat(protocol): v2 frames` and the body holds `BREAKING CHANGE: v1 removed`
@@ -134,6 +130,10 @@ A workflow `pr-title.yml` SHALL validate the PR title and body as the check `pr-
 #### Scenario: Title with shell syntax
 - **WHEN** the title is ``feat: `rm -rf /` $(id)``
 - **THEN** the text is validated as data and nothing is executed
+
+#### Scenario: Base older than the tool
+- **WHEN** the base commit has no `.agents/harness/commits/cli.mjs`
+- **THEN** `pr-title` fails, and it passes for a valid title once the branch is updated onto a base that has it
 
 ### Requirement: Squash commits equal the checked PR title
 The repository SHALL allow only squash merges into `master`, with the squash commit title from the PR title and message from the PR body, and a `master` ruleset requiring a pull request, the checks `pr-title` and `ci-ok`, and linear history, blocking force pushes and deletion.
@@ -183,7 +183,7 @@ rules change.
 - It MUST state that a mixed change takes the type of its purpose, not of most of its files.
 
 **Triggers.** The rule's gates MUST be `git commit`, `gh pr create` and `gh pr edit`. Its moments MUST be the
-`openspec-apply-change` and `opsx:apply` skills and the command `openspec instructions finalize`.
+`openspec-apply-change` skill and the command `openspec instructions finalize`.
 
 **Related guidance.** `scripts/AGENTS.md` MUST say that guidance-only changes are typed `docs`.
 

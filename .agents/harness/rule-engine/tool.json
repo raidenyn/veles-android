@@ -1,0 +1,1 @@
+{ "name": "rule-engine", "version": "0.1.0", "handler": true, "tools": ["shell", "edit", "skill", "other"] }
