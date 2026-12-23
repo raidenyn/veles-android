@@ -106,7 +106,7 @@ def demo(text):
 
 NODE = RULES + "rust-demo.md"
 KEYS = RULES + "repo-signing-keys.md"
-MOVED = "repo-review-models.md"
+MOVED = "repo-real-device-testing.md"
 NOTICE_ROOT = SETTINGS["root"]["lines"][0]
 NOTICE_NESTED = SETTINGS["nodes"]["lines"][0]
 

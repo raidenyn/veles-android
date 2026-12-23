@@ -14,6 +14,10 @@ Only two checks are required on `master`:
 
 Every other check reports a status but is not required. Skipped nodes do not block `ci-ok`.
 
+For the superspec ship flow these two are the whole documented set at the ready gate. What the push gate
+([hook-delivered rules](hook-delivered-rules.md#the-push-proof)) and the real-device rule ask for is done earlier: before
+the push and before the pull request.
+
 ## Tree
 
 ```

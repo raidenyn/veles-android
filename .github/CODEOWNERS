@@ -13,6 +13,7 @@
 /docs/openspec-workflow.md    @raidenyn
 /docs/opencode-rules.md       @raidenyn
 /openspec/config.yaml         @raidenyn
+/openspec/decision-policy.md  @raidenyn
 /openspec/schemas/            @raidenyn
 /docs.json                    @raidenyn
 /.mintignore                  @raidenyn

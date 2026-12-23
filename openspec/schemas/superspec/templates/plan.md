@@ -1,7 +1,6 @@
-# [Feature Name] Implementation Plan
+Planning: tasks-only | detailed
 
-> **For agentic workers:** Use superpowers:subagent-driven-development
-> to implement this plan task-by-task.
+# [Feature Name] Implementation Plan
 
 **Goal:** <!-- One sentence -->
 

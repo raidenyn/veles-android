@@ -3,7 +3,7 @@
 How to connect a GitHub Project (the new Projects, not classic boards) to the project flow: the
 `scripts/project_flow.py` tool, the `.github/workflows/project-flow.yml` workflow and the `github-project` agent
 skill. It works for any project; nothing here names a concrete one. The rules the agents follow are in
-`docs/superspec-workflow.md` (*Next task*, *tracker.md*, *Closeout*); the agent commands are in
+`docs/superspec-workflow.md` (*Next task*, *tracker.md*, *Tracked work in the ship flow*); the agent commands are in
 `.agents/skills/github-project/SKILL.md`.
 
 ## What the flow does
@@ -24,7 +24,7 @@ reports it as `ignored untrusted PR <owner>/<repo>#<n>`.
 `project_flow.py sync` makes the board match these rules. The workflow runs it on issue and pull request events
 (in a public repository, from 2026-12-02, the latter need an Actions policy, see
 [below](#pull_request_target-in-public-repositories-from-2026-12-02)) and once a day, and the agents run it at
-intake and at the closeout. It also copies an issue's milestone onto the pull request that closes it, and
+intake and in the ship flow. It also copies an issue's milestone onto the pull request that closes it, and
 reports open milestones that have no open issue left. Draft-issue and
 pull-request cards are ignored.
 

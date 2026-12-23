@@ -19,14 +19,14 @@ schema: superspec
 #     tasks:
 #       - Break tasks into chunks of max 2 hours
 
-# Every planning artifact goes through the review gate before anything reads it.
+# The schema writes a review line only for a combined review; these rules add it for a file reviewed alone.
 rules:
-  brainstorm: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
-  proposal: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
-  design: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
-  specs: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
-  tasks: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
-  plan: ["After writing it, run the review gate in .agents/hooked-rules/repo-superspec-review-gate.md."]
+  proposal: &review-note
+    - "When the review of this file alone ended, add the line `Reviewed: <artifact>, <rounds> rounds, <outcome>` under \"Decided without you\" in the change's `brainstorm.md`; the outcome is one of the schema's `rules/outcomes.md`."
+  design: *review-note
+  specs: *review-note
+  tasks: *review-note
+  plan: *review-note
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.
@@ -40,9 +40,14 @@ rules:
 #       guidance:
 #         - Summarize the archive outcome before finishing
 
-operations:
-  apply:
-    guidance:
-      - "Do not start until the review gate's apply stop in .agents/hooked-rules/repo-superspec-review-gate.md is satisfied."
-      - "When every task is done, run verify and then finalize in the same turn without asking: finalize pushes the branch and creates or readies the PR, as .agents/hooked-rules/repo-superspec-closeout.md states."
-  archive: { guidance: ["Archive runs once, in the closeout; see .agents/hooked-rules/repo-superspec-closeout.md."] }
+lifecycle:
+  actions:
+    superspec-apply-completed:
+      title: Finish Superspec apply
+      description: Write the apply receipt and verify the change
+      instructions: |
+        After the last task, follow `openspec/schemas/superspec/entrypoints/apply-completed.md`.
+  triggers:
+    - on: change.apply.completed
+      action: superspec-apply-completed
+      mode: auto

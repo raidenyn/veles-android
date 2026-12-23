@@ -116,6 +116,7 @@ EXPECTED_CODEOWNER_PATTERNS = (
     "/docs/openspec-workflow.md",
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
+    "/openspec/decision-policy.md",
     "/openspec/schemas/",
 )
 # The agent harness hook runtime's command and the timeouts its `install` writes, repeated here
@@ -139,7 +140,7 @@ OPENCODE_PACKAGE = "opencode-rules@>=2.0.0 <3"
 OLD_PLUGIN = "./scripts/opencode-hooked-rules"
 RUNTIME_PLUGIN = "./.agents/harness/hook-runtime/opencode"
 RUNTIME_PLUGIN_INDEX = ".agents/harness/hook-runtime/opencode/index.mjs"
-# The three always-on `repo-*` rules the root AGENTS.md lists, once the five workflow rules moved
+# The three always-on `repo-*` rules the root AGENTS.md lists, once the other rules moved
 # to `.agents/hooked-rules/`.
 EXPECTED_REPO_RULES = (
     "repo-no-time-based-tests.md",
@@ -151,9 +152,6 @@ EXPECTED_MOVED_RULES = {
     "repo-conventional-commits.md": "repo-commit-types.md",
     "repo-pre-push-checks.md": "repo-pre-push-checks.md",
     "repo-real-device-testing.md": "repo-real-device-testing.md",
-    "repo-review-models.md": "repo-review-models.md",
-    "repo-superspec-closeout.md": "repo-superspec-closeout.md",
-    "repo-superspec-review-gate.md": "repo-superspec-review-gate.md",
 }
 HOOKED_DIR = ".agents/hooked-rules/"
 HOOKED_NAME = "repo-commit-types.md"
@@ -883,6 +881,7 @@ class AgentFileCheckTest(unittest.TestCase):
             "/docs/openspec-workflow.md",
             "/docs/opencode-rules.md",
             "/openspec/config.yaml",
+            "/openspec/decision-policy.md",
             "/openspec/schemas/",
         ):
             with self.subTest(pattern=pattern):

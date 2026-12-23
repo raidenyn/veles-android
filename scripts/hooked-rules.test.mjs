@@ -15,9 +15,8 @@ const RULES = [
   "repo-commit-types",
   "repo-pre-push-checks",
   "repo-real-device-testing",
-  "repo-review-models",
-  "repo-superspec-closeout",
-  "repo-superspec-review-gate",
+  "repo-ship-flow",
+  "superspec-reminder",
 ]
 const ruleText = (name) => fs.readFileSync(path.join(ROOT, ".agents/hooked-rules", `${name}.md`), "utf8")
 const BODIES = new Map(RULES.map((name) => [name, ruleText(name).split(/^---$/m).slice(2).join("---").trim()]))
@@ -252,10 +251,19 @@ describe("hooked rules", { concurrency: true }, () => {
     ]
     await every(forms, async (command, index) => {
       const answer = await repo.before(`form-${index}`, command)
-      const rules = ["repo-commit-types", ...(command.startsWith("gh pr create") ? ["repo-real-device-testing"] : [])]
+      const created = command.startsWith("gh pr create")
+      const rules = ["repo-commit-types", ...(created ? ["repo-real-device-testing", "superspec-reminder"] : [])]
       assert.ok(answer.denied, `not denied: ${command}`)
       assert.deepEqual(delivered(answer), rules, command)
     })
+  })
+
+  test("the reminder gates a pull request that is marked ready", async () => {
+    const repo = await makeRepo()
+    const first = await repo.before("ready", "gh pr ready 5")
+    assert.ok(first.denied)
+    assert.deepEqual(delivered(first), ["superspec-reminder"])
+    assert.equal((await repo.before("ready", "gh pr ready 5")).denied, false)
   })
 
   test("a gate blocks once in a context", async () => {
@@ -303,43 +311,35 @@ describe("hooked rules", { concurrency: true }, () => {
   })
 
   // Every moment and the rules that arrive at it, in the order of RULES.
-  const planning = ["repo-review-models", "repo-superspec-review-gate"]
-  const planningWithDevice = ["repo-real-device-testing", ...planning]
+  const device = "repo-real-device-testing"
+  const ship = "repo-ship-flow"
+  const reminder = "superspec-reminder"
   const skills = {
-    "openspec-ff-change": planningWithDevice,
-    "openspec-propose": planningWithDevice,
-    "openspec-new-change": planning,
-    "openspec-continue-change": [
-      "repo-real-device-testing",
-      "repo-review-models",
-      "repo-superspec-closeout",
-      "repo-superspec-review-gate",
-    ],
-    "openspec-apply-change": [
-      "repo-commit-types",
-      "repo-real-device-testing",
-      "repo-superspec-closeout",
-      "repo-superspec-review-gate",
-    ],
-    "openspec-verify-change": ["repo-real-device-testing", "repo-superspec-closeout", "repo-superspec-review-gate"],
-    "openspec-archive-change": ["repo-review-models", "repo-superspec-closeout", "repo-superspec-review-gate"],
+    "openspec-ff-change": [device, reminder],
+    "openspec-propose": [device],
+    "openspec-new-change": [reminder],
+    "openspec-continue-change": [device, ship, reminder],
+    "openspec-apply-change": ["repo-commit-types", device, reminder],
+    "openspec-verify-change": [device, reminder],
+    "openspec-sync-specs": [reminder],
+    "openspec-archive-change": [ship, reminder],
     "openspec-explore": [],
   }
   const commands = {
-    "openspec new change x": planning,
-    "openspec instructions brainstorm --change x": planning,
-    "openspec instructions proposal --change x": planning,
-    "openspec instructions design --change x": planning,
-    "openspec instructions specs --change x": planning,
-    "openspec instructions tasks --change x": planningWithDevice,
-    "openspec instructions plan --change x": planningWithDevice,
-    "openspec instructions verify --change x": ["repo-superspec-closeout"],
-    "openspec instructions finalize --change x": [
-      "repo-commit-types",
-      "repo-pre-push-checks",
-      "repo-real-device-testing",
-      "repo-superspec-closeout",
-    ],
+    "openspec new change x": [],
+    "openspec instructions brainstorm --change x": [reminder],
+    "openspec instructions proposal --change x": [reminder],
+    "openspec instructions design --change x": [reminder],
+    "openspec instructions specs --change x": [reminder],
+    "openspec instructions tasks --change x": [device, reminder],
+    "openspec instructions plan --change x": [device, reminder],
+    "openspec instructions verify --change x": [reminder],
+    "openspec instructions finalize --change x": RULES,
+    "gh pr create --draft --fill": [ship],
+    "gh pr ready 5": [ship],
+    "gh pr merge 5 --auto --squash": [ship],
+    "gh pr view 5": [],
+    "git push origin x": [reminder],
     "openspec status --change x": [],
   }
 
@@ -459,7 +459,7 @@ describe("hooked rules", { concurrency: true }, () => {
       const answer = await repo.stop(name)
       assert.equal(answer.blocked, blocked, `${name}: ${answer.text}`)
       if (!blocked) continue
-      assert.deepEqual(delivered(answer), ["repo-superspec-closeout"], name)
+      assert.deepEqual(delivered(answer), ["superspec-reminder"], name)
       assert.ok(answer.text.includes(`\`${name}\``), name)
       assert.equal((await repo.stop(name)).blocked, false, `${name}: second stop`)
     }

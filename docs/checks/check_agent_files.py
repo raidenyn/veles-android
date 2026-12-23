@@ -68,6 +68,7 @@ CODEOWNER_PATTERNS = (
     "/docs/openspec-workflow.md",
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
+    "/openspec/decision-policy.md",
     "/openspec/schemas/",
 )
 CODEOWNER_MCP_PATTERN = "/.mcp.json"
@@ -84,6 +85,7 @@ CODEOWNER_SAMPLE_PATHS = (
     ("/docs/openspec-workflow.md", "docs/openspec-workflow.md"),
     ("/docs/opencode-rules.md", "docs/opencode-rules.md"),
     ("/openspec/config.yaml", "openspec/config.yaml"),
+    ("/openspec/decision-policy.md", "openspec/decision-policy.md"),
     ("/openspec/schemas/", "openspec/schemas/superspec/schema.yaml"),
 )
 

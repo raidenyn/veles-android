@@ -1,0 +1,3 @@
+# Archive blockers
+
+Incomplete artifacts or tasks, a sync blocker, a failed sync or an existing archive target are a failed step, never "proceed". A change already archived but uncommitted skips the skill and is only validated and committed. Then `openspec validate --all --json` reports every item valid and the commit covers `git add -A openspec/changes/<change-name> openspec/changes/archive/<date>-<change-name> openspec/specs` (`docs(openspec): archive <change-name>`), where `<date>` is the folder prefix; done when `git status --porcelain` on those paths prints nothing and the archive folder is tracked.
