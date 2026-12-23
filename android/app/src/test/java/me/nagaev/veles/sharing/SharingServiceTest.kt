@@ -342,4 +342,93 @@ class SharingServiceTest {
         retried.onGattState(SharingAvailability.Advertising)
         assertEquals(SharingAvailability.Advertising, SharingState.availability.value)
     }
+
+    @Test fun bluetoothStateReceiverIsNotExported() {
+        val app = singleAdvertisementPhone()
+        startedService()
+        val wrapper = shadowOf(app).registeredReceivers.single { it.intentFilter.hasAction(BluetoothAdapter.ACTION_STATE_CHANGED) }
+        assertEquals(Context.RECEIVER_NOT_EXPORTED, wrapper.flags and (Context.RECEIVER_EXPORTED or Context.RECEIVER_NOT_EXPORTED))
+    }
+
+    @Test fun bluetoothOffBroadcastStopsTheService() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_OFF)
+
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertNull(shadowOf(service).lastForegroundNotification)
+    }
+
+    /** The stack drops an advertising stop sent while the adapter is still turning off. */
+    @Test fun bluetoothTurningOffWaitsForOffBeforeStopping() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        val adapter = shadowOf(app.getSystemService(BluetoothManager::class.java).adapter)
+        val turningOff = Intent(BluetoothAdapter.ACTION_STATE_CHANGED)
+            .putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_TURNING_OFF)
+
+        adapter.setState(BluetoothAdapter.STATE_TURNING_OFF)
+        app.sendBroadcast(turningOff)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+
+        adapter.setState(BluetoothAdapter.STATE_OFF)
+        app.sendBroadcast(Intent(turningOff).putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
+
+    private fun adapterState(app: Application, state: Int) {
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(state)
+    }
+
+    private fun broadcastState(app: Application, state: Int) {
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, state))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Test fun stopWhileTurningOffFinishesAtOffAsDisabled() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        adapterState(app, BluetoothAdapter.STATE_TURNING_OFF)
+
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        assertFalse(app.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("enabled", true))
+        adapterState(app, BluetoothAdapter.STATE_OFF)
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.Disabled, SharingState.availability.value)
+    }
+
+    @Test fun serverFailureWhileTurningOffFinishesAtOffAsBluetoothOff() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        adapterState(app, BluetoothAdapter.STATE_TURNING_OFF)
+
+        service.onGattState(SharingAvailability.Unsupported)
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        adapterState(app, BluetoothAdapter.STATE_OFF)
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
+
+    @Test fun offBroadcastDeliveredAfterBluetoothIsBackStillEndsTheService() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
 }

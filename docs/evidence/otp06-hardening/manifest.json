@@ -1,0 +1,126 @@
+{
+  "date_utc": "2026-12-23",
+  "application_id": "me.nagaev.veles.otp23",
+  "version": {
+    "versionCode": 1,
+    "versionName": "unknown"
+  },
+  "signing_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+  "roles": {
+    "peripheral": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "sdk": "35",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005 ca25a465d6"
+    },
+    "central": {
+      "model": "NE2215",
+      "android": "15",
+      "sdk": "35",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    }
+  },
+  "found_state": {
+    "peripheral": {
+      "bluetooth": "on",
+      "fixture_app": "not installed",
+      "ble_scan_always_enabled": 1
+    },
+    "central": {
+      "bluetooth": "on",
+      "fixture_app": "not installed"
+    },
+    "note": "me.nagaev.veles.debug and its test package were installed on both phones and were left untouched."
+  },
+  "install": {
+    "method": "adb install -r -t -g",
+    "central_note": "The first streamed install on the central stalled before commit and was stopped; a push install succeeded."
+  },
+  "actions": "actions.log in each attempt folder except receiver-broadcast/attempt-1 and the diagnostics: host epoch ms, UTC, action. Shell results are recorded for Bluetooth enable/disable and, in p2 attempt 2, the revoke exit code; not for grant, settings or kill, whose effect the next snapshot shows.",
+  "codes": "Callback status codes are in lifecycle-central.json; return values of shell commands are in actions.log; instrumentation results are in instrumentation-*.txt.",
+  "cases": {
+    "at d7abb4e3": {
+      "receiver-broadcast/attempt-1": "BluetoothStateReceiverTest; no actions.log",
+      "p1-bluetooth-off/attempt-1": "scan-always on (as found): no disconnect at the central (FAIL); the app's advertisement was recorded as stopped only when the process ended",
+      "p1-bluetooth-off/attempt-2": "scan-always off for this attempt: disconnect seen",
+      "p2-permission-loss/attempt-1": "permission revoked",
+      "p3-stop-while-starting/attempt-1": "20 pairs; the three scan instrumentation outputs were moved here after a script quoting error wrote them elsewhere, which also cut their run_id",
+      "p4-restoration/attempt-1": "kill -9"
+    },
+    "diagnostics of the advertisement": {
+      "advertisement-diagnostics/before-fix-d7abb4e3": "app advertisement still ongoing after BluetoothOff",
+      "advertisement-diagnostics/partial-fix-advertiser-kept-only": "working tree with only the advertiser kept: still ongoing",
+      "advertisement-diagnostics/fix-at-5ce53c3f": "working tree before commit 5ce53c3f, service waits for STATE_OFF: none ongoing (directory name kept)"
+    },
+    "at 8567015a (final code)": {
+      "receiver-broadcast/attempt-2": "BluetoothStateReceiverTest, final-state latch",
+      "p1-bluetooth-off/on-air-1": "scan-always on; app process left running; central scans before (finds, so FAIL), while off and after enable (PASS)",
+      "p1-bluetooth-off/attempt-3": "scan-always on; central connected; all expected results but one: the central recorded NO disconnect before its deadline (FAIL)",
+      "p2-permission-loss/attempt-2": "permission revoked",
+      "p3-stop-while-starting/attempt-2": "20 pairs with control scans",
+      "p4-restoration/attempt-2": "kill -9",
+      "p1-bluetooth-off/attempt-4": "scan-always off for this attempt only; disconnect seen"
+    }
+  },
+  "not_covered": [
+    "Stale callbacks across server generations: unit tests only",
+    "Ninth-client and load behaviour: #102",
+    "A Stop tapped during STATE_TURNING_OFF: unit test only",
+    "Late advertising success: unit tests only",
+    "Disconnect at the central when the radio stays on for scanning: not met (p1 attempts 1 and 3), and not after the app's own Stop either (after-enable runs)"
+  ],
+  "cleanup": {
+    "state": "cleanup/final-state.txt",
+    "ble_scan_always_enabled": "1 on both, as found (set to 0 only for p1 attempts 2 and 4)",
+    "central_build": "replaced by the final build without BLUETOOTH_SCAN",
+    "fixture_app": "left installed on both phones"
+  },
+  "builds": {
+    "d7abb4e3f8b780e9826faf2b171e59e608136a5d": {
+      "peripheral": {
+        "app_sha256": "9615743a0ccc48b60c574c162d1429a21ce044d5d79202fc3cad39360f89cfc0",
+        "test_sha256": "a826ad719c11be3cb453ffa9b474d5b94128c3322177bd3d6e18046d4d2d1342"
+      },
+      "central": {
+        "app_sha256": "8ec1b99f37a42778ade96ff51259afaa1c107625a55bb2de48630e3a99b7fc0b",
+        "test_sha256": "a826ad719c11be3cb453ffa9b474d5b94128c3322177bd3d6e18046d4d2d1342",
+        "extra_permission": "BLUETOOTH_SCAN neverForLocation, from a manifest outside the repository"
+      }
+    },
+    "8567015a553df742fca9aa39e946bc50c4025172": {
+      "peripheral": {
+        "app_sha256": "2a2683b50225a0dd64fb859fabaedc5b46105621f817382ef0a02b4c83aee363",
+        "test_sha256": "10c50cc8986620007f6c95b736b81f811b5a166f88a0c7e3423fa95077ca867a"
+      },
+      "central": {
+        "app_sha256": "7934df304bb438cbf6f43cb756a30e66ddacb6c4822d7a79590a68bbd55e5f29",
+        "test_sha256": "10c50cc8986620007f6c95b736b81f811b5a166f88a0c7e3423fa95077ca867a",
+        "extra_permission": "BLUETOOTH_SCAN neverForLocation, from a manifest outside the repository"
+      }
+    }
+  },
+  "build_identity_note": "Each set was built at that commit with no uncommitted tracked changes, as observed by the operator; no capture shows it and the APKs carry no commit stamp.",
+  "not_captured_as_raw_files": [
+    "clock offsets, phone models and builds (measured by script)",
+    "found state of the phones",
+    "the stalled first install on the central"
+  ],
+  "redaction": "Addresses and phone serials were replaced by role names or <addr>. The dumpsys bluetooth_manager excerpts keep the adapter state and the GATT maps; where an excerpt ran on into other sections (radio in scan-only mode), it was cut at the first of them after collection, because they list bonded device names.",
+  "clock_offsets": {
+    "runs at d7abb4e3": {
+      "peripheral_ms": 17321,
+      "central_ms": -1298
+    },
+    "runs at 8567015a (measured after the last run)": {
+      "peripheral": {
+        "clock_offset_ms_phone_minus_host": 47111,
+        "measurement_round_trip_ms": 1641
+      },
+      "central": {
+        "clock_offset_ms_phone_minus_host": -1368,
+        "measurement_round_trip_ms": 1599
+      }
+    },
+    "note": "The peripheral was rebooted at 2026-12-23T20:20Z, between the two sets (boot reason reboot,shell). No command of these runs issued it; the phone is shared. Its clock offset changed with the reboot."
+  }
+}

@@ -1,0 +1,5 @@
+Device sharing transport
+Sharing is enabled, but the transport is not running. Enable transport to retry, or stop sharing.
+Turn on Bluetooth, then enable transport again.
+Enable transport
+Stop sharing

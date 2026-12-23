@@ -1,0 +1,11 @@
+1798060902175 2026-12-23T21:21:42Z start holdRealService on peripheral (positive control)
+1798060909423 2026-12-23T21:21:49Z scanFindsNoPeripheral on central (positive control, service advertising)
+1798060915455 2026-12-23T21:21:55Z scan control-before ended
+1798060920667 2026-12-23T21:22:00Z start stopWhileStarting on peripheral
+1798060931297 2026-12-23T21:22:11Z settled, ready file seen
+1798060945712 2026-12-23T21:22:25Z scanFindsNoPeripheral on central (after 20 pairs)
+1798060961451 2026-12-23T21:22:41Z scan settled ended
+1798060963159 2026-12-23T21:22:43Z stop file on peripheral (final start)
+1798060980187 2026-12-23T21:23:00Z scanFindsNoPeripheral on central (positive control after the final start)
+1798060986859 2026-12-23T21:23:06Z scan control-after ended
+1798060986877 2026-12-23T21:23:06Z stopWhileStarting ended

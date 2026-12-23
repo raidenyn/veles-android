@@ -1,0 +1,65 @@
+{
+  "run_id": "p1-3-again",
+  "status": "FAIL",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798060689601,
+      "elapsed_ms": 467147676
+    },
+    {
+      "kind": "discovered",
+      "epoch_ms": 1798060689680,
+      "elapsed_ms": 467147755
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798060690010,
+      "elapsed_ms": 467148085,
+      "status": 0,
+      "extra": 2
+    },
+    {
+      "kind": "services",
+      "epoch_ms": 1798060690703,
+      "elapsed_ms": 467148778,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "mtu",
+      "epoch_ms": 1798060690722,
+      "elapsed_ms": 467148797,
+      "status": 0,
+      "extra": 517
+    },
+    {
+      "kind": "cccd",
+      "epoch_ms": 1798060690751,
+      "elapsed_ms": 467148826,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "write",
+      "epoch_ms": 1798060690757,
+      "elapsed_ms": 467148832,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "notification",
+      "epoch_ms": 1798060690798,
+      "elapsed_ms": 467148873,
+      "status": 0,
+      "extra": 0,
+      "bytes": 8,
+      "sha256": "889650c096efd4fae457ca822f1712ca748cf1733c062c0b5e8c18b73c82afb1"
+    },
+    {
+      "kind": "exchanged",
+      "epoch_ms": 1798060690806,
+      "elapsed_ms": 467148881
+    }
+  ]
+}

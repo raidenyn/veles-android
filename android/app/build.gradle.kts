@@ -1,5 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.io.File
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     alias(libs.plugins.android.application)
@@ -140,6 +142,9 @@ android.sourceSets.getByName("androidTest").assets.srcDir(protocolV1Dir)
 // suite, reusing the full testDebugUnitTest classpath (incl. resources).
 afterEvaluate {
     val unitTest = tasks.getByName<Test>("testDebugUnitTest")
+    // TransportBoundaryTest reads these sources; release-only ones would otherwise not re-run it.
+    unitTest.inputs.dir("src/main/java").withPropertyName("boundaryMainSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    unitTest.inputs.dir("src/release/java").withPropertyName("boundaryReleaseSources").withPathSensitivity(PathSensitivity.RELATIVE)
     // OTP-10 D1: the real Rust core is a host-JVM cdylib built by `rustHostJni`;
     // its directory goes on java.library.path so VelesCrypto's
     // System.loadLibrary("veles_crypto") resolves in JVM tests. Robolectric tests
@@ -257,10 +262,100 @@ fun indexOfBytes(haystack: ByteArray, needle: ByteArray): Int {
     return -1
 }
 
+// Every permission the merged release manifest may request (#120 M7). The first block is the
+// application's own; the second is merged in by AndroidX libraries. A scan, location or internet
+// permission is a finding, never a list entry.
+val releasePermissions = listOf(
+    "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.BLUETOOTH_ADVERTISE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+    "android.permission.REQUEST_COMPANION_PROFILE_WATCH",
+    "android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS",
+    "android.permission.WAKE_LOCK",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "me.nagaev.veles.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+)
+
+/** Compares the merged release manifest with the exact permission set and the sharing service contract. */
+abstract class ReleasePermissionGuard : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Input
+    abstract val expectedPermissions: SetProperty<String>
+
+    @TaskAction
+    fun check() {
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val document = factory.newDocumentBuilder().parse(manifest.get().asFile)
+        fun elements(tag: String): List<org.w3c.dom.Element> {
+            val nodes = document.getElementsByTagName(tag)
+            return (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+        }
+        val android = "http://schemas.android.com/apk/res/android"
+        fun org.w3c.dom.Element.android(name: String) = getAttributeNS(android, name)
+
+        val problems = mutableListOf<String>()
+        val actual = (elements("uses-permission") + elements("uses-permission-sdk-23"))
+            .map { it.android("name") }.toSet()
+        val expected = expectedPermissions.get()
+        (actual - expected).sorted().forEach { problems += "unexpected permission $it" }
+        (expected - actual).sorted().forEach { problems += "missing permission $it" }
+
+        val services = elements("service")
+        val sharing = services.singleOrNull { it.android("name") == SHARING_SERVICE }
+        if (sharing == null) {
+            problems += "missing service $SHARING_SERVICE"
+        } else {
+            if (sharing.android("exported") != "false") {
+                problems += "$SHARING_SERVICE: exported must be false, not '${sharing.android("exported")}'"
+            }
+            if (sharing.android("foregroundServiceType") != "connectedDevice") {
+                problems += "$SHARING_SERVICE: foregroundServiceType must be connectedDevice, " +
+                    "not '${sharing.android("foregroundServiceType")}'"
+            }
+        }
+        services.filter { it !== sharing && it.android("foregroundServiceType").isNotEmpty() }.forEach {
+            problems += "${it.android("name")}: only $SHARING_SERVICE may declare a foregroundServiceType"
+        }
+
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "releasePermissionGuard: the merged release manifest differs from the recorded contract:\n" +
+                    problems.joinToString("\n") { "  - $it" },
+            )
+        }
+        logger.lifecycle("releasePermissionGuard: ${actual.size} permissions and the sharing service match")
+    }
+
+    private companion object {
+        const val SHARING_SERVICE = "me.nagaev.veles.sharing.SharingService"
+    }
+}
+
+val releasePermissionGuard = tasks.register<ReleasePermissionGuard>("releasePermissionGuard") {
+    group = "verification"
+    description = "Fails when the merged release manifest's permissions or sharing service changed."
+    expectedPermissions.set(releasePermissions)
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        releasePermissionGuard.configure {
+            manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+        }
+    }
+}
+
 tasks.register("releaseHookGuard") {
     group = "verification"
     description = "Fails when the minified release APK contains a debug hook class, receiver or probe string."
-    dependsOn(":app:assembleRelease")
+    dependsOn(":app:assembleRelease", releasePermissionGuard)
     doLast {
         val apkDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
         val apks = apkDir.listFiles { file -> file.isFile && file.extension == "apk" }

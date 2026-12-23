@@ -1,0 +1,42 @@
+{
+  "run_id": "p1-3",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060520027,
+      "elapsed_ms": 3301225,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060521089,
+      "elapsed_ms": 3302287,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060521106,
+      "elapsed_ms": 3302304,
+      "value": "Advertising"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060546295,
+      "elapsed_ms": 3327493,
+      "value": "BluetoothOff"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798060701185,
+      "elapsed_ms": 3482383,
+      "service_running": false
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060701199,
+      "elapsed_ms": 3482397,
+      "value": "Disabled"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "run_id": "p3-2-control",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060952032,
+      "elapsed_ms": 3733230,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060953101,
+      "elapsed_ms": 3734299,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060953128,
+      "elapsed_ms": 3734326,
+      "value": "Advertising"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798060963673,
+      "elapsed_ms": 3744871,
+      "service_running": true
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798060963704,
+      "elapsed_ms": 3744903,
+      "value": "Disabled"
+    }
+  ]
+}

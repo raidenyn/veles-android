@@ -1,0 +1,5 @@
+12-24 02:35:34.992  1308 12813 I ActivityManager: Killing 4005:me.nagaev.veles.otp23/u0a248 (adj 0): stop me.nagaev.veles.otp23 due to from pid 4349
+12-24 02:35:36.765  1308  1379 I ActivityManager: Start proc 4422:me.nagaev.veles.otp23/u0a248 for next-top-activity {me.nagaev.veles.otp23/me.nagaev.veles.permissions.PermissionsActivity}
+12-24 02:36:27.830  1308  1708 I ActivityManager: Killing 4422:me.nagaev.veles.otp23/u0a248 (adj 0): permissions revoked
+12-24 02:36:27.835  1308  1708 W ActivityManager: Scheduling restart of crashed service me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService in 10000ms for start-requested
+12-24 02:36:37.905  1308  1379 I ActivityManager: Start proc 4855:me.nagaev.veles.otp23/u0a248 for service {me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService}

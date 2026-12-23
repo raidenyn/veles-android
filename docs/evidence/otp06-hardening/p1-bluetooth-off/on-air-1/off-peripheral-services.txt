@@ -1,0 +1,3 @@
+pid: 11117
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)

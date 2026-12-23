@@ -1,0 +1,22 @@
+{
+  "run_id": "p3-positive",
+  "status": "FAIL",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798054376451,
+      "elapsed_ms": 460834526
+    },
+    {
+      "kind": "scan_result",
+      "epoch_ms": 1798054376469,
+      "elapsed_ms": 460834544,
+      "rssi": -51
+    },
+    {
+      "kind": "scan_stopped",
+      "epoch_ms": 1798054376471,
+      "elapsed_ms": 460834546
+    }
+  ]
+}

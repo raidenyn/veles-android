@@ -1,0 +1,14 @@
+== peripheral
+bluetooth_on=1
+ble_scan_always_enabled=1
+sharing_services=0
+ android.permission.BLUETOOTH_ADVERTISE: granted=true
+ android.permission.BLUETOOTH_CONNECT: granted=true
+ lastUpdateTime=2026-12-24 04:10:06
+== central
+bluetooth_on=1
+ble_scan_always_enabled=1
+sharing_services=0
+ android.permission.BLUETOOTH_ADVERTISE: granted=true
+ android.permission.BLUETOOTH_CONNECT: granted=true
+ lastUpdateTime=2026-12-24 04:44:34

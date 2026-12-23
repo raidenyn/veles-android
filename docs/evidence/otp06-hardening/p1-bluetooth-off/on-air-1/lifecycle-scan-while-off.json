@@ -1,0 +1,16 @@
+{
+  "run_id": "p1-onair-1-while-off",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798060376742,
+      "elapsed_ms": 466834817
+    },
+    {
+      "kind": "scan_stopped",
+      "epoch_ms": 1798060386748,
+      "elapsed_ms": 466844824
+    }
+  ]
+}

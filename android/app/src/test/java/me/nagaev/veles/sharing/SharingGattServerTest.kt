@@ -305,6 +305,62 @@ class SharingGattServerTest {
         assertEquals(before, states)
     }
 
+    @Test fun lateSuccessStopsItsOwnAdvertisement() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 2) { advertiser.stopAdvertising(advertising) }
+        assertEquals(before, states)
+    }
+
+    /** The platform returns no advertiser while the adapter is turning off, yet the advertisement stays. */
+    @Test fun closeStopsItsAdvertisementWhenTheAdapterNoLongerReturnsAnAdvertiser() {
+        val advertising = advertisingCallback()
+        every { adapter.bluetoothLeAdvertiser } returns null
+
+        subject.close()
+
+        verify(exactly = 1) { advertiser.stopAdvertising(advertising) }
+    }
+
+    @Test fun lateSuccessLeavesTheNextServerAlone() {
+        val first = advertisingCallback()
+        subject.close()
+        subject = start(listener)
+        callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
+        flush()
+        val started = mutableListOf<AdvertiseCallback>()
+        verify { advertiser.startAdvertising(any(), any(), capture(started)) }
+        val second = started.last()
+        assertNotEquals(first, second)
+
+        first.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+        second.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 0) { advertiser.stopAdvertising(second) }
+        assertEquals(SharingAvailability.Advertising, states.last())
+    }
+
+    @Test fun lateStopFailureIsIgnored() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        for (failure in listOf(SecurityException(), IllegalStateException())) {
+            every { advertiser.stopAdvertising(any<AdvertiseCallback>()) } throws failure
+            advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+            flush()
+        }
+
+        assertEquals(before, states)
+    }
+
     @Test fun nullAdvertiserReportsUnsupported() {
         every { adapter.bluetoothLeAdvertiser } returns null
         callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
@@ -479,6 +535,69 @@ class SharingGattServerTest {
     private fun write(device: BluetoothDevice, value: ByteArray) {
         val characteristic = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
         callback.captured.onCharacteristicWriteRequest(device, 0, characteristic, false, false, 0, value)
+    }
+
+    private fun field(target: Any, name: String): Any {
+        val declared = target.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        return requireNotNull(declared.get(target))
+    }
+
+    private fun waitingEntries(): List<PendingIngress.Entry> {
+        val waiting = field(field(subject, "pendingIngress"), "waiting") as Set<*>
+        return waiting.filterIsInstance<PendingIngress.Entry>()
+    }
+
+    private fun slotsInUse(): Int = (field(field(subject, "ingress"), "pending") as Map<*, *>).size
+
+    @Test fun closeErasesCopiesThatWaitForTheLooper() {
+        val a = device("a")
+        val b = device("b")
+        subscribe(a)
+        subscribe(b)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        write(b, byteArrayOf(0x80.toByte(), 1, 0, 1, 6))
+        val copies = waitingEntries().map { it.bytes }
+        assertEquals(2, copies.size)
+
+        subject.close()
+
+        copies.forEach { assertArrayEquals(ByteArray(5), it) }
+        assertEquals(0, slotsInUse())
+        flush()
+        assertEquals(0, records)
+    }
+
+    @Test fun closeWhileProcessingErasesTheValueOnce() {
+        var delivered = 0
+        subject = start(object : ConnectionListener by listener {
+            override fun onRecord(gen: ConnectionGeneration, bytes: ByteArray, admission: RecordAdmission) {
+                delivered++
+                subject.close()
+                admission.release()
+            }
+        })
+        val a = device("a")
+        subscribe(a)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        val copy = waitingEntries().single().bytes
+
+        flush()
+
+        assertEquals(1, delivered)
+        assertArrayEquals(ByteArray(5), copy)
+        assertEquals(0, slotsInUse())
+    }
+
+    @Test fun writeAfterCloseIsRefused() {
+        val a = device("a")
+        subscribe(a)
+        subject.close()
+
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        flush()
+
+        assertTrue(waitingEntries().isEmpty())
+        assertEquals(0, records)
     }
 
     @Test fun controlPartialRecordCompletesWithoutAMalformedFrame() {

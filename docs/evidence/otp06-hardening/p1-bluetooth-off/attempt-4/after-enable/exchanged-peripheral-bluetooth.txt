@@ -1,0 +1,72 @@
+  enabled: true
+  state: ON
+  time since enabled: 00:00:16.059
+GATT Advertiser Map
+  Total number of ongoing advertising                   : 2
+  Ongoing advertising:
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:40:33
+        └Elapsed time                                   : 13698ms
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 04:40:40
+        └Elapsed time                                   : 6632ms
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+GATT Client Map
+  Entries: 0
+
+GATT Server Map
+  Entries: 2
+
+GATT Handle Map
+  Entries: 11
+  Requests: 1
+  47: [137] Service 0000fcf1-0000-1000-8000-00805f9b34fb, started true
+  47: [139]   Characteristic fe2c1237-8366-4814-8eb0-01de32100bea
+  47: [140]     Descriptor 00002902-0000-1000-8000-00805f9b34fb
+  47: [141] Service 0000fef3-0000-1000-8000-00805f9b34fb, started true
+  47: [143]   Characteristic 00000100-0004-1000-8000-001a11000102
+  47: [144]     Descriptor 00002902-0000-1000-8000-00805f9b34fb
+  47: [146]   Characteristic 00000100-0004-1000-8000-001a11000101
+  48: [147] Service 8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51, started true
+  48: [149]   Characteristic 8e400001-8f3c-4d1a-b64a-8e3c9b0d2a51
+  48: [151]   Characteristic 8e400002-8f3c-4d1a-b64a-8e3c9b0d2a51
+  48: [152]     Descriptor 00002902-0000-1000-8000-00805f9b34fb
+

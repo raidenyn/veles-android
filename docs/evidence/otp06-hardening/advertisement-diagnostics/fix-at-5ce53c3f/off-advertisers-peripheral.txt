@@ -1,0 +1,118 @@
+GATT Advertiser Map
+
+  last 5 advertising:
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 03:33:16
+        └Stop time                                      : 12-24 03:34:33
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 03:42:58
+        └Stop time                                      : 12-24 03:43:33
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 03:35:26
+        └Stop time                                      : 12-24 03:43:33
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 03:51:26
+        └Stop time                                      : 12-24 03:51:58
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 03:51:07
+        └Stop time                                      : 12-24 03:51:59
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+
+GATT Client Map

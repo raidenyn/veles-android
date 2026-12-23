@@ -1,0 +1,22 @@
+{
+  "run_id": "p3-2-control-before",
+  "status": "FAIL",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798060909840,
+      "elapsed_ms": 467367915
+    },
+    {
+      "kind": "scan_result",
+      "epoch_ms": 1798060910017,
+      "elapsed_ms": 467368093,
+      "rssi": -50
+    },
+    {
+      "kind": "scan_stopped",
+      "epoch_ms": 1798060910023,
+      "elapsed_ms": 467368099
+    }
+  ]
+}

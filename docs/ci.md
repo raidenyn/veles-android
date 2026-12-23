@@ -44,7 +44,7 @@ What each check runs:
 |---|---|
 | `android / lint` | `spotlessCheck`, `detekt`, the raw `android.util.Log` guard, `lintDebug` |
 | `android / unit-tests` | `testDebugUnitTest` |
-| `android / release-hook-guard` | `:app:releaseHookGuard` |
+| `android / release-hook-guard` | `:app:releaseHookGuard` (also runs `:app:releasePermissionGuard`) |
 | `android / instrumented-tests` | `connectedDebugAndroidTest` on an API 33 emulator (KVM) |
 | `web-extension / lint` | `./gradlew rustWasm`, `npm run format:check`, `npm run lint`, `npm run typecheck` |
 | `web-extension / unit-tests` | `./gradlew rustWasm`, `npm test`, `npm run build && npm run test:bundle` |

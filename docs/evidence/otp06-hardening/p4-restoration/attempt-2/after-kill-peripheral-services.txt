@@ -1,0 +1,7 @@
+pid: 12494
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  * ServiceRecord{9f40b0f u0 me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService c:me.nagaev.veles.otp23}
+    isForeground=true foregroundId=204 types=0x00000010 foregroundNoti=Notification(channel=VelesSharing shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 actions=1 vis=PRIVATE)
+    createTime=-56s647ms startingBgTimeout=--
+    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=2
+    restartCount=1 restartDelay=-1h8m8s822ms nextRestartTime=-13s281ms crashCount=0

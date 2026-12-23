@@ -1,0 +1,5 @@
+1798054727525 2026-12-23T19:38:47Z tap 'Enable transport' on peripheral
+1798054739843 2026-12-23T19:38:59Z press Home
+1798054761404 2026-12-23T19:39:21Z run-as kill -9 pid 5430
+1798054776300 2026-12-23T19:39:36Z after kill: pid '5681' after 13s
+1798054858196 2026-12-23T19:40:58Z tap 'Stop sharing' on peripheral

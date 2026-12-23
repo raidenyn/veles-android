@@ -1,0 +1,5 @@
+Device sharing transport
+Sharing is enabled, but the transport is not running. Enable transport to retry, or stop sharing.
+Nearby devices permission is required. Allow it in app settings if denied.
+Enable transport
+Stop sharing

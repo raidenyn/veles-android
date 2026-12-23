@@ -1,0 +1,4 @@
+12-24 02:39:04.066  1308 12811 I ActivityManager: Background started FGS: Allowed [callingPackage: me.nagaev.veles.otp23; callingUid: 10248; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+12-24 02:39:40.187  1308  2838 I ActivityManager: Process me.nagaev.veles.otp23 (pid 5430) has died: fg +50 FGS 
+12-24 02:39:40.191  1308  2838 W ActivityManager: Scheduling restart of crashed service me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService in 10000ms for start-requested
+12-24 02:39:50.246  1308  1379 I ActivityManager: Start proc 5681:me.nagaev.veles.otp23/u0a248 for service {me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService}

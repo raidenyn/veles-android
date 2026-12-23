@@ -1,0 +1,13 @@
+1798053592550 2026-12-23T19:19:52Z start holdRealService on peripheral
+1798053599587 2026-12-23T19:19:59Z start holdCentralLink on central
+1798053604513 2026-12-23T19:20:04Z record exchanged
+1798053623557 2026-12-23T19:20:23Z cmd bluetooth_manager disable on peripheral
+BluetoothShellCommand: Exec disable
+disable: Success
+1798053784177 2026-12-23T19:23:04Z central instrumentation ended
+1798053819616 2026-12-23T19:23:39Z stop file on peripheral
+1798053819637 2026-12-23T19:23:39Z peripheral instrumentation ended
+1798053820952 2026-12-23T19:23:40Z cmd bluetooth_manager enable on peripheral
+BluetoothShellCommand: Exec enable
+enable: Success
+1798053825262 2026-12-23T19:23:45Z STATE_ON
