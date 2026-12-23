@@ -1,12 +1,12 @@
 ---
 name: github-project
-description: Run tracked work on a GitHub Project with scripts/project_flow.py. Use when the user names a GitHub Project or view URL, an issue URL or an issue number as the source of work ("pick up the next task from <project URL>", "work on <owner>/<repo>#<n>"), and at finalize and after the merge of a tracked change.
+description: Run tracked work on a GitHub Project with scripts/project_flow.py. Use when the user names a GitHub Project or view URL, an issue URL or an issue number as the source of work ("pick up the next task from <project URL>", "work on <owner>/<repo>#<n>"), and in the ship flow and after the merge of a tracked change.
 ---
 
 # github-project
 
 Commands only. The rules they serve are in `docs/superspec-workflow.md`: *Next task* and *tracker.md* before
-intake, *Closeout* and *Monitoring* before finalize and the closeout. Each step names the section that decides
+intake, *Tracked work in the ship flow* from the draft pull request on. Each step names the section that decides
 whether and when to run it; when this skill and the doc seem to differ, the doc wins. Project setup is in
 `docs/github-project-setup.md`.
 
@@ -59,13 +59,15 @@ Add `--dry-run` to any writing command to print its writes without making them.
 
    Success ends with `next: <owner>/<repo>#<n> order=<value>`.
 
-4. **Resume check** — see *Next task*, *Naming, announcing and reading* (*Resume*). Lists the active changes
-   that record the issue, the `Repository` line of each, and the issue's assignees and the authenticated
-   user; a claim the *Resume* paragraph calls for is step 7:
+4. **Resume check** — see *Next task*, *Naming, announcing and reading* (*Resume*). Lists the active and archived
+   changes that record the issue, the `Repository` line of each, and the issue's assignees and the authenticated
+   user; a claim the *Resume* paragraph calls for is step 7. An archived one counts only while its pull request is
+   missing or open:
 
    ```bash
-   grep -l "Issue: <owner>/<repo>#<n>$" openspec/changes/*/tracker.md
-   grep -H "^- Repository:" <each tracker.md found>
+   grep -ls "Issue: <owner>/<repo>#<n>$" openspec/changes/*/tracker.md openspec/changes/archive/*/tracker.md
+   grep -HE "^- (Repository|Implementation PR):" <each tracker.md found>
+   gh pr view <PR of an archived one> --json state --jq .state
    gh issue view <n> --repo <owner>/<repo> --json assignees --jq '[.assignees[].login]'
    gh api user --jq .login
    ```
@@ -96,7 +98,7 @@ Add `--dry-run` to any writing command to print its writes without making them.
    gh pr create --draft --title "<type>(<scope>): <change-name>" --body-file <body.md>
    ```
 
-9. **Blocked label and release** — see *tracker.md*, *Statuses and finalize outcomes*. The label name is
+9. **Blocked label and release** — see *tracker.md*, *Statuses and outcomes*. The label name is
    `blocked_label` in `.github/project-flow.json`:
 
    ```bash
@@ -107,23 +109,24 @@ Add `--dry-run` to any writing command to print its writes without making them.
    ```
 
 10. **Follow-up issue** — see *Next task*, *Follow-up work*. `--pr` takes the real URL of the change's PR
-    (`gh pr view --json url --jq .url`; step 8 creates it when there is none). Write the body to a file;
-    repeat `--blocker` per blocker:
+    (`gh pr view --json url --jq .url`; step 8 creates it when there is none). `--change-dir` is the change's
+    directory, the archived one once it is archived. Write the body to a file; repeat `--blocker` per blocker:
 
     ```bash
     $PF followup --project "<project URL>" --repo "$THIS_REPO" \
       --parent <owner>/<repo>#<n> --title "<title>" --body-file <body.md> \
       [--blocker <owner>/<repo>#<m> ...] --pr <PR URL> \
-      --change-dir openspec/changes/<change-name> --found-at "<file:line or step>"
+      --change-dir <openspec/changes/… or openspec/changes/archive/…> --found-at "<file:line or step>"
     ```
 
     It prints `created: #<m>` at once. After a later failure it prints `missing: <steps>` and
     `resume with the same arguments and --resume <m>`: re-run the exact command line with `--resume <m>` added.
     The PR body's follow-up list is the template in step 11.
 
-## Finalize
+## Ship flow
 
-11. **PR body** — see *Closeout*, *When it starts*:
+11. **PR body** — see *The draft pull request*. Keep the orientation section that the schema writes, and add outside
+    its markers:
 
     ```markdown
     Closes <owner>/<repo>#<n>
@@ -134,14 +137,12 @@ Add `--dry-run` to any writing command to print its writes without making them.
 
     ```bash
     gh pr edit <pr> --body-file <body.md>
-    gh pr ready <pr>
-    gh pr view <pr> --json state,isDraft
     ```
 
-12. **Record the PR** in `tracker.md` — see *tracker.md*, *Purpose and fields*.
+12. **Record the PR** in `tracker.md` — see *tracker.md*, *Purpose and fields*, and *The draft pull request*.
 
-13. **Sync and read the Status back** — see *Closeout*, *When it starts*. The field name is `status_field` in
-    `.github/project-flow.json`:
+13. **Sync and read the Status back**, after the schema marked the pull request ready — see
+    *Marked ready*. The field name is `status_field` in `.github/project-flow.json`:
 
     ```bash
     $PF sync --project "<project URL>" --repo "$THIS_REPO" > <sync.out>; rc=$?; cat <sync.out>; echo "sync exit $rc"
@@ -164,7 +165,7 @@ Add `--dry-run` to any writing command to print its writes without making them.
 
 ## After the merge
 
-14. **Post-merge check** — see *Closeout*, *Done, last: the post-merge check*. Read the Status back as in
+14. **Post-merge check** — see *After the merge*. Read the Status back as in
     step 13. Its step 3 compares this `sync`'s `ready: <owner>/<repo>#<n> order=<value>` lines with the
     blocking list (the line formats are in *Next task*, *Statuses are derived*):
 
@@ -177,7 +178,7 @@ Add `--dry-run` to any writing command to print its writes without making them.
       --jq '.[] | "\(.repository_url | sub("^https://api.github.com/repos/"; ""))#\(.number)"'
     ```
 
-15. **Local merge** — see *Closeout*, *Local merge*:
+15. **Local merge** — see *Local merge*:
 
     ```bash
     gh issue close <n> --repo <owner>/<repo> --reason completed --comment "Completed by <pushed commit SHA>"

@@ -127,8 +127,7 @@
                 "pages": [
                   "docs/dev/specs/agent-guidance-layout",
                   "docs/dev/specs/openspec-skills-delivery",
-                  "docs/dev/specs/superspec-review-gate",
-                  "docs/dev/specs/superspec-closeout",
+                  "docs/dev/specs/superspec-workflow",
                   "docs/dev/specs/superspec-tracker-intake",
                   "docs/dev/specs/github-project-automation",
                   "docs/dev/specs/real-device-testing",

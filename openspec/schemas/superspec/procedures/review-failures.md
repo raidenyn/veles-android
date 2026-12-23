@@ -1,0 +1,5 @@
+# Failed apply reviews
+
+Apply reviews follow the Review rule's failed-round mechanics in the [retry and fallback procedure](fallback-retry.md); a failed round and its retry count neither toward the Review rule's cap nor toward the executor's fix-loop cap or breaker. After a failed retry, the rest of that review (that task's reviews, or the whole-branch review and its re-reviews) runs on the session's own model, listed with `<step>` `task <N>`, `task <N>-<M>` for tasks the executor reviews as one unit (`references/batching.md`; its first and last task numbers), or `whole-branch review`. The next task's review starts from the chosen reviewer again.
+
+When the session's own model fails a round and that round's retry, the apply phase stops and asks, also under 2b or the direct executor when the environment cannot start any child. This stop is added to the things that stop a running plan in every executor, the direct one included (the "only these" lists of `subagent-driven-development/SKILL.md` and `executing-plans/SKILL.md`); the executor does not rule it away.

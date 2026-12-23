@@ -94,9 +94,10 @@ Claude Code and OpenCode hooks run; `docs/hook-delivered-rules.md` explains the 
 - **Checkout on Windows** requires `core.symlinks=true` *and* Developer Mode, or `.claude/rules` and
   the skill links are checked out as plain text and Claude Code sees no rules or skills (the check
   warns explicitly). On Linux and macOS the committed symlinks resolve as-is.
-- **OpenSpec** CLI `>= 2.0.0, < 3` (2.0.0 last verified; 1.x is unsupported), run on Linux or macOS
-  only. Use the update procedure in `docs/openspec-workflow.md`; generated `openspec-*` skills must
-  never be hand-edited.
+- **OpenSpec** CLI `>= 2.3.0, < 3` (2.4.2 last verified; the lifecycle action in
+  `openspec/config.yaml` needs 2.3.0; 1.x is unsupported), run on Linux or macOS only.
+  Use the update procedure in `docs/openspec-workflow.md`; the generated skills `openspec` and `openspec-*`
+  must never be hand-edited.
 - **Reviewing an untrusted checkout:** read `opencode.json` and `.claude/settings.json` before
   launching an agent, or start outside the checkout / disable the project's plugin configuration,
   because repository configuration can install and run code.
@@ -106,5 +107,5 @@ Claude Code and OpenCode hooks run; `docs/hook-delivered-rules.md` explains the 
 ## Build & Release Documentation
 
 - Refer to [BUILD.md](https://github.com/raidenyn/veles-android/blob/master/BUILD.md) for local compile and test instructions.
-- Refer to [docs/ci.md](https://github.com/raidenyn/veles-android/blob/master/docs/ci.md) for continuous integration workflows.
+- Refer to [docs/ci.md](https://github.com/raidenyn/veles-android/blob/master/docs/ci.md) for continuous integration workflows and the checks a merge needs.
 - Refer to [docs/releasing.md](https://github.com/raidenyn/veles-android/blob/master/docs/releasing.md) for versioning rules and release runbooks.

@@ -79,10 +79,7 @@
       "moved": {
         "repo-conventional-commits.md": ".agents/hooked-rules/repo-commit-types.md",
         "repo-pre-push-checks.md": ".agents/hooked-rules/repo-pre-push-checks.md",
-        "repo-real-device-testing.md": ".agents/hooked-rules/repo-real-device-testing.md",
-        "repo-review-models.md": ".agents/hooked-rules/repo-review-models.md",
-        "repo-superspec-closeout.md": ".agents/hooked-rules/repo-superspec-closeout.md",
-        "repo-superspec-review-gate.md": ".agents/hooked-rules/repo-superspec-review-gate.md"
+        "repo-real-device-testing.md": ".agents/hooked-rules/repo-real-device-testing.md"
       }
     },
     "links": {

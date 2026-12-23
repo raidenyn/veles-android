@@ -68,6 +68,7 @@ CODEOWNER_PATTERNS = (
     "/docs/openspec-workflow.md",
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
+    "/openspec/decision-policy.md",
     "/openspec/schemas/",
 )
 CODEOWNER_MCP_PATTERN = "/.mcp.json"
@@ -84,6 +85,7 @@ CODEOWNER_SAMPLE_PATHS = (
     ("/docs/openspec-workflow.md", "docs/openspec-workflow.md"),
     ("/docs/opencode-rules.md", "docs/opencode-rules.md"),
     ("/openspec/config.yaml", "openspec/config.yaml"),
+    ("/openspec/decision-policy.md", "openspec/decision-policy.md"),
     ("/openspec/schemas/", "openspec/schemas/superspec/schema.yaml"),
 )
 
@@ -136,6 +138,8 @@ SCOPES = (
     "scripts",
     "docs",
 )
+# Scopes that only a rule in `.agents/hooked-rules/` may use.
+HOOKED_ONLY_SCOPES = ("superspec",)
 
 # Exact `global-overrides` targets from the change's Global Constraints. Only entries present
 # in the component map are compared: a missing entry is `_check_overrides`'s own finding.
@@ -281,12 +285,12 @@ def _check_overrides(root, tracked_nested):
 
 
 def _scope_for(name):
-    """The longest known scope that prefixes ``name`` followed by ``-``, or None.
+    """The longest scope of a hooked rule that prefixes ``name`` followed by ``-``, or None.
 
     Longest-match, never ``split("-", 1)``: ``web-extension-x`` is a ``web-extension`` rule and
     ``host-x`` is a ``host`` rule, not a ``repo`` or ``native`` one.
     """
-    candidates = [scope for scope in SCOPES if name.startswith(scope + "-")]
+    candidates = [scope for scope in SCOPES + HOOKED_ONLY_SCOPES if name.startswith(scope + "-")]
     if not candidates:
         return None
     return max(candidates, key=len)
@@ -371,7 +375,7 @@ def check_settings_file(root):
 
 
 def check_documented_skills(root, files):
-    """The `openspec-*` skills equal the list in `docs/openspec-skills.md`."""
+    """The generated skills, `openspec` and `openspec-*`, equal the list in `docs/openspec-skills.md`."""
     text = _read_text(root, DOCUMENTED_SKILLS)
     if text is None:
         return [
@@ -382,7 +386,7 @@ def check_documented_skills(root, files):
             )
         ]
     documented = set(parse_documented_skills(text))
-    present = set(name for name in _skill_names(files) if name.startswith("openspec-"))
+    present = set(name for name in _skill_names(files) if (name + "-").startswith("openspec-"))
     findings = [
         Finding(
             "error",

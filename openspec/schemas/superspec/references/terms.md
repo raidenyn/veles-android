@@ -1,0 +1,3 @@
+# Ship terms
+
+`apply.md`: copy whose HEAD contains the others; its `Session checkout`/`Worktree`/`Range`. Worktree branch: apply worktree's; `git -C <apply worktree> log --format=%H` lists `Range` last commit (`none`: `apply.md` `Branch`). Integration branch: `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`; `<owner>/<repo>`: `gh repo view --json nameWithOwner --jq .nameWithOwner`. Open PR: `gh pr view <branch> --json number,state,isDraft,url,autoMergeRequest` (`OPEN`). Tests: `plan.md`/repo command or `N/A (no test runner)`. Receipt: checkout session, `Branch` feature branch after `finalize.md`. Ended: `kept-as-is`/`discarded`, `merge-locally` step 6 done, PR `MERGED`/`CLOSED`: report and stop.

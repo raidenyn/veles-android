@@ -1,6 +1,6 @@
 # docs/AGENTS.md
 
-Docs, decisions and the agent-file check; fork `(schema version v5)`. Rule/node:
+Docs, decisions and the agent-file check; superspec schema: a copy of its fork, version 6. Rule/node:
 `docs/agent-guidance.md`; OpenSpec: `docs/openspec-workflow.md` and `docs/openspec-skills.md`; OpenCode
 needs the `opencode-rules` plugin pinned in `opencode.json`: `docs/opencode-rules.md`.
 

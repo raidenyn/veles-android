@@ -16,7 +16,7 @@ bookkeeping and every general limit are in the skills. This page holds what is s
 ## Adding a rule
 
 1. Add one file to the flat `.agents/hooked-rules/` directory, named `<scope>-<topic>.md` with the scopes of
-   `.agents/rules/`. The frontmatter keys and the size limits are in the rule engine's skill. Regexes are
+   `.agents/rules/` and the scope `superspec`. The frontmatter keys and the size limits are in the rule engine's skill. Regexes are
    JavaScript, and a regex doubles its backslashes.
 2. Run `node .agents/harness/rule-engine/cli.mjs pointers`. It rewrites the pointer block of the root
    `AGENTS.md`: one line per rule, with the rule's `pointer` and its path. The block is the fallback when no
@@ -37,9 +37,8 @@ reminder under `rule-engine.stops`.
 | `repo-commit-types` | apply | `openspec instructions finalize` | `git commit`, `gh pr create`, `gh pr edit` |
 | `repo-pre-push-checks` | — | `openspec instructions finalize` | `git push`, with a proof |
 | `repo-real-device-testing` | the planning skills, apply, verify | `openspec instructions tasks`, `plan` or `finalize` | `gh pr create` |
-| `repo-review-models` | the planning skills, archive | `openspec new change`, `openspec instructions` for a planning file | — |
-| `repo-superspec-closeout` | apply, verify, continue, archive | `openspec instructions verify` or `finalize` | — (a turn end, see below) |
-| `repo-superspec-review-gate` | the planning skills, apply, verify, archive | `openspec new change`, `openspec instructions` for a planning file | — |
+| `repo-ship-flow` | continue, verify, archive | `openspec instructions verify` or `finalize`, `gh pr create`, `gh pr ready`, `gh pr merge` | — |
+| `superspec-reminder` | new, continue, fast-forward, apply, verify, sync, archive | every `openspec instructions`, `git push` | `gh pr create`, `gh pr ready`, and a turn end, see below |
 | `harness-read-only` | — | — | an edit under `.agents/harness/`, denied every time |
 
 The frontmatter of each file is the exact list. A command counts only when it succeeded. A rule arrives
@@ -78,7 +77,7 @@ The proof covers the local checkout alone. It says nothing about the remote bran
 
 In a session that invoked `openspec-apply-change`, the end of a turn is blocked while a change named in that
 session has an `apply.md` and no `finalize.md`: once after apply, and once more after a passing verify of the
-same iteration. The block brings the closeout rule. The second turn end in the same phase passes, and so
+same iteration. The block brings `superspec-reminder`. The second turn end in the same phase passes, and so
 does one while a helper agent still runs, one after a failing verify, and one in a session that never applied.
 
 ## One writing helper agent at a time
