@@ -10,8 +10,8 @@
 ## Branch state
 - **Branch**: `chore/switch-board-to-conductor`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/206`
 - **Archive**: `openspec/changes/archive/2026-12-23-retire-project-flow/, specs synced: yes`
 
 ## Workspace
