@@ -4,7 +4,7 @@ Docs, decisions and the agent-file check; fork `(schema version v5)`. Rule/node:
 `docs/agent-guidance.md`; OpenSpec: `docs/openspec-workflow.md` and `docs/openspec-skills.md`; OpenCode
 needs the `opencode-rules` plugin pinned in `opencode.json`: `docs/opencode-rules.md`.
 
-The agent-file check is four commands (`docs/agent-guidance.md`). Each prints `severity path: message` per
+The agent-file check is four commands (`docs/agent-guidance.md`). Each names the file of a
 violation, exits non-zero on errors and zero with warnings, and never runs `openspec update`.
 
 ## Hook-delivered rules

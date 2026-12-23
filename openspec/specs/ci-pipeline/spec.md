@@ -34,18 +34,18 @@ TBD - created by archiving change component-releases-and-conventional-commits. U
 
 #### Scenario: Docs node
 - **WHEN** the `docs` node runs
-- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file check as `python3 docs/checks/check_agent_files.py --root .` and `node .agents/harness/instruction-files/cli.mjs lint` on a pinned Node, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
+- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file check as `python3 docs/checks/check_agent_files.py --root .` and, on a pinned Node, `node .agents/harness/instruction-files/cli.mjs lint`, `node .agents/harness/rule-engine/cli.mjs check` and `node .agents/harness/rule-engine/cli.mjs pointers --check`, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
 
 #### Scenario: Site guard step in the workflow contract
 - **WHEN** the `agent-files` job of `check-docs.yml` drops the site guard step or runs it with other arguments
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Offline guard step in the workflow contract
-- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after either command of the agent-file check
+- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after any command of the agent-file check
 - **THEN** the workflow contract suite fails
 
-#### Scenario: Instruction-file lint step in the workflow contract
-- **WHEN** the `agent-files` job of `check-docs.yml` drops the lint step, runs it with other arguments, runs any other Node command, uses an unpinned Node setup, or the `unit-tests` job sets up Node
+#### Scenario: Node steps of the agent-file check in the workflow contract
+- **WHEN** the `agent-files` job of `check-docs.yml` drops one of the three Node commands of the agent-file check, runs one with other arguments, runs any other Node command, uses an unpinned Node setup, or the `unit-tests` job sets up Node
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Declared checks drift
@@ -169,8 +169,12 @@ A `changes` job SHALL run the component map check on every run and compute affec
 - **THEN** no node runs and `ci-ok` passes
 
 #### Scenario: Agent guidance edit
-- **WHEN** a PR changes only `.agents/hooked-rules/repo-commit-types.md`, the root `AGENTS.md` or `opencode.json`
+- **WHEN** a PR changes only `.agents/rules/repo-signing-keys.md`, the root `AGENTS.md` or `opencode.json`
 - **THEN** only `docs` runs
+
+#### Scenario: Rule engine edit selects docs too
+- **WHEN** a PR changes only `.agents/hooked-rules/repo-commit-types.md`, or, separately, only one file under `.agents/harness/rule-engine/`
+- **THEN** in each case exactly `docs` and `tooling` run, because `docs` checks the format of the rules and `tooling` tests their behaviour
 
 #### Scenario: Nested AGENTS.md selects only docs
 - **WHEN** a PR changes only one of `android/AGENTS.md`, `web-extension/AGENTS.md`, `rust/AGENTS.md`, `protocol/AGENTS.md`, `native-bridge/AGENTS.md`, `native-bridge/installer/AGENTS.md`, `native-bridge/installer/macos/AGENTS.md`, `native-bridge/installer/windows/AGENTS.md`, `verify/AGENTS.md` or `scripts/AGENTS.md`
@@ -248,10 +252,6 @@ A `changes` job SHALL run the component map check on every run and compute affec
 - **WHEN** the PR that moves `app/` to `android/` deletes `app/build.gradle.kts`
 - **THEN** validation succeeds through the `retired-paths` entry and `android` runs
 
-#### Scenario: Rule engine edit selects docs too
-- **WHEN** a PR changes only `scripts/agent_rules.py`, or, separately, only one file under `scripts/opencode-hooked-rules/`
-- **THEN** in each case exactly `tooling` and `docs` run and no other node starts, because `global-overrides` maps each of those files to both nodes and the agent-file check imports the engine's parser
-
 #### Scenario: Command-table-only PR
 - **WHEN** a PR changes only `scripts/verify-commands.json`
 - **THEN** exactly `tooling` and `docs` run, through its `global-overrides` entry, so the drift check in the agent-file check runs
@@ -325,7 +325,9 @@ Nodes without lint or format checks SHALL be listed as future work in `docs/ci.m
 
 ### Requirement: Harness tool copies are checked in CI
 `tooling / unit-tests` SHALL run `node .agents/harness/<tool>/cli.mjs check` for every tool in
-`.agents/harness/lock.json`, and the workflow contract suite MUST fail when a locked tool has no such step.
+`.agents/harness/lock.json`, and the workflow contract suite MUST fail when a locked tool has no such step. It SHALL also run
+`node --test scripts/hooked-rules.test.mjs`, the tests of veles's own rules against the installed tools (capability
+`hooked-rule-delivery`), and the suite MUST fail without that step.
 
 #### Scenario: Tampered copy
 - **WHEN** one byte of a file under `.agents/harness/commits/` differs from the lock
@@ -338,3 +340,7 @@ Nodes without lint or format checks SHALL be listed as future work in `docs/ci.m
 #### Scenario: Harness edit selects both nodes
 - **WHEN** a pull request changes only `.agents/harness.json`
 - **THEN** `tooling` and `docs` run
+
+#### Scenario: Tool update changes a rule's behaviour
+- **WHEN** an update of `rule-engine` lets one of the 17 gated push forms pass
+- **THEN** `tooling / unit-tests` fails
