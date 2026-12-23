@@ -4,7 +4,7 @@
 
 ## 2. Push check
 
-- [ ] 2.1 Add `--push` to `scripts/verify_gate.py`: a dirty checkout fails at once, otherwise the task gate runs without remembered passes under its own deadline; an unknown argument exits 2. The edit lint stays until task 3.2 (design D2).
+- [x] 2.1 Add `--push` to `scripts/verify_gate.py`: a dirty checkout fails at once, otherwise the task gate runs without remembered passes under its own deadline; an unknown argument exits 2. The edit lint stays until task 3.2 (design D2).
 
 ## 3. The switch, in one commit
 

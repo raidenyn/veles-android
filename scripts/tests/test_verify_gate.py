@@ -183,7 +183,7 @@ class Shells(unittest.TestCase):
 class Main(unittest.TestCase):
     def test_edit_lints_the_file(self):
         with mock.patch.object(verify_gate, "lint", return_value=1) as lint:
-            self.assertEqual(verify_gate.main({"VERIFY_TRIGGER": "edit", "VERIFY_FILE": "a.py"}), 1)
+            self.assertEqual(verify_gate.main([], {"VERIFY_TRIGGER": "edit", "VERIFY_FILE": "a.py"}), 1)
         lint.assert_called_once_with("a.py")
 
     def test_other_triggers_run_the_task_gate(self):
@@ -192,19 +192,39 @@ class Main(unittest.TestCase):
             with mock.patch.object(verify_gate, "load_verify", return_value=fake), \
                     mock.patch.object(verify_gate, "gate_timeout_seconds", return_value=7), \
                     mock.patch.object(verify_gate, "full_run", return_value=0) as run:
-                self.assertEqual(verify_gate.main(env), 0)
+                self.assertEqual(verify_gate.main([], env), 0)
             run.assert_called_once_with(fake, fake.real_context.return_value, 7)
+
+    def test_push_gets_what_the_level_leaves_after_the_turn_end_command(self):
+        fake = mock.Mock()
+        limits = {"turn-end": 1740, "task-end": 3600}
+        with mock.patch.object(verify_gate, "load_verify", return_value=fake), \
+                mock.patch.object(verify_gate, "level_timeout_seconds", side_effect=limits.get), \
+                mock.patch.object(verify_gate, "push_run", return_value=1) as run:
+            self.assertEqual(verify_gate.main(["--push"], {}), 1)
+        run.assert_called_once_with(fake, fake.real_context.return_value, 1800)
+
+    def test_an_unknown_argument_exits_2(self):
+        for argv in (["--pull"], ["--push", "x"], ["task-end"]):
+            err = io.StringIO()
+            with mock.patch.object(verify_gate, "load_verify") as load, redirect_stderr(err):
+                self.assertEqual(verify_gate.main(argv, {}), 2, argv)
+            load.assert_not_called()
+            self.assertIn("usage:", err.getvalue())
 
 
 class Outcome:
-    def __init__(self, contended=False, errors=(), selection=None, incomplete=False):
+    def __init__(self, contended=False, errors=(), selection=None, incomplete=False, steps=()):
         self.contended = contended
         self.errors = list(errors)
         self.results = {}
         self.selection = selection
         self.incomplete = incomplete
+        self.steps = list(steps)
 
 
+STEPS = [{"id": "n.first", "status": "ok"}, {"id": "n.slow", "status": "timeout"},
+         {"id": "n.after", "status": "not_reached"}]
 CONTENDED = "verification already running"
 ORPHANS = "a previous verification's process group could not be stopped"
 
@@ -233,6 +253,10 @@ class FakeVerify:
 
     def exit_code(self, results, errors):
         return self.code
+
+    @staticmethod
+    def _step_progress(steps):
+        return "steps: " + "; ".join("%(id)s %(status)s" % step for step in steps)
 
 
 class Ctx:
@@ -321,6 +345,16 @@ class FullRun(unittest.TestCase):
         fake, ctx = FakeVerify([Outcome(incomplete=True)], code=1), Ctx()
         self.assertEqual(self.run_full(fake, ctx), 1)
 
+    def test_a_timeout_names_the_steps(self):
+        fake, ctx = FakeVerify([Outcome(incomplete=True, steps=STEPS)], code=1), Ctx()
+        self.assertEqual(self.run_full(fake, ctx), 1)
+        self.assertEqual(ctx.lines[-1], "steps: n.first ok; n.slow timeout; n.after not_reached")
+
+    def test_a_complete_run_prints_no_steps(self):
+        fake, ctx = FakeVerify([Outcome(steps=STEPS[:1])]), Ctx()
+        self.assertEqual(self.run_full(fake, ctx), 0)
+        self.assertEqual(ctx.lines, ["node: PASS"])
+
     def test_nothing_changed_passes_with_its_line(self):
         fake, ctx = FakeVerify([Outcome(selection=mock.Mock(files=[], base="abc"))]), Ctx()
         self.assertEqual(self.run_full(fake, ctx), 0)
@@ -331,6 +365,50 @@ class FullRun(unittest.TestCase):
         fake.load_table.side_effect = ValueError("bad table")
         self.assertEqual(self.run_full(fake, ctx), 2)
         self.assertEqual(ctx.lines, ["verify: bad table"])
+
+
+class PushRun(unittest.TestCase):
+    def push(self, fake, ctx, budget=100, clean=lambda repo: True):
+        return verify_gate.push_run(fake, ctx, budget, clean=clean)
+
+    def test_a_dirty_checkout_is_refused_before_any_run(self):
+        fake, ctx = FakeVerify([]), Ctx()
+        self.assertEqual(self.push(fake, ctx, clean=lambda repo: False), 2)
+        self.assertEqual(ctx.lines, [
+            "verify: the push check needs a clean checkout; commit or remove the changes, then run it again"])
+        self.assertEqual(ctx.lines, [verify_gate.DIRTY])
+        self.assertEqual(fake.calls, [])
+
+    def test_a_clean_checkout_runs_without_remembered_passes(self):
+        fake, ctx = FakeVerify([Outcome()]), Ctx()
+        self.assertEqual(self.push(fake, ctx), 0)
+        self.assertEqual(fake.calls, [("task", None, False, 1100.0)])
+
+    def test_a_tree_that_becomes_dirty_during_the_wait_is_refused(self):
+        states = iter([True, False])
+        fake, ctx = FakeVerify([Outcome(contended=True, errors=[CONTENDED])]), Ctx()
+        self.assertEqual(self.push(fake, ctx, clean=lambda repo: next(states)), 2)
+        self.assertEqual(ctx.lines, [verify_gate.DIRTY])
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_a_lock_held_past_half_of_the_budget_fails(self):
+        fake, ctx = FakeVerify([Outcome(contended=True, errors=[CONTENDED]) for _ in range(100)]), Ctx()
+        self.assertEqual(self.push(fake, ctx), 2)
+        self.assertEqual(ctx.lines, ["verify: " + CONTENDED])
+        self.assertLessEqual(ctx.now - 1000.0, 50 + verify_gate.POLL_SECONDS)
+
+    def test_a_run_cut_short_fails(self):
+        fake, ctx = FakeVerify([Outcome(incomplete=True, steps=STEPS)]), Ctx()
+        self.assertEqual(self.push(fake, ctx), 2)
+        self.assertIn("n.after not_reached", "\n".join(ctx.lines))
+
+    def test_an_unexpected_not_run_fails(self):
+        fake, ctx = FakeVerify([Outcome()], code=2), Ctx()
+        self.assertEqual(self.push(fake, ctx), 2)
+
+    def test_a_failure_returns_1(self):
+        fake, ctx = FakeVerify([Outcome()], code=1), Ctx()
+        self.assertEqual(self.push(fake, ctx), 1)
 
 
 class Settings(unittest.TestCase):
@@ -351,6 +429,37 @@ class Settings(unittest.TestCase):
             self.assertEqual(verify_gate.gate_timeout_seconds(self.write(text)), expected, text)
         self.assertEqual(verify_gate.gate_timeout_seconds("/nonexistent/harness.json"), expected)
 
+    def test_level_timeouts_are_read(self):
+        path = self.write('{"verify-gate": {"gates": {"turn-end": {"timeoutSeconds": 5}, "task-end": {"timeoutSeconds": 9}}}}')
+        self.assertEqual(verify_gate.level_timeout_seconds("turn-end", path), 5)
+        self.assertEqual(verify_gate.level_timeout_seconds("task-end", path), 9)
+
+    def test_level_timeouts_fall_back_to_the_defaults(self):
+        level = '{"verify-gate": {"gates": {"turn-end": {"timeoutSeconds": %s}, "task-end": []}}}'
+        paths = [self.write(text) for text in
+                 ("{bad", "[]", "{}", '{"verify-gate": {"timeoutSeconds": 5}}', '{"verify-gate": {"gates": {}}}')
+                 + tuple(level % value for value in ("0", "-1", "true", '"x"', "null"))]
+        for path in paths + ["/nonexistent/harness.json"]:
+            self.assertEqual(verify_gate.level_timeout_seconds("turn-end", path), 1740)
+            self.assertEqual(verify_gate.level_timeout_seconds("task-end", path), 3600)
+
+    def test_tree_clean_with_odd_names(self):
+        for name in ("a b.txt", "\u00e4.txt"):
+            repo = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, repo)
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            with open(os.path.join(repo, name), "w"):
+                pass
+            self.assertFalse(verify_gate.tree_clean(repo), name)
+
+    def test_a_status_that_fails_is_not_clean(self):
+        plain = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, plain)
+        with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": os.path.dirname(plain)}):
+            self.assertFalse(verify_gate.tree_clean(plain))
+        with mock.patch.object(verify_gate.subprocess, "run", side_effect=FileNotFoundError("git")):
+            self.assertFalse(verify_gate.tree_clean(plain))
+
     def test_tree_clean_reads_git_status(self):
         repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo)
@@ -365,12 +474,13 @@ class RealModule(unittest.TestCase):
     def test_the_real_verify_module_has_what_full_run_uses(self):
         verify = verify_gate.load_verify()
         for name in ("run_gate", "render", "exit_code", "load_table", "real_context", "TableError",
-                     "CONTENTION", "ORPHAN_CONTENTION"):
+                     "CONTENTION", "ORPHAN_CONTENTION", "_step_progress"):
             self.assertTrue(hasattr(verify, name), name)
         self.assertTrue(hasattr(verify.components, "load_map"))
         self.assertTrue(hasattr(verify.branch_pass, "check"))
         self.assertIn("use_passes", verify.run_gate.__code__.co_varnames)
         self.assertIn("incomplete", verify.RunOutcome.__dataclass_fields__)
+        self.assertIn("steps", verify.RunOutcome.__dataclass_fields__)
         self.assertNotEqual(verify.CONTENTION, verify.ORPHAN_CONTENTION)
 
 
