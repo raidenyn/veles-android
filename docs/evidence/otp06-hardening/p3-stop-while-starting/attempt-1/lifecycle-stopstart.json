@@ -1,0 +1,291 @@
+{
+  "run_id": "p3-1",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054406738,
+      "elapsed_ms": 3230136891,
+      "value": "Disabled"
+    },
+    {
+      "kind": "pairs_sent",
+      "epoch_ms": 1798054407812,
+      "elapsed_ms": 3230137965,
+      "count": 20
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054407837,
+      "elapsed_ms": 3230137989,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054407986,
+      "elapsed_ms": 3230138138,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054407996,
+      "elapsed_ms": 3230138149,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408048,
+      "elapsed_ms": 3230138201,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408065,
+      "elapsed_ms": 3230138218,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408125,
+      "elapsed_ms": 3230138278,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408136,
+      "elapsed_ms": 3230138288,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408197,
+      "elapsed_ms": 3230138350,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408207,
+      "elapsed_ms": 3230138360,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408278,
+      "elapsed_ms": 3230138430,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408288,
+      "elapsed_ms": 3230138441,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408346,
+      "elapsed_ms": 3230138499,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408354,
+      "elapsed_ms": 3230138507,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408405,
+      "elapsed_ms": 3230138558,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408415,
+      "elapsed_ms": 3230138567,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408467,
+      "elapsed_ms": 3230138619,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408476,
+      "elapsed_ms": 3230138629,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408530,
+      "elapsed_ms": 3230138683,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408540,
+      "elapsed_ms": 3230138693,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408600,
+      "elapsed_ms": 3230138752,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408611,
+      "elapsed_ms": 3230138764,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408668,
+      "elapsed_ms": 3230138821,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408678,
+      "elapsed_ms": 3230138831,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408733,
+      "elapsed_ms": 3230138886,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408744,
+      "elapsed_ms": 3230138897,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408786,
+      "elapsed_ms": 3230138939,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408797,
+      "elapsed_ms": 3230138949,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408848,
+      "elapsed_ms": 3230139000,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408859,
+      "elapsed_ms": 3230139012,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408919,
+      "elapsed_ms": 3230139071,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408931,
+      "elapsed_ms": 3230139083,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054408995,
+      "elapsed_ms": 3230139147,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409005,
+      "elapsed_ms": 3230139157,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409053,
+      "elapsed_ms": 3230139206,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409063,
+      "elapsed_ms": 3230139215,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409116,
+      "elapsed_ms": 3230139269,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409128,
+      "elapsed_ms": 3230139281,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409190,
+      "elapsed_ms": 3230139343,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409204,
+      "elapsed_ms": 3230139357,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054409268,
+      "elapsed_ms": 3230139421,
+      "value": "Disabled"
+    },
+    {
+      "kind": "settled",
+      "epoch_ms": 1798054411326,
+      "elapsed_ms": 3230141479
+    },
+    {
+      "kind": "final_start",
+      "epoch_ms": 1798054449148,
+      "elapsed_ms": 3230179301
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054449192,
+      "elapsed_ms": 3230179344,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054449295,
+      "elapsed_ms": 3230179447,
+      "value": "Advertising"
+    },
+    {
+      "kind": "advertising",
+      "epoch_ms": 1798054449315,
+      "elapsed_ms": 3230179468
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798054469352,
+      "elapsed_ms": 3230199504,
+      "value": "Disabled"
+    }
+  ]
+}

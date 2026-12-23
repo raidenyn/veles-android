@@ -1,0 +1,2 @@
+        android.permission.BLUETOOTH_ADVERTISE: granted=true
+        android.permission.BLUETOOTH_CONNECT: granted=false

@@ -1,0 +1,4 @@
+Device sharing transport
+Sharing is on, but the Bluetooth service is not running. This can happen after an app update, a restart or the system stopping the app. Tap Enable transport to start it again, or Stop sharing to turn it off.
+Enable transport
+Stop sharing

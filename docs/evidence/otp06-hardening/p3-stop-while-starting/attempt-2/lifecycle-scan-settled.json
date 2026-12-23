@@ -1,0 +1,16 @@
+{
+  "run_id": "p3-2-settled",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798060946155,
+      "elapsed_ms": 467404231
+    },
+    {
+      "kind": "scan_stopped",
+      "epoch_ms": 1798060956164,
+      "elapsed_ms": 467414239
+    }
+  ]
+}

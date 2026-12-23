@@ -1,0 +1,4 @@
+12-24 04:24:10.026  1301  1413 I ActivityManager: Start proc 11971:me.nagaev.veles.otp23/u0a248 for next-top-activity {me.nagaev.veles.otp23/me.nagaev.veles.permissions.PermissionsActivity}
+12-24 04:25:00.818  1301  1696 I ActivityManager: Killing 11971:me.nagaev.veles.otp23/u0a248 (adj 0): permissions revoked
+12-24 04:25:00.823  1301  1696 W ActivityManager: Scheduling restart of crashed service me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService in 10000ms for start-requested
+12-24 04:25:10.890  1301  1413 I ActivityManager: Start proc 12108:me.nagaev.veles.otp23/u0a248 for service {me.nagaev.veles.otp23/me.nagaev.veles.sharing.SharingService}

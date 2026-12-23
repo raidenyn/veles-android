@@ -17,7 +17,8 @@ automatic restart: reopen Home and retry. When the process later starts again
 with the preference still on and no service running, the card says that the
 Bluetooth service is not running and how to start it again; the restart stays
 manual. Disable clears intent and closes all advertising, links, queues and
-reassembly state. Capability/permission failures are explicit. There is no scan,
+reassembly state. It does not guarantee that the radio link to a central ends
+while Bluetooth or its scan-only mode stays on (#208). Capability/permission failures are explicit. There is no scan,
 location, bonding, or network requirement.
 
 ## GATT contract
@@ -137,7 +138,7 @@ The physical desktop runs found one transport defect (the 514-byte notification 
 | M8 dependency boundary | `TransportBoundaryTest` holds the exact references between the transport packages and the rest of the app | JVM unit tests | the reviewed protected-delivery task edits its lists |
 | Native-central interop | Evidenced in OTP-23 (#123) | OTP-23 matrix | production host: #94, #102 |
 | Ninth-client refusal under real radio load | Not run | unit test of the refusal | #102, #101 |
-| Lifecycle and radio cases | Run on two phones | see [evidence](evidence/otp06-hardening/) | repeats under protected load: #102 |
+| Lifecycle and radio cases | Bluetooth off, permission loss, stop while starting and restoration ran on two phones and were accepted within the limits of the [adjudication](evidence/otp06-hardening/adjudication.md) | [evidence](evidence/otp06-hardening/) | the central's link surviving: #208; stale callbacks on hardware and repeats under protected load: #102 |
 
 **Changing the release permission list:** `releasePermissions` in `android/app/build.gradle.kts`
 names every permission of the merged release manifest. A library update that adds one fails the

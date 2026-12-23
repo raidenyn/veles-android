@@ -1,0 +1,15 @@
+1798054074286 2026-12-23T19:27:54Z found ble_scan_always_enabled=1 on peripheral; set 0 for this attempt
+1798054083274 2026-12-23T19:28:03Z start holdRealService on peripheral
+1798054087594 2026-12-23T19:28:07Z start holdCentralLink on central
+1798054091857 2026-12-23T19:28:11Z record exchanged
+1798054111698 2026-12-23T19:28:31Z cmd bluetooth_manager disable on peripheral
+BluetoothShellCommand: Exec disable
+disable: Success
+1798054115611 2026-12-23T19:28:35Z central instrumentation ended
+1798054124540 2026-12-23T19:28:44Z stop file on peripheral
+1798054124987 2026-12-23T19:28:45Z peripheral instrumentation ended
+1798054126309 2026-12-23T19:28:46Z cmd bluetooth_manager enable on peripheral
+BluetoothShellCommand: Exec enable
+enable: Success
+1798054130190 2026-12-23T19:28:50Z STATE_ON
+1798054345415 2026-12-23T19:32:25Z restored ble_scan_always_enabled=1 on peripheral

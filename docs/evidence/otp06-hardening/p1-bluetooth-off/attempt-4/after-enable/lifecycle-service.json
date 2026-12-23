@@ -1,0 +1,36 @@
+{
+  "run_id": "p1-4-again",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798062039647,
+      "elapsed_ms": 4820845,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798062040705,
+      "elapsed_ms": 4821903,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798062040735,
+      "elapsed_ms": 4821933,
+      "value": "Advertising"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798062059438,
+      "elapsed_ms": 4840637,
+      "service_running": true
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798062059480,
+      "elapsed_ms": 4840678,
+      "value": "Disabled"
+    }
+  ]
+}

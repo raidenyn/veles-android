@@ -1,0 +1,4 @@
+12-24 02:53:40.546  6303  6303 D BluetoothGattServer: clearServices()
+12-24 02:53:40.548  6303  6303 D BluetoothGattServer: close()
+12-24 02:53:40.549  6303  6303 D BluetoothGattServer: unregisterCallback() - mServerIf=48
+12-24 02:53:40.605  6303  6337 D BluetoothAdapter: onBluetoothOff

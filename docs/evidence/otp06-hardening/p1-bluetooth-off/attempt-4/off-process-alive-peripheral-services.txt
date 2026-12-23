@@ -1,0 +1,3 @@
+pid: 12801
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)

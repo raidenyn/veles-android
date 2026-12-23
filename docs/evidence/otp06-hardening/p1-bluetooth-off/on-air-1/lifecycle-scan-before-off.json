@@ -1,0 +1,22 @@
+{
+  "run_id": "p1-onair-1-before-off",
+  "status": "FAIL",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798060347490,
+      "elapsed_ms": 466805565
+    },
+    {
+      "kind": "scan_result",
+      "epoch_ms": 1798060347667,
+      "elapsed_ms": 466805742,
+      "rssi": -50
+    },
+    {
+      "kind": "scan_stopped",
+      "epoch_ms": 1798060347671,
+      "elapsed_ms": 466805746
+    }
+  ]
+}

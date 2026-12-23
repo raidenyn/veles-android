@@ -1,0 +1,16 @@
+1798060297900 2026-12-23T21:11:37Z ble_scan_always_enabled=1 on peripheral
+1798060323132 2026-12-23T21:12:03Z tap 'Enable transport' on peripheral
+1798060347101 2026-12-23T21:12:27Z scanFindsNoPeripheral on central (before-off)
+1798060351444 2026-12-23T21:12:31Z scan before-off ended
+1798060351466 2026-12-23T21:12:31Z cmd bluetooth_manager disable on peripheral (app process left running)
+BluetoothShellCommand: Exec disable
+disable: Success
+1798060376334 2026-12-23T21:12:56Z scanFindsNoPeripheral on central (while-off)
+1798060390446 2026-12-23T21:13:10Z scan while-off ended
+1798060404976 2026-12-23T21:13:24Z cmd bluetooth_manager enable on peripheral
+BluetoothShellCommand: Exec enable
+enable: Success
+1798060408277 2026-12-23T21:13:28Z STATE_ON
+1798060415631 2026-12-23T21:13:35Z scanFindsNoPeripheral on central (after-enable)
+1798060429799 2026-12-23T21:13:49Z scan after-enable ended
+1798060456836 2026-12-23T21:14:16Z done
