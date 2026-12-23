@@ -65,7 +65,7 @@ stale. Each pointer MUST keep its rule's must-never-miss fact always on:
 
 - commit types: the Conventional Commits format rule;
 - reminder: before each superspec step its instructions are read again, and `openspec/decision-policy.md` decides;
-- ship flow: what `master` needs beside the schema's flow, a branch that is not behind, answered and resolved threads and
+- ship flow: which project checks the verify step uses, what `master` needs beside the schema's flow, a branch that is not behind, answered and resolved threads and
   the two required checks, and that a tracked change has more steps;
 - real-device testing: a behaviour change needs a real device, emulator or Chrome run before it is called done,
   stated in the PR or report;
@@ -95,7 +95,7 @@ shell command that succeeded.
 | `repo-commit-types` | apply-change | `openspec instructions finalize` |
 | `repo-pre-push-checks` | none | `openspec instructions finalize` |
 | `repo-real-device-testing` | ff-change, propose, continue-change, apply-change, verify-change | `openspec instructions` of tasks, plan, finalize |
-| `repo-ship-flow` | continue-change, archive-change | `openspec instructions finalize`; `gh pr create`, `gh pr ready`, `gh pr merge` |
+| `repo-ship-flow` | continue-change, verify-change, archive-change | `openspec instructions` of verify, finalize; `gh pr create`, `gh pr ready`, `gh pr merge` |
 | `superspec-reminder` | new-change, continue-change, ff-change, apply-change, verify-change, sync-specs, archive-change | `git push`; every `openspec instructions` |
 
 The same trigger MUST NOT add a rule twice

@@ -37,7 +37,7 @@ reminder under `rule-engine.stops`.
 | `repo-commit-types` | apply | `openspec instructions finalize` | `git commit`, `gh pr create`, `gh pr edit` |
 | `repo-pre-push-checks` | — | `openspec instructions finalize` | `git push`, with a proof |
 | `repo-real-device-testing` | the planning skills, apply, verify | `openspec instructions tasks`, `plan` or `finalize` | `gh pr create` |
-| `repo-ship-flow` | continue, archive | `openspec instructions finalize`, `gh pr create`, `gh pr ready`, `gh pr merge` | — |
+| `repo-ship-flow` | continue, verify, archive | `openspec instructions verify` or `finalize`, `gh pr create`, `gh pr ready`, `gh pr merge` | — |
 | `superspec-reminder` | new, continue, fast-forward, apply, verify, sync, archive | every `openspec instructions`, `git push` | `gh pr create`, `gh pr ready`, and a turn end, see below |
 | `harness-read-only` | — | — | an edit under `.agents/harness/`, denied every time |
 

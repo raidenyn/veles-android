@@ -13,7 +13,7 @@ For tracked work the agent SHALL add these steps to the schema's ship flow, and 
 - **Closed without a merge:** it is reported, the issue stays open, and its Status is derived.
 - **`merge-locally`:** the agent asks before the push to `master`. After the push the issue is closed with a comment
   naming the commit, and one `sync` derives Done. Without the push nothing is closed: a rejected push is reported, not
-  retried and not bypassed, and a follow-up pull request is offered.
+  retried and not bypassed, and a follow-up pull request is offered, for which the sync and the archive are already done.
 
 Untracked work MUST skip all of them. The agent MUST NOT write a Status in any of them.
 

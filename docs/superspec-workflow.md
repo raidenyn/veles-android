@@ -238,6 +238,8 @@ close the issue, in the repository that `tracker.md` records, with a comment nam
 - **Push rejected** (for example by branch protection): report it, do not retry and do not bypass the protection,
   offer a follow-up pull request, and leave the issue open and the claim in place.
 - **User declines the push:** leave the issue open and the claim in place, and offer the same follow-up pull request.
+- **Follow-up pull request:** the spec sync and the archive count as already done. In Review follows once it is open and
+  ready for review, and Done follows its merge.
 
 ### After the merge
 

@@ -22,4 +22,16 @@ Cap: 5 rounds per reviewer per pass.
 | 7 | low | D5 omits a pull request closed without a merge. | Fixed. |
 | 8 | low | The skill's `followup` path is gone after the archive. | Fixed. |
 
-Approved content: design sha256 39503e122aeb0fd5e03e852280273a594b43920b52e9ce11a1d13f4869df442b — re-pointed after the non-triggering fixes 1 to 8 and, from the specs review, findings 1, 4 and 6; the reviewer asked for no new round
+Approved content: design sha256 e08fd63ef62a0acf4819347bdb541e4efd2abce5516e80d46d573697844c9422 — re-pointed after the non-triggering fixes 1 to 8 and, from the specs review, findings 1, 4 and 6; the reviewer asked for no new round
+
+## Pass 2 — after the final branch review, on the diff of design.md and specs/
+
+### Round 1 — verdict: approve (0 critical, 0 high, 0 medium, 3 low)
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | low | Design D2 omits that any other failing check is listed. | Fixed. |
+| 2 | low | The device run reads as unconditional. | Fixed. |
+| 3 | low | The live run must cover the verify moment to be claimed. | Covered: a session after the fix received the rule at verify. |
+
+Approved content: design sha256 e08fd63ef62a0acf4819347bdb541e4efd2abce5516e80d46d573697844c9422 — re-pointed after the non-triggering fixes 1 and 2

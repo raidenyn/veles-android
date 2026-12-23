@@ -191,25 +191,25 @@ page. Two commits prepare it; one revertible commit makes the switch.
 
 ### Task 3.1: One-time checks
 
-- [ ] **Step 1:** `diff -r` of the folder and the fork's at the stamped commit shows only `.superspec-source.yaml`.
-- [ ] **Step 2:** A throwaway script outside the repository resolves every relative Markdown link and every backticked
+- [x] **Step 1:** `diff -r` of the folder and the fork's at the stamped commit shows only `.superspec-source.yaml`.
+- [x] **Step 2:** A throwaway script outside the repository resolves every relative Markdown link and every backticked
   `openspec/schemas/superspec/…` path of the folder's files. Expected: none missing; a miss is reported to the fork.
-- [ ] **Step 3:** `git grep` for the three rule names, the six removed sections, the path of the schema's `INTEGRATION.md`
+- [x] **Step 3:** `git grep` for the three rule names, the six removed sections, the path of the schema's `INTEGRATION.md`
   and "schema version v5" outside the archive, `docs/superpowers/`, the update report, the frozen evidence, the live specs that this change's
   deltas replace, and this change. Expected: nothing.
 
 ### Task 3.2: Live sessions
 
-- [ ] **Step 1:** In a throwaway clone of HEAD with a change that has an `apply.md` and a stand-in `gh` first in `PATH`, start
+- [x] **Step 1:** In a throwaway clone of HEAD with a change that has an `apply.md` and a stand-in `gh` first in `PATH`, start
   Claude Code: invoke the archive skill, run `gh pr create`, retry it, run `openspec instructions finalize`, and end a
   turn after the apply skill. Expected: S and R at the skill, one denial with C and D and a passing retry, all five rules at finalize,
   one blocked turn end with the reminder.
-- [ ] **Step 2:** The same on OpenCode with a running server. Record both versions and every result for the pull request.
-- [ ] **Step 3:** Ask one session what follows the last task: it runs the lifecycle lookup and names `apply-completed.md`.
+- [x] **Step 2:** The same on OpenCode with a running server. Record both versions and every result for the pull request.
+- [x] **Step 3:** Ask one session what follows the last task: it runs the lifecycle lookup and names `apply-completed.md`.
 
 ### Task 3.3: Suites
 
-- [ ] **Step 1:** Run the scripts, docs, verify and node suites and `openspec validate --all`, at most three at a time.
+- [x] **Step 1:** Run the scripts, docs, verify and node suites and `openspec validate --all`, at most three at a time.
   Expected: all pass.
 
 ### Task 3.4: Notes for the pull request

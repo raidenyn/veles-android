@@ -14,9 +14,9 @@ Only two checks are required on `master`:
 
 Every other check reports a status but is not required. Skipped nodes do not block `ci-ok`.
 
-For the superspec ship flow these two are the whole documented set at the ready gate. What the push gate
-([hook-delivered rules](hook-delivered-rules.md#the-push-proof)) and the real-device rule ask for is done earlier: before
-the push and before the pull request.
+For the superspec workflow these two are the whole documented set at the ready gate. The verify step runs before
+a pull request exists. Its project checks are `node .agents/harness/verify-gate/cli.mjs run turn-end` and,
+when the change needs one, the real-device run. The push gate ([hook-delivered rules](hook-delivered-rules.md#the-push-proof)) follows before the push.
 
 ## Tree
 
