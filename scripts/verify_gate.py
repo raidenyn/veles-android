@@ -26,20 +26,23 @@ HARNESS_JSON = os.path.join(REPO, ".agents", "harness.json")
 WAIT_MARGIN_SECONDS = 60
 LEVEL_TIMEOUT_SECONDS = {"turn-end": 1740, "task-end": 3600}  # when the settings cannot be read
 DIRTY = "verify: the push check needs a clean checkout; commit or remove the changes, then run it again"
+UNREADABLE = "verify: the push check cannot read `git status`: %s"
 USAGE = "usage: verify_gate.py [--push]"
 POLL_SECONDS = 2
 
 
-def tree_clean(repo):
-    """True when `git status --porcelain` is empty, untracked files included."""
+def checkout_refusal(repo):
+    """Why the push check refuses this checkout, or None when it is clean, untracked files included."""
     try:
         result = subprocess.run(
             ["git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
-            cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-    except OSError:
-        return False
-    return result.returncode == 0 and not result.stdout.strip()
+    except OSError as error:
+        return UNREADABLE % error
+    if result.returncode != 0:
+        return UNREADABLE % result.stderr.decode("utf-8", "replace").strip()
+    return DIRTY if result.stdout.strip() else None
 
 
 def level_timeout_seconds(level, path=HARNESS_JSON):
@@ -59,12 +62,13 @@ def full_run(verify, ctx, budget):
     return _task_gate(verify, ctx, budget, lambda deadline: (deadline, True))
 
 
-def push_run(verify, ctx, budget, clean=tree_clean):
+def push_run(verify, ctx, budget, refusal=checkout_refusal):
     """The push check: the task gate on a clean checkout, without remembered passes."""
 
     def attempt(deadline):
-        if not clean(ctx.repo):
-            ctx.log(DIRTY)
+        reason = refusal(ctx.repo)
+        if reason is not None:
+            ctx.log(reason)
             return 2
         return deadline, False
 

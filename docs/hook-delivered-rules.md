@@ -110,6 +110,8 @@ as running until the next turn end, at most 3 hours. The other cases are in the 
 
 - a command inside a quoted string: `bash -c "git push"`, `eval`, `ssh`;
 - a quoted program name: `"git" push`;
+- a script fed to a shell: `bash <<EOF … git push … EOF`;
+- a line continuation between `git` and its command: `git \` and `push` on the next line;
 - a git alias, a shell function, a variable or a script that runs the command;
 - a pull request created by another tool than `gh`.
 

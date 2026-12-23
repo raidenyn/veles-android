@@ -17,6 +17,8 @@
 /docs.json                    @raidenyn
 /.mintignore                  @raidenyn
 /scripts/verify.py            @raidenyn
+/scripts/verify_gate.py       @raidenyn
+/scripts/checkout.py          @raidenyn
 /scripts/verify-commands.json @raidenyn
 /docs/checks/verify_table.py  @raidenyn
 /android/scripts/check-raw-log.sh @raidenyn

@@ -13,14 +13,14 @@ all count. Exactly 40 passes; 41 fails the agent-file check with
 Each file holds only its scope's purpose, commands, constraints, a `## Rules` section, the start-at-root
 notice and links to the docs pages that hold the detail. Architecture and procedures belong in `docs/`.
 
-The root is the tightest file: the node map and the eight `repo-*` paths must stay there. A change that
+The root is the tightest file: the node map and the three `repo-*` paths must stay there. A change that
 adds a node, a `repo-*` rule, a hooked rule or a root line must compress the root or move a fact to docs.
 Each hooked rule adds one line to the root pointer block when `pointers` runs; the hook procedure
 and the cap are stated in [`docs/AGENTS.md`](AGENTS.md#hook-delivered-rules).
 
 ## The agent-file check
 
-Two commands, both run by the `docs` node:
+Four commands, all run by the `docs` node:
 
 - **The instruction-file lint** is an agent harness tool, copied to `.agents/harness/instruction-files/` (never
   edit it) and configured by `instruction-files` in `.agents/harness.json`. It needs Node 24. It owns the line
@@ -29,6 +29,8 @@ Two commands, both run by the `docs` node:
 - **`docs/checks/check_agent_files.py`** is a standard-library Python script (Python 3.8+) for what only veles
   has: component overrides, the command table, the documented skill list, `opencode.json`, CODEOWNERS, the
   plugin mentions, the names of the hooked rules and the hook wiring.
+- **`node .agents/harness/rule-engine/cli.mjs check`** checks the content of the hooked rules, and
+  **`node .agents/harness/rule-engine/cli.mjs pointers --check`** their block in the root file.
 
 `docs/checks/test_check_agent_files.py` pins the harness settings, because a loosened value would pass the tools'
 own checks. Run the checks and their tests from the repository root:
@@ -37,6 +39,8 @@ own checks. Run the checks and their tests from the repository root:
 python3 docs/checks/check_offline.py --root .
 python3 docs/checks/check_agent_files.py --root .
 node .agents/harness/instruction-files/cli.mjs lint
+node .agents/harness/rule-engine/cli.mjs check
+node .agents/harness/rule-engine/cli.mjs pointers --check
 python3 -m unittest discover -s docs/checks -p 'test_*.py' -v
 ```
 
@@ -44,9 +48,6 @@ The offline guard allows only standard-library imports and `git` subprocesses in
 agent-file check prints one finding per violation (`severity path: message`), exits non-zero on errors
 and zero with warnings, and is structural: it never runs `openspec update` or compares generated skill
 text. The Gate B matrix command stays in [`docs/AGENTS.md`](AGENTS.md).
-
-The `docs` node also runs two commands of the rule engine: `node .agents/harness/rule-engine/cli.mjs check` for
-the content of the hooked rules, and the same with `pointers --check` for their block in the root file.
 
 ## Adding a rule
 

@@ -114,7 +114,7 @@ class FullRun(unittest.TestCase):
     def test_it_reads_remembered_passes_under_a_deadline(self):
         # Spec "The verify gate has two levels": on a clean and on a dirty tree alike.
         fake, ctx = FakeVerify([Outcome()], code=1), Ctx()
-        with mock.patch.object(verify_gate, "tree_clean") as clean:
+        with mock.patch.object(verify_gate, "checkout_refusal") as clean:
             self.assertEqual(self.run_full(fake, ctx), 1)
         self.assertEqual(fake.calls, [("task", None, True, 1100.0)])
         self.assertEqual(ctx.lines, ["node: PASS"])
@@ -181,12 +181,12 @@ class FullRun(unittest.TestCase):
 
 
 class PushRun(unittest.TestCase):
-    def push(self, fake, ctx, budget=100, clean=lambda repo: True):
-        return verify_gate.push_run(fake, ctx, budget, clean=clean)
+    def push(self, fake, ctx, budget=100, refusal=lambda repo: None):
+        return verify_gate.push_run(fake, ctx, budget, refusal=refusal)
 
     def test_a_dirty_checkout_is_refused_before_any_run(self):
         fake, ctx = FakeVerify([]), Ctx()
-        self.assertEqual(self.push(fake, ctx, clean=lambda repo: False), 2)
+        self.assertEqual(self.push(fake, ctx, refusal=lambda repo: verify_gate.DIRTY), 2)
         self.assertEqual(ctx.lines, [
             "verify: the push check needs a clean checkout; commit or remove the changes, then run it again"])
         self.assertEqual(ctx.lines, [verify_gate.DIRTY])
@@ -198,9 +198,9 @@ class PushRun(unittest.TestCase):
         self.assertEqual(fake.calls, [("task", None, False, 1100.0)])
 
     def test_a_tree_that_becomes_dirty_during_the_wait_is_refused(self):
-        states = iter([True, False])
+        states = iter([None, verify_gate.DIRTY])
         fake, ctx = FakeVerify([Outcome(contended=True, errors=[CONTENDED])]), Ctx()
-        self.assertEqual(self.push(fake, ctx, clean=lambda repo: next(states)), 2)
+        self.assertEqual(self.push(fake, ctx, refusal=lambda repo: next(states)), 2)
         self.assertEqual(ctx.lines, [verify_gate.DIRTY])
         self.assertEqual(len(fake.calls), 1)
 
@@ -246,40 +246,43 @@ class Settings(unittest.TestCase):
             self.assertEqual(verify_gate.level_timeout_seconds("turn-end", path), 1740)
             self.assertEqual(verify_gate.level_timeout_seconds("task-end", path), 3600)
 
-    def test_tree_clean_with_odd_names(self):
+    def test_checkout_refusal_with_odd_names(self):
         for name in ("a b.txt", "\u00e4.txt"):
             repo = tempfile.mkdtemp()
             self.addCleanup(shutil.rmtree, repo)
             subprocess.run(["git", "init", "-q", repo], check=True)
             with open(os.path.join(repo, name), "w"):
                 pass
-            self.assertFalse(verify_gate.tree_clean(repo), name)
+            self.assertEqual(verify_gate.checkout_refusal(repo), verify_gate.DIRTY, name)
 
-    def test_tree_clean_ignores_a_setting_that_hides_untracked_files(self):
+    def test_checkout_refusal_ignores_a_setting_that_hides_untracked_files(self):
         repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo)
         subprocess.run(["git", "init", "-q", repo], check=True)
         subprocess.run(["git", "config", "status.showUntrackedFiles", "no"], cwd=repo, check=True)
         with open(os.path.join(repo, "a.txt"), "w"):
             pass
-        self.assertFalse(verify_gate.tree_clean(repo))
+        self.assertEqual(verify_gate.checkout_refusal(repo), verify_gate.DIRTY)
 
-    def test_a_status_that_fails_is_not_clean(self):
+    def test_a_status_that_fails_is_refused_with_its_own_reason(self):
         plain = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, plain)
         with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": os.path.dirname(plain)}):
-            self.assertFalse(verify_gate.tree_clean(plain))
+            refusal = verify_gate.checkout_refusal(plain)
+        self.assertTrue(refusal.startswith("verify: the push check cannot read `git status`: "), refusal)
+        self.assertIn("not a git repository", refusal)
         with mock.patch.object(verify_gate.subprocess, "run", side_effect=FileNotFoundError("git")):
-            self.assertFalse(verify_gate.tree_clean(plain))
+            self.assertEqual(verify_gate.checkout_refusal(plain),
+                             "verify: the push check cannot read `git status`: git")
 
-    def test_tree_clean_reads_git_status(self):
+    def test_checkout_refusal_reads_git_status(self):
         repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo)
         subprocess.run(["git", "init", "-q", repo], check=True)
-        self.assertTrue(verify_gate.tree_clean(repo))
+        self.assertIsNone(verify_gate.checkout_refusal(repo))
         with open(os.path.join(repo, "a.txt"), "w") as handle:
             handle.write("x\n")
-        self.assertFalse(verify_gate.tree_clean(repo))
+        self.assertEqual(verify_gate.checkout_refusal(repo), verify_gate.DIRTY)
 
 
 class RealModule(unittest.TestCase):

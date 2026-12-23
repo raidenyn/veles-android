@@ -981,6 +981,15 @@ class AgentFileCheckTest(unittest.TestCase):
         write_text(self.settings_root, ".claude/settings.json", settings_text(block))
         return check_claude_hooks(self.settings_root)
 
+    def test_a_hook_on_another_event_is_rejected(self):
+        block = hooks_block()
+        block["PermissionRequest"] = [{"hooks": [{"type": "command", "command": "python3 x.py"}]}]
+        self.assert_single(
+            self.settings_findings(block),
+            ".claude/settings.json",
+            "hook PermissionRequest is not one of the agent harness hook runtime's events",
+        )
+
     def test_every_event_holds_the_runtime_alone(self):
         for event in RUNTIME_TIMEOUTS:
             with self.subTest(event=event, kind="missing event"):

@@ -877,7 +877,7 @@ def check_claude_hooks(root):
 
     Each event of `RUNTIME_HOOKS` holds one entry with no matcher and exactly one command, the
     runtime's, with the timeout its `install` writes. No other key is allowed on an entry or a
-    command. `disableAllHooks` must not be set to a true value, and the runtime must exist.
+    command, and no other event. `disableAllHooks` must not be set to a true value, and the runtime must exist.
     """
     if os.path.islink(os.path.join(root, SETTINGS_JSON)):
         return []  # `check_settings_file` reports the symlink; a dangling target is not a second error
@@ -929,6 +929,11 @@ def check_claude_hooks(root):
             findings.append(Finding("error", SETTINGS_JSON, "hook %s is missing" % event))
         else:
             findings.extend(_hook_findings(event, timeout, hooks[event]))
+    known = [event for event, _ in RUNTIME_HOOKS]
+    for event in sorted(set(hooks) - set(known)):
+        findings.append(Finding(
+            "error", SETTINGS_JSON,
+            "hook %s is not one of the agent harness hook runtime's events" % event))
     return findings
 
 

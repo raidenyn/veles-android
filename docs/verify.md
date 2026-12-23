@@ -295,3 +295,6 @@ Accepted at the design review; each has a workaround.
    `python3 -I scripts/verify.py` there.
 8. The process groups of a killed run (for example a running Gradle) live until the next run's orphan
    cleanup. Run the verifier again.
+9. The first run in a checkout that was never built compiles everything. With many affected nodes it can reach
+   the level's limit and fail, about 28 minutes in. Run it again: the builds are warm by then, and the
+   `turn-end` command skips the nodes that passed. Missing packages and tools show as `NOT RUN` with their fix.
