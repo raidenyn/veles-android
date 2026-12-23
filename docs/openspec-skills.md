@@ -7,7 +7,8 @@ update.
 ## OpenSpec skills
 
 `docs/checks/check_agent_files.py` reads this list as the expected generated set; a differing list in
-`.agents/skills/` fails the check.
+`.agents/skills/` fails the check. The `.claude/skills/` links are checked by the agent harness
+instruction-file lint.
 
 - `openspec-apply-change`
 - `openspec-archive-change`

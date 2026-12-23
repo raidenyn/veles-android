@@ -13,19 +13,19 @@
 
 ## 3. Instruction-file check
 
-- [ ] 3.1 Install `instruction-files` 0.1.1 and write its settings; repeat the old-against-new comparison on the final settings and keep its output
-- [ ] 3.2 Add `scripts/tests/test_instruction_files.py`: a clean fixture built from the settings, one seeded violation per old case, and the caps at their boundaries
-- [ ] 3.3 Pin both settings sections exactly in `docs/checks/test_check_agent_files.py`, with `nodes.paths` equal to `NODE_FILES`
-- [ ] 3.4 Add the pinned `setup-node` and the lint to `docs / agent-files`, and the `docs.instruction-files` entry to `scripts/verify-commands.json`; extend the docs workflow contract as design D8 says, keeping every existing mutation; correct the "plain Python" comments in the workflow and the contract
-- [ ] 3.5 Trim `check_agent_files.py` and its tests to the groups design D7 leaves there; keep the regular-file check of `.claude/settings.json` and the documented skill list; correct the docstring of `scripts/agent_rules.py` that refers to the removed parser
+- [x] 3.1 Install `instruction-files` 0.1.1 and write its settings; repeat the old-against-new comparison on the final settings and keep its output
+- [x] 3.2 Add `scripts/tests/test_instruction_files.py`: a clean fixture built from the settings, one seeded violation per old case, and the caps at their boundaries
+- [x] 3.3 Pin both settings sections exactly in `docs/checks/test_check_agent_files.py`, with `nodes.paths` equal to `NODE_FILES`
+- [x] 3.4 Add the pinned `setup-node` and the lint to `docs / agent-files`, and the `docs.instruction-files` entry to `scripts/verify-commands.json`; extend the docs workflow contract as design D8 says, keeping every existing mutation; correct the "plain Python" comments in the workflow and the contract
+- [x] 3.5 Trim `check_agent_files.py` and its tests to the groups design D7 leaves there; keep the regular-file check of `.claude/settings.json` and the documented skill list; correct the docstring of `scripts/agent_rules.py` that refers to the removed parser
 
 ## 4. Checks of the tool copies
 
-- [ ] 4.1 Add `check` of `commits` and `instruction-files` to `check-tooling.yml`, a contract test that every tool in the lock has a `check` step, and a component-map test that `.agents/harness.json` and a file under `.agents/harness/` select `tooling` and `docs`
+- [x] 4.1 Add `check` of `commits` and `instruction-files` to `check-tooling.yml`, a contract test that every tool in the lock has a `check` step, and a component-map test that `.agents/harness.json` and a file under `.agents/harness/` select `tooling` and `docs`
 
 ## 5. Documentation
 
-- [ ] 5.1 Update `docs/agent-guidance.md`, `docs/ci.md`, `docs/verify.md`, `docs/hook-delivered-rules.md`, `docs/openspec-skills.md`, `docs/documentation-site.md`, `docs/AGENTS.md`, `CONTRIBUTING.md` (Node 24 for the hook) and the `scripts-verify-commands` rule to the pair of checks and the new validator
+- [x] 5.1 Update `docs/agent-guidance.md`, `docs/ci.md`, `docs/verify.md`, `docs/hook-delivered-rules.md`, `docs/openspec-skills.md`, `docs/documentation-site.md`, `docs/AGENTS.md`, `CONTRIBUTING.md` (Node 24 for the hook) and the `scripts-verify-commands` rule to the pair of checks and the new validator
 
 ## 6. Acceptance
 

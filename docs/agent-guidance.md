@@ -8,7 +8,7 @@ The files themselves are the contract; this page is the procedure.
 Every tracked `AGENTS.md` — the root and every node file — is capped at **40 lines**. The count is the
 number of lines after CRLF normalization, so blank lines, headings, the notice and the hook pointer block
 all count. Exactly 40 passes; 41 fails the agent-file check with
-`has <n> lines; the AGENTS.md cap is 40 lines`.
+`has 41 lines; the cap is 40 lines`.
 
 Each file holds only its scope's purpose, commands, constraints, a `## Rules` section, the start-at-root
 notice and links to the docs pages that hold the detail. Architecture and procedures belong in `docs/`.
@@ -20,12 +20,23 @@ and the cap are stated in [`docs/AGENTS.md`](AGENTS.md#hook-delivered-rules).
 
 ## The agent-file check
 
-`docs/checks/check_agent_files.py` is a standard-library Python check (Python 3.8+) run by the `docs`
-node. Run the checks and their tests from the repository root:
+Two commands, both run by the `docs` node:
+
+- **The instruction-file lint** is an agent harness tool, copied to `.agents/harness/instruction-files/` (never
+  edit it) and configured by `instruction-files` in `.agents/harness.json`. It needs Node 24. It owns the line
+  caps, the start-at-root notices, the node files and the root node map, the legacy files, everything about
+  `.agents/rules/` and the `.claude/` links.
+- **`docs/checks/check_agent_files.py`** is a standard-library Python script (Python 3.8+) for what only veles
+  has: component overrides, the command table, the documented skill list, `opencode.json`, CODEOWNERS, the
+  plugin mentions, and the hooked rules with their wiring.
+
+`docs/checks/test_check_agent_files.py` pins the harness settings, because a loosened value would pass the tools'
+own checks. Run the checks and their tests from the repository root:
 
 ```bash
 python3 docs/checks/check_offline.py --root .
 python3 docs/checks/check_agent_files.py --root .
+node .agents/harness/instruction-files/cli.mjs lint
 python3 -m unittest discover -s docs/checks -p 'test_*.py' -v
 ```
 
@@ -56,9 +67,10 @@ A rule is one concern in one file in the flat `.agents/rules/` directory (no sub
 A node gets its own `AGENTS.md` with the nested start-at-root notice and a literal `## Rules` section, an
 entry in the root node map, a `global-overrides` entry in `.github/components.json` mapping the exact path
 to `["docs"]` (host adds `native-host`), a node definition with its paths, `ci-paths`, jobs and release
-flag, and its `check-<node>.yml` call in `ci.yml` and `ci-ok`. Add the new file to `NODE_FILES` in
-`docs/checks/check_agent_files.py`, and keep the file at or under 40 lines by compressing it or moving a
-fact to docs.
+flag, and its `check-<node>.yml` call in `ci.yml` and `ci-ok`. Add the folder to
+`instruction-files.nodes.paths` in `.agents/harness.json` and the file to `NODE_FILES` in
+`docs/checks/check_agent_files.py` (a test keeps the two equal), and keep the file at or under 40 lines by
+compressing it or moving a fact to docs.
 
 ## Untrusted checkouts
 

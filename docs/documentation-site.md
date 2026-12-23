@@ -28,7 +28,7 @@ python3 docs/checks/check_site.py --root .
 python3 -m unittest discover -s docs/checks -p 'test_*.py' -v
 ```
 
-The guard is standard-library Python and runs in CI as the second step of `docs / agent-files`. A
+The guard is standard-library Python and runs in CI as the last step of `docs / agent-files`. A
 local preview or full validation is optional: `npx mint@4.2.1199 validate`. Owner-side hosting settings
 are in `docs/mintlify-owner-setup.md` (unpublished).
 

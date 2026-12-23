@@ -56,9 +56,9 @@ Install the local hooks and the pinned gitleaks once per clone or worktree:
 ./gradlew installGitleaks
 ```
 
-`installGitHooks` enables the `commit-msg` check and the `pre-commit` secret scan; `installGitleaks`
-downloads the pinned, SHA-256-verified gitleaks binary the scan uses. Until it is installed the pre-commit
-scan only warns and the commit proceeds unscanned.
+`installGitHooks` enables the `commit-msg` check, which needs Node 24 or newer on `PATH`, and the `pre-commit`
+secret scan; `installGitleaks` downloads the pinned, SHA-256-verified gitleaks binary the scan uses. Until it
+is installed the pre-commit scan only warns and the commit proceeds unscanned.
 
 *(`installGitHooks` also runs automatically as part of `:app:preBuild`, and pull request titles are verified by the required `pr-title` CI check).*
 
@@ -69,8 +69,9 @@ scan only warns and the commit proceeds unscanned.
 Agent guidance is tool-neutral: the root `AGENTS.md` and one `AGENTS.md` per node give that folder's
 purpose, commands, constraints and rules, and link the `docs/` pages that hold the architecture and
 procedures; `.agents/rules/` holds the scoped rule files. The agent-file check
-(`docs/checks/check_agent_files.py`) enforces the layout, including the 40-line cap on every
-`AGENTS.md`; `docs/agent-guidance.md` explains the policy and how to add a rule or a node.
+(the agent harness instruction-file lint and `docs/checks/check_agent_files.py`) enforces the layout,
+including the 40-line cap on every `AGENTS.md`; `docs/agent-guidance.md` explains the policy and how to
+add a rule or a node.
 
 Run `python3 -I scripts/verify.py` (the task gate: the affected nodes' checks and related tests)
 before finishing a task and before pushing; a complete run writes the record the push gate checks.
