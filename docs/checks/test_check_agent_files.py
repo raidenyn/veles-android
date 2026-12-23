@@ -730,6 +730,50 @@ class AgentFileCheckTest(unittest.TestCase):
             ),
         )
 
+    def test_harness_settings_are_exact(self):
+        # An empty or loosened section passes the tools' own `check` and `lint`, so the values are
+        # pinned here: an edit of the settings or of `NODE_FILES` selects the docs node.
+        path = os.path.join(os.path.dirname(os.path.dirname(CHECKS)), ".agents", "harness.json")
+        with open(path, encoding="utf-8") as handle:
+            settings = json.load(handle)
+        self.assertEqual(settings["instruction-files"], {
+            "root": {"cap": 40, "lines": [EXPECTED_NOTICE_ROOT]},
+            "nodes": {
+                "paths": [name[: -len("/AGENTS.md")] for name in EXPECTED_NODE_FILES],
+                "cap": 40,
+                "lines": [EXPECTED_NOTICE_NESTED, "## Rules"],
+            },
+            "claudeMd": "none",
+            "legacy": {
+                "CLAUDE.local.md": "agent guidance lives in AGENTS.md",
+                "CONTRIBUTION.md": "the file is CONTRIBUTING.md",
+                ".opencode/": "remove the legacy agent tooling path",
+                ".claude/commands/": "remove the legacy agent tooling path",
+            },
+            "rules": {
+                "dir": ".agents/rules",
+                "cap": 24000,
+                "repoCap": 4096,
+                "alwaysOn": list(EXPECTED_REPO_RULES),
+                "moved": {
+                    name: ".agents/hooked-rules/" + target
+                    for name, target in EXPECTED_MOVED_RULES.items()
+                },
+            },
+            "links": {"rules": True, "skills": True},
+        })
+        self.assertEqual(settings["commits"], {
+            "types": ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore",
+                      "style", "revert"],
+            "scope": "[a-z0-9][a-z0-9./-]*",
+            "headerMax": 100,
+            "titleMax": 100,
+            "squashSuffix": True,
+            "breakingNeedsBang": True,
+            "blankSecondLine": True,
+            "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "],
+        })
+
     def test_clean_fixture_passes(self):
         root = self.repo()
         self.assertEqual(check_repo(root), [])
