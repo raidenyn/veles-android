@@ -65,7 +65,7 @@ A success that was posted before close and removed by it needs nothing more: clo
 
 ### D4: receiver registration
 
-`SharingService` registers with `RECEIVER_NOT_EXPORTED`. The action is a protected broadcast that `system_server` (uid 1000) sends, and the receiver reads the adapter state again instead of trusting the intent. The unit test reads the flag that Robolectric recorded. The instrumented test registers a receiver with the same flag, toggles Bluetooth through the shell and waits for the broadcast. It is skipped when the device has no adapter or the shell cannot toggle it, and it always restores the state it found.
+`SharingService` registers with `RECEIVER_NOT_EXPORTED`. The action is a protected broadcast that `system_server` (uid 1000) sends, and the receiver reads the adapter state again instead of trusting the intent (except for `STATE_OFF`, see D8). The unit test reads the flag that Robolectric recorded. The instrumented test registers a receiver with the same flag, toggles Bluetooth through the shell and waits for the broadcast. It is skipped when the device has no adapter or the shell cannot toggle it, and it always restores the state it found.
 
 ### D5: release permission guard
 
