@@ -16,7 +16,11 @@ internal val transportPackages = listOf("sharing", "session", "pairing", "trust"
 private val allowedFromTransport = listOf("R", "BuildConfig", "common.ui.TestTags", "permissions.PermissionsActivity")
 
 /** (file, referenced name) pairs through which the rest of the app may reach the transport. */
-private val allowedIntoTransport = listOf("me/nagaev/veles/permissions/ui/PermissionsScreen.kt" to "sharing.SharingCard")
+private val allowedIntoTransport = listOf(
+    "me/nagaev/veles/permissions/ui/PermissionsScreen.kt" to "sharing.SharingCard",
+    // The app class hands the sharing-enabled flag to the OTP buffer; no OTP data goes to the transport.
+    "me/nagaev/veles/VelesApplication.kt" to "sharing.SharingState",
+)
 
 private const val APP_PACKAGE = "me.nagaev.veles"
 private val reference = Regex("""me\.nagaev\.veles(?:\.[A-Za-z0-9_]+)*(?:\.\*)?""")

@@ -12,7 +12,6 @@ import me.nagaev.veles.common.di.ApplicationScope
 import me.nagaev.veles.otp.handlers.OtpMessage
 import me.nagaev.veles.otp.handlers.OtpMessageHandler
 import me.nagaev.veles.settings.SettingsRepository
-import me.nagaev.veles.trust.TrustEncoding
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -40,7 +39,7 @@ class DesktopDeliveryCoordinator @Inject constructor(
 
     // Guarded by lock.
     private val buffer = OtpEventBuffer(clock) {
-        TrustEncoding.hex(ByteArray(ID_BYTES).also(random::nextBytes))
+        ByteArray(ID_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
     }
     private var enabled = false
     private var purgeJob: Job? = null

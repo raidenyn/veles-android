@@ -84,6 +84,7 @@ Batched review: 2 rounds, clean
 - The whole-branch review ran before the last two-phone runs, not after all ticks, so that the runs are on the final code.
 - Whole-branch review: rounds 1 to 4; round 1 had 1 high, round 3 1 critical and 1 high (both in the records), all fixed; round 4 clean apart from one citation, fixed.
 - The D7 expectation that the central sees the disconnect is recorded as not met with scan-only mode on, not changed; follow-up #208 (filed during apply).
+- Merging `master` (#207) crossed the new boundary twice. The OTP handler's use of `TrustEncoding.hex` is replaced by the same formatting in place, since no list entry may name an OTP handler; `VelesApplication` using `SharingState` is added to the list (it passes only the sharing-enabled flag).
 
 ## Open Questions
 
