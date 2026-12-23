@@ -17,8 +17,9 @@ automatic restart: reopen Home and retry. When the process later starts again
 with the preference still on and no service running, the card says that the
 Bluetooth service is not running and how to start it again; the restart stays
 manual. Disable clears intent and closes all advertising, links, queues and
-reassembly state. It does not guarantee that the radio link to a central ends
-while Bluetooth or its scan-only mode stays on (#208). Capability/permission failures are explicit. There is no scan,
+reassembly state. For each link that means closing the GATT server and asking for a
+disconnect; the radio link to a central can outlive it while Bluetooth or its
+scan-only mode stays on (#208). Capability/permission failures are explicit. There is no scan,
 location, bonding, or network requirement.
 
 ## GATT contract

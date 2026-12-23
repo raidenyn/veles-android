@@ -37,7 +37,7 @@
 - [x] 7.1 Add the opt-in `SharingLifecyclePhysicalTest` (D7). It has four tests: `holdRealService`, `holdCentralLink`, `stopWhileStarting`, `scanFindsNoPeripheral`. Without its argument all are skipped. (evidence: compileDebugAndroidTestKotlin; skip behaviour runs on the phones at 2c92fb22)
 - [x] 7.2 Record the found state of both phones (Bluetooth, fixture app version and permissions). Build the fixture APKs with the existing fixture key, compare the certificates with what is installed, and install on both phones. The central phone's build adds SCAN from a manifest outside the repository. (evidence: docs/evidence/otp06-hardening/manifest.json at 2b3a2bf8)
 - [x] 7.3 Run P1 to P4 of D7. Commit the evidence folder that D7 describes: raw captures, manifest, checksums, and an adjudication by a fresh reviewer. `apply.md` holds the verdicts and links. A failed run stays recorded. (evidence: adjudication.md accepts every final-code case within its limits, at 2b3a2bf8; the missed disconnect with scan-only mode on is recorded and owned by #208)
-- [x] 7.4 Restore the central phone to a build without SCAN, leave Bluetooth on and the permissions as they were found, and end the device session. (evidence: cleanup/final-state.txt, session ended, at 2b3a2bf8)
+- [x] 7.4 Restore the central phone to a build without SCAN, leave Bluetooth on and the permissions as they were found, and end the device session. (evidence: cleanup/final-state.txt and, for the central's build, manifest.json as stated by the operator; session ended; at 2b3a2bf8)
 
 ## 8. Disposition of #120
 
