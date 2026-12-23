@@ -50,7 +50,8 @@ request:
 - the body names the pull request, the change folder and the place where the work was found;
 - it is a sub-issue of the current issue, when there is one;
 - it has a blocked-by link to each issue that it must wait for, and never to its parent;
-- it gets no board, no Status and no milestone: the owner decides whether it goes on the board.
+- the session puts it on no board and sets no Status and no milestone. A board can be set to add sub-issues by itself;
+  such an item waits without a run until the owner sets it to Ready.
 
 `gh issue create --parent <n> --blocked-by <n>` sets both links.
 
