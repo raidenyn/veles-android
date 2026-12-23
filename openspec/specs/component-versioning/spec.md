@@ -59,7 +59,7 @@ The repository SHALL define every release component and CI check node in `.githu
 - **WHEN** `protocol/AGENTS.md`, which the `protocol` node's `protocol/` prefix owns, is mapped by `global-overrides` to `docs`
 - **THEN** a `docs:` commit changing only that file selects only `docs` in CI and does not bump any component
 ### Requirement: Global and unowned paths
-The component map SHALL list `global` paths (workflows, the Gradle wrapper, `gradle/` wrapper files and `.java-version`) that belong to every node, and `unowned` paths that belong to none. Root build files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`) MUST NOT be global; they MUST be paths of every non-Android node except `docs`, whose checks are plain Python and do not use Gradle. Every tracked top-level directory and file MUST be owned by a node, global, or unowned.
+The component map SHALL list `global` paths (workflows, the Gradle wrapper, `gradle/` wrapper files and `.java-version`) that belong to every node, and `unowned` paths that belong to none. Root build files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`) MUST NOT be global; they MUST be paths of every non-Android node except `docs`, whose checks do not use Gradle. Every tracked top-level directory and file MUST be owned by a node, global, or unowned.
 
 #### Scenario: Root build file belongs to every component
 - **WHEN** a `fix(build): …` commit changes only `gradle/wrapper/gradle-wrapper.properties`

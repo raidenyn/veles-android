@@ -133,7 +133,7 @@ The rules for each changed path:
 | nothing above (unaccounted) | every node, and `changes` fails after writing the outputs |
 
 The root build files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`) are not global: they
-are paths of every node except `android` and `docs`, because the docs check is plain Python and does not
+are paths of every node except `android` and `docs`, because the docs checks do not
 use Gradle.
 
 Current overrides: `.github/components.json` selects `tooling` and `docs`;
