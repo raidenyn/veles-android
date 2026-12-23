@@ -117,8 +117,6 @@ EXPECTED_CODEOWNER_PATTERNS = (
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
     "/openspec/schemas/",
-    "/scripts/agent_rules.py",
-    "/scripts/opencode-hooked-rules/",
 )
 # The agent harness hook runtime's command and the timeouts its `install` writes, repeated here
 # rather than imported from the module under test. Every event holds this entry alone.
@@ -868,8 +866,6 @@ class AgentFileCheckTest(unittest.TestCase):
             "/docs/opencode-rules.md",
             "/openspec/config.yaml",
             "/openspec/schemas/",
-            "/scripts/agent_rules.py",
-            "/scripts/opencode-hooked-rules/",
         ):
             with self.subTest(pattern=pattern):
                 patterns = [item for item in EXPECTED_CODEOWNER_PATTERNS if item != pattern]
@@ -973,63 +969,6 @@ class AgentFileCheckTest(unittest.TestCase):
                 files = clean_files()
                 files[".github/CODEOWNERS"] = codeowners_text() + pattern + " @raidenyn\n"
                 self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_codeowners_engine_missing(self):
-        patterns = [item for item in EXPECTED_CODEOWNER_PATTERNS if item != "/scripts/agent_rules.py"]
-        files = clean_files()
-        files[".github/CODEOWNERS"] = codeowners_text(patterns)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".github/CODEOWNERS", "is missing the `/scripts/agent_rules.py`"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_codeowners_plugin_missing(self):
-        patterns = [
-            item for item in EXPECTED_CODEOWNER_PATTERNS if item != "/scripts/opencode-hooked-rules/"
-        ]
-        files = clean_files()
-        files[".github/CODEOWNERS"] = codeowners_text(patterns)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings,
-            "error",
-            ".github/CODEOWNERS",
-            "is missing the `/scripts/opencode-hooked-rules/`",
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_codeowners_engine_and_plugin_without_owner_fail(self):
-        cases = (
-            ("/scripts/agent_rules.py", "scripts/agent_rules.py"),
-            ("/scripts/opencode-hooked-rules/", "scripts/opencode-hooked-rules/index.js"),
-        )
-        for pattern, sample in cases:
-            with self.subTest(pattern=pattern):
-                patterns = [item for item in EXPECTED_CODEOWNER_PATTERNS if item != pattern]
-                files = clean_files()
-                files[".github/CODEOWNERS"] = codeowners_text(patterns) + pattern + "\n"
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings,
-                    "error",
-                    ".github/CODEOWNERS",
-                    "has no owner on the `%s` pattern for `%s`" % (pattern, sample),
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_codeowners_engine_and_plugin_shadowed_fail(self):
-        # A later ownerless rule shadows the earlier owned entry for the engine and the plugin.
-        for pattern in ("/scripts/agent_rules.py", "/scripts/opencode-hooked-rules/"):
-            with self.subTest(pattern=pattern):
-                files = clean_files()
-                files[".github/CODEOWNERS"] = codeowners_text() + pattern + "\n"
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".github/CODEOWNERS", "`%s` pattern" % pattern
-                )
-                self.assert_finding(findings, "error", ".github/CODEOWNERS", "last matching rule")
-                self.assertEqual(len(findings), 1, findings)
 
     def test_hooks_clean(self):
         self.assertEqual(check_claude_hooks(self.repo()), [])

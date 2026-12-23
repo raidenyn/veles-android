@@ -61,18 +61,6 @@
     "scripts/AGENTS.md": [
       "docs"
     ],
-    "scripts/agent_rules.py": [
-      "tooling",
-      "docs"
-    ],
-    "scripts/opencode-hooked-rules/index.js": [
-      "tooling",
-      "docs"
-    ],
-    "scripts/opencode-hooked-rules/index.test.mjs": [
-      "tooling",
-      "docs"
-    ],
     "scripts/verify-commands.json": [
       "tooling",
       "docs"

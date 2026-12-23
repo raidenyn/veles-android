@@ -69,8 +69,6 @@ CODEOWNER_PATTERNS = (
     "/docs/opencode-rules.md",
     "/openspec/config.yaml",
     "/openspec/schemas/",
-    "/scripts/agent_rules.py",
-    "/scripts/opencode-hooked-rules/",
 )
 CODEOWNER_MCP_PATTERN = "/.mcp.json"
 MCP_JSON = ".mcp.json"
@@ -87,8 +85,6 @@ CODEOWNER_SAMPLE_PATHS = (
     ("/docs/opencode-rules.md", "docs/opencode-rules.md"),
     ("/openspec/config.yaml", "openspec/config.yaml"),
     ("/openspec/schemas/", "openspec/schemas/superspec/schema.yaml"),
-    ("/scripts/agent_rules.py", "scripts/agent_rules.py"),
-    ("/scripts/opencode-hooked-rules/", "scripts/opencode-hooked-rules/index.js"),
 )
 
 # The agent harness hook runtime (`.agents/harness/hook-runtime/`, installed by the

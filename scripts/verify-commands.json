@@ -705,15 +705,6 @@
           "ci": "tooling / unit-tests"
         },
         {
-          "id": "tooling.hooked-rules-test",
-          "kind": "test",
-          "cwd": ".",
-          "run": ["node", "--test", "scripts/opencode-hooked-rules/index.test.mjs"],
-          "requires": ["node"],
-          "inputs": [{"path": "scripts/opencode-hooked-rules"}],
-          "ci": "tooling / unit-tests"
-        },
-        {
           "id": "tooling.hooked-rules-behaviour",
           "kind": "test",
           "cwd": ".",

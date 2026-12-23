@@ -18,17 +18,17 @@
 
 ## 4. Proof that the new gate works
 
-- [ ] 4.1 Confirm that a shell call in this session no longer starts `agent_rules.py`. If it still does, stop and ask the owner to restart the session.
-- [ ] 4.2 In a throwaway clone with a change in the Android, Rust and extension nodes, run the real `run task-end`; it must pass and leave a proof for HEAD. Record the time. A failure stops the work before group 5.
+- [x] 4.1 Confirm that a shell call in this session no longer starts `agent_rules.py`. If it still does, stop and ask the owner to restart the session.
+- [x] 4.2 In a throwaway clone with a change in the Android, Rust and extension nodes, run the real `run task-end`; it must pass and leave a proof for HEAD. Record the time. A failure stops the work before group 5.
 
 ## 5. Remove the old engine
 
-- [ ] 5.1 Delete `scripts/agent_rules.py`, `scripts/opencode-hooked-rules/` and their tests, with their CODEOWNERS lines, the two patterns and samples that `check_agent_files.py` and its tests require, component overrides, table entries and CI steps (design D3).
+- [x] 5.1 Delete `scripts/agent_rules.py`, `scripts/opencode-hooked-rules/` and their tests, with their CODEOWNERS lines, the two patterns and samples that `check_agent_files.py` and its tests require, component overrides, table entries and CI steps (design D3).
 - [ ] 5.2 Delete the hook mode of `scripts/verify.py` and `scripts/branch_pass.py`; tests that cover kept code through the hook go through `run_gate` instead (design D3).
 
 ## 6. PR title
 
-- [ ] 6.1 Make `pr-title` always use the base commit's `commits` tool, and make a second validator branch a failing mutation in the contract suite (design D8).
+- [x] 6.1 Make `pr-title` always use the base commit's `commits` tool, and make a second validator branch a failing mutation in the contract suite (design D8).
 
 ## 7. Documentation
 
