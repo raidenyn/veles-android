@@ -13,9 +13,10 @@ Run from the repository root:
 ./gradlew installGitleaks      # pinned, SHA-256-verified gitleaks -> build/release-tools/
 node .agents/harness/commits/cli.mjs lint --title "feat(app): add thing"   # CI's mode; the hook uses --file PATH
 python3 -I scripts/components.py changed --base <sha>
-python3 -I scripts/verify.py              # task gate: affected nodes' checks and related tests; before a push
+python3 -I scripts/verify.py              # task gate: affected nodes' checks and related tests
 python3 -I scripts/verify.py --branch     # optional full local run: all of affected nodes' tests
-node .agents/harness/verify-gate/cli.mjs run   # the verify gate's full run: python3 -I scripts/verify_gate.py
+node .agents/harness/verify-gate/cli.mjs run   # the turn-end level: python3 -I scripts/verify_gate.py
+node .agents/harness/verify-gate/cli.mjs run task-end   # before a push, on a clean checkout: opens the push gate
 python3 -I scripts/last_green.py --pr <n> --head <sha> --head-repo <owner/name> --head-ref <ref>
 python3 -I scripts/project_flow.py --help   # check, sync, next, start, followup
 ```

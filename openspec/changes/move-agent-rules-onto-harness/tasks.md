@@ -32,9 +32,9 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Rewrite `docs/hook-delivered-rules.md` for veles's rules, the push proof, the reminder, the helper-agent guard, the known limits and the restart of open sessions; update the short section in `docs/AGENTS.md` and the warning in `docs/opencode-rules.md`.
-- [ ] 7.2 Update `docs/verify.md`, with the known limits of the spec, and `docs/ci.md`, `docs/agent-guidance.md`, `docs/openspec-workflow.md`, `docs/superspec-workflow.md`, `scripts/AGENTS.md` and `CONTRIBUTING.md` where they describe the old engine, hook mode or push command.
-- [ ] 7.3 Search the repository for the removed names and commands outside `openspec/changes/archive/`; only text that states the history may remain. The main specs change at the closeout.
+- [x] 7.1 Rewrite `docs/hook-delivered-rules.md` for veles's rules, the push proof, the reminder, the helper-agent guard, the known limits and the restart of open sessions; update the short section in `docs/AGENTS.md` and the warning in `docs/opencode-rules.md`.
+- [x] 7.2 Update `docs/verify.md`, with the known limits of the spec, and `docs/ci.md`, `docs/agent-guidance.md`, `docs/openspec-workflow.md`, `docs/superspec-workflow.md`, `scripts/AGENTS.md` and `CONTRIBUTING.md` where they describe the old engine, hook mode or push command.
+- [x] 7.3 Search the repository for the removed names and commands outside `openspec/changes/archive/`; only text that states the history may remain. The main specs change at the closeout.
 
 ## 8. Live acceptance
 

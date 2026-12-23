@@ -74,10 +74,11 @@ including the 40-line cap on every `AGENTS.md`; `docs/agent-guidance.md` explain
 add a rule or a node.
 
 Run `python3 -I scripts/verify.py` (the task gate: the affected nodes' checks and related tests)
-before finishing a task and before pushing; a complete run writes the record the push gate checks.
-`python3 -I scripts/verify.py --branch` (all tests of the affected nodes) is the optional full local
-run, and CI runs every test. `docs/verify.md` explains the command table, requirements, generated
-outputs and the verify gate that runs it from the Claude Code and OpenCode hooks.
+before finishing a task. `python3 -I scripts/verify.py --branch` (all tests of the affected nodes) is the
+optional full local run, and CI runs every test. An agent's `git push` is denied until
+`node .agents/harness/verify-gate/cli.mjs run task-end` passed for the commit (needs Node 24).
+`docs/verify.md` explains the command table, requirements, generated outputs and the verify gate that the
+Claude Code and OpenCode hooks run; `docs/hook-delivered-rules.md` explains the rules they deliver.
 
 - **Start at the repository root.** Scoped rules are delivered only when the agent is started at the
   root; started inside a node folder you get that folder's `AGENTS.md` (Claude Code also loads the

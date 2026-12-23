@@ -11,18 +11,18 @@ Read `.agents/rules/scripts-verify-commands.md` before editing the table.
 
 - **Task gate** (`python3 -I scripts/verify.py`, the default): runs every selected node's `check`
   commands and, for each `test` command with a related-test strategy, only the tests related to the
-  changed files. It is the fast signal, the gate the verify gate runs, and the pre-push run: a
-  complete pass writes the record the push gate checks.
+  changed files. It is the fast signal, and what both levels of the verify gate run.
 - **Branch gate** (`python3 -I scripts/verify.py --branch`): runs every selected node's checks and
-  all of its tests. It is the optional full local run, and its complete pass satisfies the same
-  push gate; CI runs every test in its own jobs.
+  all of its tests. It is the optional full local run; CI runs every test in its own jobs.
+
+Neither run by hand opens the push gate; the `task-end` level does ("The verify gate" below).
 
 Both gates select the same nodes: the changed paths against `git merge-base origin/master HEAD`
 (override with `--base <sha>`), mapped through `.github/components.json`. A path no node owns
 selects nothing; an unaccounted path is a selection error naming `.github/components.json`.
 `--list` (or `--dry-run`) prints the selection and the plan without running a probe or a command
-(the list-only target resolvers are the exception). The task gate may reuse a remembered pass (in
-hook mode); the branch gate never does.
+(the list-only target resolvers are the exception). The task gate reuses a remembered pass
+only at the `turn-end` level; the branch gate never does.
 
 Exit codes: `1` for a `FAIL` or a timeout, `2` for usage, a selection error, a contended run or an
 unexpected `NOT RUN`, else `0`. A run with no changed path prints
@@ -148,8 +148,8 @@ is a `platform` entry with the honest `ci` value `"none (no CI job; a local fixt
 
 ## Remembered passes
 
-Only `--hook` mode and the verify gate's run on a tree with uncommitted changes reuse a pass, and only
-for the task gate. The key is a sha256 over the plan,
+Only the verify gate's `turn-end` command reuses a pass. A run by hand and the push check run every
+selected command. The key is a sha256 over the plan,
 the node entry, the effective environment (build-affecting variables and every resolved tool's path
 and version), the affected tracked and changed files, the declared input trees, and each consumed
 generated output. The source side is computed before and after the run; a record is written only
@@ -159,43 +159,14 @@ complete is a miss. A remembered node prints `PASS (remembered)`.
 
 Choose `"reuse": false` when you cannot bound a step's inputs; `--branch` and CI always run fresh.
 
-## The branch pass
-
-A complete manual run of either gate (`python3 -I scripts/verify.py` or `--branch`) writes
-`<worktree>/build/verify/branch-pass.json` (worktree-local, like the remembered passes) only after a
-**complete** run:
-
-- exit code 0;
-- no `--deadline` and no `--base` argument;
-- no step reported as not reached;
-- `git status --porcelain` empty, with the same HEAD before selection and after the last step
-  (untracked files count; ignored files do not).
-
-The record is version 1 JSON, `{"version": 1, "head": "<sha>", "base": "<sha>", "nodes": ["<node>",
-...]}`, and holds no time: freshness is HEAD and base equality, so nothing depends on the clock.
-
-Every manual run of either gate deletes an existing record right after it takes the run lock
-(`build/verify/lock`), so a later run that fails cannot leave an old pass in place. A contended run
-that never gets the lock leaves the record alone. `--hook` mode never writes or deletes it.
-
-`scripts/branch_pass.py` owns the record's path, format, writer and check; the verifier and the
-hooked-rules engine both use it. Its check resolves the worktree of a working directory, reads the
-record, and passes only when the record's HEAD equals `git rev-parse HEAD` and its base equals
-`git merge-base origin/master HEAD`. Every other outcome fails with a message naming what differs: no
-record, a different HEAD (`pass is for <short>, HEAD is <short>`), a different base, an unreadable
-record, or a git error (for example a missing `origin/master`).
-
-The push gate requires this record; see `docs/hook-delivered-rules.md`.
-
 ## Generated files
 
 - `build/verify/runs/<run-id>/<step-id>.log` — one log per step (stdout and stderr merged); the
   newest 10 run directories are kept.
 - `build/verify/last-run.json` — version 1, the last run's nodes and steps.
 - `build/verify/passes.json` — the remembered task-gate passes.
-- `build/verify/branch-pass.json` — the branch pass for HEAD and the merge base it diffed against.
 - `build/verify/lock` and `build/verify/running.json` — the run lock and the live process groups;
-  a second CLI run exits `2` with "verification already running".
+  a second run by hand exits `2` with "verification already running".
 
 The summary is capped at 8 KiB; past it, later nodes keep their status line and a pointer to
 `last-run.json`. A failure block has the step id, the re-run command, the last 60 log lines and the
@@ -221,83 +192,44 @@ verifier never writes `local.properties`.
 
 The agent harness verify gate (`.agents/harness/verify-gate/`, skill `agent-harness-verify-gate`) runs
 from the agent harness hook runtime (`.agents/harness/hook-runtime/`, skill
-`agent-harness-hook-runtime`) on both hosts: `.claude/settings.json` holds one runtime entry per
-event after the hooked-rules engine entry, and `opencode.json` loads
-`./.agents/harness/hook-runtime/opencode` next to `scripts/opencode-hooked-rules`. Both are copied
-tools: never edit them; update them with each tool's `update`. CI runs the `check` of every tool in
-`.agents/harness/lock.json`, and those checks are not in the table. The tools need Node 24: the entries that
-start one require `harness.node`, the others keep `node` (22).
+`agent-harness-hook-runtime`) on both hosts: `.claude/settings.json` holds one runtime entry per event, and
+`opencode.json` loads `./.agents/harness/hook-runtime/opencode`. Both are copied tools: never edit them;
+update them with each tool's `update`. CI runs the `check` of every tool in `.agents/harness/lock.json`. The
+tools need Node 24: the entries that start one require `harness.node`, the others keep `node` (22).
 
-The hook runtime follows a Claude Code session that moves into another worktree of the same
-repository: the event uses that worktree's own copy of the tools and `.agents/harness.json`. A turn
-end there therefore runs that worktree's `scripts/verify_gate.py` and can block. A separate clone,
-another repository, or a linked worktree without the copied runtime is left alone, as before.
+`verify-gate.gates` in `.agents/harness.json` configures two levels:
 
-Its one command, `verify-gate.command` in `.agents/harness.json`, is
-`python3 -I scripts/verify_gate.py`:
+| Level | Runs | Started by | Limit |
+|---|---|---|---|
+| `turn-end` | `python3 -I scripts/verify_gate.py` | the hooks, for a ticked task in `openspec/changes/*/tasks.md` and at every turn end; by hand `node .agents/harness/verify-gate/cli.mjs run` | 1,740 s |
+| `task-end` | the command above, then `python3 -I scripts/verify_gate.py --push` | an agent or a person: `node .agents/harness/verify-gate/cli.mjs run task-end` | 3,600 s for both |
 
-- **A file edit** (`VERIFY_TRIGGER=edit`) runs only when the edited file matches
-  `verify-gate.editFiles`: Python and JSON syntax, `-n` of the shell its shebang names (`sh`, `bash`
-  or `zsh`; another interpreter is skipped), `node --check`, `rustfmt --check`, and the package's own
-  `eslint` and `prettier --check` under `web-extension/` and `native-bridge/` (skipped when its
-  `node_modules` is missing). An edit of Kotlin, Markdown or any other file in no glob starts no
-  verify process; the next full run covers it. The globs list the kinds `edit_checks` lints, and
-  `scripts/tests/test_verify_gate.py` fails when the two drift apart. A passing edit prints nothing:
-  the skip note for a missing package linter appears only on a failure, because the gate now adds a
-  passing edit's output to the model.
-- **A ticked task** in `openspec/changes/*/tasks.md` and **every turn end** run the task gate of
-  `scripts/verify.py` in the same process. With uncommitted changes the run reads the remembered passes,
-  as `--hook` mode does, so a node whose inputs are unchanged since it passed is `PASS (remembered)`; it
-  runs under a deadline of the gate's `timeoutSeconds` less 60, and a run that deadline cuts short is a
-  failure, never a pass. On a clean tree a branch pass that already proves HEAD is enough, so nothing
-  runs; otherwise it is the plain manual run, which never reads remembered passes, has no deadline and
-  writes the branch pass. A selection or config error blocks the turn end, where `--hook` mode let it
-  through.
-- **Contention.** A run that finds `build/verify/lock` held (for example by a background
-  `python3 -I scripts/verify.py` before a push) waits for it, polling every 2 seconds for at most half
-  of that budget, and reads the tree again before it runs: the other run's records keep that run short,
-  and its branch pass ends it at once. A wait past half the budget fails with `verify: verification
-  already running`. An orphaned process group that cannot be stopped fails at once, as in `verify.py`.
-  A plain run that starts after a long wait has no deadline of its own (one would stop it writing the
-  branch pass), so the gate's timeout can cut it short; run `python3 -I scripts/verify.py` by hand then.
+An edit alone starts no check.
 
-A failure is added to the edit's tool result, or blocks the turn end at most three times for the same failure;
-an agent that edited no file gets a notice instead of a block, and a turn end with nothing changed since the
-last full pass runs nothing. Run the same full run by hand with `node .agents/harness/verify-gate/cli.mjs
-run`, and see the skill for the messages, the limits and `AGENT_HARNESS_TRACE=1` timings. The no-change
-shortcut does not run the command, so after a commit run `python3 -I scripts/verify.py` before a push (the
-pre-push rule says the same). The agent-file check accepts exactly this wiring and no second command on the
-engine's `Stop` entry.
+- **The turn-end command** runs the task gate in the active checkout, with remembered passes, on a clean and
+  on a dirty tree. Its deadline is the level's limit less 60 seconds.
+- **The push check** (`--push`) refuses a checkout with a staged, modified or untracked file: it exits `2`,
+  starts no check and says to commit or remove the changes. Otherwise it runs the task gate without
+  remembered passes. Its deadline is what the `turn-end` limit leaves of the `task-end` limit, less 60
+  seconds. A pass of the whole level on a clean checkout is the proof that opens the push gate
+  (`docs/hook-delivered-rules.md`, "The push proof").
+- **A deadline that cuts a run short** is a failure, never a pass: run it again.
+- **When nothing starts.** The gate starts a command only when something changed since that command's last
+  pass: the content or the time stamp of a tracked or an untracked, not ignored file, the branch, the merge
+  base or the gate settings. After a commit that changes no content, `run task-end` takes seconds and moves
+  the proof to the new HEAD.
+- **Contention.** A command that finds `build/verify/lock` held waits for it, for at most half of its budget,
+  and then reads the tree again. A longer wait exits `2` with `verification already running`. It does not
+  wait for a process group of a dead run that cannot be stopped. A second gate run waits for the first one.
 
-### `--hook` mode
+A failure blocks the turn end of an agent that edited files in the session while none of its subagents runs: at
+most 3 times for the same failure and 10 times in a session. In the other cases, and after these limits, it is
+a notice. A failure after a ticked task is added to the tool result. The skill has the messages, and
+`AGENT_HARNESS_TRACE=1` gives timings.
 
-`python3 -I scripts/verify.py --hook claude|opencode` is the earlier turn-end hook. Nothing wires it
-now; it stays until the hooked-rules engine moves to the hook runtime. Both hosts use the same contract. The event on stdin is the same JSON object (`session_id`, `cwd`);
-the output is the same, the hook always exits `0` and every internal failure fails open. Hook state
-keys each session as `<host>:<session_id>`, so an OpenCode and a Claude session id never collide,
-and `HOOK_STATE_VERSION` is 2; a state document of another version loads empty, so an old record
-starts with a fresh allowance. The launcher passes its host to the dispatched child. On SIGTERM the
-launcher stops that child with `_stop_child` and exits 0: the child runs in its own session, so
-killing the launcher alone never reaches it.
-
-The hook is bounded so it cannot trap a session: the launcher relays a child with an absolute
-deadline of at most 1740 seconds (45 seconds are reserved for termination and the report), and its
-watchdog kills and reaps only that child 30 seconds past the child's admitted deadline. Admission
-allows at most 5 blocks and 3600 seconds of run time per session; a reservation is
-`min(1740, time left, time to the deadline)`. After the third block for the same problem, the next
-stop passes with a notice instead of blocking again.
-
-Output forms: a problem is `{"decision":"block","reason":"<summary>"}` whose reason starts
-`verify: the task gate found problems; fix them and stop again (attempt <n> of 3)`; a pass with a
-notice is `{"systemMessage":"<text>"}`; a clean pass or a zero-work run prints nothing. Every
-internal failure fails open: one stderr line, no stdout, exit `0`. `stop_hook_active` is ignored.
-Hook state and reservations live under `<git-common-dir>/veles-verify/`.
-
-**Contention.** A background run holds `build/verify/lock` for its whole run, so a
-`--hook` run reports `{"systemMessage":"verification already running; nothing was checked"}`
-and checks nothing; stop again after that run finishes. The same contention can happen in
-hook mode when a second launcher starts during the 5-second SIGKILL grace of the first: the first
-launcher's child still holds the lock.
+The hook runtime follows a Claude Code session that moves into another worktree of the same repository: the
+event uses that worktree's own copy of the tools, `.agents/harness.json` and `scripts/verify_gate.py`. A
+separate clone, another repository, or a linked worktree without the copied runtime is left alone.
 
 ## CI only
 
@@ -336,9 +268,8 @@ it is not a gate:
 - **Examples and callers**: the `commits/cli.mjs lint --title`, `components.py changed --base <sha>`,
   `last_green.py --pr … --head …` and `project_flow.py --help` lines under `scripts/` are examples
   or CI callers whose arguments the workflow supplies; they validate a message, select nodes or
-  talk to GitHub, not the tree. `python3 -I scripts/agent_rules.py pointers --write` is hook-rule
-  maintenance that regenerates the pointer block, not a gate. The verifier's own `python3 -I
-  scripts/verify.py` lines are not entries either: they run the table.
+  talk to GitHub, not the tree. The verifier's own `python3 -I scripts/verify.py` lines are not entries
+  either: they run the table.
 - `npm run test:connector-browser` is in no node doc and no CI step, so it is outside the inventory.
 
 ## Known limits
@@ -347,31 +278,20 @@ Accepted at the design review; each has a workaround.
 
 1. A Gradle home redirected through a Java option (`JAVA_TOOL_OPTIONS` or another option setting
    `user.home` or `gradle.user.home`) is not followed, so edits under that home do not invalidate a
-   remembered pass.
-2. The per-session cap can be exceeded by up to 150 seconds per run: admission reserves the run
-   budget, while the watchdog grace (30 s) and the crash charge (120 s) come on top.
-3. A deadline that expires outside a running command (during hashing or between steps) reports the
-   affected work as `no hit` or `not reached`, not as a blocking timeout.
-4. A producer whose build tool does not track an input (for example Cargo profile variables such as
+   remembered pass. Run `python3 -I scripts/verify.py --branch`.
+2. A deadline that expires outside a running command (during hashing or between steps) reports the
+   affected work as `no hit` or `not reached`, not as a timeout. Run it again.
+3. A producer whose build tool does not track an input (for example Cargo profile variables such as
    `CARGO_PROFILE_RELEASE_OPT_LEVEL` for `rustWasm`) can be judged up to date and leave a stale
-   output after that input changes.
-5. A separate clone is not verified: the hook resolves the event's checkout and treats it as this
-   repository only when its git common directory matches the launcher's, so a clone with its own
-   `origin` is left alone. Run `python3 -I scripts/verify.py` there.
-6. A session pruned after 50 newer sessions starts with a fresh allowance, so its block and time
-   counters are forgotten. Stop again; the run is checked against the current tree.
-7. A launcher killed with SIGKILL leaves its dispatched child running to its own `--deadline` (at
-   most 1740 seconds) and holding `build/verify/lock` all the while. Wait that long (runs meanwhile
-   report contention); the next run then takes the lock and its orphan cleanup reaps the child.
-8. After `_stop_child` (SIGTERM, budget expiry, dispose or the Claude Code watchdog) a step's own
-   process group (for example a running Gradle) outlives the child until the next run's orphan
+   output after that input changes. Delete `build/verify/` and the generated output
+   (`web-extension/rust-wasm/pkg`, `web-extension/dist`, `build/rust/host-jni`) and run again.
+4. Neither level sees a change of an ignored file, such as an installed dependency in `node_modules` or a
+   generated package: nothing starts, and an existing push proof stays valid. Run
+   `python3 -I scripts/verify.py` by hand.
+5. A change of the content, or only of a tracked file's time stamp, while a gate run is under way discards
+   that run's result. Do not edit, commit or switch branches meanwhile; run it again.
+6. A turn end during a `task-end` run waits for it, because both need the gate's lock. Let the run end first.
+7. A separate clone is verified only by its own hooks, in a session that was started there. Run
+   `python3 -I scripts/verify.py` there.
+8. The process groups of a killed run (for example a running Gradle) live until the next run's orphan
    cleanup. Run the verifier again.
-9. A `--hook` run during a background run reports contention and checks nothing
-   (see "`--hook` mode"). Stop again after that run finishes.
-10. A SIGTERM that reaches the launcher before it installs its handler (between dispatch and
-    `_install_sigterm`) kills the launcher alone and leaves the dispatched child running to its
-    deadline, holding the lock. The next run's orphan cleanup reaps it; stop again after it ends.
-
-To sidestep the first four, run `python3 -I scripts/verify.py --branch`, or delete `build/verify/`
- and the generated output (`web-extension/rust-wasm/pkg`, `web-extension/dist`, `build/rust/host-jni`)
- and re-run.

@@ -10,9 +10,9 @@ violation, exits non-zero on errors and zero with warnings, and never runs `open
 ## Hook-delivered rules
 
 Start at the repository root, with no parent `CLAUDE.md` or `CLAUDE.local.md`; add one
-`.agents/hooked-rules/<scope>-<topic>.md` file, run `python3 -I scripts/agent_rules.py pointers --write`,
+`.agents/hooked-rules/<scope>-<topic>.md` file, run `node .agents/harness/rule-engine/cli.mjs pointers`,
 then the check. Each rule adds one line to the root, which is capped at 40 lines: compress or link before
-adding. Grammar, delivery, degraded modes and versions: `docs/hook-delivered-rules.md`.
+adding. Moments, gates, the push proof and what is not caught: `docs/hook-delivered-rules.md`.
 
 ## Documentation site
 

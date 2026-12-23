@@ -61,8 +61,8 @@ What each check runs:
 | `bridge-scaffold / lint` | `bridgeFormat`, `bridgeLint`, `bridgeTypecheck`, `bridgeRustFormat`, `bridgeRustLint` |
 | `bridge-scaffold / unit-tests` | `bridgeNpmTest`, `bridgeRustTest` |
 | `supply-chain / build` | `verify/verify-supply-chain.sh` and the report upload (`build-supply-chain.yml`, shared with `publish-release.yml`) |
-| `tooling / unit-tests` | `node --test verify/test/workflow-contracts.test.mjs`, `check` of every agent harness tool in `.agents/harness/lock.json`, `./gradlew scriptsTest` |
-| `docs / agent-files` | `python3 docs/checks/check_offline.py --root .`, `python3 docs/checks/check_agent_files.py --root .`, `node .agents/harness/instruction-files/cli.mjs lint`, `python3 docs/checks/check_site.py --root .` |
+| `tooling / unit-tests` | `node --test verify/test/workflow-contracts.test.mjs`, `check` of every agent harness tool in `.agents/harness/lock.json`, `node --test scripts/hooked-rules.test.mjs` (the hook-delivered rules against the real hook), `./gradlew scriptsTest` |
+| `docs / agent-files` | `python3 docs/checks/check_offline.py --root .`, `python3 docs/checks/check_agent_files.py --root .`, `node .agents/harness/instruction-files/cli.mjs lint`, `node .agents/harness/rule-engine/cli.mjs check` and `pointers --check`, `python3 docs/checks/check_site.py --root .` |
 | `docs / unit-tests` | `python3 -m unittest discover -s docs/checks -p 'test_*.py'` |
 
 The extension jobs import the generated WASM package, so each one activates the pinned
@@ -213,8 +213,8 @@ suffix towards the 100-character header limit, so a title that passes `pr-title`
 git-generated subjects such as `Revert "..."` and `fixup! ...`, so CI uses neither. The message travels as one
 argument, so a body near 128 KiB fails the job, as it already did as an environment variable.
 
-A base commit older than the tool has no `.agents/harness/commits/cli.mjs`; its own `scripts/commitlint.py`
-judges the PR then. A base with neither fails. The job never runs a validator from the PR head.
+The job never runs a validator from the PR head. A pull request must be up to date with `master` before it
+merges, so its base commit has the tool.
 
 Limitation: a PR can edit `pr-title.yml` itself. The check protects against mistakes by trusted
 collaborators, not against a malicious workflow editor. `commit-guard` is the backstop.
