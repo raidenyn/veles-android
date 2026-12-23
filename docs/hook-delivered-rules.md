@@ -151,4 +151,23 @@ hooks need Node 24 or newer on `PATH`. Antigravity and other tools get the point
 
 ## Verified tools
 
-Filled in by the live acceptance.
+Live sessions on 2026-12-23, in throwaway clones with a local remote and stand-ins for the two gate commands:
+
+| Outcome | Claude Code 2.1.355 | OpenCode 2.6.6, running server | OpenCode 2.6.6, `run --standalone` |
+|---|---|---|---|
+| Every rule arrives at one of its moments | yes | yes | not checked |
+| A commit is denied once, its retry passes | yes | yes | yes |
+| A push needs the proof, also after a new commit | yes | yes | yes |
+| A ticked task runs the verify gate | yes | yes | yes |
+| A turn end runs the verify gate | yes | yes | **no** |
+| The finalize reminder blocks once | yes | yes | **no** |
+| An edit under `.agents/harness/` is denied | yes | yes | yes |
+| Without hooks, the pointer block is in the context | yes | not checked | yes |
+
+- `opencode run --standalone` exits at the end of its turn, before the turn-end work can run. This limit is
+  accepted: use a running server or the TUI, or run `node .agents/harness/verify-gate/cli.mjs run` afterwards.
+- `claude -p` in a new clone under a temporary folder did not load `AGENTS.md`, with or without hooks, so the
+  pointer block was missing there. The hooks ran. In this repository's own worktree it was loaded.
+- Not run live: the OpenCode TUI, and the second delivery after a compaction (the tests in
+  `scripts/hooked-rules.test.mjs` cover the compaction for Claude Code's events).
+- One hook call took 0.7 to 1.0 seconds on a loaded machine.

@@ -38,9 +38,9 @@
 
 ## 8. Live acceptance
 
-- [ ] 8.1 Run the seven outcomes of "End-to-end verification and ship condition" in a fresh Claude Code session; record the version, the hook call time and each result.
-- [ ] 8.2 Run the same outcomes in a fresh OpenCode session, `run --standalone` included. If a behaviour does not work, stop and ask the owner.
-- [ ] 8.3 Write the verified tools and versions, and every outcome that could not be verified, into `docs/hook-delivered-rules.md`.
+- [x] 8.1 Run the seven outcomes of "End-to-end verification and ship condition" in a fresh Claude Code session; record the version, the hook call time and each result.
+- [x] 8.2 Run the same outcomes in a fresh OpenCode session, `run --standalone` included. If a behaviour does not work, stop and ask the owner.
+- [x] 8.3 Write the verified tools and versions, and every outcome that could not be verified, into `docs/hook-delivered-rules.md`.
 
 ## 9. Closeout
 
