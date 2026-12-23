@@ -8,13 +8,13 @@
 
 ## 3. The switch, in one commit
 
-- [ ] 3.1 Install `rule-engine`, `hooked-rules` and `superspec-guards` from the v5.0.1 bundle with their own `install`, and write the `rule-engine` and two-level `verify-gate` settings; a test pins both sections exactly (design D1).
-- [ ] 3.2 Make `scripts/verify_gate.py` read its limits from `gates`, run with remembered passes and a deadline on a clean tree as well, and lose the edit lint and the branch-pass shortcut with their tests (design D2).
-- [ ] 3.3 Convert the rules: remove the `opsx:` names, and give the push rule its new proof, pointer and text; regenerate the pointer block and keep `AGENTS.md` at 40 lines (design D4).
-- [ ] 3.4 Leave only the hook runtime in `.claude/settings.json` and only the two plugins in `opencode.json`, and make `check_agent_files.py` check exactly that; drop its engine import, pointer check, stop names and byte budget (design D5, D6).
-- [ ] 3.5 Add `scripts/hooked-rules.test.mjs`, which drives the real hook entry with veles's rules and settings. It replaces `RealRepoRuleTest`, which leaves `test_agent_rules.py` in this commit; the old engine's fixture tests stay until 5.1 (design D7).
-- [ ] 3.6 Wire the checks: tool `check` steps and the rule tests in `tooling / unit-tests`; `rule-engine check` and `pointers --check` in `docs / agent-files` and in the local table; `.agents/hooked-rules/` in the `ci-paths` of `tooling`; the contract and component tests that pin them (design D6).
-- [ ] 3.7 Run all tests of `scripts/tests`, `docs/checks`, `verify/test` and the new rule tests, then commit group 3 as one commit.
+- [x] 3.1 Install `rule-engine`, `hooked-rules` and `superspec-guards` from the v5.0.1 bundle with their own `install`, and write the `rule-engine` and two-level `verify-gate` settings; a test pins both sections exactly (design D1).
+- [x] 3.2 Make `scripts/verify_gate.py` read its limits from `gates`, run with remembered passes and a deadline on a clean tree as well, and lose the edit lint and the branch-pass shortcut with their tests (design D2).
+- [x] 3.3 Convert the rules: remove the `opsx:` names, and give the push rule its new proof, pointer and text; regenerate the pointer block and keep `AGENTS.md` at 40 lines (design D4).
+- [x] 3.4 Leave only the hook runtime in `.claude/settings.json` and only the two plugins in `opencode.json`, and make `check_agent_files.py` check exactly that; drop its engine import, pointer check, stop names and byte budget (design D5, D6).
+- [x] 3.5 Add `scripts/hooked-rules.test.mjs`, which drives the real hook entry with veles's rules and settings. It replaces `RealRepoRuleTest`, which leaves `test_agent_rules.py` in this commit; the old engine's fixture tests stay until 5.1 (design D7).
+- [x] 3.6 Wire the checks: tool `check` steps and the rule tests in `tooling / unit-tests`; `rule-engine check` and `pointers --check` in `docs / agent-files` and in the local table; `.agents/hooked-rules/` in the `ci-paths` of `tooling`; the contract and component tests that pin them (design D6).
+- [x] 3.7 Run all tests of `scripts/tests`, `docs/checks`, `verify/test` and the new rule tests, then commit group 3 as one commit.
 
 ## 4. Proof that the new gate works
 

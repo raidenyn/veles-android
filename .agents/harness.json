@@ -1,23 +1,30 @@
 {
   "hook-runtime": {},
+  "rule-engine": {
+    "rules": ["harness-read-only"],
+    "stops": ["superspec-finalize-pending"]
+  },
   "verify-gate": {
-    "command": ["python3", "-I", "scripts/verify_gate.py"],
     "base": "origin/master",
     "taskFiles": ["openspec/changes/*/tasks.md"],
-    "editFiles": [
-      "**/*.py",
-      "**/*.json",
-      "**/*.sh",
-      "**/*.rs",
-      "**/*.js",
-      "**/*.mjs",
-      "**/*.cjs",
-      "web-extension/**/*.ts",
-      "web-extension/**/*.tsx",
-      "native-bridge/**/*.ts",
-      "native-bridge/**/*.tsx"
-    ],
-    "timeoutSeconds": 1740
+    "gates": {
+      "turn-end": {
+        "timeoutSeconds": 1740,
+        "commands": [
+          { "id": "task-gate", "command": ["python3", "-I", "scripts/verify_gate.py"] }
+        ]
+      },
+      "task-end": {
+        "timeoutSeconds": 3600,
+        "commands": [
+          {
+            "id": "push-gate",
+            "command": ["python3", "-I", "scripts/verify_gate.py", "--push"],
+            "dependsOn": ["task-gate"]
+          }
+        ]
+      }
+    }
   },
   "commits": {
     "types": ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"],

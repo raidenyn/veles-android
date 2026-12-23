@@ -2,7 +2,6 @@
 pointer: "Every commit subject and PR title is a Conventional Commit `type(scope): description`; the type guide is delivered when you apply or finalize a change and before `git commit`, `gh pr create` or `gh pr edit`; read this file at those moments if it was not."
 skills:
   - "openspec-apply-change"
-  - "opsx:apply"
 commands:
   - "\\bopenspec\\s+instructions\\s+finalize\\b"
 gates:

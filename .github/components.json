@@ -386,7 +386,8 @@
         "verify/check-root-aliases.sh",
         "native-bridge/installer/scripts/test_build_contract.py",
         ".agents/harness/",
-        ".agents/harness.json"
+        ".agents/harness.json",
+        ".agents/hooked-rules/"
       ],
       "jobs": [
         "unit-tests"

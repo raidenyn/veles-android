@@ -4,11 +4,9 @@ Each fixture is a throwaway git repository, so tests exercise the same git calls
 real run uses without touching this checkout. Stdlib only; Python 3.8 compatible.
 """
 import contextlib
-import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -23,43 +21,18 @@ from check_agent_files import (  # noqa: E402
     NESTED_EXCLUSIVE_DOCS,
     NODE_FILES,
     SCOPES,
-    check_budget,
     check_claude_hooks,
     check_codeowners,
     check_documented_skills,
     check_hooked_rules,
     check_opencode,
     check_plugin_mentions,
-    check_pointer_block,
     check_repo,
     check_settings_file,
-    check_stop_predicates,
     list_files,
     main,
     parse_documented_skills,
 )
-
-# The real engine: the fixture repositories carry a copy of it, and the fixture pointer block is
-# rendered with it, so the checker and the runtime are tested against the same parser.
-ENGINE_PATH = os.path.join(os.path.dirname(os.path.dirname(CHECKS)), "scripts", "agent_rules.py")
-
-
-def _load_engine():
-    spec = importlib.util.spec_from_file_location("fixture_agent_rules", ENGINE_PATH)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-ENGINE = _load_engine()
-with open(ENGINE_PATH, "r", encoding="utf-8", newline="") as _handle:
-    ENGINE_TEXT = _handle.read()
-# The engine imports its sibling `branch_pass` from its own directory, so every fixture checkout
-# carries both files.
-BRANCH_PASS_FILE = "scripts/branch_pass.py"
-with open(os.path.join(os.path.dirname(ENGINE_PATH), "branch_pass.py"),
-          "r", encoding="utf-8", newline="") as _handle:
-    BRANCH_PASS_TEXT = _handle.read()
 
 # The brief's literals, repeated here so a wrong constant cannot satisfy its own fixture.
 EXPECTED_NOTICE_ROOT = (
@@ -147,10 +120,8 @@ EXPECTED_CODEOWNER_PATTERNS = (
     "/scripts/agent_rules.py",
     "/scripts/opencode-hooked-rules/",
 )
-HOOK_COMMAND = 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_rules.py" hook --format claude'
 # The agent harness hook runtime's command and the timeouts its `install` writes, repeated here
-# rather than imported from the module under test. Each engine event holds its entry second; the
-# events only the runtime hooks hold it alone.
+# rather than imported from the module under test. Every event holds this entry alone.
 RUNTIME_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"'
 RUNTIME_FILE = ".agents/harness/hook-runtime/claude.mjs"
 RUNTIME_TIMEOUTS = {
@@ -163,18 +134,11 @@ RUNTIME_TIMEOUTS = {
     "PreCompact": 10,
     "SessionStart": 10,
 }
-RUNTIME_ONLY_HOOKS = ("PostToolUseFailure", "SubagentStop", "SessionStart")
-# (event, matcher) per hook; a matcher of None means the entry carries no `matcher` key.
-EXPECTED_HOOKS = (
-    ("PreToolUse", "Bash"),
-    ("PostToolUse", "Bash|Skill|Read"),
-    ("UserPromptSubmit", None),
-    ("PreCompact", None),
-    ("Stop", None),
-)
+# The entry the Python rule engine had until the harness took over; it must not come back.
+OLD_ENGINE_COMMAND = 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_rules.py" hook --format claude'
 OPENCODE_PACKAGE = "opencode-rules@>=2.0.0 <3"
-LOCAL_PLUGIN = "./scripts/opencode-hooked-rules"
-LOCAL_PLUGIN_INDEX = "scripts/opencode-hooked-rules/index.js"
+# The hooked-rule plugin the hook runtime replaced; it must not come back.
+OLD_PLUGIN = "./scripts/opencode-hooked-rules"
 RUNTIME_PLUGIN = "./.agents/harness/hook-runtime/opencode"
 RUNTIME_PLUGIN_INDEX = ".agents/harness/hook-runtime/opencode/index.mjs"
 # The three always-on `repo-*` rules the root AGENTS.md lists, once the five workflow rules moved
@@ -193,77 +157,13 @@ EXPECTED_MOVED_RULES = {
     "repo-superspec-closeout.md": "repo-superspec-closeout.md",
     "repo-superspec-review-gate.md": "repo-superspec-review-gate.md",
 }
-# The brief's predicate registry and delivery-budget trigger commands, repeated here so a wrong
-# constant cannot satisfy its own fixture.
-EXPECTED_STOP_PREDICATES = ("superspec-finalize-pending",)
-EXPECTED_BUDGET_COMMANDS = tuple(
-    "openspec instructions %s" % artifact
-    for artifact in (
-        "brainstorm",
-        "proposal",
-        "design",
-        "specs",
-        "tasks",
-        "plan",
-        "apply",
-        "verify",
-        "finalize",
-    )
-) + (
-    "openspec new change x",
-    "openspec instructions verify && openspec instructions finalize",
-)
-BUDGET_SKILL = "budget-probe"
 HOOKED_DIR = ".agents/hooked-rules/"
 HOOKED_NAME = "repo-commit-types.md"
 HOOKED_PATH = HOOKED_DIR + HOOKED_NAME
-HOOKED_POINTER = "Fixture commit types: read before `git commit`."
 # Every hooked rule the clean fixture carries: one per moved rule's new path, so a deleted target
 # is a missing rule and not an otherwise empty directory.
 HOOKED_TARGETS = tuple(sorted(set(EXPECTED_MOVED_RULES.values())))
-HOOKED_POINTER_OTHER = "Fixture workflow rule: read before acting."
-ENGINE_FILE = "scripts/agent_rules.py"
-
-
-def hooked_rule_text(pointer=HOOKED_POINTER, lines=None, body="Fixture body.\n"):
-    """A hooked rule; ``lines`` replaces the frontmatter lines after `pointer`."""
-    if lines is None:
-        lines = ["gates:", '  - "\\\\bgit\\\\b[^;&|\\\\n]*?\\\\scommit\\\\b"']
-    head = ['pointer: "%s"' % pointer] if pointer is not None else []
-    return "---\n" + "\n".join(head + list(lines)) + "\n---\n" + body
-
-
-def fixture_hooked_rules():
-    """The clean fixture's ``{file name: text}`` for every moved rule's target."""
-    texts = {}
-    for name in HOOKED_TARGETS:
-        pointer = HOOKED_POINTER if name == HOOKED_NAME else HOOKED_POINTER_OTHER
-        texts[name] = hooked_rule_text(pointer=pointer)
-    return texts
-
-
-def budget_rule_text(skills=(), stops=(), size=0):
-    """A hooked rule whose emitted text (``rule_text``) is exactly ``size`` ASCII bytes.
-
-    The body is ``size`` bytes plus its newline, well under the engine's 4,096-byte body cap; the
-    triggers list only the given skills or stops, so the rule is matched by that trigger alone.
-    """
-    if not 0 < size <= 4095:
-        raise AssertionError("the emitted text must be 1..4095 bytes, got %d" % size)
-    lines = []
-    if skills:
-        lines.extend(["skills:"] + ['  - "%s"' % skill for skill in skills])
-    if stops:
-        lines.extend(["stops:"] + ['  - "%s"' % stop for stop in stops])
-    return hooked_rule_text(lines=lines, body="x" * size + "\n")
-
-
-def pointer_block(rule_texts=None):
-    """The engine's pointer block over ``{name: text}`` (the fixture rules by default)."""
-    if rule_texts is None:
-        rule_texts = fixture_hooked_rules()
-    rules = [ENGINE.parse_rule(name, text) for name, text in sorted(rule_texts.items())]
-    return ENGINE.render_pointer_block(rules)
+HOOKED_TEXT = '---\npointer: "Fixture."\ngates: ["\\\\bgit\\\\b"]\n---\nFixture body.\n'
 
 
 def skill_section(skills):
@@ -318,7 +218,6 @@ def opencode_text(
     if plugins is None:
         plugins = [
             {"package": package, "options": {"additionalRuleDirectories": list(directories)}},
-            LOCAL_PLUGIN,
             RUNTIME_PLUGIN,
         ]
     data = {"$schema": "https://opencode.ai/config.json", "plugins": plugins}
@@ -334,32 +233,17 @@ def codeowners_text(patterns=None):
     )
 
 
-def hooks_block(drop=None, matchers=None, commands=None, timeouts=None):
-    """The expected `hooks` block, with per-event overrides for the negative tests.
+def hooks_block(drop=None, timeouts=None):
+    """The expected `hooks` block: the hook runtime's entry alone on every event.
 
-    ``drop`` names events to omit; ``matchers`` and ``commands`` replace a value; ``timeouts``
-    replaces the timeout, and a value of ``False`` omits the key. The overrides apply to the
-    engine entry; each engine event keeps the hook runtime entry second, and the events only the
-    runtime hooks hold that entry alone.
+    ``drop`` names an event to omit; ``timeouts`` replaces an event's timeout.
     """
     block = {}
-    for event, matcher in EXPECTED_HOOKS:
-        if drop is not None and event == drop:
-            continue
-        matcher = (matchers or {}).get(event, matcher)
-        command = {"type": "command", "command": (commands or {}).get(event, HOOK_COMMAND)}
-        timeout = (timeouts or {}).get(event, 5)
-        if timeout is not False:
-            command["timeout"] = timeout
-        hooks = [command]
-        entry = {"hooks": hooks}
-        if matcher is not None:
-            entry = {"matcher": matcher, "hooks": hooks}
-        block[event] = [entry, runtime_entry(event)]
-    for event in RUNTIME_ONLY_HOOKS:
-        if drop is not None and event == drop:
-            continue
-        block[event] = [runtime_entry(event)]
+    for event in RUNTIME_TIMEOUTS:
+        if event != drop:
+            block[event] = [runtime_entry(event)]
+    for event, timeout in (timeouts or {}).items():
+        block[event][0]["hooks"][0]["timeout"] = timeout
     return block
 
 
@@ -384,10 +268,7 @@ def root_text(
     target_lines=None,
     notice=EXPECTED_NOTICE_ROOT,
     mention=True,
-    block=None,
-    heading=True,
 ):
-    """The fixture root AGENTS.md; ``block`` replaces the pointer block, ``False`` omits it."""
     dirs = list(EXPECTED_NODE_FILES if dirs is None else dirs)
     lines = ["# AGENTS.md", ""]
     if notice is not None:
@@ -413,11 +294,6 @@ def root_text(
                 for name in EXPECTED_REPO_RULES[index:index + 2]
             )
         )
-    if block is not False:
-        lines.append("")
-        if heading:
-            lines.append("## Hook-delivered rules")
-        lines.extend((pointer_block() if block is None else block).split("\n"))
     if target_lines is not None:
         while len(lines) < target_lines:
             lines.append("Filler line for the line cap.")
@@ -497,15 +373,12 @@ def clean_files(skills=None):
         "opencode.json": opencode_text(),
         ".claude/settings.json": settings_text(),
         ".agents/skills/.openspec-target": "claude\n",
-        LOCAL_PLUGIN_INDEX: "export default {}\n",
         RUNTIME_FILE: "// the hook runtime\n",
         RUNTIME_PLUGIN_INDEX: "export default {}\n",
-        ENGINE_FILE: ENGINE_TEXT,
-        BRANCH_PASS_FILE: BRANCH_PASS_TEXT,
         "scripts/verify-commands.json": json.dumps(FIXTURE_TABLE, indent=2) + "\n",
     }
-    for name, text in fixture_hooked_rules().items():
-        files[HOOKED_DIR + name] = text
+    for name in HOOKED_TARGETS:
+        files[HOOKED_DIR + name] = HOOKED_TEXT
     for name in EXPECTED_REPO_RULES:
         files[".agents/rules/" + name] = repo_rule_text()
     for path in EXPECTED_NODE_FILES:
@@ -650,11 +523,8 @@ class AgentFileCheckTest(unittest.TestCase):
 
         self.assertEqual(tuple(NODE_FILES), EXPECTED_NODE_FILES)
         self.assertEqual(tuple(NESTED_EXCLUSIVE_DOCS), EXPECTED_EXCLUSIVE)
-        self.assertEqual(tuple(check_module.CLAUDE_HOOKS), EXPECTED_HOOKS)
         self.assertEqual(getattr(check_module, "RUNTIME_COMMAND", None), RUNTIME_COMMAND)
         self.assertEqual(dict(check_module.RUNTIME_HOOKS), RUNTIME_TIMEOUTS)
-        self.assertFalse(hasattr(check_module, "CLAUDE_VERIFY_COMMAND"))
-        self.assertEqual(tuple(check_module.BUDGET_COMMANDS), EXPECTED_BUDGET_COMMANDS)
 
     def test_harness_settings_are_exact(self):
         # An empty or loosened section passes the tools' own `check` and `lint`, so the values are
@@ -698,6 +568,30 @@ class AgentFileCheckTest(unittest.TestCase):
             "breakingNeedsBang": True,
             "blankSecondLine": True,
             "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "],
+        })
+        self.assertEqual(settings["rule-engine"], {
+            "rules": ["harness-read-only"],
+            "stops": ["superspec-finalize-pending"],
+        })
+        self.assertEqual(settings["verify-gate"], {
+            "base": "origin/master",
+            "taskFiles": ["openspec/changes/*/tasks.md"],
+            "gates": {
+                "turn-end": {
+                    "timeoutSeconds": 1740,
+                    "commands": [
+                        {"id": "task-gate", "command": ["python3", "-I", "scripts/verify_gate.py"]},
+                    ],
+                },
+                "task-end": {
+                    "timeoutSeconds": 3600,
+                    "commands": [{
+                        "id": "push-gate",
+                        "command": ["python3", "-I", "scripts/verify_gate.py", "--push"],
+                        "dependsOn": ["task-gate"],
+                    }],
+                },
+            },
         })
 
     def test_clean_fixture_passes(self):
@@ -786,7 +680,7 @@ class AgentFileCheckTest(unittest.TestCase):
     def test_scopes_map_is_exact(self):
         self.assertEqual(SCOPES, EXPECTED_SCOPES)
 
-    # Hooked rules: `.agents/hooked-rules/` is parsed by the engine the fixture carries.
+    # Hooked rules: only their names and file type; `rule-engine check` owns their format.
 
     def hooked_findings(self, text, name=HOOKED_NAME):
         files = clean_files()
@@ -797,106 +691,8 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assert_finding(findings, "error", path, fragment)
         self.assertEqual(len(findings), 1, findings)
 
-    def test_hooked_unknown_key(self):
-        text = hooked_rule_text(lines=['sticky: "yes"', 'gates: ["\\\\bgit\\\\b"]'])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "unsupported frontmatter key 'sticky'")
-
-    def test_hooked_duplicate_key(self):
-        text = hooked_rule_text(lines=['gates: ["a"]', 'gates: ["b"]'])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "duplicate frontmatter key 'gates'")
-
-    def test_hooked_empty_list(self):
-        text = hooked_rule_text(lines=["gates: []", 'skills: ["opsx:apply"]'])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "at least one item")
-
-    def test_hooked_bad_regex(self):
-        text = hooked_rule_text(lines=['gates: ["(unbalanced"]'])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "invalid regex")
-
-    def test_hooked_no_trigger(self):
-        text = hooked_rule_text(lines=[])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "at least one entry")
-
-    def test_hooked_missing_pointer(self):
-        text = hooked_rule_text(pointer=None, lines=['gates: ["\\\\bgit\\\\b"]'])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "`pointer` is required")
-
-    def test_unknown_stop_predicate_rejected(self):
-        text = hooked_rule_text(lines=['stops: ["not-a-predicate"]'])
-        files = clean_files()
-        files[HOOKED_PATH] = text
-        root = self.repo(files)
-        findings = check_repo(root)
-        # One finding, from the registry check: the generic invalid-rule finding stays away.
-        self.assert_single(findings, HOOKED_PATH, "outside the engine registry")
-        self.assertIn("superspec-finalize-pending", findings[0].message)
-        self.assertIn("not-a-predicate", findings[0].message)
-        self.assertEqual(check_stop_predicates(root), findings)
-
-    def test_hooked_requires_and_exempt_parse(self):
-        text = hooked_rule_text(lines=[
-            'gates: ["\\\\bgit\\\\b[^;&|\\\\n]*?\\\\spush\\\\b"]',
-            'requires: ["branch-pass"]',
-            'exempt: ["\\\\s--delete(?:\\\\s|$)"]',
-        ])
-        self.assertEqual(self.hooked_findings(text), [])
-
-    def test_hooked_unknown_proof_rejected(self):
-        text = hooked_rule_text(lines=[
-            'gates: ["\\\\bgit\\\\b"]',
-            'requires: ["not-a-proof"]',
-        ])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "unknown proof predicate")
-
-    def test_hooked_requires_without_gates_rejected(self):
-        text = hooked_rule_text(lines=[
-            'skills: ["opsx:apply"]',
-            'requires: ["branch-pass"]',
-        ])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "`requires` needs a non-empty")
-
-    def test_hooked_exempt_without_requires_rejected(self):
-        text = hooked_rule_text(lines=[
-            'gates: ["\\\\bgit\\\\b"]',
-            'exempt: ["x"]',
-        ])
-        self.assert_single(self.hooked_findings(text), HOOKED_PATH, "`exempt` needs a non-empty")
-
-    def test_hooked_fixture_carries_the_imported_branch_pass(self):
-        # `scripts/agent_rules.py` imports its sibling `branch_pass`; the engine is loaded by path,
-        # so every fixture checkout must carry both files or the fixture engine cannot import.
-        self.assertEqual(clean_files()[BRANCH_PASS_FILE], BRANCH_PASS_TEXT)
-        self.assertEqual(sorted(ENGINE.PROOF_PREDICATES), ["branch-pass"])
-
-    def hooked_body(self, size):
-        """The fixture rule with a body of exactly ``size`` UTF-8 bytes (a multi-byte character included)."""
-        head = "é\n"  # two bytes plus a newline
-        filler = "x" * 79 + "\n"
-        padding = size - len(head.encode("utf-8"))
-        body = head + filler * (padding // len(filler)) + "x" * (padding % len(filler))
-        self.assertEqual(len(body.encode("utf-8")), size)
-        return hooked_rule_text(body=body)
-
-    def test_hooked_body_4096_ok(self):
-        # The file is over the 4,096-byte `repo-*` cap of `.agents/rules/`; only the body counts.
-        text = self.hooked_body(4096)
-        self.assertGreater(len(text.encode("utf-8")), 4096)
-        self.assertEqual(self.hooked_findings(text), [])
-
-    def test_hooked_body_4097(self):
-        self.assert_single(self.hooked_findings(self.hooked_body(4097)), HOOKED_PATH, "4096 byte limit")
-
-    def test_hooked_rule_not_judged_as_repo_rule(self):
-        # The fixture rule has no `trigger`, is listed in no `## Rules` section and is still clean.
-        root = self.repo()
-        self.assertNotIn("trigger", clean_files()[HOOKED_PATH])
-        self.assertNotIn(HOOKED_PATH, root_text().replace(HOOKED_PATH, ""))
-        self.assertEqual(check_repo(root), [])
-        self.assertEqual(check_hooked_rules(root, list_files(root)), [])
-        self.assertEqual(check_pointer_block(root), [])
-
     def test_hooked_nested_dir(self):
-        findings = self.hooked_findings(hooked_rule_text(), name="x/repo-nested.md")
+        findings = self.hooked_findings(HOOKED_TEXT, name="x/repo-nested.md")
         self.assert_single(findings, HOOKED_DIR + "x/repo-nested.md", "subdirectory")
 
     def test_hooked_bad_scope_name(self):
@@ -911,142 +707,17 @@ class AgentFileCheckTest(unittest.TestCase):
     def test_hooked_symlink_fails(self):
         files = clean_files()
         del files[HOOKED_PATH]
-        files["docs/rule-source.md"] = hooked_rule_text()
+        files["docs/rule-source.md"] = HOOKED_TEXT
         symlinks = default_symlinks()
         symlinks[HOOKED_PATH] = "../../docs/rule-source.md"
         findings = check_repo(self.repo(files, symlinks))
         self.assert_single(findings, HOOKED_PATH, "symlink")
 
-    def test_hooked_not_utf8_fails(self):
+    def test_hooked_format_is_left_to_the_rule_engine(self):
         root = self.repo()
         with open(os.path.join(root, HOOKED_PATH), "wb") as handle:
-            handle.write(b"---\npointer: \"\xff\"\ngates: [\"a\"]\n---\n")
-        self.assert_single(check_repo(root), HOOKED_PATH, "UTF-8")
-
-    def test_hooked_engine_missing_is_one_finding(self):
-        files = clean_files()
-        del files[ENGINE_FILE]
-        self.assert_single(check_repo(self.repo(files)), ENGINE_FILE, "cannot be imported")
-
-    def test_hooked_engine_unimportable_is_one_finding(self):
-        for text in ("def broken(:\n", "raise SystemExit(3)\n", "RULES_DIR = 1\n"):
-            with self.subTest(text=text):
-                files = clean_files()
-                files[ENGINE_FILE] = text
-                self.assert_single(check_repo(self.repo(files)), ENGINE_FILE, "cannot be imported")
-
-    def test_retained_block_with_missing_engine_reports_it_once(self):
-        files = clean_files()
-        del files[HOOKED_PATH]
-        del files[ENGINE_FILE]
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_lone_marker_with_missing_engine_reports_it_once(self):
-        files = clean_files()
-        del files[HOOKED_PATH]
-        del files[ENGINE_FILE]
-        files["AGENTS.md"] = root_text(block=False) + "\n<!-- hooked-rules:end -->\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_on_disk_hooked_file_with_missing_engine_reports_it_once(self):
-        files = clean_files()
-        del files[ENGINE_FILE]
-        files["AGENTS.md"] = root_text(block=False)
-        files[".gitignore"] = ".agents/hooked-rules/\n"
-        root = self.repo(files)
-        write_text(root, HOOKED_PATH, hooked_rule_text())
-        findings = check_repo(root)
-        self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_retained_block_with_a_vanished_rule_is_stale(self):
-        files = clean_files()
-        del files[HOOKED_PATH]
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "AGENTS.md", "stale")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_ignored_hooked_file_rejected_by_loader_is_one_finding(self):
-        files = clean_files()
-        files[".gitignore"] = ".agents/hooked-rules/junk.md\n"
-        root = self.repo(files)
-        write_text(root, HOOKED_DIR + "junk.md", "not a rule\n")
-        self.assertNotIn(HOOKED_DIR + "junk.md", list_files(root))
-        self.assert_single(check_repo(root), HOOKED_DIR + "junk.md", "frontmatter")
-
-    def test_loader_error_not_duplicated_for_a_listed_file(self):
-        # The per-file check already reports the tracked bad rule; the loader's error is not repeated.
-        findings = self.hooked_findings(hooked_rule_text(lines=['gates: ["("]']))
-        self.assert_single(findings, HOOKED_PATH, "invalid regex")
-
-    def test_marker_found_in_a_damaged_root_agents_md(self):
-        # A damaged byte elsewhere in the root cannot hide a retained marker: the hooked-rule check
-        # still needs the engine and reports it.
-        files = clean_files()
-        del files[HOOKED_PATH]
-        del files[ENGINE_FILE]
-        files["AGENTS.md"] = root_text(block=False) + "\n<!-- hooked-rules:begin -->\n"
-        root = self.repo(files)
-        with open(os.path.join(root, "AGENTS.md"), "ab") as handle:
-            handle.write(b"A damaged byte: \xff\n")
-        findings = check_repo(root)
-        self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_no_pointer_block_with_missing_engine_is_still_reported(self):
-        # Six required hooked rules need the engine even with no pointer block, so the configured
-        # hooks never run an absent parser.
-        files = clean_files()
-        del files[ENGINE_FILE]
-        files["AGENTS.md"] = root_text(block=False)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_pointer_block_stale(self):
-        files = clean_files()
-        files[HOOKED_PATH] = hooked_rule_text(pointer="A changed pointer.")
-        self.assert_single(check_repo(self.repo(files)), "AGENTS.md", "stale")
-        texts = fixture_hooked_rules()
-        texts[HOOKED_NAME] = files[HOOKED_PATH]
-        files["AGENTS.md"] = root_text(block=pointer_block(texts))
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_pointer_block_stale_for_a_new_rule(self):
-        files = clean_files()
-        files[HOOKED_DIR + "docs-extra.md"] = hooked_rule_text(pointer="Extra.")
-        self.assert_single(check_repo(self.repo(files)), "AGENTS.md", "stale")
-
-    def test_pointer_block_crlf_passes(self):
-        files = clean_files()
-        files["AGENTS.md"] = root_text().replace("\n", "\r\n")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_pointer_block_missing(self):
-        cases = (
-            ("no block", root_text(block=False), "no hooked-rules pointer block"),
-            ("no heading", root_text(heading=False), "Hook-delivered rules"),
-            (
-                "blank line after the heading",
-                root_text().replace("## Hook-delivered rules\n", "## Hook-delivered rules\n\n"),
-                "Hook-delivered rules",
-            ),
-            ("no end marker", root_text().replace(ENGINE.POINTER_END + "\n", ""), "begin line"),
-            (
-                "second begin marker",
-                root_text() + ENGINE.POINTER_BEGIN + "\n",
-                "begin line",
-            ),
-        )
-        for case, text, fragment in cases:
-            with self.subTest(case=case):
-                files = clean_files()
-                files["AGENTS.md"] = text
-                self.assert_single(check_repo(self.repo(files)), "AGENTS.md", fragment)
+            handle.write(b"no frontmatter \xff\n")
+        self.assertEqual(check_repo(root), [])
 
     def test_check_functions_accept_the_real_tree_shape(self):
         root = self.repo()
@@ -1058,53 +729,6 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assertEqual(check_claude_hooks(root), [])
         self.assertEqual(check_plugin_mentions(root), [])
         self.assertEqual(check_hooked_rules(root, files), [])
-        self.assertEqual(check_pointer_block(root), [])
-        self.assertEqual(check_stop_predicates(root), [])
-        self.assertEqual(check_budget(root), [])
-
-    def budget_root(self, sizes, **kwargs):
-        """A fixture repository whose only budget-triggered rules are ``sizes`` bytes each."""
-        files = clean_files()
-        for index, size in enumerate(sizes):
-            files[HOOKED_DIR + "repo-budget-%d.md" % index] = budget_rule_text(
-                size=size, **kwargs
-            )
-        return self.repo(files)
-
-    def test_budget_at_cap_passes(self):
-        # 2,998 + 3,000 + 2,998 bytes and two separators are exactly the 9,000-byte cap.
-        root = self.budget_root([2998, 3000, 2998], skills=[BUDGET_SKILL])
-        self.assertEqual(check_budget(root), [])
-        # The fixture really is at the cap: the engine's own texts total exactly 9,000 bytes.
-        rules, errors = ENGINE.load_rules(root)
-        self.assertEqual(errors, [])
-        texts = [ENGINE.rule_text(rule.body) for rule in rules if BUDGET_SKILL in rule.skills]
-        self.assertEqual(len(texts), 3)
-        self.assertEqual(len(ENGINE.RULE_SEPARATOR.join(texts).encode("utf-8")), 9000)
-
-    def test_budget_over_cap_fails(self):
-        # One byte more than the cap fails, and the message names the trigger and its rules.
-        root = self.budget_root([2998, 3000, 2999], skills=[BUDGET_SKILL])
-        findings = check_budget(root)
-        self.assertEqual(len(findings), 1, findings)
-        self.assert_finding(findings, "error", HOOKED_DIR.rstrip("/"), "skill:" + BUDGET_SKILL)
-        self.assert_finding(findings, "error", HOOKED_DIR.rstrip("/"), "9,001 bytes")
-        self.assert_finding(findings, "error", HOOKED_DIR.rstrip("/"), "9,000-byte delivery budget")
-        self.assert_finding(findings, "error", HOOKED_DIR.rstrip("/"), "repo-budget-2.md")
-
-    def test_stop_text_counted(self):
-        # Two 4,000-byte rules naming the predicate and the 342-byte stop line fit. Three rules of
-        # about 2,900 bytes are 8,705 bytes with separators, under the cap, so only the stop line
-        # (which carries a 64-character change name) can push that trigger over it.
-        fits = self.budget_root([4000, 4000], stops=[EXPECTED_STOP_PREDICATES[0]])
-        self.assertEqual(check_budget(fits), [])
-        over = self.budget_root([2900, 2900, 2901], stops=[EXPECTED_STOP_PREDICATES[0]])
-        findings = check_budget(over)
-        self.assertEqual(len(findings), 1, findings)
-        self.assert_finding(
-            findings, "error", HOOKED_DIR.rstrip("/"), "stop:" + EXPECTED_STOP_PREDICATES[0]
-        )
-        self.assert_finding(findings, "error", HOOKED_DIR.rstrip("/"), "repo-budget-2.md")
 
     def test_documented_skill_section_parses(self):
         text = "# x\n\n## OpenSpec skills\n\n- `alpha`\n- `beta`\n\n## Next\n\n- `gamma`\n"
@@ -1411,126 +1035,73 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assertEqual(check_claude_hooks(self.repo()), [])
         self.assertEqual(check_repo(self.repo()), [])
 
-    def test_stop_hook_required(self):
-        files = clean_files()
-        files[".claude/settings.json"] = settings_text(hooks_block(drop="Stop"))
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".claude/settings.json", "hook Stop is missing")
-        self.assertEqual(len(findings), 1, findings)
+    def settings_findings(self, block):
+        """The findings for ``block``; one fixture repository serves every case of a test."""
+        if getattr(self, "settings_root", None) is None:
+            self.settings_root = self.repo()
+        write_text(self.settings_root, ".claude/settings.json", settings_text(block))
+        return check_claude_hooks(self.settings_root)
 
-    def test_every_engine_event_holds_the_engine_then_the_runtime(self):
-        files = clean_files()
-        hooks = json.loads(files[".claude/settings.json"])["hooks"]
-        for event, _ in EXPECTED_HOOKS:
-            self.assertEqual(
-                [[command["command"] for command in entry["hooks"]] for entry in hooks[event]],
-                [[HOOK_COMMAND], [RUNTIME_COMMAND]],
-            )
-        for event in RUNTIME_ONLY_HOOKS:
-            self.assertEqual(hooks[event], [runtime_entry(event)])
-        self.assertEqual(check_claude_hooks(self.repo(files)), [])
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_stop_rejects_the_old_verify_command(self):
-        # The turn-end verify runs from the hook runtime now, never as a second engine command.
-        block = hooks_block()
-        block["Stop"][0]["hooks"].append(
-            {
-                "type": "command",
-                "command": 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/verify.py" --hook claude || true',
-                "timeout": 1800,
-            }
-        )
-        files = clean_files()
-        files[".claude/settings.json"] = settings_text(block)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".claude/settings.json", "hook Stop must hold exactly one command"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_runtime_entry_first_fails(self):
-        block = hooks_block()
-        block["Stop"].reverse()
-        files = clean_files()
-        files[".claude/settings.json"] = settings_text(block)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".claude/settings.json", "hook Stop has command")
-        self.assert_finding(
-            findings, "error", ".claude/settings.json", "hook Stop runtime has command"
-        )
-
-    def test_runtime_wrong_timeout(self):
-        block = hooks_block()
-        block["Stop"][1]["hooks"][0]["timeout"] = 5
-        files = clean_files()
-        files[".claude/settings.json"] = settings_text(block)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".claude/settings.json", "hook Stop runtime has timeout 5; expected 1800"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_runtime_entry_missing_fails(self):
-        for event in [event for event, _ in EXPECTED_HOOKS] + list(RUNTIME_ONLY_HOOKS):
-            with self.subTest(event=event):
-                block = hooks_block()
-                block[event].pop()
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(block)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", ".claude/settings.json", "hook %s has" % event)
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_runtime_only_hook_missing(self):
-        for event in RUNTIME_ONLY_HOOKS:
-            with self.subTest(event=event):
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(hooks_block(drop=event))
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".claude/settings.json", "hook %s is missing" % event
+    def test_every_event_holds_the_runtime_alone(self):
+        for event in RUNTIME_TIMEOUTS:
+            with self.subTest(event=event, kind="missing event"):
+                self.assert_single(
+                    self.settings_findings(hooks_block(drop=event)),
+                    ".claude/settings.json",
+                    "hook %s is missing" % event,
                 )
-                self.assertEqual(len(findings), 1, findings)
+            with self.subTest(event=event, kind="the old engine first"):
+                block = hooks_block()
+                old = {"type": "command", "command": OLD_ENGINE_COMMAND, "timeout": 5}
+                block[event].insert(0, {"hooks": [old]})
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s has 2 entries; expected exactly 1" % event,
+                )
+            with self.subTest(event=event, kind="only the old engine"):
+                block = hooks_block()
+                block[event][0]["hooks"][0]["command"] = OLD_ENGINE_COMMAND
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s has command" % event,
+                )
+            with self.subTest(event=event, kind="second command"):
+                block = hooks_block()
+                block[event][0]["hooks"].append({"type": "command", "command": "true", "timeout": 5})
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s must hold exactly one command" % event,
+                )
+            with self.subTest(event=event, kind="matcher"):
+                block = hooks_block()
+                block[event][0]["matcher"] = "Bash"
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s entry has unexpected key `matcher`" % event,
+                )
+            with self.subTest(event=event, kind="timeout"):
+                self.assert_single(
+                    self.settings_findings(hooks_block(timeouts={event: 5})),
+                    ".claude/settings.json",
+                    "hook %s has timeout 5; expected %d" % (event, RUNTIME_TIMEOUTS[event]),
+                )
+            with self.subTest(event=event, kind="no timeout"):
+                block = hooks_block()
+                del block[event][0]["hooks"][0]["timeout"]
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s has no timeout" % event,
+                )
 
     def test_runtime_missing_fails(self):
         files = clean_files()
         del files[RUNTIME_FILE]
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", RUNTIME_FILE, "is missing")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_other_event_second_command(self):
-        for event, _ in EXPECTED_HOOKS:
-            with self.subTest(event=event):
-                block = hooks_block()
-                block[event][0]["hooks"].append(
-                    {"type": "command", "command": "true", "timeout": 5}
-                )
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(block)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings,
-                    "error",
-                    ".claude/settings.json",
-                    "hook %s must hold exactly one command" % event,
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_subagent_stop_rejects_the_engine(self):
-        # A subagent stop is not a delivery moment; the engine there would run the stop gate twice.
-        block = hooks_block()
-        block["SubagentStop"].insert(
-            0, {"hooks": [{"type": "command", "command": HOOK_COMMAND, "timeout": 5}]}
-        )
-        files = clean_files()
-        files[".claude/settings.json"] = settings_text(block)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".claude/settings.json", "hook SubagentStop has 2 entries; expected exactly 1"
-        )
-        self.assertEqual(len(findings), 1, findings)
+        self.assert_single(check_repo(self.repo(files)), RUNTIME_FILE, "is missing")
 
     def test_hooks_settings_unreadable_or_without_hooks_fail(self):
         files = clean_files()
@@ -1551,28 +1122,6 @@ class AgentFileCheckTest(unittest.TestCase):
                 self.assert_finding(findings, "error", ".claude/settings.json", fragment)
                 self.assertEqual(len(findings), 1, findings)
 
-    def test_hooks_extra_entry_fails(self):
-        for event, matcher in EXPECTED_HOOKS:
-            with self.subTest(event=event, kind="third entry"):
-                block = hooks_block()
-                extra = {"hooks": [{"type": "command", "command": "true", "timeout": 5}]}
-                block[event].append(extra)
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(block)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", ".claude/settings.json", "hook %s " % event)
-                self.assert_finding(findings, "error", ".claude/settings.json", "expected exactly 2")
-                self.assertEqual(len(findings), 1, findings)
-            with self.subTest(event=event, kind="second command"):
-                block = hooks_block()
-                block[event][0]["hooks"].append({"type": "command", "command": "true", "timeout": 5})
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(block)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", ".claude/settings.json", "hook %s " % event)
-                self.assert_finding(findings, "error", ".claude/settings.json", "exactly one")
-                self.assertEqual(len(findings), 1, findings)
-
     def test_hooks_malformed_entry_fails(self):
         for name, value in (("string", "x"), ("empty list", []), ("entry not object", ["x"])):
             with self.subTest(name=name):
@@ -1591,8 +1140,8 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assert_finding(findings, "error", ".claude/settings.json", "hook PreToolUse has type")
         self.assertEqual(len(findings), 1, findings)
 
-    def test_hooks_timeout_must_be_the_integer_five(self):
-        for name, value in (("string", "5"), ("float", 5.0), ("bool", True), ("other", 6)):
+    def test_hooks_timeout_must_be_the_exact_integer(self):
+        for name, value in (("string", "10"), ("float", 10.0), ("bool", True), ("other", 6)):
             with self.subTest(name=name):
                 files = clean_files()
                 files[".claude/settings.json"] = settings_text(
@@ -1669,41 +1218,26 @@ class AgentFileCheckTest(unittest.TestCase):
             ("shell", "powershell"),
             ("statusMessage", "x"),
         ):
-            for event, _ in EXPECTED_HOOKS:
+            for event in RUNTIME_TIMEOUTS:
                 with self.subTest(key=key, value=value, event=event):
                     block = hooks_block()
                     block[event][0]["hooks"][0][key] = value
-                    files = clean_files()
-                    files[".claude/settings.json"] = settings_text(block)
-                    findings = check_repo(self.repo(files))
-                    self.assert_finding(
-                        findings, "error", ".claude/settings.json", "hook %s has unexpected key `%s`" % (event, key)
+                    self.assert_single(
+                        self.settings_findings(block),
+                        ".claude/settings.json",
+                        "hook %s has unexpected key `%s`" % (event, key),
                     )
-                    self.assertEqual(len(findings), 1, findings)
 
-    def test_hooks_reject_any_extra_key_on_a_matcher_group(self):
-        for event, _ in EXPECTED_HOOKS:
+    def test_hooks_reject_any_extra_key_on_an_entry(self):
+        for event in RUNTIME_TIMEOUTS:
             with self.subTest(event=event):
                 block = hooks_block()
                 block[event][0]["disabled"] = True
-                files = clean_files()
-                files[".claude/settings.json"] = settings_text(block)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".claude/settings.json", "hook %s entry has unexpected key `disabled`" % event
+                self.assert_single(
+                    self.settings_findings(block),
+                    ".claude/settings.json",
+                    "hook %s entry has unexpected key `disabled`" % event,
                 )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_hooks_exact_keys_pass(self):
-        # The clean block has exactly type, command and timeout, and matcher plus hooks (or hooks alone).
-        block = hooks_block()
-        for event, matcher in EXPECTED_HOOKS:
-            self.assertEqual(sorted(block[event][0]["hooks"][0]), ["command", "timeout", "type"])
-            self.assertEqual(sorted(block[event][1]["hooks"][0]), ["command", "timeout", "type"])
-            expected = ["hooks", "matcher"] if matcher is not None else ["hooks"]
-            self.assertEqual(sorted(block[event][0]), expected)
-            self.assertEqual(sorted(block[event][1]), ["hooks"])
-        self.assertEqual(check_claude_hooks(self.repo()), [])
 
     def test_disable_all_hooks_truthy_fails(self):
         for value in (True, 1, "yes", ["x"], {"a": 1}):
@@ -1721,18 +1255,9 @@ class AgentFileCheckTest(unittest.TestCase):
                 files[".claude/settings.json"] = settings_text(extra={"disableAllHooks": value})
                 self.assertEqual(check_repo(self.repo(files)), [])
 
-    def test_hooks_with_missing_engine_fail(self):
+    def test_missing_runtime_without_hooks_is_not_a_second_finding(self):
         files = clean_files()
-        del files[ENGINE_FILE]
-        findings = check_claude_hooks(self.repo(files))
-        self.assert_finding(findings, "error", ENGINE_FILE, "is missing; the Claude Code hooks")
-        self.assertEqual(len(findings), 1, findings)
-        # With hooked rules present too, the engine is still reported once.
-        self.assert_single(check_repo(self.repo(files)), ENGINE_FILE, "")
-
-    def test_missing_engine_without_hooks_is_not_a_hook_finding(self):
-        files = clean_files()
-        del files[ENGINE_FILE]
+        del files[RUNTIME_FILE]
         files[".claude/settings.json"] = json.dumps({"enabledPlugins": {}}) + "\n"
         findings = check_claude_hooks(self.repo(files))
         self.assert_finding(findings, "error", ".claude/settings.json", "has no `hooks` block")
@@ -1756,111 +1281,81 @@ class AgentFileCheckTest(unittest.TestCase):
             "options": {"additionalRuleDirectories": [".agents/rules"]},
         }
 
-    def test_opencode_three_entries_ok(self):
+    def opencode_findings(self, plugins):
+        files = clean_files()
+        files["opencode.json"] = opencode_text(plugins=plugins)
+        return check_repo(self.repo(files))
+
+    def test_opencode_two_entries_ok(self):
         for plugins in (
-            [self.pinned_entry(), LOCAL_PLUGIN, RUNTIME_PLUGIN],
-            [RUNTIME_PLUGIN, LOCAL_PLUGIN, self.pinned_entry()],
+            [self.pinned_entry(), RUNTIME_PLUGIN],
+            [RUNTIME_PLUGIN, self.pinned_entry()],
         ):
             with self.subTest(plugins=plugins):
-                files = clean_files()
-                files["opencode.json"] = opencode_text(plugins=plugins)
-                self.assertEqual(check_repo(self.repo(files)), [])
+                self.assertEqual(self.opencode_findings(plugins), [])
 
-    def test_opencode_third_plugin(self):
-        files = clean_files()
-        files["opencode.json"] = opencode_text(
-            plugins=[self.pinned_entry(), LOCAL_PLUGIN, RUNTIME_PLUGIN, "./scripts/other-plugin"]
-        )
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "opencode.json", "exactly three")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_opencode_second_plugin_fails(self):
-        # A second `opencode-rules` entry, the local entry twice and a lone entry all fail.
-        cases = (
-            ([self.pinned_entry(), self.pinned_entry(), RUNTIME_PLUGIN], "`opencode-rules` entry"),
-            ([self.pinned_entry(), LOCAL_PLUGIN, LOCAL_PLUGIN], "has no local plugin `%s`" % RUNTIME_PLUGIN),
-            ([LOCAL_PLUGIN, LOCAL_PLUGIN, RUNTIME_PLUGIN], "`opencode-rules` entry"),
-            ([self.pinned_entry(), LOCAL_PLUGIN], "exactly three"),
-            ([], "exactly three"),
-        )
-        for plugins, fragment in cases:
+    def test_opencode_wrong_number_of_plugins_fails(self):
+        for plugins in (
+            [self.pinned_entry(), OLD_PLUGIN, RUNTIME_PLUGIN],
+            [self.pinned_entry(), RUNTIME_PLUGIN, "./scripts/other-plugin"],
+            [self.pinned_entry()],
+            [],
+        ):
             with self.subTest(plugins=plugins):
-                files = clean_files()
-                files["opencode.json"] = opencode_text(plugins=plugins)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", "opencode.json", fragment)
+                self.assert_single(self.opencode_findings(plugins), "opencode.json", "exactly two")
 
-    def test_opencode_duplicate_local_entry(self):
-        files = clean_files()
-        files["opencode.json"] = opencode_text(plugins=[LOCAL_PLUGIN, LOCAL_PLUGIN, RUNTIME_PLUGIN])
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "opencode.json", "local plugin `%s` is declared 2 times" % LOCAL_PLUGIN)
-
-    def test_opencode_missing_local_entry(self):
-        files = clean_files()
-        files["opencode.json"] = opencode_text(
-            plugins=[self.pinned_entry(), self.pinned_entry(), RUNTIME_PLUGIN]
-        )
-        findings = check_repo(self.repo(files))
+    def test_opencode_second_pinned_entry_fails(self):
+        findings = self.opencode_findings([self.pinned_entry(), self.pinned_entry()])
         self.assert_finding(
-            findings, "error", "opencode.json", "has no local plugin `%s`" % LOCAL_PLUGIN
+            findings, "error", "opencode.json", "has no local plugin `%s`" % RUNTIME_PLUGIN
         )
         self.assert_finding(findings, "error", "opencode.json", "second `opencode-rules` entry")
 
+    def test_opencode_duplicate_local_entry(self):
+        findings = self.opencode_findings([RUNTIME_PLUGIN, RUNTIME_PLUGIN])
+        self.assert_finding(
+            findings,
+            "error",
+            "opencode.json",
+            "local plugin `%s` is declared 2 times" % RUNTIME_PLUGIN,
+        )
+        self.assert_finding(findings, "error", "opencode.json", "has no `opencode-rules` entry")
+
     def test_opencode_wrong_local_string(self):
         for wrong in (
-            "./scripts/opencode-hooked-rules/index.js",
-            "./scripts/opencode-hooked-rules/",
-            "scripts/opencode-hooked-rules",
+            OLD_PLUGIN,
+            RUNTIME_PLUGIN + "/index.mjs",
+            RUNTIME_PLUGIN + "/",
+            RUNTIME_PLUGIN[len("./"):],
             "./scripts/other",
             "",
         ):
             with self.subTest(entry=wrong):
-                files = clean_files()
-                files["opencode.json"] = opencode_text(plugins=[self.pinned_entry(), wrong, RUNTIME_PLUGIN])
-                findings = check_repo(self.repo(files))
+                findings = self.opencode_findings([self.pinned_entry(), wrong])
                 self.assert_finding(
                     findings,
                     "error",
                     "opencode.json",
-                    "plugin string `%s` is not `%s` or `%s`" % (wrong, LOCAL_PLUGIN, RUNTIME_PLUGIN),
+                    "plugin string `%s` is not `%s`" % (wrong, RUNTIME_PLUGIN),
+                )
+                self.assert_finding(
+                    findings, "error", "opencode.json", "has no local plugin `%s`" % RUNTIME_PLUGIN
                 )
 
     def test_opencode_other_entry_types(self):
         for wrong in (7, None, ["x"], {"package": "other-plugin@1.0.0"}):
             with self.subTest(entry=wrong):
-                files = clean_files()
-                files["opencode.json"] = opencode_text(plugins=[self.pinned_entry(), wrong, RUNTIME_PLUGIN])
-                findings = check_repo(self.repo(files))
+                findings = self.opencode_findings([self.pinned_entry(), wrong])
                 self.assertTrue(findings)
                 self.assertTrue(all(f.path == "opencode.json" for f in findings), findings)
-
-    def test_opencode_local_dir_missing_index(self):
-        files = clean_files()
-        del files[LOCAL_PLUGIN_INDEX]
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", "opencode.json", "local plugin `%s` has no `index.js`" % LOCAL_PLUGIN
-        )
-        self.assertEqual(len(findings), 1, findings)
 
     def test_opencode_runtime_plugin_missing_index(self):
         files = clean_files()
         del files[RUNTIME_PLUGIN_INDEX]
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", "opencode.json", "local plugin `%s` has no `index.mjs`" % RUNTIME_PLUGIN
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_opencode_local_dir_with_only_other_files(self):
-        files = clean_files()
-        del files[LOCAL_PLUGIN_INDEX]
-        files["scripts/opencode-hooked-rules/index.test.mjs"] = "// test\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", "opencode.json", "local plugin `%s` has no `index.js`" % LOCAL_PLUGIN
+        self.assert_single(
+            check_repo(self.repo(files)),
+            "opencode.json",
+            "local plugin `%s` has no `index.mjs`" % RUNTIME_PLUGIN,
         )
 
     def test_opencode_unpinned_fails(self):
@@ -1957,49 +1452,6 @@ class AgentFileCheckTest(unittest.TestCase):
                 findings = check_repo(self.repo(files))
                 self.assert_finding(findings, "error", path, "opencode-rules@2.x")
                 self.assertEqual(len(findings), 1, findings)
-
-
-def _add_hook_tests():
-    """One missing, wrong-matcher, wrong-command and missing-timeout test per hook."""
-
-    def build(name, event, expected_matcher, kind):
-        def test(self):
-            files = clean_files()
-            if kind == "missing":
-                hooks = hooks_block(drop=event)
-                fragment = "hook %s is missing" % event
-            elif kind == "matcher":
-                # Where no matcher is expected a stray one is wrong; elsewhere a different one is.
-                wrong = "Write" if expected_matcher is None else expected_matcher + "|Write"
-                hooks = hooks_block(matchers={event: wrong})
-                fragment = "hook %s has matcher" % event
-            elif kind == "command":
-                hooks = hooks_block(commands={event: "python3 scripts/agent_rules.py hook"})
-                fragment = "hook %s has command" % event
-            else:
-                hooks = hooks_block(timeouts={event: False})
-                fragment = "hook %s has no timeout" % event
-            files[".claude/settings.json"] = settings_text(hooks)
-            findings = check_repo(self.repo(files))
-            self.assert_finding(findings, "error", ".claude/settings.json", fragment)
-            self.assertEqual(len(findings), 1, findings)
-
-        test.__name__ = name
-        return test
-
-    for event, matcher in EXPECTED_HOOKS:
-        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
-        for kind, prefix in (
-            ("missing", "test_hook_missing_"),
-            ("matcher", "test_hook_wrong_matcher_"),
-            ("command", "test_hook_wrong_command_"),
-            ("timeout", "test_hook_missing_timeout_"),
-        ):
-            name = prefix + snake
-            setattr(AgentFileCheckTest, name, build(name, event, matcher, kind))
-
-
-_add_hook_tests()
 
 
 if __name__ == "__main__":

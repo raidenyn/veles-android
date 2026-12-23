@@ -3923,7 +3923,7 @@ function assertHarnessChecks(source, tools) {
 test('tooling checks every installed agent harness tool', async () => {
   const lock = JSON.parse(readFileSync(new URL('../../.agents/harness/lock.json', import.meta.url), 'utf8'));
   const tools = Object.keys(lock.tools);
-  assert.ok(tools.length >= 4, 'the lock must list the installed tools');
+  assert.ok(tools.length >= 7, 'the lock must list the installed tools');
   const source = await workflow('check-tooling.yml');
   assertHarnessChecks(source, tools);
   assert.throws(() => assertHarnessChecks(source, [...tools, 'later-tool']), /later-tool/, 'a locked tool without a check step must fail');
@@ -3939,6 +3939,30 @@ test('tooling checks every installed agent harness tool', async () => {
   }
 });
 
+const HOOKED_RULE_TESTS = 'node --test scripts/hooked-rules.test.mjs';
+
+test('tooling runs the behaviour tests of the hook-delivered rules', async () => {
+  const check = (source) => {
+    const executable = executableYaml(source);
+    assertStepsCanFail(executable, 'check-tooling.yml');
+    assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    const runs = shellCommands(executable).filter((command) => command.trim() === HOOKED_RULE_TESTS);
+    assert.equal(runs.length, 1, `tooling must run "${HOOKED_RULE_TESTS}" exactly once`);
+  };
+  const source = await workflow('check-tooling.yml');
+  check(source);
+  const line = `        run: ${HOOKED_RULE_TESTS}\n`;
+  for (const [label, replacement] of Object.entries({
+    'missing step': '',
+    'skipped step': `        if: false\n${line}`,
+    'ignored failure': `        continue-on-error: true\n${line}`,
+  })) {
+    const mutated = source.replace(line, replacement);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-tooling.yml`);
+    assert.throws(() => check(mutated), `the contract must reject a ${label}`);
+  }
+});
+
 test('tooling runs the alias check, its self-test and the MAC guard tests', async () => {
   const source = await workflow('check-tooling.yml');
   assertToolingAliasSteps(source);
@@ -3949,12 +3973,16 @@ test('tooling runs the alias check, its self-test and the MAC guard tests', asyn
   }
 });
 
-// The docs node is plain Python against the system interpreter, plus one Node command, the agent harness
-// instruction-file lint on the pinned Node. It installs no package (no npm, pip, Java or Gradle setup) and
-// its commands download nothing. Every `run:` step must start with one of these prefixes or be exactly the
-// lint, so a registry install or a download cannot hide behind a docs check.
+// The docs node is plain Python against the system interpreter, plus three commands of the agent harness on
+// the pinned Node: the instruction-file lint, the rule check and the pointer-block check. It installs no package (no npm, pip, Java or Gradle setup) and
+// its commands download nothing. Every `run:` step must start with one of these prefixes or be exactly
+// one of the three, so a registry install or a download cannot hide behind a docs check.
 const DOCS_RUN_ALLOWLIST = ['python3 docs/checks/', 'python3 -m unittest'];
-const INSTRUCTION_LINT = 'node .agents/harness/instruction-files/cli.mjs lint';
+const DOCS_HARNESS_COMMANDS = [
+  'node .agents/harness/instruction-files/cli.mjs lint',
+  'node .agents/harness/rule-engine/cli.mjs check',
+  'node .agents/harness/rule-engine/cli.mjs pointers --check',
+];
 
 function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.match(source, /^on:\n  workflow_call:\n/m, `${name} must be reusable`);
@@ -3980,22 +4008,27 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   // Allow-list: no dependency install and no download may appear as a docs command.
   const runs = runCommands(executable).map((command) => command.trim());
   for (const run of runs) {
-    assert.ok(run === INSTRUCTION_LINT || DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest, or be the instruction-file lint`);
+    assert.ok(DOCS_HARNESS_COMMANDS.includes(run) || DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest, or be an agent harness check`);
   }
   assert.doesNotMatch(source, /^\s*environment:/m, `${name} must not enter any environment`);
   assert.doesNotMatch(executable, /\bgit push\b/, `${name} must not push`);
-  assert.equal(runs.length, 5, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests`);
+  assert.equal(runs.length, 7, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests, and the agent harness checks`);
   const agentFiles = jobs['agent-files'];
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_offline\.py --root \.$/m, `${name} must run the offline guard from the repository root`);
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_agent_files\.py --root \.$/m, `${name} must run the agent-file check from the repository root`);
   assertPinnedNode(agentFiles, `${name} agent-files`);
-  assert.equal(runs.filter((run) => run === INSTRUCTION_LINT).length, 1, `${name} must run the instruction-file lint exactly once`);
-  assert.ok(agentFiles.includes(`      - run: ${INSTRUCTION_LINT}\n`), `${name} must run the instruction-file lint in agent-files`);
+  assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, `${name} must not skip a check`);
+  for (const command of DOCS_HARNESS_COMMANDS) {
+    assert.equal(runs.filter((run) => run === command).length, 1, `${name} must run "${command}" exactly once`);
+    assert.ok(agentFiles.includes(`      - run: ${command}\n`), `${name} must run "${command}" in agent-files`);
+  }
   const offlineGuard = agentFiles.indexOf('      - run: python3 docs/checks/check_offline.py --root .');
   const agentFileCheck = agentFiles.indexOf('      - run: python3 docs/checks/check_agent_files.py --root .');
   assert.ok(offlineGuard !== -1 && agentFileCheck !== -1, `${name} must define both the offline guard and the agent-file check`);
   assert.ok(offlineGuard < agentFileCheck, `${name} must run the offline guard before the agent-file check`);
-  assert.ok(offlineGuard < agentFiles.indexOf(`      - run: ${INSTRUCTION_LINT}`), `${name} must run the offline guard before the instruction-file lint`);
+  for (const command of DOCS_HARNESS_COMMANDS) {
+    assert.ok(offlineGuard < agentFiles.indexOf(`      - run: ${command}`), `${name} must run the offline guard before "${command}"`);
+  }
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_site\.py --root \.$/m, `${name} must run the documentation site guard from the repository root`);
   assert.match(jobs['unit-tests'], /^      - run: python3 -m unittest discover -s docs\/checks -p 'test_\*\.py' -v$/m, `${name} must run the agent-file check suite`);
 
@@ -4056,20 +4089,29 @@ test('docs workflow runs only the offline guard, the agent-file check, the site 
   const offlineGuardArgs = source.replace('python3 docs/checks/check_offline.py --root .', 'python3 docs/checks/check_offline.py --root docs');
   assert.notEqual(offlineGuardArgs, source, 'the offline-guard-arguments mutation must change check-docs.yml');
   assert.throws(() => assertDocsCheckWorkflow(offlineGuardArgs), /offline guard from the repository root/);
-  const lintLine = `      - run: ${INSTRUCTION_LINT}\n`;
+  const mutationsOf = (command) => {
+    const line = `      - run: ${command}\n`;
+    return {
+      'ignored failure': [(text) => text.replace(line, `${line}        continue-on-error: true\n`), /must fail when a step fails/],
+      'skipped command': [(text) => text.replace(line, `${line}        if: false\n`), /must not skip a check/],
+      'dropped command': [(text) => text.replace(line, ''), /exactly the offline guard/],
+      'other arguments': [(text) => text.replace(line, `      - run: ${command} --repo docs\n`), /must start with python3/],
+      'another Node script': [(text) => text.replace(line, '      - run: node scripts/check-mac-comparisons.mjs\n'), /must start with python3/],
+      'command before the offline guard': [(text) => text.replace(line, '').replace(offlineLine, line + offlineLine), /must run the offline guard before/],
+    };
+  };
   const nodeSetup = PINNED_NODE_STEP;
-  const lintMutations = {
-    'failing lint ignored': [(text) => text.replace(lintLine, `${lintLine}        continue-on-error: true\n`), /must fail when a step fails/],
-    'dropped lint': [(text) => text.replace(lintLine, ''), /exactly the offline guard/],
-    'lint with other arguments': [(text) => text.replace(lintLine, `      - run: ${INSTRUCTION_LINT} --repo docs\n`), /must start with python3/],
-    'another Node script': [(text) => text.replace(lintLine, '      - run: node scripts/check-mac-comparisons.mjs\n'), /must start with python3/],
-    'lint before the offline guard': [(text) => text.replace(lintLine, '').replace(offlineLine, lintLine + offlineLine), /before the instruction-file lint/],
+  const nodeMutations = {
     'unpinned Node setup': [(text) => text.replace(/actions\/setup-node@\S+ # v6/, 'actions/setup-node@v6'), /pinned Node/],
     'another Node version': [(text) => text.replace("node-version: '26.8.1'", "node-version: '24'"), /pinned Node/],
     'Node in the unit-test job': [(text) => `${text}${nodeSetup}`, /only agent-files sets up Node/],
     'Java setup': [(text) => text.replace(nodeSetup, `${nodeSetup}      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n`), /only agent-files sets up Node/],
   };
-  for (const [label, [mutate, expected]] of Object.entries(lintMutations)) {
+  const labelled = [
+    ...Object.entries(nodeMutations),
+    ...DOCS_HARNESS_COMMANDS.flatMap((command) => Object.entries(mutationsOf(command)).map(([label, mutation]) => [`${label}: ${command}`, mutation])),
+  ];
+  for (const [label, [mutate, expected]] of labelled) {
     const mutated = mutate(source);
     assert.notEqual(mutated, source, `mutation "${label}" must change check-docs.yml`);
     assert.throws(() => assertDocsCheckWorkflow(mutated), expected, `the contract must reject "${label}"`);
