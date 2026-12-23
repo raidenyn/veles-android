@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/95-otp-13-add-the-memory-only-otp-buffer-an`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/207`
+- **Archive**: `openspec/changes/archive/2026-12-23-otp-13-memory-buffer-delivery-policies/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-95-otp-13-add-the--e7da1334243340b2`
