@@ -117,7 +117,9 @@ internal class SharingService : Service() {
             SharingState.setEnabled(this, true)
             if (gatt == null) {
                 SharingState.update(SharingAvailability.Starting)
-                registerReceiver(bluetoothChanges, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_EXPORTED)
+                // system_server (uid 1000) sends this protected broadcast, so a non-exported receiver gets
+                // it. Some other Bluetooth broadcasts come from the Bluetooth uid and would not arrive.
+                registerReceiver(bluetoothChanges, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
                 registered = true
                 val transport = BoundTransport()
                 // Exactly one listener: the OTP-06 plaintext echo is instrumentation-only and can

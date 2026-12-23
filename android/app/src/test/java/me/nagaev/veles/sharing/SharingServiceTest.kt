@@ -317,4 +317,24 @@ class SharingServiceTest {
         retried.onGattState(SharingAvailability.Advertising)
         assertEquals(SharingAvailability.Advertising, SharingState.availability.value)
     }
+
+    @Test fun bluetoothStateReceiverIsNotExported() {
+        val app = singleAdvertisementPhone()
+        startedService()
+        val wrapper = shadowOf(app).registeredReceivers.single { it.intentFilter.hasAction(BluetoothAdapter.ACTION_STATE_CHANGED) }
+        assertEquals(Context.RECEIVER_NOT_EXPORTED, wrapper.flags and (Context.RECEIVER_EXPORTED or Context.RECEIVER_NOT_EXPORTED))
+    }
+
+    @Test fun bluetoothOffBroadcastStopsTheService() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_OFF)
+
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertNull(shadowOf(service).lastForegroundNotification)
+    }
 }
