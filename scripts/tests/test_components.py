@@ -199,6 +199,13 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(all(affected([path], CMAP).values()), path)
                 self.assertEqual(unaccounted([path], CMAP), [])
 
+    def test_harness_files_select_tooling_and_docs(self):
+        # `tooling` runs each tool's `check`; `docs` runs the instruction-file lint with the settings.
+        for path in (".agents/harness.json", ".agents/harness/lock.json",
+                     ".agents/harness/commits/cli.mjs"):
+            with self.subTest(path=path):
+                self.assertEqual(owner_nodes(path, CMAP), {"docs", "tooling"})
+
     def test_root_build_file_selects_every_node_but_android_and_docs(self):
         for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties"):
             with self.subTest(path=path):

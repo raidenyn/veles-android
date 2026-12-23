@@ -3847,6 +3847,28 @@ function assertToolingAliasSteps(source) {
   }
 }
 
+function assertHarnessChecks(source, tools) {
+  const commands = shellCommands(executableYaml(source)).map((command) => command.trim());
+  for (const tool of tools) {
+    const expected = `node .agents/harness/${tool}/cli.mjs check`;
+    assert.equal(commands.filter((command) => command === expected).length, 1, `tooling must run "${expected}" exactly once`);
+  }
+}
+
+test('tooling checks every installed agent harness tool', async () => {
+  const lock = JSON.parse(readFileSync(new URL('../../.agents/harness/lock.json', import.meta.url), 'utf8'));
+  const tools = Object.keys(lock.tools);
+  assert.ok(tools.length >= 4, 'the lock must list the installed tools');
+  const source = await workflow('check-tooling.yml');
+  assertHarnessChecks(source, tools);
+  assert.throws(() => assertHarnessChecks(source, [...tools, 'later-tool']), /later-tool/, 'a locked tool without a check step must fail');
+  for (const tool of tools) {
+    const mutated = source.replace(`        run: node .agents/harness/${tool}/cli.mjs check\n`, '');
+    assert.notEqual(mutated, source, `removing the ${tool} check must change check-tooling.yml`);
+    assert.throws(() => assertHarnessChecks(mutated, tools), `the contract must reject a missing ${tool} check`);
+  }
+});
+
 test('tooling runs the alias check, its self-test and the MAC guard tests', async () => {
   const source = await workflow('check-tooling.yml');
   assertToolingAliasSteps(source);
