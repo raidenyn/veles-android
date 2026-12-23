@@ -2,7 +2,7 @@
 
 - [x] 1.1 Failing unit tests in `SharingServiceTest`: the state receiver is registered with `RECEIVER_NOT_EXPORTED`; an adapter-off broadcast to a started service publishes `BluetoothOff` and stops it. The second may pass before the change; say so in `apply.md`. (evidence: SharingServiceTest, red on the receiver flag then green, at 6f3c94d6)
 - [x] 1.2 Register with `RECEIVER_NOT_EXPORTED` in `SharingService`; 1.1 passes. (evidence: SharingServiceTest, red on the receiver flag then green, at 6f3c94d6)
-- [ ] 1.3 Instrumented `BluetoothStateReceiverTest`: a non-exported receiver gets the state broadcast after a shell toggle; it restores the adapter state and is skipped without an adapter or a working toggle. It passes on the 6T.
+- [x] 1.3 Instrumented `BluetoothStateReceiverTest`: a non-exported receiver gets the state broadcast after a shell toggle; it restores the adapter state and is skipped without an adapter or a working toggle. It passes on the 6T. (evidence: receiver-broadcast/attempt-2 on the 6T, OK (1 test), at 8567015a)
 
 ## 2. Waiting copies (M2)
 
@@ -35,13 +35,13 @@
 ## 7. Physical runs
 
 - [x] 7.1 Add the opt-in `SharingLifecyclePhysicalTest` (D7). It has four tests: `holdRealService`, `holdCentralLink`, `stopWhileStarting`, `scanFindsNoPeripheral`. Without its argument all are skipped. (evidence: compileDebugAndroidTestKotlin; skip behaviour runs on the phones at 2c92fb22)
-- [ ] 7.2 Record the found state of both phones (Bluetooth, fixture app version and permissions). Build the fixture APKs with the existing fixture key, compare the certificates with what is installed, and install on both phones. The central phone's build adds SCAN from a manifest outside the repository.
-- [ ] 7.3 Run P1 to P4 of D7. Commit the evidence folder that D7 describes: raw captures, manifest, checksums, and an adjudication by a fresh reviewer. `apply.md` holds the verdicts and links. A failed run stays recorded.
-- [ ] 7.4 Restore the central phone to a build without SCAN, leave Bluetooth on and the permissions as they were found, and end the device session.
+- [x] 7.2 Record the found state of both phones (Bluetooth, fixture app version and permissions). Build the fixture APKs with the existing fixture key, compare the certificates with what is installed, and install on both phones. The central phone's build adds SCAN from a manifest outside the repository. (evidence: docs/evidence/otp06-hardening/manifest.json at 2b3a2bf8)
+- [x] 7.3 Run P1 to P4 of D7. Commit the evidence folder that D7 describes: raw captures, manifest, checksums, and an adjudication by a fresh reviewer. `apply.md` holds the verdicts and links. A failed run stays recorded. (evidence: adjudication.md accepts every final-code case within its limits, at 2b3a2bf8; the missed disconnect with scan-only mode on is recorded and owned by #208)
+- [x] 7.4 Restore the central phone to a build without SCAN, leave Bluetooth on and the permissions as they were found, and end the device session. (evidence: cleanup/final-state.txt, session ended, at 2b3a2bf8)
 
 ## 8. Disposition of #120
 
-- [ ] 8.1 Write the table of every #120 item (M1 to M8, native-central interop, each lifecycle/radio case) with its evidence or its owning task in `apply.md`, for the pull request body. Ninth-client refusal under real load and the repeats under protected load name #102.
+- [x] 8.1 Write the table of every #120 item (M1 to M8, native-central interop, each lifecycle/radio case) with its evidence or its owning task in `apply.md`, for the pull request body. Ninth-client refusal under real load and the repeats under protected load name #102. (evidence: table in apply.md)
 
 With the archive in finalize, not a task here: create `docs/dev/specs/ble-transport-hardening.mdx` and its `docs.json` entry by `docs/documentation-site.md`, `git add` them and run `docs/checks/check_site.py`.
 
