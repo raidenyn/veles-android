@@ -68,7 +68,7 @@
               "docs/ci",
               "docs/releasing",
               "docs/reproducible-builds",
-              "docs/superspec-workflow",
+              "docs/project-board",
               "docs/decisions/2026-11-08-self-signed-completion-identity",
               "docs/decisions/2026-11-09-self-signed-macos-acceptance",
               "docs/rfcs/2026-08-21-otp-external-devices"
@@ -128,8 +128,7 @@
                   "docs/dev/specs/agent-guidance-layout",
                   "docs/dev/specs/openspec-skills-delivery",
                   "docs/dev/specs/superspec-workflow",
-                  "docs/dev/specs/superspec-tracker-intake",
-                  "docs/dev/specs/github-project-automation",
+                  "docs/dev/specs/project-board",
                   "docs/dev/specs/real-device-testing",
                   "docs/dev/specs/hooked-rule-delivery"
                 ]

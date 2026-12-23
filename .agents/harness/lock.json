@@ -25,6 +25,30 @@
         "tool.json": "cae374029168fccbe9119da06e788078027ae516a09b59ecb4cf5c9b6a537aa2"
       }
     },
+    "conductor-guards": {
+      "version": "0.1.0",
+      "files": {
+        "cli.mjs": "ff5f1b2dc9ad29bb72684e05aadbce1ca6ac4efcf7ee255b71662ed3881de25b",
+        "lib/child-tool.mjs": "4c02edac899c8f0c08b02f1207de825c0a76d4887d08a44917b261ac6a2920d4",
+        "lib/config.mjs": "a179042bd523f37c0f94ab89f5f62b68d34d20952767748e378f0a8a6c1b9e15",
+        "lib/exec-runner.mjs": "aeb49d2a18b87791427d070aee38660403e70c9b72e438b3ff491661fffb6d6b",
+        "lib/foreground.mjs": "4d527c31a6b3f257e6737406e5a1943ebbe74bf9fef79c113797e90188588356",
+        "lib/git-layout.mjs": "c817298f672282c8194f8e9a326cb5b4cb025f2b3806d571c72955127772ba3e",
+        "lib/head-review-proof.mjs": "33f4bf041fa8c2918e7a45e471c0c5da2268acf1c653bb65743770988d70aa73",
+        "lib/head-review.mjs": "ce35763e1b83e8c127c47de5a00f6cf9cfdfb13b2fb7b600439ff313ac44d8fe",
+        "lib/install.mjs": "fcfd643b8fdfcb35331d6356855783e2306d883a9a5ff03f68058e01c7da9cdb",
+        "lib/mask.mjs": "f3a21f542c83ac5beff11306a2d90dd927ca8b721b3e170885255cf42b2e359f",
+        "lib/plugin-cli.mjs": "a2e55b2b00846f4b612f7bf0bcda7c27db439f1c925c99cd1fa3eb41c3d75442",
+        "lib/run-mark.mjs": "c891613da381ca433031e93efb63ece05b0735dcb430afc0da87d1da39a0222d",
+        "lib/selector.mjs": "307aed7b6cdb437dc8c27213922986e05ab5747243f230d954352d2b1541b247",
+        "lib/state.mjs": "5ae7deee1b0d7b05ab21602ff0e4b4496911d5e0e3d9c50ea9a4208c0bddae2d",
+        "lib/telemetry.mjs": "3d5d97763324a2258bc28cdfe8d6728e76d04b60817f52ab10ed188c3320b3ac",
+        "plugin.mjs": "a39e42566697b29c7d82a4156982d81bd88d225f9aa898d50b0f0f9812f3f1a2",
+        "rules/conductor-run.md": "b568cee5a0b2ea9b1658f0d9377d767bf55bf31c1c7559780a64747a0dfc9403",
+        "rules/head-review-ready.md": "46176af28bb24eb43cad17e85559ddc80840eb0ea41bf1f3f695b76a5e013632",
+        "tool.json": "92719a4226be5d44c6a2b7ddd19ff42fa32a88cd50d9c62730dceebee2d29867"
+      }
+    },
     "hook-runtime": {
       "version": "0.11.0",
       "files": {

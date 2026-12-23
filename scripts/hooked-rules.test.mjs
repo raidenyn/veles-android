@@ -509,6 +509,61 @@ describe("hooked rules", { concurrency: true }, () => {
     assert.equal(await blocked("linked"), true, "receipts in a linked worktree")
   })
 
+  // A subagent call of the main agent. The marker makes it a reviewer, so that the guard against a second
+  // writing helper has nothing to say.
+  const subagent = (input) => ({
+    tool_name: "Agent",
+    tool_input: { description: "x", prompt: "<!-- superspec:child-role=reviewer-docs -->\nx", ...input },
+  })
+
+  test("a session without a run mark meets no conductor rule", async () => {
+    const repo = await makeRepo()
+    const start = await repo.hook("PreToolUse", "none", subagent())
+    assert.deepEqual([start.denied, start.text], [false, ""], "a background subagent")
+    await repo.hook("PostToolUse", "none", { ...subagent(), tool_response: { status: "completed" } })
+    assert.equal((await repo.stop("none")).blocked, false, "a turn end")
+    for (const command of ["gh pr ready 1", "gh pr merge 1"]) {
+      const { text } = await repo.before("none", command)
+      assert.doesNotMatch(text, /conductor|head.review/i, command)
+    }
+  })
+
+  test("a conductor run is held until its hand-off", async () => {
+    const repo = await makeRepo()
+    const markFile = ".git/agent-harness/conductor-run.json"
+    const mark = (phase, handoff) => repo.write(markFile, JSON.stringify({ launchKey: "k", phase, handoff }))
+    const running = { background_tasks: [{ id: "child", type: "subagent", status: "running" }] }
+
+    // The session whose shell command wrote the mark owns the run.
+    mark("plan", null)
+    await repo.ran("owner", "true")
+    const denied = await repo.hook("PreToolUse", "owner", subagent())
+    assert.ok(denied.denied, "a background subagent of the run")
+    assert.match(denied.text, /run_in_background: false/)
+    const inFront = await repo.hook("PreToolUse", "owner", subagent({ run_in_background: false }))
+    assert.equal(inFront.denied, false, "a foreground subagent of the run")
+    await repo.hook("PostToolUse", "owner", {
+      ...subagent({ run_in_background: false }),
+      tool_response: { status: "completed" },
+    })
+
+    assert.equal((await repo.stop("owner", running)).blocked, false, "work still runs in the background")
+    const held = await repo.stop("owner")
+    assert.ok(held.blocked, "an open phase")
+    const rule = path.join(repo.dir, ".agents/harness/conductor-guards/rules/conductor-run.md")
+    assert.ok(held.text.includes(fs.readFileSync(rule, "utf8").split(/^---$/m).slice(2).join("---").trim()))
+    assert.equal((await repo.stop("owner")).blocked, false, "the same phase again")
+    assert.equal((await repo.stop("reviewer")).blocked, false, "a session that does not own the run")
+
+    mark("implement", null)
+    await repo.ran("owner", "true")
+    assert.ok((await repo.stop("owner")).blocked, "the next phase")
+    mark("implement", "pr-armed")
+    assert.equal((await repo.stop("handed-off")).blocked, false, "a phase that was handed off")
+    repo.write(markFile, "{")
+    assert.equal((await repo.stop("damaged")).blocked, false, "a damaged mark locks nobody")
+  })
+
   test("the harness copies are read-only", async () => {
     const repo = await makeRepo()
     for (const attempt of [1, 2]) {

@@ -53,8 +53,8 @@ line MUST have one of the forms `!/path`, `/folder/*` or `!/folder/path`.
 
 ### Requirement: Published set
 The published files SHALL be exactly, apart from Mintlify's default ignores, `docs.json`, `BUILD.md`, the files under
-`docs/user/`, `docs/dev/` and `docs/assets/`, the pages `docs/ci.md`, `docs/releasing.md`,
-`docs/reproducible-builds.md` and `docs/superspec-workflow.md`, the files under `docs/decisions/` and
+`docs/user/`, `docs/dev/` and `docs/assets/`, the pages `docs/ci.md`, `docs/project-board.md`,
+`docs/releasing.md` and `docs/reproducible-builds.md`, the files under `docs/decisions/` and
 `docs/rfcs/`, and the files under `openspec/specs/`. Every other file MUST stay unpublished until the
 allowlist names it.
 

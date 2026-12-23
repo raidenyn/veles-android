@@ -39,7 +39,7 @@ need goes to one of these places:
 | when an agent decides, asks or stops | `openspec/decision-policy.md` |
 | a rule at a moment of the workflow | a rule in `.agents/hooked-rules/` ([hook-delivered rules](hook-delivered-rules.md)) |
 | a rule for one planning file, an action after apply | `openspec/config.yaml` |
-| what tracked work adds | [`docs/superspec-workflow.md`](superspec-workflow.md) |
+| what a session does with an issue or a board | [`docs/project-board.md`](project-board.md) |
 
 A defect of the schema is reported to the fork.
 

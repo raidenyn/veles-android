@@ -1,13 +1,15 @@
 # Hook-delivered rules
 
 A hook-delivered rule reaches the agent at the moment it matters (a skill, a workflow command, a gated
-shell command, a turn end), not at session start. Three tools of the agent harness do this, copied into
+shell command, a turn end), not at session start. Four tools of the agent harness do this, copied into
 `.agents/harness/` and never edited there:
 
 - `rule-engine` reads `.agents/hooked-rules/` and delivers the rules (skill `agent-harness-rule-engine`);
 - `hooked-rules` ships the rule `harness-read-only` (skill `agent-harness-hooked-rules`);
 - `superspec-guards` ships the finalize reminder and the helper-agent guard (skill
-  `agent-harness-superspec-guards`).
+  `agent-harness-superspec-guards`);
+- `conductor-guards` ships the rule `conductor-run` for the runs of the project conductor (skill
+  `agent-harness-conductor-guards`).
 
 They run from the harness hook runtime, whose one entry per event is in `.claude/settings.json`, and which
 OpenCode loads as the local plugin `./.agents/harness/hook-runtime/opencode`. The rule grammar, the
@@ -40,6 +42,7 @@ reminder under `rule-engine.stops`.
 | `repo-ship-flow` | continue, verify, archive | `openspec instructions verify` or `finalize`, `gh pr create`, `gh pr ready`, `gh pr merge` | — |
 | `superspec-reminder` | new, continue, fast-forward, apply, verify, sync, archive | every `openspec instructions`, `git push` | `gh pr create`, `gh pr ready`, and a turn end, see below |
 | `harness-read-only` | — | — | an edit under `.agents/harness/`, denied every time |
+| `conductor-run` | — | — | a turn end of a conductor run, see below |
 
 The frontmatter of each file is the exact list. A command counts only when it succeeded. A rule arrives
 once per moment in each agent context, and again after it was edited or the context was compacted.
@@ -79,6 +82,19 @@ In a session that invoked `openspec-apply-change`, the end of a turn is blocked 
 session has an `apply.md` and no `finalize.md`: once after apply, and once more after a passing verify of the
 same iteration. The block brings `superspec-reminder`. The second turn end in the same phase passes, and so
 does one while a helper agent still runs, one after a failing verify, and one in a session that never applied.
+
+## The conductor run
+
+The project conductor runs a task in its own worktree and marks it with `<git dir>/agent-harness/conductor-run.json`
+([the project board](project-board.md)). In the session that owns this run, and in no other:
+
+- the end of a turn is blocked while the phase, `plan` or `implement`, has no hand-off in the mark: once per phase. The
+  second turn end passes, and so does one while a helper agent or a background command still runs;
+- on Claude Code the main agent must start a helper agent with `run_in_background: false`, so that its work shows in the
+  task's thread. Another call is denied every time.
+
+A worktree without the mark is never touched, and a damaged mark blocks nobody. The tool's second rule,
+`head-review-ready`, stays switched off: it would also hold back the pull requests of ordinary sessions.
 
 ## One writing helper agent at a time
 
@@ -163,10 +179,15 @@ Live sessions on 2026-12-23, in throwaway clones with a local remote and stand-i
 | A turn end runs the verify gate | yes | yes | **no** |
 | The finalize reminder blocks once | yes | yes | **no** |
 | An edit under `.agents/harness/` is denied | yes | yes | yes |
+| An open conductor phase holds a turn end once | yes | yes | not checked |
+| Without a run mark no turn end is held | yes | yes | not checked |
+| A background helper of a conductor run is denied | yes | the check is for Claude Code only | the check is for Claude Code only |
 | Without hooks, the pointer block is in the context | yes | not checked | yes |
 
 - `opencode run --standalone` exits at the end of its turn, before the turn-end work can run. This limit is
   accepted: use a running server or the TUI, or run `node .agents/harness/verify-gate/cli.mjs run` afterwards.
+- `opencode run` against a server ends its output at the first turn end. The held turn goes on in the server, so look at
+  the session there.
 - `claude -p` in a new clone under a temporary folder did not load `AGENTS.md`, with or without hooks, so the
   pointer block was missing there. The hooks ran. In this repository's own worktree it was loaded.
 - Not run live: the OpenCode TUI, and the second delivery after a compaction (the tests in

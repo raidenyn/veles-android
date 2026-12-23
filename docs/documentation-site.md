@@ -6,7 +6,7 @@ The Mintlify site is built from the repository root: `docs.json` is its configur
 `.mintignore` is an allowlist that decides which files it publishes. Layout: `docs/user/` (the Users
 product), `docs/dev/` (the Developers product, with thin pages that summarise or link to files kept
 elsewhere), `docs/assets/`, and the curated pages published in place (`BUILD.md`, `docs/ci.md`,
-`docs/releasing.md`, `docs/reproducible-builds.md`, `docs/superspec-workflow.md`, `docs/decisions/`,
+`docs/project-board.md`, `docs/releasing.md`, `docs/reproducible-builds.md`, `docs/decisions/`,
 `docs/rfcs/` and `openspec/specs/`). The Overview page follows the root node map.
 
 - **Allowlist rule:** the first `.mintignore` pattern is `/*`; every other line is `!/path`,

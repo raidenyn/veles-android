@@ -18,8 +18,9 @@ format, the regexes, and the proof, stop and shipped-rule names.
 **Names.** `docs/checks/check_agent_files.py` MUST check the file names, their scope and the flat folder, because the
 tool accepts any file name.
 
-**Shipped rules.** The `rule-engine` section of `.agents/harness.json` MUST switch on exactly the shipped rule
-`harness-read-only` and the stop predicate `superspec-finalize-pending`. A test MUST pin the section exactly.
+**Shipped rules.** The `rule-engine` section of `.agents/harness.json` MUST switch on exactly the shipped rules
+`harness-read-only` and `conductor-run` and the stop predicates `superspec-finalize-pending` and `conductor-phase-open`.
+A test MUST pin the section exactly.
 
 **Loading.** A hooked rule MUST NOT be loaded at session start in any tool.
 
@@ -52,7 +53,7 @@ tool accepts any file name.
 - **THEN** the agent-file check fails, and at 4,096 bytes it passes
 
 #### Scenario: Settings loosened
-- **WHEN** a change removes `harness-read-only` or `superspec-finalize-pending` from the settings, or adds another shipped rule
+- **WHEN** a change removes one of the two shipped rules or of the two stop predicates from the settings, or adds another shipped rule
 - **THEN** the test that pins the section fails
 
 #### Scenario: Not loaded up front
@@ -71,12 +72,13 @@ stale. Each pointer MUST keep its rule's must-never-miss fact always on:
 - commit types: the Conventional Commits format rule;
 - reminder: before each superspec step its instructions are read again, and `openspec/decision-policy.md` decides;
 - ship flow: which project checks the verify step uses, what `master` needs beside the schema's flow, a branch that is not behind, answered and resolved threads and
-  the two required checks, and that a tracked change has more steps;
+  the two required checks;
 - real-device testing: a behaviour change needs a real device, emulator or Chrome run before it is called done,
   stated in the PR or report;
 - pre-push checks: before a push, commit and run `node .agents/harness/verify-gate/cli.mjs run task-end`, whose pass
   the push gate requires;
-- harness copies: `.agents/harness/` is never edited by hand.
+- harness copies: `.agents/harness/` is never edited by hand;
+- conductor run: the phase is handed off before the turn ends.
 
 #### Scenario: Stale block
 - **WHEN** a hooked rule's `pointer` changes and the block is not regenerated
@@ -435,3 +437,33 @@ of the root, and the link. `docs/opencode-rules.md` MUST warn that `.claude/sett
 #### Scenario: Second helper agent denied
 - **WHEN** a reader looks up the denial of a second helper agent
 - **THEN** the page says which agents count as writers, which are free, and to wait for the running one
+
+### Requirement: A conductor run is held until its hand-off
+The harness tool `conductor-guards` SHALL be installed, and its rule `conductor-run` SHALL hold the turn end of a session
+whose checkout has the run mark `<git dir>/agent-harness/conductor-run.json` with an open phase: once per phase, with the
+rule's text. The turn end MUST pass while subagents or background work of the session run, and in a session that does not
+own the run, such as a reviewer in the same checkout. A checkout without the mark MUST NOT be held.
+
+With the stop switched on, the tool also denies the main agent of a Claude Code session that holds the run a subagent
+that is not started with `run_in_background: false`, so that its work stays visible in the task's thread. Its rule `head-review-ready` MUST stay off, so that a pull
+request of an ordinary session is not held back.
+
+#### Scenario: Open phase
+- **WHEN** the run mark has the phase `implement` and no hand-off, and the main agent ends its turn
+- **THEN** the turn end is blocked with the text of `conductor-run`, and the next turn end in that phase passes
+
+#### Scenario: Background subagent in a run
+- **WHEN** the run mark is open and the main agent of Claude Code starts a subagent without `run_in_background: false`
+- **THEN** the call is denied with the text that asks for the foreground, and the same call with `false` passes
+
+#### Scenario: Another session in the checkout
+- **WHEN** a session that does not own the open run ends its turn in the checkout
+- **THEN** its turn end is not blocked by `conductor-run`
+
+#### Scenario: Ordinary session
+- **WHEN** the checkout has no run mark
+- **THEN** no turn end is blocked by `conductor-run`, no subagent call is denied, and `gh pr ready` and `gh pr merge` are not denied by a conductor rule
+
+#### Scenario: Copy changed
+- **WHEN** a file under `.agents/harness/conductor-guards/` differs from the lock
+- **THEN** `node .agents/harness/conductor-guards/cli.mjs check`, which CI runs, fails
