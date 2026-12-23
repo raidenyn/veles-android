@@ -117,6 +117,15 @@ Batched review: 2 rounds, clean
 - Found while planning: in release builds R8 renames the settings fields that protobuf looks up by name, so the
   stored policy and the existing auto-copy setting would fail. One keep rule fixes both; it is part of this change.
 - The RFC gets a dated amendment that records the owner's Gate B waiver for OTP-13.
+- Device run: test notifications posted from the shell were not redacted on either phone, although the NE2215
+  refused the sensitive-notifications app-op and the app kept showing its card. The run therefore does not
+  cover reading a redacted bank notification, which this change does not touch.
+- Device run: the fixture package on the OnePlus 6T had sharing enabled from an earlier run; it was stopped
+  at the end, as the plan says. The R8 check used a local `.otp13rel` release build signed with the fixture
+  key, uninstalled afterwards.
+- Three low review findings are left open: no automated check that R8 keeps the settings field names;
+  `docs/android.md` does not say that a message outside the field bounds is not buffered; no test covers
+  the production wiring.
 
 ## Open Questions
 
