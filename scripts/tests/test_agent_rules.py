@@ -3943,15 +3943,15 @@ class RealRepoRuleTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIn("repo-commit-types.md", [rule.name for rule in rules])
 
-    def test_commit_types_covers_commitlint(self):
-        import commitlint
+    def test_commit_types_covers_the_commit_settings(self):
+        with open(os.path.join(REPO_ROOT, ".agents", "harness.json"), encoding="utf-8") as handle:
+            expected = json.load(handle)["commits"]["types"]
 
         names = []
         for line in self.real_rule().body.split("\n"):
             # A type line is a bullet starting with a backticked type name and an em dash.
             if line.startswith(TYPE_LINE_PREFIX) and "` — " in line:
                 names.append(line[len(TYPE_LINE_PREFIX):line.index("` — ")])
-        expected = commitlint.TYPES.split("|")
         self.assertEqual(len(expected), 11)
         self.assertEqual(sorted(names), sorted(expected))
         self.assertEqual(len(names), len(set(names)))

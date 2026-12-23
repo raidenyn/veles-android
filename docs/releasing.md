@@ -21,9 +21,9 @@ tag such as `1.0.0` no longer triggers anything.
 
 ## Versions come from commits
 
-Versions are computed from Conventional Commits (see `scripts/commitlint.py`, the `pr-title` check
-and `docs/ci.md`). For each component, only commits that touch that component's paths in
-`.github/components.json` count, starting from its latest tag:
+Versions are computed from Conventional Commits (see the `commits` section of
+`.agents/harness.json`, the `pr-title` check and `docs/ci.md`). For each component, only
+commits that touch that component's paths in `.github/components.json` count, starting from its latest tag:
 
 | Commit | Bump |
 |---|---|

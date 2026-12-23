@@ -330,7 +330,7 @@ it is not a gate:
 - **Duplicates and aggregates**: `./gradlew bridgeInstallerSupplyChain` is not an entry: it runs
   the same `verify/verify-supply-chain.sh` as the canonical `supply-chain` entry, which is the one
   entry so no plan runs the script twice.
-- **Examples and callers**: the `commitlint.py --message`, `components.py changed --base <sha>`,
+- **Examples and callers**: the `commits/cli.mjs lint --title`, `components.py changed --base <sha>`,
   `last_green.py --pr … --head …` and `project_flow.py --help` lines under `scripts/` are examples
   or CI callers whose arguments the workflow supplies; they validate a message, select nodes or
   talk to GitHub, not the tree. `python3 -I scripts/agent_rules.py pointers --write` is hook-rule

@@ -9,7 +9,7 @@
 - [x] 2.2 Install `commits` 0.2.0 and write its settings; add `test_commit_settings.py` with every case of `test_commitlint.py` in the mode that now carries it, and the differences between the two modes; repeat the old-against-new title comparison on the final settings and keep its output
 - [x] 2.3 Rewrite `.githooks/commit-msg` for Node 24 and its test: valid and invalid message without Python on `PATH`, no Node, Node 22
 - [x] 2.4 Move `pr-title.yml` and `commit-guard` to `lint --title` with the pinned Node and the base-commit rule of design D5; rewrite their workflow contract with an equivalent for every mutation; run the new `pr-title` script in the contract suite against a base with the tool, with only a stand-in `commitlint.py` that records its arguments and with neither, including a breaking body and a title with shell syntax
-- [ ] 2.5 Read the type list of the commit-type guide test from `.agents/harness.json`; delete `scripts/commitlint.py` and `test_commitlint.py`; update every document, rule and comment that names them, `build.gradle.kts` included
+- [x] 2.5 Read the type list of the commit-type guide test from `.agents/harness.json`; delete `scripts/commitlint.py` and `test_commitlint.py`; update every document, rule and comment that names them, `build.gradle.kts` included
 
 ## 3. Instruction-file check
 
