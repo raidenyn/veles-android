@@ -38,9 +38,13 @@ def tracked(path):
 
 
 def git(cwd, *args):
+    # git sets these for a hook, an alias or `rebase --exec`: they would point the fixture's commits
+    # at the repository the suite is run from.
+    outer = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX")
+    env = {name: value for name, value in os.environ.items() if name not in outer}
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        cwd=cwd, check=True, stdout=subprocess.PIPE, universal_newlines=True,
+        cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, universal_newlines=True,
     ).stdout.strip()
 
 
