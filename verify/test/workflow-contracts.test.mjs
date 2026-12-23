@@ -1317,16 +1317,12 @@ function blockScript(source) {
   return `${lines.map((line) => line.slice(indent)).join('\n').trimEnd()}\n`;
 }
 
-// The base commit's tool is preferred, then its own older validator; neither accepts git-generated subjects.
+// The base commit's tool is the only validator; `--title` accepts no git-generated subject.
 const PR_TITLE_SCRIPT = `message="$PR_TITLE"
 if [ -n "$PR_BODY" ]; then
   message="$(printf '%s\\n\\n%s' "$PR_TITLE" "$PR_BODY")"
 fi
-if [ -f .agents/harness/commits/cli.mjs ]; then
-  node .agents/harness/commits/cli.mjs lint --title "$message"
-else
-  python3 -I scripts/commitlint.py --message "$message"
-fi
+node .agents/harness/commits/cli.mjs lint --title "$message"
 `;
 
 function assertPrTitleWorkflow(source) {
@@ -1344,7 +1340,7 @@ function assertPrTitleWorkflow(source) {
   assert.doesNotMatch(executable, /pull_request\.head|github\.sha|head_ref|HEAD_SHA|\bgit\b/, 'pr-title must not read the PR head');
   assertPinnedNode(job, 'pr-title');
   assertNoPrTextInRun(source, 'pr-title.yml');
-  // Title AND body (the future squash commit) reach the validator together, in both branches.
+  // Title AND body (the future squash commit) reach the validator together.
   assert.equal(steps(job).filter((step) => runCommands(step.join('\n')).length > 0).length, 1, 'pr-title must have exactly one run step');
   assert.match(job, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/, 'the title must come from env');
   assert.match(job, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/, 'the body must come from env');
@@ -1362,16 +1358,14 @@ test('pr-title validates the PR title and body from env with the base validator'
     'title interpolated into run': (text) => text.replace('message="$PR_TITLE"', 'message="${{ github.event.pull_request.title }}"'),
     'body not validated': (text) => text.replace(/^ *if \[ -n "\$PR_BODY" \]; then\n[^\n]*\n *fi\n/m, ''),
     'body env dropped': (text) => text.replace('          PR_BODY: ${{ github.event.pull_request.body }}\n', ''),
-    'title only in the tool branch': (text) => text.replace('lint --title "$message"', 'lint --title "$PR_TITLE"'),
-    'title only in the older branch': (text) => text.replace('--message "$message"', '--message "$PR_TITLE"'),
+    'title only': (text) => text.replace('lint --title "$message"', 'lint --title "$PR_TITLE"'),
+    'a second validator branch': (text) => text.replace('          node .agents/harness/commits/cli.mjs lint --title "$message"\n', '          if [ -f .agents/harness/commits/cli.mjs ]; then\n            node .agents/harness/commits/cli.mjs lint --title "$message"\n          else\n            python3 -I scripts/commitlint.py --message "$message"\n          fi\n'),
     'head checkout': (text) => text.replace('ref: ${{ github.event.pull_request.base.sha }}', 'ref: ${{ github.event.pull_request.head.sha }}'),
     'validator fetched from the head': (text) => text.replace('          message="$PR_TITLE"\n', '          git fetch --no-tags --depth=1 origin "$HEAD_SHA"\n          message="$PR_TITLE"\n'),
     'second checkout': (text) => text.replace('      - name: Validate', '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n      - name: Validate'),
     'missing edited': (text) => text.replace(PR_TITLE_EVENTS, '[opened, reopened, synchronize]'),
-    'silent pass without a validator': (text) => text.replace(/          else\n( *)python3 [^\n]*\n/, '          else\n$1true\n'),
     'write permission': (text) => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: write'),
     'git-generated accepted by the tool': (text) => text.replace('lint --title "$message"', 'lint --file "$message"'),
-    'git-generated accepted by the older validator': (text) => text.replace('--message "$message"', '--allow-git-generated --message "$message"'),
     'Node not set up': (text) => text.replace(PINNED_NODE_STEP, ''),
     'validator downloaded': (text) => text.replace('          message="$PR_TITLE"\n', '          curl -o .agents/harness/commits/cli.mjs https://example.invalid/cli.mjs\n          message="$PR_TITLE"\n'),
     'another repository': (text) => text.replace('          ref: ${{', '          repository: example/fork\n          ref: ${{'),
@@ -1386,7 +1380,7 @@ test('pr-title validates the PR title and body from env with the base validator'
   }
 });
 
-test('the pr-title script judges title and body with whichever validator the base commit has', async (t) => {
+test('the pr-title script judges title and body with the tool of the base commit', async (t) => {
   const source = await workflow('pr-title.yml');
   const script = blockScript(executableYaml(source));
   const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -1419,16 +1413,7 @@ test('the pr-title script judges title and body with whichever validator the bas
   }
   assert.throws(() => lstatSync(join(current, 'pwned')), 'PR text must never be executed');
 
-  // A stand-in for the older validator records what it is given.
-  const older = base('older');
-  mkdirSync(join(older, 'scripts'));
-  writeFileSync(join(older, 'scripts/commitlint.py'), 'import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(1 if "bad" in sys.argv[-1] else 0)\n');
-  const passed = run(older, 'feat: a', 'body');
-  assert.equal(passed.status, 0, passed.stderr);
-  assert.deepEqual(JSON.parse(passed.stdout), ['--message', 'feat: a\n\nbody'], 'the older validator gets title, blank line and body');
-  assert.equal(run(older, 'bad').status, 1, 'the older validator\'s verdict is the verdict');
-
-  assert.notEqual(run(base('neither'), 'feat: a').status, 0, 'a base with no validator must fail');
+  assert.notEqual(run(base('without-the-tool'), 'feat: a').status, 0, 'a base without the tool must fail');
 });
 
 test('the commit-guard script fails on a bad pushed commit and names it', async (t) => {
