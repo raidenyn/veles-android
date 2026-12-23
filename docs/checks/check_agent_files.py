@@ -180,7 +180,7 @@ BUDGET_COMMANDS = tuple(
     "openspec instructions verify && openspec instructions finalize",
 )
 
-# Scope -> folder pattern. `repo` rules are always on and so have no pattern.
+# The scopes a rule's file name may start with.
 SCOPES = (
     "repo",
     "android",
@@ -223,6 +223,7 @@ WILDCARD_PARTS = ("x", "X", "*")
 OPERATORS = (">=", "<=", ">", "<", "=", "^", "~")
 SUPPORTED_LOW = (2, 0, 0)
 SUPPORTED_HIGH = (3, 0, 0)
+
 
 def _git(root, *args):
     """Run a git query in ``root`` and return its stdout decoded as text."""
@@ -1266,7 +1267,7 @@ def check_claude_hooks(root):
     hooks and no hooked rule is valid: the engine passes silently.
     """
     if os.path.islink(os.path.join(root, SETTINGS_JSON)):
-        return []  # `check_links` reports the symlink; a dangling target is not a second error
+        return []  # `check_settings_file` reports the symlink; a dangling target is not a second error
     try:
         with open(os.path.join(root, SETTINGS_JSON), "rb") as handle:
             raw = handle.read()
