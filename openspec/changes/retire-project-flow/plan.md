@@ -47,24 +47,24 @@ The conductor's rows are copied into the policy, and the harness tool `conductor
 `scripts/tests/test_components.py`, `native-bridge/installer/scripts/test_build_contract.py`, `scripts/AGENTS.md`,
 `docs/verify.md:269`.
 
-- [ ] **Step 1:** Record the number of tests of the three suites that change: scripts, workflow contracts, installer scripts.
-- [ ] **Step 2:** Delete the files. Remove the two entries of `global-overrides`, the two scopes with their comment, the
+- [x] **Step 1:** Record the number of tests of the three suites that change: scripts, workflow contracts, installer scripts.
+- [x] **Step 2:** Delete the files. Remove the two entries of `global-overrides`, the two scopes with their comment, the
   test `test_project_flow_files_select_tooling`, the test `test_project_flow_stays_outside_the_release_boundary`, and in
   `workflow-contracts.test.mjs` the two names on the scope list and the whole block from the comment
   `// project-flow.yml (design D8)` up to the comment `// publish-release.yml (design D4)`. A search showed that no helper
   of that block is used outside it: `jobStepTexts`, `stepKey`, `stepBlock`, `stepRunScript`,
   `assertDefaultBranchCheckouts`, `runBash`, `assertDailySchedule`, `DEFAULT_BRANCH_REF`.
-- [ ] **Step 3:** In `scripts/AGENTS.md` remove the command line and the sentence about exit codes and set-up; the sentence
+- [x] **Step 3:** In `scripts/AGENTS.md` remove the command line and the sentence about exit codes and set-up; the sentence
   about `scriptsTest` stays. In `docs/verify.md` the example list names only the three other commands.
-- [ ] **Step 4:** Run `python3 -I scripts/components.py check`, the scripts suite, `node --test verify/test/workflow-contracts.test.mjs`
+- [x] **Step 4:** Run `python3 -I scripts/components.py check`, the scripts suite, `node --test verify/test/workflow-contracts.test.mjs`
   and `python3 -m unittest` for the installer contract. Expected: all pass; the counts fall by exactly the removed tests.
-- [ ] **Step 5:** Commit `chore(agents): remove the project flow tool`, together with 1.2, because
+- [x] **Step 5:** Commit `chore(agents): remove the project flow tool`, together with 1.2, because
   the skill calls the deleted script.
 
 ### Task 1.2: The skill
 
-- [ ] **Step 1:** Delete `.agents/skills/github-project/` and the link `.claude/skills/github-project`.
-- [ ] **Step 2:** `python3 docs/checks/check_agent_files.py --root .` and `node .agents/harness/instruction-files/cli.mjs lint`
+- [x] **Step 1:** Delete `.agents/skills/github-project/` and the link `.claude/skills/github-project`.
+- [x] **Step 2:** `python3 docs/checks/check_agent_files.py --root .` and `node .agents/harness/instruction-files/cli.mjs lint`
   pass. Commit with 1.1.
 
 Between this commit and 2.2 the intake rule names a script and a skill that are gone. Nothing runs in that state: it is
@@ -78,10 +78,10 @@ inside one branch.
 `docs/checks/test_check_agent_files.py` (`EXPECTED_CODEOWNER_PATTERNS`, `EXPECTED_REPO_RULES`, the pattern list of
 `test_codeowners_missing_entry_fails`, the sample list at line 943).
 
-- [ ] **Step 1:** In both files replace `/docs/superspec-workflow.md` by `/docs/project-board.md`,
+- [x] **Step 1:** In both files replace `/docs/superspec-workflow.md` by `/docs/project-board.md`,
   `docs/superspec-workflow.md` by `docs/project-board.md`, and in the test `repo-tracker-intake.md` by
   `repo-project-board.md`.
-- [ ] **Step 2:** Run `python3 -I -m unittest discover -s docs/checks -p 'test_*.py'`. Expected: the settings test fails on
+- [x] **Step 2:** Run `python3 -I -m unittest discover -s docs/checks -p 'test_*.py'`. Expected: the settings test fails on
   `alwaysOn`, and the check of the real tree fails on `CODEOWNERS`. Commit with 2.2.
 
 ### Task 2.2: The rule, the page and their users
@@ -91,7 +91,7 @@ inside one branch.
 `AGENTS.md:27`, `.agents/harness.json` (`alwaysOn`), `.github/CODEOWNERS:11`, `.mintignore:12`, `docs.json:71`,
 `docs/documentation-site.md:9`, `docs/openspec-workflow.md:42`.
 
-- [ ] **Step 1:** Write the rule with exactly this body:
+- [x] **Step 1:** Write the rule with exactly this body:
 
 ```markdown
 ---
@@ -115,7 +115,7 @@ the work that an issue describes. Preparing or filling a board by its own skill,
 - **No identifiers** in committed files: name no project, project number, issue number, RFC path, field id or board login.
 ```
 
-- [ ] **Step 2:** Write `docs/project-board.md`, at most 80 lines, with these headings and facts, and no command or
+- [x] **Step 2:** Write `docs/project-board.md`, at most 80 lines, with these headings and facts, and no command or
   procedure that a linked skill owns:
   - *Who writes the board*: the conductor claims tasks and moves them; the owner moves tasks to Ready; nothing in this
     repository writes a board or holds a token for one. Links to the skills `project-conductor` and `task-run` in
@@ -130,29 +130,29 @@ the work that an issue describes. Preparing or filling a board by its own skill,
     `conductor-run` of the harness tool `conductor-guards` ([hook-delivered rules](hook-delivered-rules.md)).
   - *Take a task back*: stop it in the task's thread, then move the item out of In progress and In review.
   - *Hold the board*: set `conductor: held` in the settings block of the board's readme; running threads are not stopped.
-- [ ] **Step 3:** Compare the page's claims about the conductor with `PC/SKILL.md` ("How an item is run", "Onboard a
+- [x] **Step 3:** Compare the page's claims about the conductor with `PC/SKILL.md` ("How an item is run", "Onboard a
   board") and `PC/references/board-thread.md`. A claim that does not hold is corrected in the page and listed.
-- [ ] **Step 4:** Replace the names in the modified files; `docs.json:71` becomes `docs/project-board`. In
+- [x] **Step 4:** Replace the names in the modified files; `docs.json:71` becomes `docs/project-board`. In
   `docs/openspec-workflow.md` the row becomes `| what a session does with an issue or a board | [`docs/project-board.md`](project-board.md) |`.
-- [ ] **Step 5:** `git add -A`, then the docs suite, `python3 docs/checks/check_agent_files.py --root .`, `python3 docs/checks/check_site.py` and
+- [x] **Step 5:** `git add -A`, then the docs suite, `python3 docs/checks/check_agent_files.py --root .`, `python3 docs/checks/check_site.py` and
   `node .agents/harness/instruction-files/cli.mjs lint` pass. Commit
   `docs(agents): replace tracker intake with the project board rule`, with 2.1 and 2.3.
 
 ### Task 2.3: The ship rule
 
-- [ ] **Step 1:** In `.agents/hooked-rules/repo-ship-flow.md` remove `tracked work has more steps; ` from the pointer and
+- [x] **Step 1:** In `.agents/hooked-rules/repo-ship-flow.md` remove `tracked work has more steps; ` from the pointer and
   the bullet *Tracked work*. Run `node .agents/harness/rule-engine/cli.mjs pointers`.
-- [ ] **Step 2:** `pointers --check`, `rule-engine check` and `node --test scripts/hooked-rules.test.mjs` pass. When its
+- [x] **Step 2:** `pointers --check`, `rule-engine check` and `node --test scripts/hooked-rules.test.mjs` pass. When its
   test `texts` names tracked work, that expectation goes with it.
 
 ## 3. What a conductor run needs
 
 ### Task 3.1: The policy rows
 
-- [ ] **Step 1:** In `openspec/decision-policy.md` remove the row of `scripts/project_flow.py`. Copy the preamble of
+- [x] **Step 1:** In `openspec/decision-policy.md` remove the row of `scripts/project_flow.py`. Copy the preamble of
   `PC/references/decision-policy-rows.md` above the table as plain text, without the quote marks, and its nine rows
   directly before "No row fits". The rows under "Earlier wording" are not copied.
-- [ ] **Step 2:** Run the comparison script of `PC/references/onboarding-github.md`, section *Conductor rows*, on the
+- [x] **Step 2:** Run the comparison script of `PC/references/onboarding-github.md`, section *Conductor rows*, on the
   file. Expected: no output. Commit `chore(agents): add the conductor's rows to the decision policy`.
 
 ### Task 3.2: Tests of the guard
@@ -162,7 +162,7 @@ the work that an issue describes. Preparing or filling a board by its own skill,
 **Interfaces — consumes:** the file's `makeRepo()` with `hook`, `ran`, `before`, `stop`, `write`, `dir`. The fixture's git
 dir is `<dir>/.git`. A mark is `{ "launchKey": "k", "phase": "implement", "handoff": null }`.
 
-- [ ] **Step 1:** Add the test `conductor run is held until its hand-off`, one repository, each session a new id, and the
+- [x] **Step 1:** Add the test `conductor run is held until its hand-off`, one repository, each session a new id, and the
   cases without a mark as a test of their own. `running` is defined as in the finalize test. `RUN`, read inside the test, is the body of `.agents/harness/conductor-guards/rules/conductor-run.md`:
 
 ```js
@@ -187,11 +187,11 @@ write "{" as the mark; stop of a new session is not blocked
   `agent(input)` is a `PreToolUse` of `Agent` with a prompt that starts with the marker
   `<!-- superspec:child-role=reviewer-docs -->`, so that the writing-helper guard does not answer instead. The next
   subagent call needs the first one ended (`PostToolUse` of the same tool) or another session id.
-- [ ] **Step 2:** Add the case that no conductor rule denies `gh pr ready 1` or `gh pr merge 1` without a mark: the
+- [x] **Step 2:** Add the case that no conductor rule denies `gh pr ready 1` or `gh pr merge 1` without a mark: the
   answer's text never holds `conductor-guards` or the text of `head-review-ready`.
-- [ ] **Step 3:** The settings test expects `rules: ["harness-read-only", "conductor-run"]` and
+- [x] **Step 3:** The settings test expects `rules: ["harness-read-only", "conductor-run"]` and
   `stops: ["superspec-finalize-pending", "conductor-phase-open"]`.
-- [ ] **Step 4:** Run both suites. Expected: the test with a mark fails at the denied subagent, and the settings
+- [x] **Step 4:** Run both suites. Expected: the test with a mark fails at the denied subagent, and the settings
   test fails; the cases without a mark pass. Commit with 3.3.
 
 ### Task 3.3: Install the guard
@@ -199,14 +199,14 @@ write "{" as the mark; stop of a new session is not blocked
 **Files:** `.agents/harness/conductor-guards/` and `lock.json` (by the install), `.agents/harness.json`, `AGENTS.md`
 (pointer block), `.github/workflows/check-tooling.yml`, `docs/hook-delivered-rules.md`.
 
-- [ ] **Step 1:** `node HS/conductor-guards/cli.mjs install`, from the repository root. Set the two lists of 3.2 step 3 in
+- [x] **Step 1:** `node HS/conductor-guards/cli.mjs install`, from the repository root. Set the two lists of 3.2 step 3 in
   `.agents/harness.json`. Run `node .agents/harness/rule-engine/cli.mjs pointers`.
-- [ ] **Step 2:** In `check-tooling.yml`, after the superspec guards, add the step
+- [x] **Step 2:** In `check-tooling.yml`, after the superspec guards, add the step
   `Check the agent harness conductor guards copy and settings` with `node .agents/harness/conductor-guards/cli.mjs check`.
-- [ ] **Step 3:** In `docs/hook-delivered-rules.md`: the tool in the list of tools (now four), a row `conductor-run` in the
+- [x] **Step 3:** In `docs/hook-delivered-rules.md`: the tool in the list of tools (now four), a row `conductor-run` in the
   table of rules, and a short section *The conductor run* that says when it holds, what it denies, that `head-review-ready`
   stays off and why. The section *Verified tools* gets the results of 4.2.
-- [ ] **Step 4:** The tests of 3.2, `node --test verify/test/workflow-contracts.test.mjs`, every tool's `check`,
+- [x] **Step 4:** The tests of 3.2, `node --test verify/test/workflow-contracts.test.mjs`, every tool's `check`,
   `pointers --check` and the instruction-file lint pass; `wc -l AGENTS.md` prints 40 or less. Commit
   `chore(agents): guard conductor runs with conductor-guards`.
 
@@ -214,21 +214,21 @@ write "{" as the mark; stop of a new session is not blocked
 
 ### Task 4.1: No old names
 
-- [ ] **Step 1:** Run `git grep -n -I -E "project[-_]flow|github-project|PROJECT_URL|PROJECT_TOKEN|tracker-intake|docs/superspec-workflow" -- ':!openspec'`.
+- [x] **Step 1:** Run `git grep -n -I -E "project[-_]flow|github-project|PROJECT_URL|PROJECT_TOKEN|tracker-intake|docs/superspec-workflow" -- ':!openspec'`.
   Expected: only `docs/dev/specs/github-project-automation.mdx`, `docs/dev/specs/superspec-tracker-intake.mdx` and their two
   lines in `docs.json`. Search also for `tracker\.md`. Expected: nothing.
 
 ### Task 4.2: Live sessions
 
-- [ ] **Step 1:** In a throwaway clone with a local remote and stand-ins for the two gate commands, one new session each of
+- [x] **Step 1:** In a throwaway clone with a local remote and stand-ins for the two gate commands, one new session each of
   Claude Code and of OpenCode (running server): a turn end without a mark; a turn end with an open mark; the message "take
   the next task". A fake `gh` first on `PATH` logs its calls, so a board write would show and none reaches GitHub.
-- [ ] **Step 2:** Write the table with the tool versions into the receipt and into `docs/hook-delivered-rules.md`. A step
+- [x] **Step 2:** Write the table with the tool versions into the receipt and into `docs/hook-delivered-rules.md`. A step
   that a tool cannot show is named there. Commit `docs(agents): record the live runs of the conductor guard`.
 
 ### Task 4.3: Every suite
 
-- [ ] **Step 1:** Run every suite, the independent ones side by side. Expected: all pass, and the lost test count equals
+- [x] **Step 1:** Run every suite, the independent ones side by side. Expected: all pass, and the lost test count equals
   the removed tests of 1.1. Then `node .agents/harness/verify-gate/cli.mjs run turn-end` passes.
 
 The work at the archive and the text of the pull request are listed at the end of `tasks.md`.
