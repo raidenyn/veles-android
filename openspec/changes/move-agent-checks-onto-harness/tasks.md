@@ -29,6 +29,6 @@
 
 ## 6. Acceptance
 
-- [ ] 6.1 Show that each tool's `check` fails on a changed byte, and that the `commit-guard` loop names a bad commit in a local range
+- [x] 6.1 Show that each tool's `check` fails on a changed byte, and that the `commit-guard` loop names a bad commit in a local range
 - [ ] 6.2 Run `python3 -I scripts/verify.py --branch` on the committed branch and fix what it finds
 - [ ] 6.3 Prepare the pull request text: the Node 24 requirement, the restart of Claude Code and OpenCode sessions, no device run because no product code changes, and the evidence to add once CI has run (`pr-title` took the base-commit branch)
