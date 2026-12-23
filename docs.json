@@ -68,7 +68,7 @@
               "docs/ci",
               "docs/releasing",
               "docs/reproducible-builds",
-              "docs/superspec-workflow",
+              "docs/project-board",
               "docs/decisions/2026-11-08-self-signed-completion-identity",
               "docs/decisions/2026-11-09-self-signed-macos-acceptance",
               "docs/rfcs/2026-08-21-otp-external-devices"

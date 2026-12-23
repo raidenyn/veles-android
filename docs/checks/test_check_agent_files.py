@@ -111,7 +111,7 @@ EXPECTED_CODEOWNER_PATTERNS = (
     "/.mcp.json",
     "/.agents/",
     "**/AGENTS.md",
-    "/docs/superspec-workflow.md",
+    "/docs/project-board.md",
     "/docs/agent-guidance.md",
     "/docs/openspec-workflow.md",
     "/docs/opencode-rules.md",
@@ -144,7 +144,7 @@ RUNTIME_PLUGIN_INDEX = ".agents/harness/hook-runtime/opencode/index.mjs"
 # to `.agents/hooked-rules/`.
 EXPECTED_REPO_RULES = (
     "repo-no-time-based-tests.md",
-    "repo-tracker-intake.md",
+    "repo-project-board.md",
     "repo-signing-keys.md",
 )
 # Every rule that moved; the value is its file name under `.agents/hooked-rules/`.
@@ -876,7 +876,7 @@ class AgentFileCheckTest(unittest.TestCase):
             "/.claude/",
             "**/AGENTS.md",
             "/.agents/",
-            "/docs/superspec-workflow.md",
+            "/docs/project-board.md",
             "/docs/agent-guidance.md",
             "/docs/openspec-workflow.md",
             "/docs/opencode-rules.md",
@@ -940,7 +940,7 @@ class AgentFileCheckTest(unittest.TestCase):
             any("last matching rule `*`" in finding.message for finding in findings), findings
         )
         for sample in (
-            "docs/superspec-workflow.md",
+            "docs/project-board.md",
             "openspec/config.yaml",
             "openspec/schemas/superspec/schema.yaml",
         ):
