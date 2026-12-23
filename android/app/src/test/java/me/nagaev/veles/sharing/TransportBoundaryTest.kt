@@ -1,0 +1,99 @@
+package me.nagaev.veles.sharing
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * The boundary between the transport packages and the rest of the app (#120 M8): no production OTP
+ * code or data is connected to the transport. A later protected-delivery task, reviewed on its own,
+ * is what edits these lists; nothing else may.
+ */
+internal val transportPackages = listOf("sharing", "session", "pairing", "trust", "crypto")
+
+/** App code outside the transport packages that the transport may refer to. */
+private val allowedFromTransport = listOf("R", "BuildConfig", "common.ui.TestTags", "permissions.PermissionsActivity")
+
+/** (file, referenced name) pairs through which the rest of the app may reach the transport. */
+private val allowedIntoTransport = listOf("me/nagaev/veles/permissions/ui/PermissionsScreen.kt" to "sharing.SharingCard")
+
+private const val APP_PACKAGE = "me.nagaev.veles"
+private val reference = Regex("""me\.nagaev\.veles(?:\.[A-Za-z0-9_]+)*(?:\.\*)?""")
+
+/** Violations in [files], keyed by path relative to the source root. Comments count: a false hit is cheap to fix. */
+internal fun boundaryViolations(files: Map<String, String>): List<String> = files.flatMap { (path, text) ->
+    val owner = path.removePrefix("me/nagaev/veles/").substringBefore('/')
+    val inTransport = owner in transportPackages
+    text.lineSequence()
+        .filterNot { it.trimStart().startsWith("package ") }
+        .flatMap { line -> reference.findAll(line).map { it.value } }
+        .mapNotNull { name ->
+            val relative = name.removePrefix(APP_PACKAGE).removePrefix(".")
+            val forbidden = when {
+                relative == "*" -> true
+                relative.isEmpty() -> false
+                inTransport ->
+                    relative.substringBefore('.') !in transportPackages &&
+                        allowedFromTransport.none { relative == it || relative.startsWith("$it.") }
+                else ->
+                    relative.substringBefore('.') in transportPackages &&
+                        (path to relative) !in allowedIntoTransport
+            }
+            if (forbidden) "$path: $name" else null
+        }
+        .toList()
+}
+
+class TransportBoundaryTest {
+    private val transportFile = "me/nagaev/veles/session/Sample.kt"
+
+    @Test fun productionSourcesRespectTheBoundary() {
+        val files = productionSources()
+        for (name in transportPackages) {
+            assertTrue("no source file of $name was scanned", files.keys.any { it.startsWith("me/nagaev/veles/$name/") })
+        }
+        assertEquals(emptyList<String>(), boundaryViolations(files))
+    }
+
+    @Test fun transportUsingOtpCodeIsFound() {
+        for (line in listOf(
+            "import me.nagaev.veles.otp.handlers.RegexMessageHandler",
+            "val h = me.nagaev.veles.otp.handlers.RegexMessageHandler()",
+            "import me.nagaev.veles.*",
+        )) {
+            assertEquals(line, 1, boundaryViolations(mapOf(transportFile to line)).size)
+        }
+    }
+
+    @Test fun transportUsingSharedOtpStateIsFound() {
+        val found = boundaryViolations(mapOf(transportFile to "import me.nagaev.veles.common.TestResultFlow"))
+        assertEquals(listOf("$transportFile: me.nagaev.veles.common.TestResultFlow"), found)
+    }
+
+    @Test fun otpUsingTheTransportIsFound() {
+        val path = "me/nagaev/veles/otp/NotificationListener.kt"
+        val found = boundaryViolations(mapOf(path to "import me.nagaev.veles.sharing.SessionHost"))
+        assertEquals(listOf("$path: me.nagaev.veles.sharing.SessionHost"), found)
+    }
+
+    @Test fun allowedReferencesPass() {
+        val transport = """
+            package me.nagaev.veles.session
+            import me.nagaev.veles.BuildConfig
+            import me.nagaev.veles.trust.TrustState
+            val title = me.nagaev.veles.R.string.sharing_title
+        """.trimIndent()
+        val screen = "me/nagaev/veles/permissions/ui/PermissionsScreen.kt"
+        val files = mapOf(transportFile to transport, screen to "import me.nagaev.veles.sharing.SharingCard")
+        assertEquals(emptyList<String>(), boundaryViolations(files))
+    }
+
+    private fun productionSources(): Map<String, String> = listOf("src/main/java", "src/release/java").flatMap { root ->
+        val dir = listOf(File(root), File("app/$root")).firstOrNull { it.isDirectory } ?: throw AssertionError("missing source root $root")
+        dir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { it.relativeTo(dir).invariantSeparatorsPath to it.readText() }
+            .toList()
+    }.toMap()
+}
