@@ -28,8 +28,8 @@ OpenCode runs it from the local plugin `scripts/opencode-hooked-rules/`.
 - The body is at most 4,096 UTF-8 bytes and must hold text: an empty or blank body is an error.
 - The rule is a regular file of at most 64 KiB; a symlink is an error.
 - A gate regex runs against the raw command text, so it also matches words inside a quoted string.
-- Run `python3 -I scripts/agent_rules.py pointers --write`, then the agent-file check
-  (`python3 docs/checks/check_agent_files.py --root .`). A hooked rule is not listed in any
+- Run `python3 -I scripts/agent_rules.py pointers --write`, then the agent-file check (its script
+  `python3 docs/checks/check_agent_files.py --root .` owns the hooked rules). A hooked rule is not listed in any
   `## Rules` section; the pointer block lists it.
 
 ## Pointer block

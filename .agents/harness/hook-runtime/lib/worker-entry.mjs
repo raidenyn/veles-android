@@ -1,7 +1,7 @@
-// Generated from src/hook-runtime/lib/worker-entry.mts by scripts/build.mts. Do not edit.
-// The worker side (design D3): import one handler, answer `event`, `proof`, `ack` and `release`
-// messages from the supervisor. Spawning, the gate lock, proofs of other handlers and traces are
-// message calls to the supervisor; this thread never starts a process or touches a lock itself.
+// Generated from modules/hook-runtime/src/hook-runtime/lib/worker-entry.mts by scripts/build.mts. Do not edit.
+// The worker side (design D3): import one handler, answer `event`, `proof`, `ack`, `release` and
+// `settle` messages from the supervisor. Spawning, the gate lock, proofs of other handlers and traces
+// are message calls to the supervisor; this thread never starts a process or touches a lock itself.
 import { pathToFileURL } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 
@@ -12,6 +12,20 @@ let handler;
 let callCounter = 0;
 const calls = new Map(); // callId -> {resolve, onData?}
 const blocks = new Map(); // event requestId -> {ack, release}
+
+// The event this worker is currently running, so a crash can fail it closed instead of leaving the
+// supervisor to fail open. A concurrent proof crash is charged to the running event too.
+let current = null;
+const crash = (err) => {
+  if (current !== null) {
+    try {
+      post({ type: 'result', requestId: current, ok: false, error: errText(err) });
+    } catch {}
+  }
+  process.exit(1);
+};
+process.on('uncaughtException', crash);
+process.on('unhandledRejection', crash);
 
 function call(requestId, type, payload, extra = {}) {
   const callId = ++callCounter;
@@ -85,6 +99,15 @@ function buildContext(requestId, data) {
     signal: controller.signal,
     proof: (name) => call(requestId, 'proof.request', { name }).then((m) => m.value ?? null),
     trace: (outcome) => post({ type: 'trace', requestId, outcome: String(outcome) }),
+    // A record that cannot be cloned must not fail the handler: reporting is best effort.
+    report: (records) => {
+      try {
+        post({ type: 'report', requestId, records });
+      } catch {}
+    },
+    failClosed: (text) => {
+      if (typeof text === 'string' && text !== '') post({ type: 'fail-closed', requestId, text });
+    },
     spawn: (argv, opts) => spawnVia(requestId, argv, opts),
     lock: {
       async acquire(dir) {
@@ -115,6 +138,7 @@ function sendResult(type, requestId, fields) {
 }
 
 async function runEvent({ requestId, event, context }) {
+  current = requestId;
   const { ctx, done } = buildContext(requestId, context);
   try {
     let result = await handler.handle(event, ctx);
@@ -132,12 +156,17 @@ async function runEvent({ requestId, event, context }) {
     post({ type: 'result', requestId, ok: false, error: errText(err) });
   } finally {
     done();
+    current = null;
   }
 }
 
 async function runProof({ requestId, name, context }) {
   const { ctx, done } = buildContext(requestId, context);
   ctx.trace = () => {};
+  // A proof never reports on behalf of the requesting event (design D3a).
+  ctx.report = () => {};
+  // A proof cannot arm the requesting event's fail-closed deny.
+  ctx.failClosed = () => {};
   try {
     const check = handler.proofs?.[name];
     if (typeof check !== 'function') throw new Error(`proof ${name} is not registered`);
@@ -150,11 +179,13 @@ async function runProof({ requestId, name, context }) {
 }
 
 async function runBlockCallback({ type, requestId }) {
-  const reply = type === 'ack' ? 'acked' : 'released';
+  const reply = type === 'ack' ? 'acked' : type === 'settle' ? 'settled' : 'released';
   const entry = blocks.get(requestId);
   blocks.delete(requestId);
   try {
-    const fn = entry?.[type];
+    // Settle discards a release-only callback on confirmed delivery; it never invokes the handler's
+    // release. Ack and release keep their meaning.
+    const fn = type === 'settle' ? undefined : entry?.[type];
     if (typeof fn === 'function') await fn();
     post({ type: reply, requestId, ok: true });
   } catch (err) {
@@ -171,6 +202,7 @@ parentPort.on('message', (msg) => {
       return void runProof(msg);
     case 'ack':
     case 'release':
+    case 'settle':
       return void runBlockCallback(msg);
     case 'spawn.data':
       return void calls.get(msg.callId)?.onData?.(msg.stream, msg.chunk);

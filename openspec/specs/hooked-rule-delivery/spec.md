@@ -365,8 +365,8 @@ The repository SHALL wire the engine into Claude Code and OpenCode.
 
 Each of these events MUST hold the engine entry, with only the engine command, and after it the agent harness hook
 runtime's entry: no matcher and the one command `node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"`,
-with the timeout the runtime's `install` writes (10 for `PreToolUse`, `UserPromptSubmit` and `PreCompact`, 1800 for
-`PostToolUse` and `Stop`). `PostToolUseFailure` and `SubagentStop` (1800) and `SessionStart` (10) MUST hold only the
+with the timeout the runtime's `install` writes (30 for `PreToolUse`, 10 for `UserPromptSubmit` and `PreCompact`, 1800
+for `PostToolUse` and `Stop`). `PostToolUseFailure` and `SubagentStop` (1800) and `SessionStart` (10) MUST hold only the
 runtime entry. The runtime runs the agent harness verify gate, which verifies at turn ends; the engine and the runtime
 each answer for themselves.
 

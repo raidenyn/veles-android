@@ -34,14 +34,18 @@ TBD - created by archiving change component-releases-and-conventional-commits. U
 
 #### Scenario: Docs node
 - **WHEN** the `docs` node runs
-- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file layout check, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
+- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file check as `python3 docs/checks/check_agent_files.py --root .` and `node .agents/harness/instruction-files/cli.mjs lint` on a pinned Node, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
 
 #### Scenario: Site guard step in the workflow contract
 - **WHEN** the `agent-files` job of `check-docs.yml` drops the site guard step or runs it with other arguments
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Offline guard step in the workflow contract
-- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after the agent-file layout check
+- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after either command of the agent-file check
+- **THEN** the workflow contract suite fails
+
+#### Scenario: Instruction-file lint step in the workflow contract
+- **WHEN** the `agent-files` job of `check-docs.yml` drops the lint step, runs it with other arguments, runs any other Node command, uses an unpinned Node setup, or the `unit-tests` job sets up Node
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Declared checks drift
@@ -314,3 +318,19 @@ Nodes without lint or format checks SHALL be listed as future work in `docs/ci.m
 #### Scenario: Gap list
 - **WHEN** a reader opens `docs/ci.md`
 - **THEN** it lists every node's checks and marks protocol lint, Swift/NSIS lint, actionlint, shellcheck, ruff and coverage as future work
+
+### Requirement: Harness tool copies are checked in CI
+`tooling / unit-tests` SHALL run `node .agents/harness/<tool>/cli.mjs check` for every tool in
+`.agents/harness/lock.json`, and the workflow contract suite MUST fail when a locked tool has no such step.
+
+#### Scenario: Tampered copy
+- **WHEN** one byte of a file under `.agents/harness/commits/` differs from the lock
+- **THEN** that tool's `check` fails and names the file
+
+#### Scenario: New tool without a check step
+- **WHEN** a tool is added to the lock and `check-tooling.yml` has no `check` step for it
+- **THEN** the workflow contract suite fails
+
+#### Scenario: Harness edit selects both nodes
+- **WHEN** a pull request changes only `.agents/harness.json`
+- **THEN** `tooling` and `docs` run

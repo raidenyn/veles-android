@@ -168,7 +168,7 @@ class GateFixture(unittest.TestCase):
         script = {
             (JAVA, "-version"): Outcome(
                 "ok", stderr=['openjdk version "21.0.12" 2024-07-16']),
-            ("node", "--version"): Outcome("ok", stdout=["v22.1.0"]),
+            ("node", "--version"): Outcome("ok", stdout=["v26.8.1"]),
             ("npm", "--version"): Outcome("ok", stdout=["11.19.0"]),
             ("npx", "--version"): Outcome("ok", stdout=["11.19.0"]),
             ("python3", "--version"): Outcome("ok", stdout=["Python 3.11.2"]),
@@ -743,6 +743,22 @@ class CliScenarioTest(GateFixture):
         self.assertIn(["./gradlew", "scriptsTest"], calls)
         self.assertIn(["node", "--test", "scripts/check-mac-comparisons.test.mjs"], calls)
         self.assertNotIn(["python3", "-m", "unittest", "scripts/tests/test_components.py"], calls)
+
+    def test_node_22_only_stops_the_harness_entries(self):
+        # The harness tools need Node 24; everything else still runs on Node 22.
+        script = self.machine()
+        script[("node", "--version")] = Outcome("ok", stdout=["v22.1.0"])
+        runner = ScriptedRunner(self.clock, script=script)
+        context = self.context(git=FakeGit(diff=[TOOLING], base=BASE), runner=runner)
+        self.assertEqual(main(["--branch"], context), 2)
+        calls = self.step_calls(runner)
+        self.assertNotIn(["./gradlew", "scriptsTest"], calls)
+        self.assertIn(["node", "--test", "scripts/check-mac-comparisons.test.mjs"], calls)
+        self.assertTrue(any("Install Node 24 or newer" in line for line in self.lines), self.lines)
+
+        context = self.context(git=FakeGit(diff=[EXT_CONFIG], base=BASE),
+                               runner=ScriptedRunner(self.clock, script=script))
+        self.assertEqual(main([], context), 0)
 
     def test_nothing_changed(self):
         # Spec "Nothing changed": the base is named, no node line is printed, exit 0.

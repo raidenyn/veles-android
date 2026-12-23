@@ -61,8 +61,8 @@ What each check runs:
 | `bridge-scaffold / lint` | `bridgeFormat`, `bridgeLint`, `bridgeTypecheck`, `bridgeRustFormat`, `bridgeRustLint` |
 | `bridge-scaffold / unit-tests` | `bridgeNpmTest`, `bridgeRustTest` |
 | `supply-chain / build` | `verify/verify-supply-chain.sh` and the report upload (`build-supply-chain.yml`, shared with `publish-release.yml`) |
-| `tooling / unit-tests` | `node --test verify/test/workflow-contracts.test.mjs`, `./gradlew scriptsTest` |
-| `docs / agent-files` | `python3 docs/checks/check_offline.py --root .`, `python3 docs/checks/check_agent_files.py --root .`, `python3 docs/checks/check_site.py --root .` |
+| `tooling / unit-tests` | `node --test verify/test/workflow-contracts.test.mjs`, `check` of every agent harness tool in `.agents/harness/lock.json`, `./gradlew scriptsTest` |
+| `docs / agent-files` | `python3 docs/checks/check_offline.py --root .`, `python3 docs/checks/check_agent_files.py --root .`, `node .agents/harness/instruction-files/cli.mjs lint`, `python3 docs/checks/check_site.py --root .` |
 | `docs / unit-tests` | `python3 -m unittest discover -s docs/checks -p 'test_*.py'` |
 
 The extension jobs import the generated WASM package, so each one activates the pinned
@@ -133,7 +133,7 @@ The rules for each changed path:
 | nothing above (unaccounted) | every node, and `changes` fails after writing the outputs |
 
 The root build files (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`) are not global: they
-are paths of every node except `android` and `docs`, because the docs check is plain Python and does not
+are paths of every node except `android` and `docs`, because the docs checks do not
 use Gradle.
 
 Current overrides: `.github/components.json` selects `tooling` and `docs`;
@@ -199,8 +199,8 @@ unaffected either way.
 workflow triggers on `edited`, so editing a title re-runs only this check. It:
 
 1. checks out the PR's base commit, not the head;
-2. writes the title, a blank line and the body to `$RUNNER_TEMP/pr-message.txt` and runs the base
-   commit's `scripts/commitlint.py --file` on it (a file, so a large body cannot hit the argv limit);
+2. joins the title, a blank line and the body and runs the base commit's
+   `.agents/harness/commits/cli.mjs lint --title` on them, with that commit's `.agents/harness.json`;
 3. passes the title and body through `env:` (`PR_TITLE`, `PR_BODY`), never interpolated into a script, so
    a title such as ``feat: `rm -rf /` $(id)`` is validated as text.
 
@@ -208,9 +208,12 @@ GitHub appends ` (#<PR number>)` to the squash commit title. The validator does 
 suffix towards the 100-character header limit, so a title that passes `pr-title` also passes
 `commit-guard` after the merge.
 
-Bootstrap: if the base has no `scripts/commitlint.py` (only the PR that introduces it), the job fetches
-the head commit, runs `git show "$HEAD_SHA:scripts/commitlint.py"` into `$RUNNER_TEMP` and emits the
-warning `bootstrap: validator taken from the PR head`.
+`--title` judges the message as written. The hook's `--file` mode and the tool's `--range` mode accept
+git-generated subjects such as `Revert "..."` and `fixup! ...`, so CI uses neither. The message travels as one
+argument, so a body near 128 KiB fails the job, as it already did as an environment variable.
+
+A base commit older than the tool has no `.agents/harness/commits/cli.mjs`; its own `scripts/commitlint.py`
+judges the PR then. A base with neither fails. The job never runs a validator from the PR head.
 
 Limitation: a PR can edit `pr-title.yml` itself. The check protects against mistakes by trusted
 collaborators, not against a malicious workflow editor. `commit-guard` is the backstop.
@@ -225,7 +228,7 @@ arrives. Each master push therefore runs in its own group and is neither cancell
 next push validates only its own range and a skipped `commit-guard` would leave the earlier commits
 unchecked. `release-build.yml` uses the same shape (`release-build-` prefix) for its changed-only builds.
 
-On a push to `master`, `commit-guard` runs `scripts/commitlint.py --message` on every commit in
+On a push to `master`, `commit-guard` runs `.agents/harness/commits/cli.mjs lint --title` on every commit in
 `git rev-list "$BEFORE..$AFTER"` (only the pushed head when `before` is missing or all zeros) and fails
 with an annotation naming each commit that is not a Conventional Commit. The release planner ignores such
 commits.
@@ -237,7 +240,10 @@ also wired into `:app:preBuild`, acts only when `core.hooksPath` is unset (other
 the existing value alone, so the hooks are not active) and is skipped when `CI=true`. The same task is
 shared by the root and the independent Android build.
 
-`commit-msg` runs `scripts/commitlint.py` and rejects a message that is not a Conventional Commit.
+`commit-msg` runs `.agents/harness/commits/cli.mjs lint --file` and rejects a message that is not a
+Conventional Commit. It needs Node 24 or newer on `PATH` and no Python; without that Node it rejects the
+commit and says so. It accepts git-generated subjects, skips comment lines and ignores text below a scissors
+line; `commit-guard` judges the whole message.
 `pre-commit` scans the staged changes for secrets with gitleaks and the repository's `.gitleaks.toml`,
 redacting every value it reports. The binary is the gitleaks version pinned in
 `scripts/release-tools.toml`; `./gradlew installGitleaks` installs it into `build/release-tools/gitleaks/`

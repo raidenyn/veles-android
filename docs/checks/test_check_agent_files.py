@@ -1,4 +1,4 @@
-"""Tests for the repository agent-file layout check (parts 1, 2 and 3).
+"""Tests for the veles half of the agent-file check, and the exact harness settings of the other half.
 
 Each fixture is a throwaway git repository, so tests exercise the same git calls the
 real run uses without touching this checkout. Stdlib only; Python 3.8 compatible.
@@ -22,25 +22,21 @@ from check_agent_files import (  # noqa: E402
     CODEOWNER_SAMPLE_PATHS,
     NESTED_EXCLUSIVE_DOCS,
     NODE_FILES,
-    NOTICE_NESTED,
-    NOTICE_ROOT,
     SCOPES,
-    check_always_on_rules,
     check_budget,
     check_claude_hooks,
     check_codeowners,
+    check_documented_skills,
     check_hooked_rules,
-    check_links,
     check_opencode,
     check_plugin_mentions,
     check_pointer_block,
     check_repo,
+    check_settings_file,
     check_stop_predicates,
     list_files,
-    list_links,
     main,
     parse_documented_skills,
-    parse_frontmatter,
 )
 
 # The real engine: the fixture repositories carry a copy of it, and the fixture pointer block is
@@ -89,46 +85,20 @@ EXPECTED_NODE_FILES = (
 )
 EXPECTED_EXCLUSIVE = ("docs/AGENTS.md", "native-bridge/AGENTS.md")
 # The brief's scope map, repeated here so a wrong constant cannot satisfy its own fixture.
-EXPECTED_SCOPES = {
-    "repo": None,
-    "android": "android/**",
-    "web-extension": "web-extension/**",
-    "rust": "rust/**",
-    "protocol": "protocol/**",
-    "native-bridge": "native-bridge/**",
-    "host": "native-bridge/host/**",
-    "installer": "native-bridge/installer/**",
-    "macos": "native-bridge/installer/macos/**",
-    "windows": "native-bridge/installer/windows/**",
-    "verify": "verify/**",
-    "scripts": "scripts/**",
-    "docs": "docs/**",
-}
-EXPECTED_SCOPE_AGENTS = {
-    "repo": "AGENTS.md",
-    "android": "android/AGENTS.md",
-    "web-extension": "web-extension/AGENTS.md",
-    "rust": "rust/AGENTS.md",
-    "protocol": "protocol/AGENTS.md",
-    "native-bridge": "native-bridge/AGENTS.md",
-    "host": "native-bridge/host/AGENTS.md",
-    "installer": "native-bridge/installer/AGENTS.md",
-    "macos": "native-bridge/installer/macos/AGENTS.md",
-    "windows": "native-bridge/installer/windows/AGENTS.md",
-    "verify": "verify/AGENTS.md",
-    "scripts": "scripts/AGENTS.md",
-    "docs": "docs/AGENTS.md",
-}
-RULE_SIZE_MAX = 24000
-REPO_RULE_SIZE_MAX = 4096
-SIZE_CAP_CASES = (  # (case, rule name, scope, size, expected size findings)
-    ("repo at its cap", "repo-no-time-based-tests.md", "repo", REPO_RULE_SIZE_MAX, 0),
-    ("repo over its cap", "repo-no-time-based-tests.md", "repo", REPO_RULE_SIZE_MAX + 1, 1),
-    ("repo far over", "repo-no-time-based-tests.md", "repo", 30000, 1),
-    ("repo over the node cap", "repo-no-time-based-tests.md", "repo", RULE_SIZE_MAX + 1, 1),
-    ("node over the repo cap", "android-cap.md", "android", REPO_RULE_SIZE_MAX + 1, 0),
-    ("node at its cap", "android-cap.md", "android", RULE_SIZE_MAX, 0),
-    ("node over its cap", "android-cap.md", "android", RULE_SIZE_MAX + 1, 1),
+EXPECTED_SCOPES = (
+    "repo",
+    "android",
+    "web-extension",
+    "rust",
+    "protocol",
+    "native-bridge",
+    "host",
+    "installer",
+    "macos",
+    "windows",
+    "verify",
+    "scripts",
+    "docs",
 )
 # The brief's documented OpenSpec skill list, repeated here so a wrong parser cannot satisfy
 # its own fixture. `docs/openspec-skills.md` is the authoritative source at check time.
@@ -184,7 +154,7 @@ HOOK_COMMAND = 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_rules.py" hook --f
 RUNTIME_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"'
 RUNTIME_FILE = ".agents/harness/hook-runtime/claude.mjs"
 RUNTIME_TIMEOUTS = {
-    "PreToolUse": 10,
+    "PreToolUse": 30,
     "PostToolUse": 1800,
     "PostToolUseFailure": 1800,
     "UserPromptSubmit": 10,
@@ -244,7 +214,6 @@ EXPECTED_BUDGET_COMMANDS = tuple(
     "openspec instructions verify && openspec instructions finalize",
 )
 BUDGET_SKILL = "budget-probe"
-MOVED_RULE = ".agents/rules/repo-conventional-commits.md"
 HOOKED_DIR = ".agents/hooked-rules/"
 HOOKED_NAME = "repo-commit-types.md"
 HOOKED_PATH = HOOKED_DIR + HOOKED_NAME
@@ -510,42 +479,12 @@ def repo_rule_text(trigger="always_on"):
     return rule_text("trigger: %s\n" % trigger)
 
 
-def node_rule_text(pattern, trigger="glob"):
-    return rule_text(
-        'trigger: %s\nglobs:\n  - "%s"\npaths:\n  - "%s"\n' % (trigger, pattern, pattern)
-    )
-
-
 def listed(text, *names):
     """The AGENTS.md text with rule-file mentions appended to its last (``## Rules``) section."""
     lines = text.rstrip("\n").split("\n") + [""]
     for name in names:
         lines.append("- `.agents/rules/%s` — scoped rule for this folder." % name)
     return "\n".join(lines) + "\n"
-
-
-def with_rule(files, name, text, scope):
-    """Add a rule file and list it in the AGENTS.md of its scope."""
-    files[".agents/rules/" + name] = text
-    agents_path = EXPECTED_SCOPE_AGENTS[scope]
-    files[agents_path] = listed(files[agents_path], name)
-    return files
-
-
-def sized_rule(size, pattern=None):
-    """A valid rule padded with body text to exactly ``size`` bytes.
-
-    Without ``pattern`` it is a `repo-*` rule; with one it is a node rule for that scope.
-    """
-    base = repo_rule_text() if pattern is None else node_rule_text(pattern)
-    padding = size - len(base)
-    if padding < 0:
-        raise AssertionError("size %d is smaller than the %d-byte header" % (size, len(base)))
-    filler = "x" * 79 + "\n"
-    text = base + filler * (padding // len(filler)) + "x" * (padding % len(filler))
-    if len(text) != size:
-        raise AssertionError("fixture is %d bytes, expected %d" % (len(text), size))
-    return text
 
 
 def clean_files(skills=None):
@@ -709,31 +648,61 @@ class AgentFileCheckTest(unittest.TestCase):
     def test_constants_are_exact(self):
         import check_agent_files as check_module
 
-        self.assertEqual(NOTICE_ROOT, EXPECTED_NOTICE_ROOT)
-        self.assertEqual(NOTICE_NESTED, EXPECTED_NOTICE_NESTED)
         self.assertEqual(tuple(NODE_FILES), EXPECTED_NODE_FILES)
         self.assertEqual(tuple(NESTED_EXCLUSIVE_DOCS), EXPECTED_EXCLUSIVE)
-        self.assertEqual(getattr(check_module, "RULE_SIZE_MAX", None), RULE_SIZE_MAX)
-        self.assertEqual(getattr(check_module, "REPO_RULE_SIZE_MAX", None), REPO_RULE_SIZE_MAX)
-        self.assertEqual(getattr(check_module, "AGENTS_LINE_MAX", None), 40)
-        self.assertEqual(tuple(check_module.ALWAYS_ON_REPO_RULES), EXPECTED_REPO_RULES)
         self.assertEqual(tuple(check_module.CLAUDE_HOOKS), EXPECTED_HOOKS)
         self.assertEqual(getattr(check_module, "RUNTIME_COMMAND", None), RUNTIME_COMMAND)
         self.assertEqual(dict(check_module.RUNTIME_HOOKS), RUNTIME_TIMEOUTS)
         self.assertFalse(hasattr(check_module, "CLAUDE_VERIFY_COMMAND"))
         self.assertEqual(tuple(check_module.BUDGET_COMMANDS), EXPECTED_BUDGET_COMMANDS)
-        self.assertEqual(
-            dict(check_module.MOVED_RULES),
-            dict(
-                (name, ".agents/hooked-rules/" + target)
-                for name, target in EXPECTED_MOVED_RULES.items()
-            ),
-        )
+
+    def test_harness_settings_are_exact(self):
+        # An empty or loosened section passes the tools' own `check` and `lint`, so the values are
+        # pinned here: an edit of the settings or of `NODE_FILES` selects the docs node.
+        path = os.path.join(os.path.dirname(os.path.dirname(CHECKS)), ".agents", "harness.json")
+        with open(path, encoding="utf-8") as handle:
+            settings = json.load(handle)
+        self.assertEqual(settings["instruction-files"], {
+            "root": {"cap": 40, "lines": [EXPECTED_NOTICE_ROOT]},
+            "nodes": {
+                "paths": [name[: -len("/AGENTS.md")] for name in EXPECTED_NODE_FILES],
+                "cap": 40,
+                "lines": [EXPECTED_NOTICE_NESTED, "## Rules"],
+            },
+            "claudeMd": "none",
+            "legacy": {
+                "CLAUDE.local.md": "agent guidance lives in AGENTS.md",
+                "CONTRIBUTION.md": "the file is CONTRIBUTING.md",
+                ".opencode/": "remove the legacy agent tooling path",
+                ".claude/commands/": "remove the legacy agent tooling path",
+            },
+            "rules": {
+                "dir": ".agents/rules",
+                "cap": 24000,
+                "repoCap": 4096,
+                "alwaysOn": list(EXPECTED_REPO_RULES),
+                "moved": {
+                    name: ".agents/hooked-rules/" + target
+                    for name, target in EXPECTED_MOVED_RULES.items()
+                },
+            },
+            "links": {"rules": True, "skills": True},
+        })
+        self.assertEqual(settings["commits"], {
+            "types": ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore",
+                      "style", "revert"],
+            "scope": "[a-z0-9][a-z0-9./-]*",
+            "headerMax": 100,
+            "titleMax": 100,
+            "squashSuffix": True,
+            "breakingNeedsBang": True,
+            "blankSecondLine": True,
+            "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "],
+        })
 
     def test_clean_fixture_passes(self):
         root = self.repo()
         self.assertEqual(check_repo(root), [])
-        self.assertEqual(check_repo(root, platform="win32"), [])
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertEqual(main(["--root", root]), 0)
@@ -743,129 +712,6 @@ class AgentFileCheckTest(unittest.TestCase):
         # The fixture carries a minimal valid command table and the docs it references, so the
         # drift check is clean on the same tree the other checks call clean.
         self.assertEqual(check_repo(self.repo()), [])
-
-    def test_nested_claude_md_fails(self):
-        files = clean_files()
-        files["android/CLAUDE.md"] = "# Legacy guidance\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "android/CLAUDE.md", "legacy agent file")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_claude_local_and_dot_claude_md_fail(self):
-        files = clean_files()
-        files["CLAUDE.md"] = "# Legacy\n"
-        files["CLAUDE.local.md"] = "# Local legacy\n"
-        files[".claude/CLAUDE.md"] = "# Nested legacy\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "CLAUDE.md", "legacy agent file")
-        self.assert_finding(findings, "error", "CLAUDE.local.md", "legacy agent file")
-        self.assert_finding(findings, "error", ".claude/CLAUDE.md", "legacy agent file")
-        self.assertEqual(len(findings), 3, findings)
-
-    def test_contribution_md_fails(self):
-        files = clean_files()
-        files["CONTRIBUTION.md"] = "# Wrong spelling\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "CONTRIBUTION.md", "CONTRIBUTING.md")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_opencode_dir_and_claude_commands_fail(self):
-        files = clean_files()
-        files[".opencode/agent/reviewer.md"] = "---\n---\n"
-        files[".claude/commands/fix-issue.md"] = "# Fix\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".opencode/agent/reviewer.md", "legacy agent tooling path")
-        self.assert_finding(findings, "error", ".claude/commands/fix-issue.md", "legacy agent tooling path")
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_agents_line_boundaries(self):
-        cases = (
-            ("AGENTS.md", 40, 0),
-            ("AGENTS.md", 41, 1),
-            ("rust/AGENTS.md", 40, 0),
-            ("rust/AGENTS.md", 41, 1),
-        )
-        for path, target, expected in cases:
-            with self.subTest(path=path, lines=target):
-                files = clean_files()
-                files[path] = (
-                    root_text(target_lines=target)
-                    if path == "AGENTS.md"
-                    else nested_text("rust", target_lines=target)
-                )
-                findings = check_repo(self.repo(files))
-                cap = [
-                    finding
-                    for finding in findings
-                    if finding.path == path
-                    and "the AGENTS.md cap is 40 lines" in finding.message
-                ]
-                self.assertEqual(len(cap), expected, findings)
-                if expected:
-                    self.assertEqual(cap[0].severity, "error")
-
-    def test_nested_missing_rules_section_fails(self):
-        files = clean_files()
-        files["scripts/AGENTS.md"] = nested_text("scripts", rules=False)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "scripts/AGENTS.md", "missing a `## Rules` section")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_crlf_agents_md_notice_still_matches(self):
-        files = clean_files()
-        files["AGENTS.md"] = root_text().replace("\n", "\r\n")
-        files["web-extension/AGENTS.md"] = nested_text("web-extension").replace("\n", "\r\n")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_missing_notice_fails(self):
-        files = clean_files()
-        files["AGENTS.md"] = root_text(notice=None)
-        files["rust/AGENTS.md"] = nested_text("rust", notice=None)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "AGENTS.md", "missing the run-from-root notice")
-        self.assert_finding(findings, "error", "rust/AGENTS.md", "missing the nested run-from-root notice")
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_missing_node_file_fails(self):
-        files = clean_files()
-        del files["verify/AGENTS.md"]
-        files["AGENTS.md"] = root_text(dirs=[p for p in EXPECTED_NODE_FILES if p != "verify/AGENTS.md"])
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "verify/AGENTS.md", "required AGENTS.md")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_unlisted_nested_agents_md_fails(self):
-        files = clean_files()
-        files["extra/AGENTS.md"] = nested_text("extra")
-        overrides = default_overrides()
-        overrides["extra/AGENTS.md"] = ["docs"]
-        files[".github/components.json"] = components_json(overrides)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "extra/AGENTS.md", "not listed in the root node map")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_extra_nested_agents_md_without_notice_or_rules_fails(self):
-        # A tracked nested AGENTS.md beyond the fixed 12 is still a nested agent file: listing it
-        # in the node map and the component map must not excuse missing notice and `## Rules`.
-        files = clean_files()
-        files["extra/AGENTS.md"] = "# extra/AGENTS.md\n\n## Commands\n\nNone.\n"
-        files["AGENTS.md"] = root_text(dirs=list(EXPECTED_NODE_FILES) + ["extra/AGENTS.md"])
-        overrides = default_overrides()
-        overrides["extra/AGENTS.md"] = ["docs"]
-        files[".github/components.json"] = components_json(overrides)
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", "extra/AGENTS.md", "missing the nested run-from-root notice"
-        )
-        self.assert_finding(findings, "error", "extra/AGENTS.md", "missing a `## Rules` section")
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_listed_missing_file_fails(self):
-        files = clean_files()
-        files["AGENTS.md"] = root_text(dirs=list(EXPECTED_NODE_FILES) + ["ghost/AGENTS.md"])
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", "ghost/AGENTS.md", "listed in the root node map")
-        self.assertEqual(len(findings), 1, findings)
 
     def test_nested_without_override_fails(self):
         overrides = default_overrides()
@@ -878,7 +724,7 @@ class AgentFileCheckTest(unittest.TestCase):
 
     def test_main_reports_findings(self):
         files = clean_files()
-        files["CLAUDE.md"] = "# Legacy\n"
+        del files["docs/openspec-skills.md"]
         root = self.repo(files)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
@@ -886,7 +732,7 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         printed = output.getvalue().splitlines()
         self.assertEqual(len(printed), 1, printed)
-        self.assertTrue(printed[0].startswith("error CLAUDE.md: "), printed)
+        self.assertTrue(printed[0].startswith("error docs/openspec-skills.md: "), printed)
 
     def test_invalid_root_reports_environment_failure(self):
         missing = os.path.join(self.tmp, "does-not-exist")
@@ -923,8 +769,6 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assertNotIn("build/out.txt", listed)
         self.assertIn("docs/link.md", listed)
         self.assertEqual([path for path in listed if path.endswith("/")], [])
-        self.assertIn("docs/link.md", list_links(root))
-        self.assertNotIn("AGENTS.md", list_links(root))
 
     def test_list_files_drops_nested_worktree_directory_entry(self):
         root = self.repo()
@@ -939,442 +783,8 @@ class AgentFileCheckTest(unittest.TestCase):
         self.assertNotIn("nested-wt/", listed)
         self.assertEqual([path for path in listed if path.startswith("nested-wt/")], [])
 
-    def test_untracked_symlink_is_reported_as_link(self):
-        root = self.repo()
-        os.symlink("AGENTS.md", os.path.join(root, "new-link.md"))
-        write_text(root, "new-file.md", "# New\n")
-        self.assertIn("new-link.md", list_files(root))
-        self.assertIn("new-link.md", list_links(root))
-        self.assertNotIn("new-file.md", list_links(root))
-
     def test_scopes_map_is_exact(self):
         self.assertEqual(SCOPES, EXPECTED_SCOPES)
-
-    def test_frontmatter_parses_supported_forms(self):
-        block = '---\ntrigger: glob\nglobs:\n  - "android/**"\npaths:\n  - "android/**"\n---\n'
-        self.assertEqual(
-            parse_frontmatter(block),
-            {"trigger": "glob", "globs": ["android/**"], "paths": ["android/**"]},
-        )
-        flow = (
-            '---\ntrigger: glob\nglobs: ["android/**", "android/app/**"]\n'
-            'paths: ["android/**"]\n---\n'
-        )
-        self.assertEqual(
-            parse_frontmatter(flow),
-            {"trigger": "glob", "globs": ["android/**", "android/app/**"], "paths": ["android/**"]},
-        )
-        spaced = "---\n\ntrigger: always_on\n\n---\n"
-        self.assertEqual(parse_frontmatter(spaced), {"trigger": "always_on"})
-
-    def test_frontmatter_decodes_quoted_escapes(self):
-        text = (
-            '---\ntrigger: glob\nglobs: ["android/\\"quoted\\"/**", "android/\\\\x"]\n'
-            'paths:\n  - "android/\\\\y"\n---\n'
-        )
-        self.assertEqual(
-            parse_frontmatter(text),
-            {
-                "trigger": "glob",
-                "globs": ['android/"quoted"/**', "android/\\x"],
-                "paths": ["android/\\y"],
-            },
-        )
-
-    def test_frontmatter_rejects_unsupported_yaml(self):
-        cases = {
-            "anchor": "---\ntrigger: &anchor glob\n---\n",
-            "alias": "---\ntrigger: *anchor\n---\n",
-            "double-quoted scalar": '---\ntrigger: "always_on"\n---\n',
-            "colon in value": "---\ntrigger: x: y\n---\n",
-            "two spaces before a value": "---\ntrigger:  &anchor glob\n---\n",
-            "nested map": "---\ntrigger:\n  glob: x\n---\n",
-            "duplicate key": "---\ntrigger: always_on\ntrigger: glob\n---\n",
-            "unquoted block item": "---\ntrigger: glob\nglobs:\n  - android/**\n---\n",
-            "unquoted flow item": "---\ntrigger: glob\nglobs: [android/**]\n---\n",
-            "invalid flow escape": '---\ntrigger: glob\nglobs: ["android/\\q"]\n---\n',
-            "invalid block escape": '---\ntrigger: glob\nglobs:\n  - "android/\\q"\n---\n',
-            "empty block list": '---\ntrigger: glob\nglobs:\npaths:\n  - "android/**"\n---\n',
-            "tab indentation": '---\ntrigger: always_on\n\tglobs: ["android/**"]\n---\n',
-            "single-quoted scalar": "---\ntrigger: 'always_on'\n---\n",
-            "missing opening delimiter": "trigger: always_on\n---\n",
-            "missing closing delimiter": "---\ntrigger: always_on\n",
-        }
-        for label, text in cases.items():
-            with self.subTest(label):
-                with self.assertRaises(ValueError):
-                    parse_frontmatter(text)
-
-    def test_frontmatter_strips_bom(self):
-        text = "\ufeff" + node_rule_text("android/**")
-        self.assertEqual(
-            parse_frontmatter(text),
-            {"trigger": "glob", "globs": ["android/**"], "paths": ["android/**"]},
-        )
-        files = with_rule(clean_files(), "android-bom.md", text, "android")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_crlf_rule_parses(self):
-        lf = node_rule_text("android/**")
-        crlf = lf.replace("\n", "\r\n")
-        self.assertEqual(parse_frontmatter(crlf), parse_frontmatter(lf))
-        self.assertEqual(parse_frontmatter(crlf)["globs"], ["android/**"])
-        files = with_rule(clean_files(), "android-crlf.md", crlf, "android")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_rule_in_subdirectory_fails(self):
-        files = clean_files()
-        files[".agents/rules/android/extra.md"] = node_rule_text("android/**")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".agents/rules/android/extra.md", "subdirectory")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_unknown_scope_name_fails(self):
-        cases = (
-            ("unknown-topic.md", "known scope"),
-            ("README.md", "known scope"),
-            ("android-topic.txt", "does not end with `.md`"),
-        )
-        for name, fragment in cases:
-            with self.subTest(name=name):
-                files = clean_files()
-                files[".agents/rules/" + name] = repo_rule_text()
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", ".agents/rules/" + name, fragment)
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_scope_resolved_by_longest_known_prefix(self):
-        cases = (
-            ("web-extension-x.md", "web-extension"),
-            ("native-bridge-x.md", "native-bridge"),
-            ("host-x.md", "host"),
-        )
-        for name, scope in cases:
-            with self.subTest(name=name):
-                pattern = EXPECTED_SCOPES[scope]
-                files = with_rule(clean_files(), name, node_rule_text(pattern), scope)
-                self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_rule_size_caps(self):
-        for case, name, scope, size, expected in SIZE_CAP_CASES:
-            with self.subTest(case=case):
-                files = with_rule(clean_files(), name, sized_rule(size, EXPECTED_SCOPES[scope]), scope)
-                findings = check_repo(self.repo(files))
-                if expected == 0:
-                    self.assertEqual(findings, [])
-                else:
-                    self.assert_finding(findings, "error", ".agents/rules/" + name, "size cap")
-                    self.assertEqual(len(findings), 1, findings)
-
-    def test_unknown_frontmatter_key_fails(self):
-        text = rule_text("trigger: always_on\nkeywords: otp\n")
-        files = clean_files()
-        files[".agents/rules/repo-no-time-based-tests.md"] = text
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/repo-no-time-based-tests.md", "keywords"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_repo_rule_with_globs_fails(self):
-        for key in ("globs", "paths"):
-            with self.subTest(key=key):
-                text = rule_text("trigger: always_on\n%s: [\"android/**\"]\n" % key)
-                files = clean_files()
-                files[".agents/rules/repo-no-time-based-tests.md"] = text
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings,
-                    "error",
-                    ".agents/rules/repo-no-time-based-tests.md",
-                    "must not set `%s`" % key,
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_repo_rule_must_be_always_on(self):
-        files = clean_files()
-        files[".agents/rules/repo-no-time-based-tests.md"] = repo_rule_text("glob")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/repo-no-time-based-tests.md", "always_on"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_node_rule_globs_must_be_list(self):
-        # A quoted glob is outside the frontmatter grammar and fails as invalid frontmatter;
-        # a plain scalar is a YAML string and fails the list requirement.
-        cases = (
-            (
-                'trigger: glob\nglobs: "android/**"\npaths:\n  - "android/**"\n',
-                "invalid frontmatter",
-            ),
-            (
-                'trigger: glob\nglobs: android\npaths:\n  - "android/**"\n',
-                "`globs` must be a YAML list",
-            ),
-        )
-        for frontmatter, fragment in cases:
-            with self.subTest(fragment=fragment):
-                files = with_rule(
-                    clean_files(), "android-string-globs.md", rule_text(frontmatter), "android"
-                )
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".agents/rules/android-string-globs.md", fragment
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_node_rule_scalar_paths_fails(self):
-        cases = (
-            (
-                'trigger: glob\nglobs:\n  - "android/**"\npaths: "android/**"\n',
-                "invalid frontmatter",
-            ),
-            (
-                'trigger: glob\nglobs:\n  - "android/**"\npaths: android\n',
-                "`paths` must be a YAML list",
-            ),
-        )
-        for frontmatter, fragment in cases:
-            with self.subTest(fragment=fragment):
-                files = with_rule(
-                    clean_files(), "android-string-paths.md", rule_text(frontmatter), "android"
-                )
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".agents/rules/android-string-paths.md", fragment
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_node_rule_globs_paths_must_match(self):
-        text = rule_text('trigger: glob\nglobs:\n  - "android/**"\npaths:\n  - "android/app/**"\n')
-        files = with_rule(clean_files(), "android-mismatch.md", text, "android")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/android-mismatch.md",
-            "`paths` must match `globs`",
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_node_rule_pattern_must_be_inside_scope(self):
-        files = with_rule(
-            clean_files(), "rust-wrong-pattern.md", node_rule_text("android/**"), "rust"
-        )
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/rust-wrong-pattern.md",
-            "`globs` must list patterns under `rust/`",
-        )
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/rust-wrong-pattern.md",
-            "`paths` must list patterns under `rust/`",
-        )
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_node_rule_accepts_multiple_patterns_inside_scope(self):
-        patterns = (
-            '  - "native-bridge/installer/macos/**"\n'
-            '  - "native-bridge/host/**"\n'
-        )
-        text = rule_text("trigger: glob\nglobs:\n" + patterns + "paths:\n" + patterns)
-        files = with_rule(clean_files(), "native-bridge-multi.md", text, "native-bridge")
-        findings = check_repo(self.repo(files))
-        self.assertEqual(findings, [])
-
-    def test_scripts_rule_scope(self):
-        # The shipped table rule loads for the table only, and points at its reference page.
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(CHECKS)),
-            ".agents",
-            "rules",
-            "scripts-verify-commands.md",
-        )
-        with open(path, "r", encoding="utf-8") as handle:
-            text = handle.read()
-        frontmatter = parse_frontmatter(text)
-        self.assertEqual(frontmatter["trigger"], "glob")
-        for key in ("globs", "paths"):
-            self.assertEqual(frontmatter[key], ["scripts/verify-commands.json"])
-        pattern = frontmatter["globs"][0]
-        regex = re.compile("^" + re.escape(pattern).replace(r"\*", ".*") + "$")
-        self.assertTrue(regex.match("scripts/verify-commands.json"))
-        self.assertFalse(regex.match("scripts/verify.py"))
-        self.assertIn("docs/verify.md", text)
-
-    def test_node_rule_rejects_parent_directory_traversal(self):
-        text = rule_text(
-            'trigger: glob\nglobs:\n  - "android/../rust/**"\n'
-            'paths:\n  - "android/../rust/**"\n'
-        )
-        files = with_rule(clean_files(), "android-traversal.md", text, "android")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/android-traversal.md",
-            "`globs` must not use parent-directory traversal",
-        )
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/android-traversal.md",
-            "`paths` must not use parent-directory traversal",
-        )
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_node_rule_rejects_pattern_outside_scope(self):
-        text = rule_text(
-            'trigger: glob\nglobs:\n  - "native-bridge/installer/macos/**"\n'
-            '  - "native-bridge/host/**"\n'
-            'paths:\n  - "native-bridge/installer/macos/**"\n'
-            '  - "native-bridge/host/**"\n'
-        )
-        files = with_rule(clean_files(), "macos-cross.md", text, "macos")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/macos-cross.md",
-            "`globs` must list patterns under `native-bridge/installer/macos/`",
-        )
-        self.assert_finding(
-            findings,
-            "error",
-            ".agents/rules/macos-cross.md",
-            "`paths` must list patterns under `native-bridge/installer/macos/`",
-        )
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_brace_expansion_fails(self):
-        text = rule_text(
-            'trigger: glob\nglobs:\n  - "android/{app,core}/**"\n'
-            'paths:\n  - "android/{app,core}/**"\n'
-        )
-        files = with_rule(clean_files(), "android-braces.md", text, "android")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/android-braces.md", "`globs` must not use brace expansion"
-        )
-        self.assert_finding(
-            findings, "error", ".agents/rules/android-braces.md", "`paths` must not use brace expansion"
-        )
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_node_rule_requires_trigger_glob(self):
-        cases = {
-            "missing": rule_text('globs:\n  - "android/**"\npaths:\n  - "android/**"\n'),
-            "always_on": rule_text(
-                'trigger: always_on\nglobs:\n  - "android/**"\npaths:\n  - "android/**"\n'
-            ),
-        }
-        for label, text in cases.items():
-            with self.subTest(label):
-                files = with_rule(clean_files(), "android-trigger.md", text, "android")
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", ".agents/rules/android-trigger.md", "trigger: glob"
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_rule_not_listed_by_scope_agents_md_fails(self):
-        # Cross-folder "read this rule" pointers neither count as a listing nor fail the check.
-        files = clean_files()
-        files[".agents/rules/android-test.md"] = node_rule_text("android/**")
-        for agents_path in ("AGENTS.md", "rust/AGENTS.md", "protocol/AGENTS.md"):
-            files[agents_path] = listed(files[agents_path], "android-test.md")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/android-test.md", "is not listed in android/AGENTS.md"
-        )
-        self.assertEqual(len(findings), 1, findings)
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-test.md")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_repo_rules_listed_by_root(self):
-        # The root, not a node, lists the three always-on rules. Dropping a mention is reported
-        # both by the rule's own listing check and by the always-on listing check.
-        files = clean_files()
-        files["AGENTS.md"] = root_text().replace("`.agents/rules/repo-tracker-intake.md`", "`BUILD.md`")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/repo-tracker-intake.md", "is not listed in AGENTS.md"
-        )
-        self.assert_finding(
-            findings, "error", "AGENTS.md", "does not list `.agents/rules/repo-tracker-intake.md`"
-        )
-        self.assertEqual(len(findings), 2, findings)
-        files["AGENTS.md"] = root_text()
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_extra_repo_rule_rejected(self):
-        # `.agents/rules/` holds exactly the three always-on `repo-*` rules; a fourth would compete
-        # for the context budget, so it must be hook-delivered or scoped to a node instead.
-        files = with_rule(clean_files(), "repo-extra.md", repo_rule_text(), "repo")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/repo-extra.md", "the three always-on"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_missing_always_on_listing_rejected(self):
-        files = clean_files()
-        files["AGENTS.md"] = root_text().replace("`.agents/rules/repo-signing-keys.md`", "`BUILD.md`")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", "AGENTS.md", "does not list `.agents/rules/repo-signing-keys.md`"
-        )
-
-    def test_listed_rule_file_missing_fails(self):
-        files = clean_files()
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-ghost.md")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".agents/rules/android-ghost.md", "does not exist")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_reference_must_match_whole_rule_path(self):
-        # `.agents/rules/android-x.md.bak` is not a mention of `android-x.md`: it must not satisfy
-        # the listing, and it must not be reported as a missing rule file either.
-        files = clean_files()
-        files[".agents/rules/android-x.md"] = node_rule_text("android/**")
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-x.md.bak")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(
-            findings, "error", ".agents/rules/android-x.md", "is not listed in android/AGENTS.md"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-x.md")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_reference_prefix_does_not_fail_as_missing(self):
-        files = clean_files()
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-ghost.md.bak")
-        self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_empty_topic_fails(self):
-        files = clean_files()
-        files[".agents/rules/android-.md"] = node_rule_text("android/**")
-        files["android/AGENTS.md"] = listed(files["android/AGENTS.md"], "android-.md")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".agents/rules/android-.md", "empty topic")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_oversized_rule_skips_content_parsing(self):
-        # An always-on rule keeps its name: the oversize check must not become a layout finding too.
-        for name, scope, cap in (("repo-no-time-based-tests.md", "repo", REPO_RULE_SIZE_MAX),
-                                 ("android-huge.md", "android", RULE_SIZE_MAX)):
-            with self.subTest(name=name):
-                text = "not a frontmatter block\n" + "y" * cap + "\n"
-                files = with_rule(clean_files(), name, text, scope)
-                findings = check_repo(self.repo(files))
-                self.assert_finding(findings, "error", ".agents/rules/" + name, "size cap")
-                self.assertEqual(len(findings), 1, findings)
 
     # Hooked rules: `.agents/hooked-rules/` is parsed by the engine the fixture carries.
 
@@ -1470,7 +880,7 @@ class AgentFileCheckTest(unittest.TestCase):
     def test_hooked_body_4096_ok(self):
         # The file is over the 4,096-byte `repo-*` cap of `.agents/rules/`; only the body counts.
         text = self.hooked_body(4096)
-        self.assertGreater(len(text.encode("utf-8")), REPO_RULE_SIZE_MAX)
+        self.assertGreater(len(text.encode("utf-8")), 4096)
         self.assertEqual(self.hooked_findings(text), [])
 
     def test_hooked_body_4097(self):
@@ -1531,8 +941,7 @@ class AgentFileCheckTest(unittest.TestCase):
         del files[ENGINE_FILE]
         findings = check_repo(self.repo(files))
         self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assert_finding(findings, "error", HOOKED_PATH, "the moved rule must exist")
-        self.assertEqual(len(findings), 2, findings)
+        self.assertEqual(len(findings), 1, findings)
 
     def test_lone_marker_with_missing_engine_reports_it_once(self):
         files = clean_files()
@@ -1541,8 +950,7 @@ class AgentFileCheckTest(unittest.TestCase):
         files["AGENTS.md"] = root_text(block=False) + "\n<!-- hooked-rules:end -->\n"
         findings = check_repo(self.repo(files))
         self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assert_finding(findings, "error", HOOKED_PATH, "the moved rule must exist")
-        self.assertEqual(len(findings), 2, findings)
+        self.assertEqual(len(findings), 1, findings)
 
     def test_on_disk_hooked_file_with_missing_engine_reports_it_once(self):
         files = clean_files()
@@ -1553,17 +961,14 @@ class AgentFileCheckTest(unittest.TestCase):
         write_text(root, HOOKED_PATH, hooked_rule_text())
         findings = check_repo(root)
         self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        for name in HOOKED_TARGETS:
-            self.assert_finding(findings, "error", HOOKED_DIR + name, "the moved rule must exist")
-        self.assertEqual(len(findings), len(HOOKED_TARGETS) + 1, findings)
+        self.assertEqual(len(findings), 1, findings)
 
     def test_retained_block_with_a_vanished_rule_is_stale(self):
         files = clean_files()
         del files[HOOKED_PATH]
         findings = check_repo(self.repo(files))
         self.assert_finding(findings, "error", "AGENTS.md", "stale")
-        self.assert_finding(findings, "error", HOOKED_PATH, "the moved rule must exist")
-        self.assertEqual(len(findings), 2, findings)
+        self.assertEqual(len(findings), 1, findings)
 
     def test_ignored_hooked_file_rejected_by_loader_is_one_finding(self):
         files = clean_files()
@@ -1580,7 +985,7 @@ class AgentFileCheckTest(unittest.TestCase):
 
     def test_marker_found_in_a_damaged_root_agents_md(self):
         # A damaged byte elsewhere in the root cannot hide a retained marker: the hooked-rule check
-        # still needs the engine and reports it, next to the vanished rule's missing target.
+        # still needs the engine and reports it.
         files = clean_files()
         del files[HOOKED_PATH]
         del files[ENGINE_FILE]
@@ -1590,8 +995,7 @@ class AgentFileCheckTest(unittest.TestCase):
             handle.write(b"A damaged byte: \xff\n")
         findings = check_repo(root)
         self.assert_finding(findings, "error", ENGINE_FILE, "cannot be imported")
-        self.assert_finding(findings, "error", HOOKED_PATH, "the moved rule must exist")
-        self.assertEqual(len(findings), 2, findings)
+        self.assertEqual(len(findings), 1, findings)
 
     def test_no_pointer_block_with_missing_engine_is_still_reported(self):
         # Six required hooked rules need the engine even with no pointer block, so the configured
@@ -1644,73 +1048,11 @@ class AgentFileCheckTest(unittest.TestCase):
                 files["AGENTS.md"] = text
                 self.assert_single(check_repo(self.repo(files)), "AGENTS.md", fragment)
 
-    def test_old_rule_present(self):
-        files = clean_files()
-        files[MOVED_RULE] = repo_rule_text()
-        self.assert_single(
-            check_repo(self.repo(files)), MOVED_RULE, ".agents/hooked-rules/repo-commit-types.md"
-        )
-
-    def test_old_rule_listed(self):
-        files = clean_files()
-        files["AGENTS.md"] = listed(files["AGENTS.md"], "repo-conventional-commits.md")
-        self.assert_single(
-            check_repo(self.repo(files)), "AGENTS.md", ".agents/hooked-rules/repo-commit-types.md"
-        )
-
-    def test_old_rule_listed_by_a_node(self):
-        files = clean_files()
-        files["scripts/AGENTS.md"] = listed(files["scripts/AGENTS.md"], "repo-conventional-commits.md")
-        self.assert_single(check_repo(self.repo(files)), "scripts/AGENTS.md", "now lives at")
-
-    def test_old_rule_present_and_listed(self):
-        files = with_rule(clean_files(), "repo-conventional-commits.md", repo_rule_text(), "repo")
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", MOVED_RULE, "now lives at")
-        self.assert_finding(findings, "error", "AGENTS.md", "now lives at")
-        self.assertEqual(len(findings), 2, findings)
-
-    def test_moved_rule_left_behind(self):
-        for name, target in sorted(EXPECTED_MOVED_RULES.items()):
-            with self.subTest(name=name):
-                files = clean_files()
-                files[".agents/rules/" + name] = repo_rule_text()
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings,
-                    "error",
-                    ".agents/rules/" + name,
-                    ".agents/hooked-rules/" + target,
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_moved_rule_target_missing(self):
-        # A moved rule has one home: its `.agents/hooked-rules/` target. Deleting it must fail even
-        # when the pointer block is regenerated over the remaining rules, as it then matches again
-        # and no listing or pointer check would notice the vanished rule.
-        for name, target in sorted(EXPECTED_MOVED_RULES.items()):
-            with self.subTest(name=name):
-                files = clean_files()
-                del files[HOOKED_DIR + target]
-                texts = fixture_hooked_rules()
-                del texts[target]
-                files["AGENTS.md"] = root_text(block=pointer_block(texts))
-                findings = check_repo(self.repo(files))
-                self.assert_finding(
-                    findings, "error", HOOKED_DIR + target, "the moved rule must exist"
-                )
-                self.assertEqual(len(findings), 1, findings)
-
-    def test_root_lists_the_three_always_on_repo_rules(self):
-        text = root_text()
-        for name in EXPECTED_REPO_RULES:
-            self.assertIn(".agents/rules/" + name, text)
-        self.assertEqual(len(EXPECTED_REPO_RULES), 3)
-
     def test_check_functions_accept_the_real_tree_shape(self):
         root = self.repo()
         files = list_files(root)
-        self.assertEqual(check_links(root, files, "linux"), [])
+        self.assertEqual(check_settings_file(root), [])
+        self.assertEqual(check_documented_skills(root, files), [])
         self.assertEqual(check_opencode(root), [])
         self.assertEqual(check_codeowners(root), [])
         self.assertEqual(check_claude_hooks(root), [])
@@ -1772,93 +1114,6 @@ class AgentFileCheckTest(unittest.TestCase):
             EXPECTED_OPENSPEC_SKILLS,
         )
         self.assertEqual(parse_documented_skills(""), ())
-
-    def test_missing_rules_symlink_fails(self):
-        symlinks = default_symlinks()
-        del symlinks[".claude/rules"]
-        findings = check_repo(self.repo(symlinks=symlinks))
-        self.assert_finding(findings, "error", ".claude/rules", "is missing")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_rules_regular_file_fails_on_linux_warns_on_windows(self):
-        # The index still records mode 120000; only the worktree is a regular-file stand-in,
-        # which is what a Windows checkout without core.symlinks/Developer Mode produces.
-        root = self.repo()
-        os.unlink(os.path.join(root, ".claude/rules"))
-        write_text(root, ".claude/rules", "../.agents/rules")
-        findings = check_repo(root, platform="linux")
-        self.assert_finding(findings, "error", ".claude/rules", "is not a symlink")
-        self.assertEqual(len(findings), 1, findings)
-
-        findings = check_repo(root, platform="win32")
-        self.assert_finding(findings, "warning", ".claude/rules", "is not a symlink")
-        self.assert_finding(findings, "warning", ".claude/rules", "core.symlinks=true")
-        self.assert_finding(findings, "warning", ".claude/rules", "Developer Mode")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_wrong_symlink_target_fails(self):
-        symlinks = default_symlinks()
-        symlinks[".claude/rules"] = "../.agents/rulez"
-        findings = check_repo(self.repo(symlinks=symlinks))
-        self.assert_finding(findings, "error", ".claude/rules", "points to")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_skill_without_link_fails(self):
-        files = clean_files()
-        files[".agents/skills/local-skill/SKILL.md"] = "# local\n"
-        findings = check_repo(self.repo(files, default_symlinks()))
-        self.assert_finding(findings, "error", ".claude/skills/local-skill", "is missing")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_untracked_skill_with_link_is_not_a_false_positive(self):
-        root = self.repo()
-        write_text(root, ".agents/skills/local-skill/SKILL.md", "# local\n")
-        os.symlink(
-            "../../.agents/skills/local-skill", os.path.join(root, ".claude/skills/local-skill")
-        )
-        self.assertEqual(check_repo(root), [])
-
-    def test_orphan_claude_skill_link_fails(self):
-        symlinks = default_symlinks()
-        symlinks[".claude/skills/openspec-ghost"] = "../../.agents/skills/openspec-ghost"
-        findings = check_repo(self.repo(symlinks=symlinks))
-        self.assert_finding(findings, "error", ".claude/skills/openspec-ghost", "orphan")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_tracked_ghost_skill_directory_fails(self):
-        # A committed real directory has no index entry of its own; only its descendants expose
-        # the name, so the reverse parity check must derive names from paths under the directory.
-        files = clean_files()
-        files[".claude/skills/openspec-ghost/SKILL.md"] = "# ghost\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".claude/skills/openspec-ghost", "orphan")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_untracked_ghost_skill_directory_fails(self):
-        root = self.repo()
-        write_text(root, ".claude/skills/openspec-ghost/SKILL.md", "# ghost\n")
-        findings = check_repo(root)
-        self.assert_finding(findings, "error", ".claude/skills/openspec-ghost", "orphan")
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_regular_file_replacing_skill_link_fails(self):
-        files, symlinks = clean_files(), default_symlinks()
-        del symlinks[".claude/skills/openspec-apply-change"]
-        files[".claude/skills/openspec-apply-change"] = "# not a link\n"
-        findings = check_repo(self.repo(files, symlinks))
-        self.assert_finding(
-            findings, "error", ".claude/skills/openspec-apply-change", "regular file"
-        )
-        self.assertEqual(len(findings), 1, findings)
-
-    def test_wrong_skill_link_target_fails(self):
-        symlinks = default_symlinks()
-        symlinks[".claude/skills/openspec-apply-change"] = (
-            "../../.agents/skills/openspec-archive-change"
-        )
-        findings = check_repo(self.repo(symlinks=symlinks))
-        self.assert_finding(findings, "error", ".claude/skills/openspec-apply-change", "points to")
-        self.assertEqual(len(findings), 1, findings)
 
     def test_skill_set_must_equal_documented_list(self):
         extra = "openspec-extra-change"
@@ -1929,20 +1184,6 @@ class AgentFileCheckTest(unittest.TestCase):
         files = clean_files()
         del files[".agents/skills/.openspec-target"]
         self.assertEqual(check_repo(self.repo(files)), [])
-
-    def test_dot_claude_skill_marker_directory_fails(self):
-        # Only the canonical `.agents/skills/.openspec-target` marker is exempt; the same name
-        # under `.claude/skills/` is a tool-specific skill directory and must be rejected.
-        files = clean_files()
-        files[".claude/skills/.openspec-target/SKILL.md"] = "# marker\n"
-        findings = check_repo(self.repo(files))
-        self.assert_finding(findings, "error", ".claude/skills/.openspec-target", "orphan")
-        self.assertEqual(
-            [finding for finding in findings if finding.path == ".agents/skills/.openspec-target"],
-            [],
-            findings,
-        )
-        self.assertEqual(len(findings), 1, findings)
 
     def test_override_absent(self):
         overrides = default_overrides()

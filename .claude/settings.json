@@ -20,7 +20,7 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs\"",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

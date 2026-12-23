@@ -14,7 +14,8 @@ gates:
 Write every commit subject as a Conventional Commit: `type(scope): description`.
 Release tooling derives versions and changelogs from these subjects, so a non-conforming
 subject breaks a release. PR titles follow the same format. The scope and a `!` before the
-colon are optional (`type(scope)!: description`); `scripts/commitlint.py` is the only validator.
+colon are optional (`type(scope)!: description`); the agent harness `commits` tool
+(`.agents/harness/commits/`) is the only validator.
 
 Choose the type:
 

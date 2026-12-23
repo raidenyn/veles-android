@@ -224,7 +224,9 @@ from the agent harness hook runtime (`.agents/harness/hook-runtime/`, skill
 `agent-harness-hook-runtime`) on both hosts: `.claude/settings.json` holds one runtime entry per
 event after the hooked-rules engine entry, and `opencode.json` loads
 `./.agents/harness/hook-runtime/opencode` next to `scripts/opencode-hooked-rules`. Both are copied
-tools: never edit them; update them with the skills' `update`, and CI runs both tools' `check`.
+tools: never edit them; update them with each tool's `update`. CI runs the `check` of every tool in
+`.agents/harness/lock.json`, and those checks are not in the table. The tools need Node 24: the entries that
+start one require `harness.node`, the others keep `node` (22).
 
 The hook runtime follows a Claude Code session that moves into another worktree of the same
 repository: the event uses that worktree's own copy of the tools and `.agents/harness.json`. A turn
@@ -259,12 +261,13 @@ Its one command, `verify-gate.command` in `.agents/harness.json`, is
   A plain run that starts after a long wait has no deadline of its own (one would stop it writing the
   branch pass), so the gate's timeout can cut it short; run `python3 -I scripts/verify.py` by hand then.
 
-A failure is added to the edit's tool result, or blocks the turn end at most three times for the same
-failure; a turn end with nothing changed since the last full pass runs nothing. Run the same full run by
-hand with `node .agents/harness/verify-gate/cli.mjs run`, and see the skill for the messages, the
-limits and `AGENT_HARNESS_TRACE=1` timings. The no-change shortcut does not run the command, so after a
-commit run `python3 -I scripts/verify.py` before a push (the pre-push rule says the same). The
-agent-file check accepts exactly this wiring and no second command on the engine's `Stop` entry.
+A failure is added to the edit's tool result, or blocks the turn end at most three times for the same failure;
+an agent that edited no file gets a notice instead of a block, and a turn end with nothing changed since the
+last full pass runs nothing. Run the same full run by hand with `node .agents/harness/verify-gate/cli.mjs
+run`, and see the skill for the messages, the limits and `AGENT_HARNESS_TRACE=1` timings. The no-change
+shortcut does not run the command, so after a commit run `python3 -I scripts/verify.py` before a push (the
+pre-push rule says the same). The agent-file check accepts exactly this wiring and no second command on the
+engine's `Stop` entry.
 
 ### `--hook` mode
 
@@ -330,7 +333,7 @@ it is not a gate:
 - **Duplicates and aggregates**: `./gradlew bridgeInstallerSupplyChain` is not an entry: it runs
   the same `verify/verify-supply-chain.sh` as the canonical `supply-chain` entry, which is the one
   entry so no plan runs the script twice.
-- **Examples and callers**: the `commitlint.py --message`, `components.py changed --base <sha>`,
+- **Examples and callers**: the `commits/cli.mjs lint --title`, `components.py changed --base <sha>`,
   `last_green.py --pr … --head …` and `project_flow.py --help` lines under `scripts/` are examples
   or CI callers whose arguments the workflow supplies; they validate a message, select nodes or
   talk to GitHub, not the tree. `python3 -I scripts/agent_rules.py pointers --write` is hook-rule

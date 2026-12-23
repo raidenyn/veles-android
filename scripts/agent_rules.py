@@ -4,11 +4,11 @@
 Standard library only, Python 3.8+, run as ``python3 -I scripts/agent_rules.py``.
 
 A hooked rule is one file in ``.agents/hooked-rules/``. Its frontmatter uses the restricted
-grammar of ``docs/checks/check_agent_files.py``: ``key: scalar`` lines and flat lists of
+grammar of the agent harness instruction-file lint: ``key: scalar`` lines and flat lists of
 double-quoted strings in which only the ``\\"`` and ``\\\\`` escapes are allowed, extended with a
 double-quoted ``pointer``. This module is the one parser for hooked rules: the agent-file check
-imports it by path for ``.agents/hooked-rules/``, while ``.agents/rules/`` frontmatter keeps the
-checker's own parser.
+imports it by path for ``.agents/hooked-rules/``, while the lint parses ``.agents/rules/`` with its
+own parser.
 """
 
 import argparse

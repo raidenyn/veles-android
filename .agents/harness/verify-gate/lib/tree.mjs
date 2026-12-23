@@ -1,4 +1,4 @@
-// Generated from src/verify-gate/lib/tree.mts by scripts/build.mts. Do not edit.
+// Generated from modules/verify-gate/src/verify-gate/lib/tree.mts by scripts/build.mts. Do not edit.
 // Working-tree content key and changed-file list (design D4, D5 "Every run"). Every git command
 // goes through the injected `spawn` (the supervisor's `context.spawn` in a worker). Call these only
 // while holding the gate lock: git refuses a second writer of the private index, and a leftover
@@ -18,7 +18,7 @@ const CORRUPT =
   /index file corrupt|bad index file|bad signature|index file smaller than expected|unknown index entry format|index uses .* extension/i;
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
-const splitZ = (s) => s.split('\0').filter(Boolean);
+export const splitZ = (s) => s.split('\0').filter(Boolean);
 
 class GitError extends Error {
   constructor(args, res) {
@@ -28,7 +28,7 @@ class GitError extends Error {
   }
 }
 
-function gitRunner({ repoRoot, stateDir, spawn, signal }) {
+export function gitRunner({ repoRoot, stateDir, spawn, signal }) {
   const privateIndex = join(stateDir, 'index');
   let realIndex = null;
   const run = async (args, env) => {
