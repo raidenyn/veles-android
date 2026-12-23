@@ -64,14 +64,17 @@ Source: criteria
 - Reversible: holds — no removed or renamed requirement, no data or install migration.
 - No staged review required: holds — no planned work meets an Ask or Stop row; both phones are reachable, and the owner asked for no staged review.
 Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - Review mode: `batch`, by the criteria.
 - Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6#medium for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Physical evidence is committed under `docs/evidence/otp06-hardening/` in the format #120 asks for: raw captures, checksums and a separate adjudication.
 - The issue has no Start section; its checklist was reconciled with the code instead.
 - M7 checks the full release permission list, which is stricter than the issue asks.
