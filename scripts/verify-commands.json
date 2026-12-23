@@ -783,6 +783,15 @@
           "ci": "docs / agent-files"
         },
         {
+          "id": "docs.instruction-files",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/instruction-files/cli.mjs", "lint"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
           "id": "docs.gate-b-matrix",
           "kind": "check",
           "cwd": ".",

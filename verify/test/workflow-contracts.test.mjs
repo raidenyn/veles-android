@@ -3857,10 +3857,12 @@ test('tooling runs the alias check, its self-test and the MAC guard tests', asyn
   }
 });
 
-// The docs node is plain Python against the system interpreter: it installs nothing (no npm, pip,
-// Node, Java or Gradle setup) and downloads nothing. Every `run:` step must start with one of these
-// prefixes, so a registry install or a download cannot hide behind a docs check.
+// The docs node is plain Python against the system interpreter, plus one Node command, the agent harness
+// instruction-file lint on the pinned Node. It installs no package (no npm, pip, Java or Gradle setup) and
+// its commands download nothing. Every `run:` step must start with one of these prefixes or be exactly the
+// lint, so a registry install or a download cannot hide behind a docs check.
 const DOCS_RUN_ALLOWLIST = ['python3 docs/checks/', 'python3 -m unittest'];
+const INSTRUCTION_LINT = 'node .agents/harness/instruction-files/cli.mjs lint';
 
 function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.match(source, /^on:\n  workflow_call:\n/m, `${name} must be reusable`);
@@ -3878,28 +3880,34 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
     assert.match(block, new RegExp(`^    name: ${escapeRegexp(job)}\\s*$`, 'm'), `${name} must report job ${job} as ${job}`);
     assert.match(block, /^    runs-on: ubuntu-latest\s*$/m, `${name} job ${job} must run on Linux`);
     assert.match(block, /ref: \$\{\{ inputs\.commit-sha \}\}/, `${name} job ${job} must check out the requested commit`);
-    assert.doesNotMatch(block, /strategy:|uses: actions\/setup-/, `${name} job ${job} must be a single plain job`);
+    assert.doesNotMatch(block, /strategy:/, `${name} job ${job} must be a single plain job`);
+    const setups = block.match(/uses: \S*\/setup-\S*/g) ?? [];
+    assert.equal(setups.length, job === 'agent-files' ? 1 : 0, `${name} job ${job} must be a single plain job; only agent-files sets up Node`);
   }
   // Allow-list: no dependency install and no download may appear as a docs command.
   const runs = runCommands(executable).map((command) => command.trim());
   for (const run of runs) {
-    assert.ok(DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest`);
+    assert.ok(run === INSTRUCTION_LINT || DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest, or be the instruction-file lint`);
   }
   assert.doesNotMatch(source, /^\s*environment:/m, `${name} must not enter any environment`);
   assert.doesNotMatch(executable, /\bgit push\b/, `${name} must not push`);
-  assert.equal(runs.length, 4, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests`);
+  assert.equal(runs.length, 5, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests`);
   const agentFiles = jobs['agent-files'];
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_offline\.py --root \.$/m, `${name} must run the offline guard from the repository root`);
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_agent_files\.py --root \.$/m, `${name} must run the agent-file check from the repository root`);
+  assertPinnedNode(agentFiles, `${name} agent-files`);
+  assert.equal(runs.filter((run) => run === INSTRUCTION_LINT).length, 1, `${name} must run the instruction-file lint exactly once`);
+  assert.ok(agentFiles.includes(`      - run: ${INSTRUCTION_LINT}\n`), `${name} must run the instruction-file lint in agent-files`);
   const offlineGuard = agentFiles.indexOf('      - run: python3 docs/checks/check_offline.py --root .');
   const agentFileCheck = agentFiles.indexOf('      - run: python3 docs/checks/check_agent_files.py --root .');
   assert.ok(offlineGuard !== -1 && agentFileCheck !== -1, `${name} must define both the offline guard and the agent-file check`);
   assert.ok(offlineGuard < agentFileCheck, `${name} must run the offline guard before the agent-file check`);
+  assert.ok(offlineGuard < agentFiles.indexOf(`      - run: ${INSTRUCTION_LINT}`), `${name} must run the offline guard before the instruction-file lint`);
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_site\.py --root \.$/m, `${name} must run the documentation site guard from the repository root`);
   assert.match(jobs['unit-tests'], /^      - run: python3 -m unittest discover -s docs\/checks -p 'test_\*\.py' -v$/m, `${name} must run the agent-file check suite`);
 
-  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-node/, /setup-java/, /setup-gradle/]) {
-    assert.doesNotMatch(executable, forbidden, `${name} must stay plain Python (found ${forbidden})`);
+  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-gradle/]) {
+    assert.doesNotMatch(executable, forbidden, `${name} must install nothing but the pinned Node (found ${forbidden})`);
   }
 }
 
@@ -3955,6 +3963,23 @@ test('docs workflow runs only the offline guard, the agent-file check, the site 
   const offlineGuardArgs = source.replace('python3 docs/checks/check_offline.py --root .', 'python3 docs/checks/check_offline.py --root docs');
   assert.notEqual(offlineGuardArgs, source, 'the offline-guard-arguments mutation must change check-docs.yml');
   assert.throws(() => assertDocsCheckWorkflow(offlineGuardArgs), /offline guard from the repository root/);
+  const lintLine = `      - run: ${INSTRUCTION_LINT}\n`;
+  const nodeSetup = PINNED_NODE_STEP;
+  const lintMutations = {
+    'dropped lint': [(text) => text.replace(lintLine, ''), /exactly the offline guard/],
+    'lint with other arguments': [(text) => text.replace(lintLine, `      - run: ${INSTRUCTION_LINT} --repo docs\n`), /must start with python3/],
+    'another Node script': [(text) => text.replace(lintLine, '      - run: node scripts/check-mac-comparisons.mjs\n'), /must start with python3/],
+    'lint before the offline guard': [(text) => text.replace(lintLine, '').replace(offlineLine, lintLine + offlineLine), /before the instruction-file lint/],
+    'unpinned Node setup': [(text) => text.replace(/actions\/setup-node@\S+ # v6/, 'actions/setup-node@v6'), /pinned Node/],
+    'another Node version': [(text) => text.replace("node-version: '26.8.1'", "node-version: '24'"), /pinned Node/],
+    'Node in the unit-test job': [(text) => `${text}${nodeSetup}`, /only agent-files sets up Node/],
+    'Java setup': [(text) => text.replace(nodeSetup, `${nodeSetup}      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n`), /only agent-files sets up Node/],
+  };
+  for (const [label, [mutate, expected]] of Object.entries(lintMutations)) {
+    const mutated = mutate(source);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-docs.yml`);
+    assert.throws(() => assertDocsCheckWorkflow(mutated), expected, `the contract must reject "${label}"`);
+  }
   const environment = source.replace('  agent-files:\n', '  agent-files:\n    environment: docs\n');
   assert.notEqual(environment, source, 'the environment mutation must change check-docs.yml');
   assert.throws(() => assertDocsCheckWorkflow(environment), /must not enter any environment/);
