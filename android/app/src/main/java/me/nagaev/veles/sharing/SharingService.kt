@@ -74,6 +74,9 @@ internal class SharingService : Service() {
     private val preferences get() = getSharedPreferences("sharing", MODE_PRIVATE)
     private val bluetoothChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // While the adapter turns off the stack drops an advertising stop, and the advertisement
+            // would outlive the service when the radio stays on for scanning; `STATE_OFF` follows.
+            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_TURNING_OFF) return
             SharingState.prerequisite(context)?.let(::fail)
         }
     }

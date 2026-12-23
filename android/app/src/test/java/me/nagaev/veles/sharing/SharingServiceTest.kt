@@ -337,4 +337,26 @@ class SharingServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
         assertNull(shadowOf(service).lastForegroundNotification)
     }
+
+    /** The stack drops an advertising stop sent while the adapter is still turning off. */
+    @Test fun bluetoothTurningOffWaitsForOffBeforeStopping() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        val adapter = shadowOf(app.getSystemService(BluetoothManager::class.java).adapter)
+        val turningOff = Intent(BluetoothAdapter.ACTION_STATE_CHANGED)
+            .putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_TURNING_OFF)
+
+        adapter.setState(BluetoothAdapter.STATE_TURNING_OFF)
+        app.sendBroadcast(turningOff)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+
+        adapter.setState(BluetoothAdapter.STATE_OFF)
+        app.sendBroadcast(Intent(turningOff).putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
 }

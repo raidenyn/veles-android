@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -133,7 +134,12 @@ internal class SharingGattServer(
             ),
         )
     }
-    private val advertiser get() = manager.adapter?.bluetoothLeAdvertiser
+
+    /**
+     * Kept from the start: while the adapter turns off the platform returns no advertiser, but the
+     * advertisement stays registered when the radio remains on for scanning.
+     */
+    private var advertiser: BluetoothLeAdvertiser? = null
     private val advertising = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
             // Not through [post], which drops work of a closed server: a success that arrives after
@@ -443,7 +449,8 @@ internal class SharingGattServer(
     }
 
     private fun startAdvertising() {
-        val advertising = advertiser
+        val advertising = manager.adapter?.bluetoothLeAdvertiser
+        advertiser = advertising
         if (advertising == null) {
             onState(SharingAvailability.Unsupported)
         } else {
@@ -606,7 +613,7 @@ internal class SharingGattServer(
         } catch (_: SecurityException) {
             /* Permission revoked. */
         } catch (_: IllegalStateException) {
-            /* The adapter went off between the read and the call. */
+            /* The adapter is off. */
         }
     }
 

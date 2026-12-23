@@ -317,15 +317,12 @@ class SharingGattServerTest {
         assertEquals(before, states)
     }
 
-    @Test fun lateSuccessStopsWhenCloseHadNoAdvertiser() {
+    /** The platform returns no advertiser while the adapter is turning off, yet the advertisement stays. */
+    @Test fun closeStopsItsAdvertisementWhenTheAdapterNoLongerReturnsAnAdvertiser() {
         val advertising = advertisingCallback()
         every { adapter.bluetoothLeAdvertiser } returns null
-        subject.close()
-        every { adapter.bluetoothLeAdvertiser } returns advertiser
-        verify(exactly = 0) { advertiser.stopAdvertising(any<AdvertiseCallback>()) }
 
-        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
-        flush()
+        subject.close()
 
         verify(exactly = 1) { advertiser.stopAdvertising(advertising) }
     }
