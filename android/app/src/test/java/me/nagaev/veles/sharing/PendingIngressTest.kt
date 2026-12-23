@@ -9,7 +9,10 @@ import org.junit.Test
 class PendingIngressTest {
     private val subject = PendingIngress(IngressBudget())
 
-    private fun accept(id: String, value: ByteArray = byteArrayOf(1, 2, 3), tracked: Boolean = false): PendingIngress.Entry = (subject.admit(id, value, tracked) as PendingIngress.Admission.Accepted).entry
+    private fun accept(id: String, value: ByteArray = byteArrayOf(1, 2, 3), tracked: Boolean = false): PendingIngress.Entry {
+        val admitted = subject.admit(id, value, tracked)
+        return (admitted as PendingIngress.Admission.Accepted).entry
+    }
 
     @Test fun closeErasesEveryWaitingCopyAndFreesItsSlot() {
         val source = byteArrayOf(1, 2, 3)

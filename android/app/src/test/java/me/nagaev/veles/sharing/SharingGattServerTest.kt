@@ -305,6 +305,77 @@ class SharingGattServerTest {
         assertEquals(before, states)
     }
 
+    @Test fun lateSuccessStopsItsOwnAdvertisement() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 2) { advertiser.stopAdvertising(advertising) }
+        assertEquals(before, states)
+    }
+
+    @Test fun lateSuccessStopsWhenCloseHadNoAdvertiser() {
+        val advertising = advertisingCallback()
+        every { adapter.bluetoothLeAdvertiser } returns null
+        subject.close()
+        every { adapter.bluetoothLeAdvertiser } returns advertiser
+        verify(exactly = 0) { advertiser.stopAdvertising(any<AdvertiseCallback>()) }
+
+        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 1) { advertiser.stopAdvertising(advertising) }
+    }
+
+    @Test fun lateSuccessWithoutAdvertiserIsHarmless() {
+        val advertising = advertisingCallback()
+        every { adapter.bluetoothLeAdvertiser } returns null
+        subject.close()
+        val before = states.toList()
+
+        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        assertEquals(before, states)
+    }
+
+    @Test fun lateSuccessLeavesTheNextServerAlone() {
+        val first = advertisingCallback()
+        subject.close()
+        subject = start(listener)
+        callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
+        flush()
+        val started = mutableListOf<AdvertiseCallback>()
+        verify { advertiser.startAdvertising(any(), any(), capture(started)) }
+        val second = started.last()
+        assertNotEquals(first, second)
+
+        first.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+        second.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 0) { advertiser.stopAdvertising(second) }
+        assertEquals(SharingAvailability.Advertising, states.last())
+    }
+
+    @Test fun lateStopFailureIsIgnored() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        for (failure in listOf(SecurityException(), IllegalStateException())) {
+            every { advertiser.stopAdvertising(any<AdvertiseCallback>()) } throws failure
+            advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+            flush()
+        }
+
+        assertEquals(before, states)
+    }
+
     @Test fun nullAdvertiserReportsUnsupported() {
         every { adapter.bluetoothLeAdvertiser } returns null
         callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
@@ -481,9 +552,15 @@ class SharingGattServerTest {
         callback.captured.onCharacteristicWriteRequest(device, 0, characteristic, false, false, 0, value)
     }
 
-    private fun field(target: Any, name: String): Any = requireNotNull(target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target))
+    private fun field(target: Any, name: String): Any {
+        val declared = target.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        return requireNotNull(declared.get(target))
+    }
 
-    private fun waitingEntries(): List<PendingIngress.Entry> = (field(field(subject, "pendingIngress"), "waiting") as Set<*>).filterIsInstance<PendingIngress.Entry>()
+    private fun waitingEntries(): List<PendingIngress.Entry> {
+        val waiting = field(field(subject, "pendingIngress"), "waiting") as Set<*>
+        return waiting.filterIsInstance<PendingIngress.Entry>()
+    }
 
     private fun slotsInUse(): Int = (field(field(subject, "ingress"), "pending") as Map<*, *>).size
 

@@ -135,8 +135,12 @@ internal class SharingGattServer(
     }
     private val advertiser get() = manager.adapter?.bluetoothLeAdvertiser
     private val advertising = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings) = post {
-            onState(SharingAvailability.Advertising)
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+            // Not through [post], which drops work of a closed server: a success that arrives after
+            // close() must still stop the advertisement this callback object started.
+            handler.post {
+                if (closed) stopAdvertisingQuietly() else guarded { onState(SharingAvailability.Advertising) }
+            }
         }
         override fun onStartFailure(errorCode: Int) = post { onState(advertiseFailureState(errorCode)) }
     }
@@ -581,15 +585,28 @@ internal class SharingGattServer(
 
     private fun post(block: () -> Unit) {
         handler.post {
-            if (!closed) {
-                try {
-                    block()
-                } catch (_: SecurityException) {
-                    onState(SharingAvailability.PermissionRequired)
-                } catch (_: IllegalStateException) {
-                    onState(SharingAvailability.Failed)
-                }
-            }
+            if (!closed) guarded(block)
+        }
+    }
+
+    private fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: SecurityException) {
+            onState(SharingAvailability.PermissionRequired)
+        } catch (_: IllegalStateException) {
+            onState(SharingAvailability.Failed)
+        }
+    }
+
+    /** Stops this server's own advertisement; the adapter may be off or the permission revoked. */
+    private fun stopAdvertisingQuietly() {
+        try {
+            advertiser?.stopAdvertising(advertising)
+        } catch (_: SecurityException) {
+            /* Permission revoked. */
+        } catch (_: IllegalStateException) {
+            /* The adapter went off between the read and the call. */
         }
     }
 
@@ -629,7 +646,9 @@ internal class SharingGattServer(
                 }
             }
             PendingIngress.Admission.OverLimit -> {
-                if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
+                if (BuildConfig.DEBUG) {
+                    SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
+                }
                 // The refused frame might be malformed (e.g. 183 bytes at MTU 185, or under 4 bytes); dropping it
                 // silently would let an old partial complete across it. Fail the peer closed instead. A dropped
                 // VALID frame loses its record and the session anyway (OTP2-ENC-004), so this only turns that
@@ -742,9 +761,7 @@ internal class SharingGattServer(
         admitted.clear()
         overflowed.clear()
         handler.removeCallbacksAndMessages(null)
-        try {
-            advertiser?.stopAdvertising(advertising)
-        } catch (_: SecurityException) { /* Permission revoked. */ }
+        stopAdvertisingQuietly()
         devices.keys.toList().forEach { id ->
             try {
                 disconnect(id)
