@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,9 +68,10 @@ class SharingGattServerTelemetryOffTest {
     private fun device(id: String): BluetoothDevice = mockk<BluetoothDevice>().also { every { it.address } returns id }
     private fun flush() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun queuedInboundSize(): Int {
-        val field = subject.javaClass.getDeclaredField("queuedInbound").apply { isAccessible = true }
-        return (field.get(subject) as Map<*, *>).size
+    private fun waitingEntries(): List<PendingIngress.Entry> {
+        val registry = subject.javaClass.getDeclaredField("pendingIngress").apply { isAccessible = true }.get(subject) as PendingIngress
+        val field = registry.javaClass.getDeclaredField("waiting").apply { isAccessible = true }
+        return (field.get(registry) as Set<*>).filterIsInstance<PendingIngress.Entry>()
     }
 
     private fun subscribe(device: BluetoothDevice) {
@@ -90,14 +92,14 @@ class SharingGattServerTelemetryOffTest {
         flush()
     }
 
-    @Test fun disabledTelemetryDoesNoQueuedInboundBookkeeping() {
+    @Test fun disabledTelemetryRegistersWaitingCopiesUntracked() {
         try {
             val a = device("a")
             subscribe(a)
             val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
             callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
             assertEquals("frame stays queued until the looper runs", 0, records)
-            assertEquals("diagnostics are inactive unless opted in: no inbound bookkeeping", 0, queuedInboundSize())
+            assertFalse("diagnostics are inactive unless opted in: the waiting copy is not tracked", waitingEntries().single().tracked)
             flush()
             assertEquals("transport behavior is preserved", 1, records)
         } finally {

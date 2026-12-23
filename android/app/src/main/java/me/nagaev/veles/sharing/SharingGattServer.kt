@@ -39,6 +39,9 @@ internal class SharingGattServer(
     private val handler = Handler(Looper.getMainLooper())
     private val transport = GattTransport(SystemClock::elapsedRealtime)
     private val ingress = IngressBudget()
+
+    /** Copied callback values that wait for the main looper; [close] erases the ones never processed. */
+    private val pendingIngress = PendingIngress(ingress)
     private val admitted = ConcurrentHashMap.newKeySet<String>()
 
     /**
@@ -107,24 +110,6 @@ internal class SharingGattServer(
     }
 
     private val stale = mutableMapOf<String, StaleCallbacks>()
-
-    /** Idempotent transfer of one GATT ingress slot from the callback to the record's owner. */
-    private class BoundedAdmission(
-        private val id: String,
-        private val budget: IngressBudget,
-    ) : RecordAdmission {
-        private val released = java.util.concurrent.atomic.AtomicBoolean(false)
-
-        override fun release() {
-            if (released.compareAndSet(false, true)) budget.release(id)
-        }
-    }
-
-    /** Inbound frames accepted but not yet processed; close() must report them as dropped, never silently. */
-    private data class QueuedInbound(val id: String, val bytes: Int)
-    private val inboundLock = Any()
-    private val queuedInbound = LinkedHashMap<Long, QueuedInbound>()
-    private var queuedSeq = 0L
 
     /** Peers whose malformed frame could not be queued (ingress saturated); one queued disconnect each. */
     private val overflowed = ConcurrentHashMap.newKeySet<String>()
@@ -637,50 +622,36 @@ internal class SharingGattServer(
             }
             return
         }
-        if (!ingress.acquire(id)) {
-            if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
-            // The refused frame might be malformed (e.g. 183 bytes at MTU 185, or under 4 bytes); dropping it
-            // silently would let an old partial complete across it. Fail the peer closed instead. A dropped
-            // VALID frame loses its record and the session anyway (OTP2-ENC-004), so this only turns that
-            // silent loss into a bounded disconnect. No payload is copied for a refused admission.
-            failClosed(id)
-            return
+        when (val admitted = pendingIngress.admit(id, value, trackReceived)) {
+            PendingIngress.Admission.Closed -> {
+                if (BuildConfig.DEBUG && trackReceived) {
+                    SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "server_closed", value.size, null)
+                }
+            }
+            PendingIngress.Admission.OverLimit -> {
+                if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
+                // The refused frame might be malformed (e.g. 183 bytes at MTU 185, or under 4 bytes); dropping it
+                // silently would let an old partial complete across it. Fail the peer closed instead. A dropped
+                // VALID frame loses its record and the session anyway (OTP2-ENC-004), so this only turns that
+                // silent loss into a bounded disconnect. No payload is copied for a refused admission.
+                failClosed(id)
+            }
+            is PendingIngress.Admission.Accepted -> process(admitted.entry, block)
         }
-        val admission = BoundedAdmission(id, ingress)
-        val copy = value.copyOf()
-        val token = if (trackReceived) trackQueuedInbound(id, value.size) else null
-        if (trackReceived && token == null) {
-            copy.fill(0)
-            admission.release()
-            return
-        }
+    }
+
+    /** Runs [block] on the main looper unless [close] discards the entry first. */
+    private fun process(entry: PendingIngress.Entry, block: (ByteArray, RecordAdmission) -> Boolean) {
         post {
-            if (token != null) untrackQueuedInbound(token)
+            if (!pendingIngress.take(entry)) return@post
             var handedOff = false
             try {
-                handedOff = block(copy, admission)
+                handedOff = block(entry.bytes, entry.admission)
             } finally {
-                copy.fill(0)
-                if (!handedOff) admission.release()
+                entry.bytes.fill(0)
+                if (!handedOff) entry.admission.release()
             }
         }
-    }
-
-    private fun trackQueuedInbound(id: String, bytes: Int): Long? = synchronized(inboundLock) {
-        if (closed) {
-            if (BuildConfig.DEBUG) {
-                SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "server_closed", bytes, null)
-            }
-            null
-        } else {
-            val token = ++queuedSeq
-            queuedInbound[token] = QueuedInbound(id, bytes)
-            token
-        }
-    }
-
-    private fun untrackQueuedInbound(token: Long) {
-        synchronized(inboundLock) { queuedInbound.remove(token) }
     }
 
     /**
@@ -760,28 +731,14 @@ internal class SharingGattServer(
         if (device != null) server?.cancelConnection(device)
     }
     fun close() {
-        val dropped = if (BuildConfig.DEBUG) {
-            synchronized(inboundLock) {
-                closed = true
-                queuedInbound.values.toList().also { queuedInbound.clear() }
-            }
-        } else {
-            closed = true
-            emptyList()
-        }
+        closed = true
         handler.removeCallbacksAndMessages(null)
+        val dropped = pendingIngress.close()
         if (BuildConfig.DEBUG) {
             dropped.forEach { queued ->
-                SyntheticTransportFixture.telemetry?.inbound(
-                    queued.id,
-                    "fragment_dropped",
-                    "server_closed",
-                    queued.bytes,
-                    null,
-                )
+                SyntheticTransportFixture.telemetry?.inbound(queued.id, "fragment_dropped", "server_closed", queued.size, null)
             }
         }
-        ingress.close()
         admitted.clear()
         overflowed.clear()
         handler.removeCallbacksAndMessages(null)

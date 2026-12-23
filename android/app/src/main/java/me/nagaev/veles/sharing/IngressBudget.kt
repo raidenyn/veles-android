@@ -1,6 +1,9 @@
 package me.nagaev.veles.sharing
 
-/** Bounds copied callback data before it reaches the main looper (<= 64 KiB). */
+/**
+ * Bounds copied callback data before it reaches the main looper: at most [MAX_PAYLOAD_BYTES] of
+ * payload (64 KiB), excluding object overhead.
+ */
 internal class IngressBudget {
     private val pending = mutableMapOf<String, Int>()
     private var closed = false
@@ -24,5 +27,8 @@ internal class IngressBudget {
     companion object {
         private const val PER_PEER = 16
         private const val PEERS = 8
+
+        /** The most payload bytes that copied, unprocessed callback values can hold at once. */
+        const val MAX_PAYLOAD_BYTES = PEERS * PER_PEER * GattTransport.ATTRIBUTE_VALUE_MAX
     }
 }

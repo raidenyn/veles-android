@@ -481,6 +481,63 @@ class SharingGattServerTest {
         callback.captured.onCharacteristicWriteRequest(device, 0, characteristic, false, false, 0, value)
     }
 
+    private fun field(target: Any, name: String): Any = requireNotNull(target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target))
+
+    private fun waitingEntries(): List<PendingIngress.Entry> = (field(field(subject, "pendingIngress"), "waiting") as Set<*>).filterIsInstance<PendingIngress.Entry>()
+
+    private fun slotsInUse(): Int = (field(field(subject, "ingress"), "pending") as Map<*, *>).size
+
+    @Test fun closeErasesCopiesThatWaitForTheLooper() {
+        val a = device("a")
+        val b = device("b")
+        subscribe(a)
+        subscribe(b)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        write(b, byteArrayOf(0x80.toByte(), 1, 0, 1, 6))
+        val copies = waitingEntries().map { it.bytes }
+        assertEquals(2, copies.size)
+
+        subject.close()
+
+        copies.forEach { assertArrayEquals(ByteArray(5), it) }
+        assertEquals(0, slotsInUse())
+        flush()
+        assertEquals(0, records)
+    }
+
+    @Test fun closeWhileProcessingErasesTheValueOnce() {
+        var delivered = 0
+        subject = start(object : ConnectionListener by listener {
+            override fun onRecord(gen: ConnectionGeneration, bytes: ByteArray, admission: RecordAdmission) {
+                delivered++
+                subject.close()
+                admission.release()
+            }
+        })
+        val a = device("a")
+        subscribe(a)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        val copy = waitingEntries().single().bytes
+
+        flush()
+
+        assertEquals(1, delivered)
+        assertArrayEquals(ByteArray(5), copy)
+        assertEquals(0, slotsInUse())
+    }
+
+    @Test fun writeAfterCloseIsRefused() {
+        val a = device("a")
+        subscribe(a)
+        subject.close()
+
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        flush()
+
+        assertTrue(waitingEntries().isEmpty())
+        assertEquals(0, records)
+    }
+
     @Test fun controlPartialRecordCompletesWithoutAMalformedFrame() {
         val a = device("a")
         subscribe(a, 517)
