@@ -30,6 +30,7 @@ node rules are path-scoped and listed in each node's `AGENTS.md`. OpenCode needs
 
 ## Hook-delivered rules
 <!-- hooked-rules:begin -->
+- In a conductor run, hand off the phase before you stop; see task-run. — .agents/harness/conductor-guards/rules/conductor-run.md
 - Never edit .agents/harness/: it is an installed release of the tools — .agents/harness/hooked-rules/rules/harness-read-only.md
 - Every commit subject and PR title is a Conventional Commit `type(scope): description`; the type guide is delivered when you apply or finalize a change and before `git commit`, `gh pr create` or `gh pr edit`; read this file at those moments if it was not. — .agents/hooked-rules/repo-commit-types.md
 - `git push` is denied until `node .agents/harness/verify-gate/cli.mjs run task-end` passed for HEAD; delivered at `openspec instructions finalize` and at a denied push; read this file then if it was not. — .agents/hooked-rules/repo-pre-push-checks.md

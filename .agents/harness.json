@@ -1,8 +1,8 @@
 {
   "hook-runtime": {},
   "rule-engine": {
-    "rules": ["harness-read-only"],
-    "stops": ["superspec-finalize-pending"]
+    "rules": ["harness-read-only", "conductor-run"],
+    "stops": ["superspec-finalize-pending", "conductor-phase-open"]
   },
   "verify-gate": {
     "base": "origin/master",

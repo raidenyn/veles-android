@@ -566,8 +566,8 @@ class AgentFileCheckTest(unittest.TestCase):
             "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "],
         })
         self.assertEqual(settings["rule-engine"], {
-            "rules": ["harness-read-only"],
-            "stops": ["superspec-finalize-pending"],
+            "rules": ["harness-read-only", "conductor-run"],
+            "stops": ["superspec-finalize-pending", "conductor-phase-open"],
         })
         self.assertEqual(settings["verify-gate"], {
             "base": "origin/master",

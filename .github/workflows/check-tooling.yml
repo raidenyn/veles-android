@@ -53,6 +53,8 @@ jobs:
         run: node .agents/harness/hooked-rules/cli.mjs check
       - name: Check the agent harness superspec guards copy and settings
         run: node .agents/harness/superspec-guards/cli.mjs check
+      - name: Check the agent harness conductor guards copy and settings
+        run: node .agents/harness/conductor-guards/cli.mjs check
       - name: Test the hook-delivered rules through the hook entry
         run: node --test scripts/hooked-rules.test.mjs
       - name: Assert system Python version
