@@ -773,6 +773,7 @@ function assertComponentCi(source, nodes) {
   assert.match(guard, /git rev-list "\$BEFORE\.\.\$AFTER"/, 'commit-guard must validate every pushed commit');
   assert.match(guard, /if ! node \.agents\/harness\/commits\/cli\.mjs lint --title "\$message"; then/, 'commit-guard must use the shared validator in title mode');
   assertPinnedNode(guard, 'commit-guard');
+  assertStepsCanFail(guard, 'commit-guard');
   assert.doesNotMatch(guard, /commitlint|cli\.mjs lint --(?:file|range)/, 'commit-guard must not use another validator or mode');
   const ok = jobs['ci-ok'];
   assert.ok(ok, 'ci.yml must define ci-ok');
@@ -1298,6 +1299,11 @@ function assertPinnedNode(block, name) {
   assert.equal(block.match(/uses: \S*setup-node@/g).length, 1, `${name} must set up the pinned Node once`);
 }
 
+// A check that may fail without failing its job, or that runs in another shell, is no check.
+function assertStepsCanFail(block, name) {
+  assert.doesNotMatch(block, /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
+}
+
 // The text of a workflow's one block-scalar `run:` step, dedented as the runner hands it to bash.
 function blockScript(source) {
   const [header, ...lines] = runCommands(source).join('\n').split('\n');
@@ -1305,6 +1311,18 @@ function blockScript(source) {
   const indent = /^ */.exec(lines[0])[0].length;
   return `${lines.map((line) => line.slice(indent)).join('\n').trimEnd()}\n`;
 }
+
+// The base commit's tool is preferred, then its own older validator; neither accepts git-generated subjects.
+const PR_TITLE_SCRIPT = `message="$PR_TITLE"
+if [ -n "$PR_BODY" ]; then
+  message="$(printf '%s\\n\\n%s' "$PR_TITLE" "$PR_BODY")"
+fi
+if [ -f .agents/harness/commits/cli.mjs ]; then
+  node .agents/harness/commits/cli.mjs lint --title "$message"
+else
+  python3 -I scripts/commitlint.py --message "$message"
+fi
+`;
 
 function assertPrTitleWorkflow(source) {
   assert.match(prWorkflowOnBlock(source), new RegExp(`^  pull_request:\\n    types: ${escapeRegexp(PR_TITLE_EVENTS)}\\n?$`), 'pr-title must trigger on exactly opened, edited, reopened, synchronize');
@@ -1326,10 +1344,9 @@ function assertPrTitleWorkflow(source) {
   assert.match(job, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/, 'the title must come from env');
   assert.match(job, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/, 'the body must come from env');
   const run = blockScript(executable);
-  assert.match(run, /^message="\$PR_TITLE"$/m, 'the title must start the validated message');
-  assert.match(run, /^if \[ -n "\$PR_BODY" \]; then\n\s*message="\$\(printf '%s\\n\\n%s' "\$PR_TITLE" "\$PR_BODY"\)"\nfi$/m, 'the body must follow the title after a blank line');
-  assert.match(run, /^if \[ -f \.agents\/harness\/commits\/cli\.mjs \]; then\n\s*node \.agents\/harness\/commits\/cli\.mjs lint --title "\$message"\nelse\n\s*python3 -I scripts\/commitlint\.py --message "\$message"\nfi$/m, 'the base commit\'s tool is preferred, then its own older validator');
-  assert.doesNotMatch(run, /--allow-git-generated|--file|--range/, 'pr-title must not accept git-generated subjects');
+  assert.equal(run, PR_TITLE_SCRIPT, 'pr-title must run exactly the reviewed script');
+  assertStepsCanFail(executableYaml(source), 'pr-title');
+  assert.doesNotMatch(executable, /\brepository:/, 'pr-title must check out this repository');
 }
 
 test('pr-title validates the PR title and body from env with the base validator', async () => {
@@ -1351,6 +1368,11 @@ test('pr-title validates the PR title and body from env with the base validator'
     'git-generated accepted by the tool': (text) => text.replace('lint --title "$message"', 'lint --file "$message"'),
     'git-generated accepted by the older validator': (text) => text.replace('--message "$message"', '--allow-git-generated --message "$message"'),
     'Node not set up': (text) => text.replace(PINNED_NODE_STEP, ''),
+    'validator downloaded': (text) => text.replace('          message="$PR_TITLE"\n', '          curl -o .agents/harness/commits/cli.mjs https://example.invalid/cli.mjs\n          message="$PR_TITLE"\n'),
+    'another repository': (text) => text.replace('          ref: ${{', '          repository: example/fork\n          ref: ${{'),
+    'another shell': (text) => text.replace('        run: |\n', '        shell: true {0}\n        run: |\n'),
+    'failing step ignored': (text) => text.replace('        run: |\n', '        continue-on-error: true\n        run: |\n'),
+    'failing job ignored': (text) => text.replace('    runs-on:', '    continue-on-error: true\n    runs-on:'),
   };
   for (const [label, mutate] of Object.entries(mutations)) {
     const mutated = mutate(source);
@@ -1402,6 +1424,42 @@ test('the pr-title script judges title and body with whichever validator the bas
   assert.equal(run(older, 'bad').status, 1, 'the older validator\'s verdict is the verdict');
 
   assert.notEqual(run(base('neither'), 'feat: a').status, 0, 'a base with no validator must fail');
+});
+
+test('the commit-guard script fails on a bad pushed commit and names it', async (t) => {
+  const script = blockScript(workflowJobBlocks(executableYaml(await workflow('ci.yml')))['commit-guard']);
+  const dir = mkdtempSync(join(tmpdir(), 'veles-commit-guard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[name];
+  const git = (...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (message) => {
+    git('commit', '-q', '--allow-empty', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  cpSync(join(repository, '.agents/harness/commits'), join(dir, '.agents/harness/commits'), { recursive: true });
+  cpSync(join(repository, '.agents/harness.json'), join(dir, '.agents/harness.json'));
+  git('init', '-q');
+  const run = (before, after) => spawnSync('bash', ['-e', '-c', script], { cwd: dir, env: { ...env, BEFORE: before, AFTER: after }, encoding: 'utf8' });
+
+  const first = commit('chore: start');
+  const good = commit('feat: a');
+  const bad = commit('wip');
+  const last = commit('fix: b');
+  assert.equal(run(first, good).status, 0, 'good commits pass');
+  const failed = run(first, last);
+  assert.equal(failed.status, 1, 'a bad commit before a good one must fail the guard');
+  const annotations = failed.stdout.split('\n').filter((line) => line.startsWith('::error::'));
+  assert.deepEqual(annotations, [`::error::commit ${bad} is not a Conventional Commit: wip`]);
+  // A new branch or a rewritten one has no usable range: only the pushed head is judged.
+  for (const before of ['0'.repeat(40), 'f'.repeat(40), '']) {
+    assert.equal(run(before, last).status, 0, `before ${JSON.stringify(before)}`);
+    assert.equal(run(before, bad).status, 1, `before ${JSON.stringify(before)}`);
+  }
 });
 
 test('no workflow interpolates PR text into run and only pr-title triggers on edited', async () => {
@@ -3848,6 +3906,8 @@ function assertToolingAliasSteps(source) {
 }
 
 function assertHarnessChecks(source, tools) {
+  assertStepsCanFail(executableYaml(source), 'check-tooling.yml');
+  assert.doesNotMatch(executableYaml(source), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
   const commands = shellCommands(executableYaml(source)).map((command) => command.trim());
   for (const tool of tools) {
     const expected = `node .agents/harness/${tool}/cli.mjs check`;
@@ -3866,6 +3926,11 @@ test('tooling checks every installed agent harness tool', async () => {
     const mutated = source.replace(`        run: node .agents/harness/${tool}/cli.mjs check\n`, '');
     assert.notEqual(mutated, source, `removing the ${tool} check must change check-tooling.yml`);
     assert.throws(() => assertHarnessChecks(mutated, tools), `the contract must reject a missing ${tool} check`);
+    for (const key of ['if: false', 'continue-on-error: true']) {
+      const muted = source.replace(`        run: node .agents/harness/${tool}/cli.mjs check\n`, (line) => `        ${key}\n${line}`);
+      assert.notEqual(muted, source, `"${key}" must change check-tooling.yml`);
+      assert.throws(() => assertHarnessChecks(muted, tools), `the contract must reject "${key}" on the ${tool} check`);
+    }
   }
 });
 
@@ -3896,6 +3961,7 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.doesNotMatch(source, /secrets\./, `${name} must not use secrets`);
 
   const executable = executableYaml(source);
+  assertStepsCanFail(executable, name);
   const jobs = workflowJobBlocks(executable);
   assert.deepEqual(Object.keys(jobs).sort(), ['agent-files', 'unit-tests'], `${name} must define the agent-file and unit-test jobs`);
   for (const [job, block] of Object.entries(jobs)) {
@@ -3988,6 +4054,7 @@ test('docs workflow runs only the offline guard, the agent-file check, the site 
   const lintLine = `      - run: ${INSTRUCTION_LINT}\n`;
   const nodeSetup = PINNED_NODE_STEP;
   const lintMutations = {
+    'failing lint ignored': [(text) => text.replace(lintLine, `${lintLine}        continue-on-error: true\n`), /must fail when a step fails/],
     'dropped lint': [(text) => text.replace(lintLine, ''), /exactly the offline guard/],
     'lint with other arguments': [(text) => text.replace(lintLine, `      - run: ${INSTRUCTION_LINT} --repo docs\n`), /must start with python3/],
     'another Node script': [(text) => text.replace(lintLine, '      - run: node scripts/check-mac-comparisons.mjs\n'), /must start with python3/],
