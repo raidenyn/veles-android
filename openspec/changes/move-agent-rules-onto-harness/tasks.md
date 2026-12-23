@@ -44,6 +44,6 @@
 
 ## 9. Closeout
 
-- [ ] 9.1 Prepare the pull request text: the result of every live outcome with tool versions, everything not verified, the accepted differences of design D4, the request to restart open sessions, and that no product behaviour changed, so no device run applies.
-- [ ] 9.2 Record in `apply.md` for the spec sync at archive: the Purpose texts of `hooked-rule-delivery`, `verification-stop-hook` and `affected-node-verification` still describe the deleted engine and hook mode, and are rewritten together with the sync of the deltas.
+- [x] 9.1 Prepare the pull request text: the result of every live outcome with tool versions, everything not verified, the accepted differences of design D4, the request to restart open sessions, and that no product behaviour changed, so no device run applies.
+- [x] 9.2 Record in `apply.md` for the spec sync at archive: the Purpose texts of `hooked-rule-delivery`, `verification-stop-hook` and `affected-node-verification` still describe the deleted engine and hook mode, and are rewritten together with the sync of the deltas.
 - [ ] 9.3 On the finished implementation, run `node .agents/harness/verify-gate/cli.mjs run task-end` on a clean commit; it passes. Every later commit, receipts included, makes that proof stale, so the command runs again after the last commit before each push.
