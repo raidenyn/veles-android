@@ -18,5 +18,15 @@
       "native-bridge/**/*.tsx"
     ],
     "timeoutSeconds": 1740
+  },
+  "commits": {
+    "types": ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"],
+    "scope": "[a-z0-9][a-z0-9./-]*",
+    "headerMax": 100,
+    "titleMax": 100,
+    "squashSuffix": true,
+    "breakingNeedsBang": true,
+    "blankSecondLine": true,
+    "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "]
   }
 }
