@@ -12,7 +12,6 @@ import sys
 import tempfile
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(TESTS)
@@ -20,7 +19,6 @@ REPO = os.path.dirname(SCRIPTS)
 sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, TESTS)
 
-import branch_pass  # noqa: E402
 import components  # noqa: E402
 from verify import (  # noqa: E402
     GitError,
@@ -101,12 +99,6 @@ class GateFixture(unittest.TestCase):
         self.clock = FakeClock(0.0)
         self.lines = []
         self.table, self.cmap = real_table()
-        # A branch run writes the branch-pass record through git's worktree root; pin it to the
-        # temporary directory so no test writes into the checkout it runs from.
-        patcher = mock.patch.object(
-            branch_pass, "record_path", return_value=os.path.join(self.tmp, "branch-pass.json"))
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     # -- the fake machine ---------------------------------------------------------------
 
@@ -767,6 +759,28 @@ class CliScenarioTest(GateFixture):
         self.assert_line("verify: nothing changed against " + BASE)
         self.assertFalse(any(": PASS" in line or ": FAIL" in line for line in self.lines),
                          self.lines)
+
+    def test_a_manual_run_writes_no_proof(self):
+        # Only the verify gate's `task-end` level opens the push gate.
+        for argv in ([], ["--branch"]):
+            with self.subTest(argv=argv):
+                context = self.context(git=FakeGit(diff=[TOOLING], base=BASE),
+                                       runner=ScriptedRunner(self.clock, script=self.machine()))
+                context.common_dir = os.path.join(self.tmp, "common")
+                os.makedirs(context.common_dir, exist_ok=True)
+                self.assertEqual(main(argv, context), 0)
+                self.assertEqual(os.listdir(context.common_dir), [])
+                self.assertFalse(os.path.exists(os.path.join(self.verify_dir, "branch-pass.json")))
+
+    def test_hook_option_is_a_usage_error(self):
+        for argv in (["--hook", "claude"], ["--hook=claude"], ["--hook", "claude", "--dispatched"]):
+            with self.subTest(argv=argv):
+                runner = ScriptedRunner(self.clock, script=self.machine())
+                context = self.context(git=FakeGit(diff=[TOOLING], base=BASE), runner=runner)
+                self.assertEqual(main(argv, context), 2)
+                self.assertEqual(len(self.lines), 1, self.lines)
+                self.assertEqual(runner.calls, [])
+                del self.lines[:]
 
     def test_no_related_test(self):
         # Spec "No related test": the checks run, the tests do not, and the node lists the files

@@ -255,6 +255,15 @@ class Settings(unittest.TestCase):
                 pass
             self.assertFalse(verify_gate.tree_clean(repo), name)
 
+    def test_tree_clean_ignores_a_setting_that_hides_untracked_files(self):
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "config", "status.showUntrackedFiles", "no"], cwd=repo, check=True)
+        with open(os.path.join(repo, "a.txt"), "w"):
+            pass
+        self.assertFalse(verify_gate.tree_clean(repo))
+
     def test_a_status_that_fails_is_not_clean(self):
         plain = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, plain)
