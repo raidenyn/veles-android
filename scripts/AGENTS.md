@@ -18,12 +18,9 @@ python3 -I scripts/verify.py --branch     # optional full local run: all of affe
 node .agents/harness/verify-gate/cli.mjs run   # the turn-end level: python3 -I scripts/verify_gate.py
 node .agents/harness/verify-gate/cli.mjs run task-end   # before a push, on a clean checkout: opens the push gate
 python3 -I scripts/last_green.py --pr <n> --head <sha> --head-repo <owner/name> --head-ref <ref>
-python3 -I scripts/project_flow.py --help   # check, sync, next, start, followup
 ```
 
-`scriptsTest` depends on `installGitCliff` and `installGitleaks`. `project_flow.py` exits 0 on success, 2
-on usage, 1 on a `gh` error and 3 on a named stop; setup and board work: `docs/github-project-setup.md`
-and the `github-project` skill.
+`scriptsTest` depends on `installGitCliff` and `installGitleaks`.
 
 Guidance-only changes are typed `docs` so they do not bump a release component; the full commit type
 and bump table is in `docs/releasing.md`.

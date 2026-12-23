@@ -16,9 +16,6 @@
       "tooling",
       "docs"
     ],
-    ".github/project-flow.json": [
-      "tooling"
-    ],
     ".github/workflows/build-android.yml": [
       "android",
       "tooling",
@@ -31,9 +28,6 @@
     ],
     ".github/workflows/check-docs.yml": [
       "docs",
-      "tooling"
-    ],
-    ".github/workflows/project-flow.yml": [
       "tooling"
     ],
     "android/AGENTS.md": [
