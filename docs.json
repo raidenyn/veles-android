@@ -128,8 +128,7 @@
                   "docs/dev/specs/agent-guidance-layout",
                   "docs/dev/specs/openspec-skills-delivery",
                   "docs/dev/specs/superspec-workflow",
-                  "docs/dev/specs/superspec-tracker-intake",
-                  "docs/dev/specs/github-project-automation",
+                  "docs/dev/specs/project-board",
                   "docs/dev/specs/real-device-testing",
                   "docs/dev/specs/hooked-rule-delivery"
                 ]
