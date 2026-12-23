@@ -32,4 +32,4 @@ Cap: 5 rounds per reviewer per pass.
 | 7 | low | The pull request closed without a merge is missing in 2.5. | Fixed. |
 | 8 | low | The live denial brings only C and D. | Fixed. |
 
-Approved content: plan.md sha256 14fa817284ea144c1acece98111d1b273a07584054ee7fe58cf82a882145b314 — re-pointed after the non-triggering fixes 1 to 8; the reviewer asked for no new round
+Approved content: plan sha256 14fa817284ea144c1acece98111d1b273a07584054ee7fe58cf82a882145b314 — re-pointed after the non-triggering fixes 1 to 8; the reviewer asked for no new round

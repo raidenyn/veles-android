@@ -22,4 +22,4 @@ Cap: 5 rounds per reviewer per pass.
 | 7 | low | D5 omits a pull request closed without a merge. | Fixed. |
 | 8 | low | The skill's `followup` path is gone after the archive. | Fixed. |
 
-Approved content: design.md sha256 39503e122aeb0fd5e03e852280273a594b43920b52e9ce11a1d13f4869df442b — re-pointed after the non-triggering fixes 1 to 8 and, from the specs review, findings 1, 4 and 6; the reviewer asked for no new round
+Approved content: design sha256 39503e122aeb0fd5e03e852280273a594b43920b52e9ce11a1d13f4869df442b — re-pointed after the non-triggering fixes 1 to 8 and, from the specs review, findings 1, 4 and 6; the reviewer asked for no new round

@@ -25,4 +25,4 @@ Cap: 5 rounds per reviewer per pass.
 | 1 | medium | The wrapper with the archive and the notes for the pull request have no task. | Fixed: 3.4 and the closing note. |
 | 2 | low | `CONTRIBUTING.md` is missing in 2.6. | Fixed. |
 
-Approved content: tasks.md sha256 e981ec69ccf0cfefb7a4718a11e495278eb95636f8bee463c3a64ca89ac3205d — re-pointed after the non-triggering fixes 1 and 2; the reviewer asked for no new round
+Approved content: tasks sha256 e981ec69ccf0cfefb7a4718a11e495278eb95636f8bee463c3a64ca89ac3205d — re-pointed after the non-triggering fixes 1 and 2; the reviewer asked for no new round

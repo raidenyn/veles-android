@@ -28,4 +28,4 @@ Cap: 5 rounds per reviewer per pass.
 | 2 | low | The set of required checks must be written where the fork looks. | Deferred to the design (D4). |
 | 3 | low | The commit that records the pull request must come before the head review. | Deferred to the design (D5). |
 
-Approved content: brainstorm.md sha256 614fd6fe7c3b7ab6524911bb34b3c030983c41b7d90c48c9e913dcb4df184a48 — re-pointed after the non-triggering fix 1 of round 2
+Approved content: brainstorm sha256 614fd6fe7c3b7ab6524911bb34b3c030983c41b7d90c48c9e913dcb4df184a48 — re-pointed after the non-triggering fix 1 of round 2

@@ -16,4 +16,4 @@ Cap: 5 rounds per reviewer per pass.
 | 2 | medium | Impact omits `.github/CODEOWNERS`; the decision policy has no owner. | Fixed. |
 | 3 | low | The number of wrapper pages is unclear. | Fixed. |
 
-Approved content: proposal.md sha256 054d4db216e8a9fa24352cd5cf5ea23d769df025344b93ec80e186e31b26f5fd — re-pointed after the non-triggering fixes 1, 2 and 3
+Approved content: proposal sha256 054d4db216e8a9fa24352cd5cf5ea23d769df025344b93ec80e186e31b26f5fd — re-pointed after the non-triggering fixes 1, 2 and 3
