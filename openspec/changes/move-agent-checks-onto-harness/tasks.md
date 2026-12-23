@@ -1,7 +1,7 @@
 ## 1. Update the installed harness tools
 
 - [x] 1.1 Update `hook-runtime` to 0.11.0 and `verify-gate` to 0.9.1 with their own `update` from the v5.0.1 bundle; change the expected `PreToolUse` runtime timeout in `check_agent_files.py` and its tests from 10 to 30
-- [ ] 1.2 See the updated gate work in a live session: a failing edit reports, a ticked task runs the gate, a turn end runs the gate. The runtime is loaded anew for each hook call, so the applying Claude Code session can show this; the new 30-second timeout needs a session started after 1.1. Correct `docs/verify.md` where the behaviour differs
+- [x] 1.2 See the updated gate work in a live session: a failing edit reports, a ticked task runs the gate, a turn end runs the gate. The runtime is loaded anew for each hook call, so the applying Claude Code session can show this; the new 30-second timeout needs a session started after 1.1. Correct `docs/verify.md` where the behaviour differs
 
 ## 2. Commit message checks
 
@@ -30,5 +30,5 @@
 ## 6. Acceptance
 
 - [x] 6.1 Show that each tool's `check` fails on a changed byte, and that the `commit-guard` loop names a bad commit in a local range
-- [ ] 6.2 Run `python3 -I scripts/verify.py --branch` on the committed branch and fix what it finds
-- [ ] 6.3 Prepare the pull request text: the Node 24 requirement, the restart of Claude Code and OpenCode sessions, no device run because no product code changes, and the evidence to add once CI has run (`pr-title` took the base-commit branch)
+- [x] 6.2 Run `python3 -I scripts/verify.py --branch` on the committed branch and fix what it finds
+- [x] 6.3 Prepare the pull request text: the Node 24 requirement, the restart of Claude Code and OpenCode sessions, no device run because no product code changes, and the evidence to add once CI has run (`pr-title` took the base-commit branch)
