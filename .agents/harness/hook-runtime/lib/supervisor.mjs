@@ -1,26 +1,177 @@
-// Generated from src/hook-runtime/lib/supervisor.mts by scripts/build.mts. Do not edit.
+// Generated from modules/hook-runtime/src/hook-runtime/lib/supervisor.mts by scripts/build.mts. Do not edit.
 // The supervisor (design D3): each handler runs in worker_threads Workers (a pool of up to 4 per
 // handler). The supervisor owns everything that outlives JavaScript: it spawns processes in their own
 // groups and holds gate locks on a worker's behalf, and when a worker generation ends it kills that
 // generation's groups (SIGTERM, then SIGKILL, until empty) and only then releases its locks.
-import { spawn as spawnChild } from 'node:child_process';
-import { basename, join } from 'node:path';
+import { spawn as spawnChild, spawnSync } from 'node:child_process';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { basename, delimiter, extname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { acquireGateLock, updateGateLock } from './state.mjs';
+import { acquireGateLock, staleGroups, writeJsonAtomic } from './state.mjs';
 
-const ENTRY = fileURLToPath(new URL('./worker-entry.mjs', import.meta.url));
+// From source the worker entry is `worker-entry.mts`; in the built tool it is `.mjs`.
+const ENTRY = fileURLToPath(new URL(`./worker-entry${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 export const POOL_SIZE = 4;
 export const KILL_AFTER_MS = 5000;
+export const REAP_MAX_AGE_MS = 86_400_000;
 const POLL_MS = 25;
 const CONFIRM_MS = 5000;
+
+// The barrier (design D1): the child's shell starts with an empty environment and waits on fd 3, so
+// nothing the caller passes can run before the supervisor records the pgid in every held gate lock.
+// After `go` it reads quoted `export` lines from stdin and restores the whole environment, then
+// `exec` replaces the shell with the command itself: loader variables apply to the command only and
+// a name containing `=` runs through the shell's normal search. EOF, or anything but `go`, exits
+// 125 without running anything.
+export const SPAWN_BARRIER =
+  'IFS= read -r _agent_harness_go <&3 || exit 125\ncase $_agent_harness_go in go) ;; *) exit 125 ;; esac\neval "$(/bin/cat)"\nexec 3>&- "$@"\n';
+const DEFAULT_PATH = '/bin:/usr/bin';
+let defaultPath;
+
+// The default PATH of the C library (design D2): when the caller's environment has no PATH, that is
+// where the shell's own `exec` search lands, so the preflight must search the same places. Queried
+// once and trimmed, because `getconf` ends its answer with a newline; the fallback only covers a
+// host where `getconf` cannot answer.
+function libraryPath() {
+  if (defaultPath === undefined) {
+    const out = spawnSync('/usr/bin/getconf', ['PATH'], { encoding: 'utf8', env: process.env, timeout: 2000 });
+    const text = String(out.stdout ?? '').trim();
+    defaultPath = out.status === 0 && text !== '' ? text : DEFAULT_PATH;
+  }
+  return defaultPath;
+}
+
+// bash treats the first eight as readonly, so exporting them again fails, and a failed assignment in
+// POSIX mode ends the shell; `EXECIGNORE` changes how bash searches PATH. The command recomputes its
+// own values for all of them (design D1).
+const RESTORE_SKIP = new Set([
+  'UID',
+  'EUID',
+  'PPID',
+  'GROUPS',
+  'BASHOPTS',
+  'SHELLOPTS',
+  'BASH_VERSINFO',
+  'BASH_VERSION',
+  'EXECIGNORE',
+]);
+const POSIX_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+// The barrier's stdin script (design D1): the shell starts empty, so every caller environment entry
+// is exported again after `go`. Names that are not shell identifiers cannot be exported by `sh`
+// (that includes `BASH_FUNC_*`), and the `RESTORE_SKIP` names would abort or mislead bash. When the
+// caller has no PATH, the C library default is exported so lookup and execution agree with a direct
+// spawn. A NUL in a value is rejected here, as a direct spawn rejects it.
+function restoreEnv(env) {
+  const lines = [];
+  let hasPath = false;
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    if (typeof value === 'string' && value.includes('\0')) {
+      throw new Error("The argument 'env' must be a string without null bytes");
+    }
+    if (name === 'PATH') hasPath = true;
+    if (RESTORE_SKIP.has(name) || !POSIX_NAME.test(name)) continue;
+    lines.push(`export ${name}=${shellQuote(typeof value === 'string' ? value : String(value))}`);
+  }
+  if (!hasPath) lines.push(`export PATH=${shellQuote(libraryPath())}`);
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
+// Resolve the command the way execvp would (design D2): `onSpawn` runs this before it spawns, so a
+// command that would fail gets a `spawn <file> ENOENT|EACCES` error naming what the handler asked
+// for. Resolution only decides the error; the barrier still execs `argv[0]` itself.
+function argumentError(file) {
+  if (typeof file !== 'string') {
+    return `The argument 'file' must be of type string. Received ${inspect(file)}`;
+  }
+  if (!file) return "The argument 'file' cannot be empty. Received ''";
+  if (file.includes('\0')) {
+    return `The argument 'file' must be a string without null bytes. Received ${inspect(file)}`;
+  }
+  return null;
+}
+
+function candidatePaths(file, base, env) {
+  if (isAbsolute(file)) return [file];
+  if (file.includes('/')) return [`${base}/${file}`];
+  return (env.PATH ?? libraryPath())
+    .split(delimiter)
+    .map((entry) => (isAbsolute(entry) ? `${entry}/${file}` : `${base}/${entry}/${file}`));
+}
+
+function probe(candidates) {
+  let eacces = false;
+  for (const candidate of candidates) {
+    let stats;
+    try {
+      stats = statSync(candidate);
+    } catch (err) {
+      if (err.code === 'EACCES') eacces = true;
+      continue;
+    }
+    if (!stats.isFile()) {
+      eacces = true;
+      continue;
+    }
+    try {
+      accessSync(candidate, constants.X_OK);
+      return { found: true, eacces };
+    } catch {
+      eacces = true;
+    }
+  }
+  return { found: false, eacces };
+}
+
+export function resolveCommand(file, cwd, env) {
+  const invalid = argumentError(file);
+  if (invalid !== null) return { ok: false, error: invalid };
+  // Any other non-string cwd is left to spawnChild to reject, as it did before the barrier.
+  const cwdValue = cwd;
+  if (cwdValue != null && typeof cwdValue !== 'string') return { ok: true };
+  if (file.startsWith('-')) return { ok: false, error: `spawn ${file} ENOENT` };
+  // The raw cwd, not `resolve(cwd)`: the filesystem follows symlinks before `..`, as a direct spawn
+  // does, while `resolve()` would collapse `..` lexically and miss a cwd such as `link/..`.
+  const base = typeof cwdValue === 'string' ? cwdValue : process.cwd();
+  // Keep `entry` and `file` verbatim after the raw base: the filesystem resolves symlinks before
+  // `..`, as a direct spawn does. An absolute entry and an absolute file are probed as they are.
+  const result = probe(candidatePaths(file, base, env));
+  if (result.found) return { ok: true };
+  return { ok: false, error: `spawn ${file} ${result.eacces ? 'EACCES' : 'ENOENT'}` };
+}
 
 let genCounter = 0;
 let idCounter = 0;
 const generations = new Map();
 
 const errText = (err) => (err instanceof Error ? err.message : String(err));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The real clock, built per call so a test that replaces Date.now or the timer functions is seen.
+const realClock = () => ({ now: Date.now, setTimer: setTimeout, clearTimer: clearTimeout });
+const sleep = (ms, clock) => new Promise((r) => clock.setTimer(r, Math.max(0, ms)));
+
+// Record a group in a lock the supervisor holds (design D3). The record must still be ours: a lock
+// file that cannot be read is an error, because replacing it with `{ pgids }` would drop `pid` and
+// `at` and the next supervisor could no longer reap the holder's groups. Kept local because
+// `state.mts` is shared with hooked-rules and verify-gate.
+function recordGatePgids(handle, pgids) {
+  let body;
+  try {
+    const parsed = JSON.parse(readFileSync(handle.path, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a lock record');
+    body = parsed;
+  } catch (err) {
+    throw new Error(`could not read the gate lock (${errText(err)})`);
+  }
+  if (body.pid !== process.pid || typeof body.at !== 'number' || body.released === true) {
+    throw new Error('the gate lock is not ours');
+  }
+  writeJsonAtomic(handle.path, { ...body, pgids });
+}
 
 export function groupAlive(pgid) {
   try {
@@ -38,21 +189,29 @@ function signalGroup(pgid, sig) {
 }
 
 // SIGTERM, then SIGKILL after min(5 s, cleanupDeadline - now - 1 s); resolves once every group is
-// empty, independent of the leaders' exits.
-export async function killGroups(pgids, { cleanupDeadline } = {}) {
+// empty, independent of the leaders' exits. With confirmUntil the wait ends at that time and
+// SIGKILL is always sent before returning, because the caller cannot wait for the confirmation
+// window (the reap at lock acquisition).
+export async function killGroups(pgids, { cleanupDeadline, confirmUntil, clock = realClock() } = {}) {
   let live = pgids.filter(groupAlive);
   if (!live.length) return;
   for (const p of live) signalGroup(p, 'SIGTERM');
-  const room = Number.isFinite(cleanupDeadline) ? cleanupDeadline - Date.now() - 1000 : KILL_AFTER_MS;
-  const killAt = Date.now() + Math.max(0, Math.min(KILL_AFTER_MS, room));
+  const room = Number.isFinite(cleanupDeadline) ? cleanupDeadline - clock.now() - 1000 : KILL_AFTER_MS;
+  const killAt = clock.now() + Math.max(0, Math.min(KILL_AFTER_MS, room));
+  const confirm = Number.isFinite(confirmUntil) ? confirmUntil : undefined;
+  const end = confirm ?? killAt + CONFIRM_MS;
   let killed = false;
-  while (live.length && Date.now() < killAt + CONFIRM_MS) {
-    await sleep(POLL_MS);
-    if (!killed && Date.now() >= killAt) {
+  while (live.length && clock.now() < end) {
+    await sleep(POLL_MS, clock);
+    if (!killed && clock.now() >= killAt) {
       for (const p of live) signalGroup(p, 'SIGKILL');
       killed = true;
     }
     live = live.filter(groupAlive);
+  }
+  if (confirm !== undefined && !killed) {
+    live = live.filter(groupAlive);
+    for (const p of live) signalGroup(p, 'SIGKILL');
   }
 }
 
@@ -78,13 +237,17 @@ function untilAborted(promise, signal, message) {
 }
 
 function contextData(ctx) {
-  const { repoRoot, host, sessionId, agentId, deadline, stateDir, config } = ctx;
-  return { repoRoot, host, sessionId, agentId, deadline, stateDir, config };
+  const { repoRoot, host, sessionId, agentId, deadline, stateDir, config, receivedAt, hostCreatedAt } = ctx;
+  const data = { repoRoot, host, sessionId, agentId, deadline, stateDir, config, receivedAt };
+  // Left out when the host gave no creation time, as handlerContext leaves the key out (design D6).
+  if (hostCreatedAt !== undefined) data.hostCreatedAt = hostCreatedAt;
+  return data;
 }
 
 class WorkerRecord {
   constructor(pool, budgetMs) {
     this.pool = pool;
+    this.clock = pool.clock;
     this.gen = ++genCounter;
     this.loaded = false;
     this.dead = false;
@@ -94,11 +257,7 @@ class WorkerRecord {
     this.locks = new Map(); // lockId -> {handle, requestId, pgids}
     this.children = new Map(); // callId -> pgid
     generations.set(this.gen, this);
-    this.worker = new Worker(ENTRY, {
-      workerData: { handlerPath: join(pool.toolDir, 'handler.mjs'), workerGen: this.gen },
-      stdout: true,
-      stderr: true,
-    });
+    this.worker = pool.createWorker(this.gen);
     // Handler output must never reach the host's stdout (Claude Code reads hook JSON there).
     const toStderr = (d) => {
       try {
@@ -108,7 +267,7 @@ class WorkerRecord {
     this.worker.stdout.on('data', toStderr);
     this.worker.stderr.on('data', toStderr);
     this.ready = new Promise((resolve, reject) => {
-      const t = setTimeout(
+      const t = this.clock.setTimer(
         () => {
           reject(new Error(`still loading after ${budgetMs} ms`));
           this.retire('load timeout');
@@ -116,7 +275,7 @@ class WorkerRecord {
         Math.max(0, budgetMs),
       );
       this.onLoad = (err, meta) => {
-        clearTimeout(t);
+        this.clock.clearTimer(t);
         this.onLoad = null;
         if (err) {
           reject(err);
@@ -187,50 +346,73 @@ class WorkerRecord {
         return this.onLoad?.(null, msg.meta);
       case 'load-error':
         return this.onLoad?.(new Error(msg.error));
-      case 'result': {
-        if (this.busy !== requestId) return;
-        const p = this.finish('event', requestId);
-        this.busy = null;
-        this.refresh();
-        this.pool.wake();
-        if (!p) return;
-        if (!msg.ok) return p.reject(new Error(msg.error));
-        const result = msg.result;
-        if (result && typeof result === 'object') {
-          if (msg.hasAck) result.ack = () => this.blockCallback('ack', requestId);
-          if (msg.hasRelease) result.release = () => this.blockCallback('release', requestId);
-        }
-        return p.resolve(result);
-      }
+      case 'result':
+        return this.onResult(msg);
       case 'proof.result':
       case 'acked':
-      case 'released': {
-        const kind = type === 'proof.result' ? 'proof' : type === 'acked' ? 'ack' : 'release';
-        const p = this.finish(kind, requestId);
-        this.refresh();
-        if (!p) return;
-        return msg.ok ? p.resolve(msg.value ?? null) : p.reject(new Error(msg.error));
-      }
-      case 'trace': {
-        const p = this.pending.get(`event:${requestId}`);
-        if (p && this.busy === requestId) p.ctx.trace?.(msg.outcome);
-        return;
-      }
+      case 'released':
+      case 'settled':
+        return this.onCallbackDone(type, requestId, msg);
+      case 'trace':
+        return this.onHandlerSignal('trace', requestId, msg);
+      case 'report':
+        return this.onHandlerSignal('report', requestId, msg);
+      case 'fail-closed':
+        return this.onHandlerSignal('fail-closed', requestId, msg);
       case 'proof.request':
         return this.onProofRequest(msg);
       case 'spawn':
         return this.onSpawn(msg);
-      case 'spawn.kill': {
-        const pgid = this.children.get(callId);
-        if (pgid) killGroups([pgid]).catch(() => {});
-        return;
-      }
+      case 'spawn.kill':
+        return this.onKill(callId);
       case 'lock.acquire':
         return this.onLockAcquire(msg);
       case 'lock.release':
         return this.onLockRelease(msg);
       default:
     }
+  }
+
+  onResult(msg) {
+    const { requestId } = msg;
+    if (this.busy !== requestId) return;
+    const p = this.finish('event', requestId);
+    this.busy = null;
+    this.refresh();
+    this.pool.wake();
+    if (!p) return;
+    if (!msg.ok) return p.reject(new Error(msg.error));
+    const result = msg.result;
+    if (result && typeof result === 'object') {
+      if (msg.hasAck) result.ack = () => this.blockCallback('ack', requestId);
+      if (msg.hasRelease) result.release = () => this.blockCallback('release', requestId);
+      // A release-only block has no handler-visible ack, so confirmed delivery settles its worker
+      // callback instead: the callback is discarded without invoking release.
+      if (msg.hasRelease && !msg.hasAck) result.settle = () => this.blockCallback('settle', requestId);
+    }
+    return p.resolve(result);
+  }
+
+  onCallbackDone(type, requestId, msg) {
+    const kind =
+      type === 'proof.result' ? 'proof' : type === 'acked' ? 'ack' : type === 'settled' ? 'settle' : 'release';
+    const p = this.finish(kind, requestId);
+    this.refresh();
+    if (!p) return;
+    return msg.ok ? p.resolve(msg.value ?? null) : p.reject(new Error(msg.error));
+  }
+
+  onHandlerSignal(kind, requestId, msg) {
+    const p = this.pending.get(`event:${requestId}`);
+    if (!p || this.busy !== requestId) return;
+    if (kind === 'trace') p.ctx.trace?.(msg.outcome);
+    else if (kind === 'report') p.ctx.report?.(msg.records);
+    else p.ctx.failClosed?.(msg.text);
+  }
+
+  onKill(callId) {
+    const pgid = this.children.get(callId);
+    if (pgid) killGroups([pgid]).catch(() => {});
   }
 
   onProofRequest({ requestId, callId, name }) {
@@ -248,17 +430,33 @@ class WorkerRecord {
   onSpawn({ requestId, callId, argv, cwd, env, timeoutMs }) {
     const reply = (m) => this.post({ type: 'spawn.exit', requestId, callId, ...m });
     if (!this.isActive(requestId)) return reply({ error: 'the event has ended' });
+    const spawnEnv = { ...process.env, ...env };
     let child;
     try {
-      child = spawnChild(argv[0], argv.slice(1), {
+      const resolved = resolveCommand(argv[0], cwd, spawnEnv);
+      if (!resolved.ok) return reply({ error: resolved.error });
+      // The barrier `sh` starts empty (design D1), so nothing the caller passes can run before `go`;
+      // the quoted exports on its stdin restore the whole environment after the release, and `exec`
+      // then replaces the shell with the command itself.
+      const restore = restoreEnv(spawnEnv);
+      // The barrier `sh` waits on fd 3 before it execs the command: the pgid recorded below is the
+      // command's own, and the command cannot run before it is in every held lock.
+      child = spawnChild('/bin/sh', ['-p', '-c', SPAWN_BARRIER, 'agent-harness-spawn', ...argv], {
         cwd,
-        env: { ...process.env, ...env },
+        env: {},
         detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       });
+      // A failed spawn is reported here; otherwise the barrier `eval`s these exports after `go`.
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(restore);
     } catch (err) {
       return reply({ error: errText(err) });
     }
+    const pgid = child.pid;
+    let timedOut = false;
+    let timeout;
+    let recordError;
     let done = false;
     const end = (m) => {
       if (done) return;
@@ -268,48 +466,99 @@ class WorkerRecord {
       if (pgid && !groupAlive(pgid)) this.groups.delete(pgid);
       reply(m);
     };
-    const pgid = child.pid;
-    let timedOut = false;
-    let timeout;
+    // Under descriptor pressure a spawn can return a child without stdio and a pending EMFILE error,
+    // so the listeners go on before anything touches a stream, and every access stays guarded. The
+    // barrier may also exit before the release is written, so the release stream swallows its error
+    // rather than crash the supervisor.
+    const gate = child.stdio?.[3];
+    gate?.on('error', () => {});
+    child.stdout?.on('data', (chunk) =>
+      this.post({ type: 'spawn.data', requestId, callId, stream: 'stdout', chunk: new Uint8Array(chunk) }),
+    );
+    child.stderr?.on('data', (chunk) =>
+      this.post({ type: 'spawn.data', requestId, callId, stream: 'stderr', chunk: new Uint8Array(chunk) }),
+    );
+    // Every error of this child names `/bin/sh`, so it is rewritten to name the command the handler
+    // asked for (design D4). That is how an invalid cwd reaches the handler as before. A failed
+    // record keeps its own error, because the command was never released.
+    child.on('error', (err) => {
+      if (recordError) return end({ error: recordError, pgid });
+      const code = err.code;
+      end({ error: code ? `spawn ${argv[0]} ${code}` : errText(err), pgid });
+    });
+    child.on('close', (code, signal) =>
+      end(recordError ? { error: recordError, pgid } : { code, signal, pgid, timedOut }),
+    );
     if (pgid) {
       this.groups.set(pgid, requestId);
       this.children.set(callId, pgid);
       for (const lock of this.locks.values()) {
         lock.pgids.push(pgid);
         try {
-          updateGateLock(lock.handle, { pgids: lock.pgids });
-        } catch {}
+          recordGatePgids(lock.handle, lock.pgids);
+        } catch (err) {
+          // A group whose pgid is not in every held lock can outlive a SIGKILL of the holder
+          // (design D3), so the command is never released: kill the barrier `sh` and reply from
+          // `close`, once the group is gone.
+          recordError = `could not record the process group: ${errText(err)}`;
+          break;
+        }
       }
-      if (timeoutMs > 0) {
-        timeout = setTimeout(() => {
-          timedOut = true;
-          killGroups([pgid]).catch(() => {});
-        }, timeoutMs);
+      if (recordError) {
+        signalGroup(pgid, 'SIGKILL');
+        // A denied kill must not park the barrier: the closed release side reads as EOF, so the
+        // barrier exits 125 without running the command.
+        try {
+          gate?.end();
+        } catch {}
+      } else {
+        gate?.write('go\n');
+        if (timeoutMs > 0) {
+          timeout = setTimeout(() => {
+            timedOut = true;
+            killGroups([pgid]).catch(() => {});
+          }, timeoutMs);
+        }
       }
     }
-    child.stdout.on('data', (chunk) =>
-      this.post({ type: 'spawn.data', requestId, callId, stream: 'stdout', chunk: new Uint8Array(chunk) }),
-    );
-    child.stderr.on('data', (chunk) =>
-      this.post({ type: 'spawn.data', requestId, callId, stream: 'stderr', chunk: new Uint8Array(chunk) }),
-    );
-    child.on('error', (err) => end({ error: errText(err), pgid }));
-    child.on('close', (code, signal) => end({ code, signal, pgid, timedOut }));
   }
 
-  onLockAcquire({ requestId, callId, dir }) {
+  // Reap the groups a dead holder recorded before taking the gate lock (design D3): SIGTERM, then
+  // SIGKILL by this event's deadline. The reply is asynchronous, so an ended event is checked again
+  // after the reap; every throw is replied, because onMessage does not catch this promise.
+  async onLockAcquire({ requestId, callId, dir }) {
     const reply = (m) => this.post({ type: 'lock.response', requestId, callId, ...m });
-    if (!this.isActive(requestId)) return reply({ error: 'the event has ended' });
-    let handle;
     try {
-      handle = acquireGateLock(dir);
+      if (!this.isActive(requestId)) return reply({ error: 'the event has ended' });
+      const stale = staleGroups(dir, { maxAgeMs: REAP_MAX_AGE_MS }).filter((pgid) => {
+        try {
+          process.kill(-pgid, 0);
+          return true;
+        } catch {
+          return false; // gone (ESRCH) or not ours (EPERM)
+        }
+      });
+      if (stale.length) {
+        const holder = [...this.pending.values()].find((p) => p.requestId === requestId && p.ctx);
+        const deadline = holder?.ctx?.deadline;
+        const cleanupDeadline = Number.isFinite(deadline) ? deadline : this.clock.now() + 2000;
+        await killGroups(stale, { cleanupDeadline, confirmUntil: cleanupDeadline, clock: this.clock });
+        if (this.dead || !this.isActive(requestId)) return reply({ error: 'the event has ended' });
+        if (stale.some(groupAlive)) return reply({ lockId: null });
+      }
+      let handle;
+      try {
+        handle = acquireGateLock(dir);
+      } catch (err) {
+        return reply({ error: errText(err) });
+      }
+      if (!handle) return reply({ lockId: null });
+      const lockId = ++idCounter;
+      this.locks.set(lockId, { handle, requestId, pgids: [] });
+      return reply({ lockId });
     } catch (err) {
       return reply({ error: errText(err) });
     }
-    if (!handle) return reply({ lockId: null });
-    const lockId = ++idCounter;
-    this.locks.set(lockId, { handle, requestId, pgids: [] });
-    return reply({ lockId });
   }
 
   onLockRelease({ requestId, callId, lockId }) {
@@ -336,7 +585,7 @@ class WorkerRecord {
   async cleanup({ requestId, cleanupDeadline } = {}) {
     const mine = (r) => requestId === undefined || r === requestId;
     const pgids = [...this.groups].filter(([, r]) => mine(r)).map(([p]) => p);
-    await killGroups(pgids, { cleanupDeadline });
+    await killGroups(pgids, { cleanupDeadline, clock: this.clock });
     const survivors = new Set(pgids.filter(groupAlive));
     for (const p of pgids) if (!survivors.has(p)) this.groups.delete(p);
     for (const [id, lock] of this.locks) {
@@ -381,19 +630,35 @@ export function terminateWorker(gen, opts) {
 }
 
 class HandlerPool {
-  constructor(toolDir, tool, loadBudgetMs) {
+  constructor(toolDir, tool, loadBudgetMs, clock, createWorker) {
     this.toolDir = toolDir;
     this.tool = tool;
     this.loadBudgetMs = loadBudgetMs;
+    this.clock = clock;
+    // Builds one worker of a generation. Tests replace it to make the Worker constructor fail.
+    this.createWorker =
+      createWorker ??
+      ((gen) =>
+        new Worker(ENTRY, {
+          workerData: { handlerPath: join(toolDir, 'handler.mjs'), workerGen: gen },
+          stdout: true,
+          stderr: true,
+        }));
     this.workers = [];
     this.waiters = [];
     this.closed = false;
   }
 
   spawnWorker(budgetMs = this.loadBudgetMs) {
-    const rec = new WorkerRecord(this, budgetMs);
-    this.workers.push(rec);
-    return rec;
+    try {
+      const rec = new WorkerRecord(this, budgetMs);
+      this.workers.push(rec);
+      return rec;
+    } catch (err) {
+      // The constructor registered its generation before building the worker, so drop that record.
+      generations.delete(genCounter);
+      throw err;
+    }
   }
 
   remove(rec) {
@@ -408,7 +673,13 @@ class HandlerPool {
 
   replenish() {
     if (this.closed || this.workers.length) return;
-    const rec = this.spawnWorker();
+    let rec;
+    try {
+      rec = this.spawnWorker();
+    } catch {
+      // A pool that cannot build a worker stays short; the next acquire reports the failure.
+      return;
+    }
     rec.ready.then(
       () => rec.refresh(),
       () => {},
@@ -425,7 +696,7 @@ class HandlerPool {
       const rec =
         free ??
         (this.workers.length < POOL_SIZE
-          ? this.spawnWorker(Math.min(this.loadBudgetMs, (ctx.deadline ?? Infinity) - Date.now()))
+          ? this.spawnWorker(Math.min(this.loadBudgetMs, (ctx.deadline ?? Infinity) - this.clock.now()))
           : null);
       if (rec) {
         rec.busy = 'reserved';
@@ -496,16 +767,19 @@ class HandlerPool {
     }
   }
 
-  async close() {
+  async close({ cleanupDeadline } = {}) {
     this.closed = true;
-    await Promise.all(this.workers.map((w) => w.retire('closed')));
+    await Promise.all(this.workers.map((w) => w.retire('closed', { cleanupDeadline })));
   }
 }
 
 // Start the first worker of a handler pool and return its proxy Handler once the worker reports
 // `loaded`. Rejects when the handler is still loading after loadBudgetMs, or fails to load.
-export async function startWorker(toolDir, { loadBudgetMs = 2000, tool = basename(toolDir) } = {}) {
-  const pool = new HandlerPool(toolDir, tool, loadBudgetMs);
+export async function startWorker(
+  toolDir,
+  { loadBudgetMs = 2000, tool = basename(toolDir), createWorker, clock = realClock() } = {},
+) {
+  const pool = new HandlerPool(toolDir, tool, loadBudgetMs, clock, createWorker);
   const rec = pool.spawnWorker();
   rec.busy = 'reserved';
   let meta;
@@ -527,7 +801,7 @@ export async function startWorker(toolDir, { loadBudgetMs = 2000, tool = basenam
     manual: meta.manual,
     proofs,
     handle: (event, ctx, internal) => pool.handle(event, ctx, internal),
-    close: () => pool.close(),
+    close: (opts) => pool.close(opts),
     workerGens: () => pool.workers.map((w) => w.gen),
   };
 }

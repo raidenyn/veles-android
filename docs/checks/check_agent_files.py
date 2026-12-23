@@ -118,7 +118,7 @@ CLAUDE_HOOK_TIMEOUT = 5
 RUNTIME_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"'
 RUNTIME_FILE = ".agents/harness/hook-runtime/claude.mjs"
 RUNTIME_HOOKS = (
-    ("PreToolUse", 10),
+    ("PreToolUse", 30),
     ("PostToolUse", 1800),
     ("PostToolUseFailure", 1800),
     ("UserPromptSubmit", 10),

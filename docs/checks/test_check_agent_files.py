@@ -184,7 +184,7 @@ HOOK_COMMAND = 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_rules.py" hook --f
 RUNTIME_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"'
 RUNTIME_FILE = ".agents/harness/hook-runtime/claude.mjs"
 RUNTIME_TIMEOUTS = {
-    "PreToolUse": 10,
+    "PreToolUse": 30,
     "PostToolUse": 1800,
     "PostToolUseFailure": 1800,
     "UserPromptSubmit": 10,

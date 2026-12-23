@@ -1,4 +1,4 @@
-// Generated from src/shared/lib/config.mts by scripts/build.mts. Do not edit.
+// Generated from modules/hook-runtime/api/lib/config.mts by scripts/build.mts. Do not edit.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 

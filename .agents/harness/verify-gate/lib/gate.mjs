@@ -1,4 +1,4 @@
-// Generated from src/verify-gate/lib/gate.mts by scripts/build.mts. Do not edit.
+// Generated from modules/verify-gate/src/verify-gate/lib/gate.mts by scripts/build.mts. Do not edit.
 // One gate run (design D5 "Every run", "Full-run pass", "Gate lock", "Contended triggers", "Proof",
 // "Bounded block", "Failure identity"). Used by the handler (with the supervisor's `spawn` and
 // `lock`) and by `cli.mjs run` (with the local ones below).
@@ -7,12 +7,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { readPhases } from './phases.mjs';
 import { runCommand as defaultRunCommand } from './run.mjs';
 import { acquireGateLock, writeJsonAtomic } from './state.mjs';
 import { changedFiles as defaultChangedFiles, contentKey as defaultContentKey } from './tree.mjs';
 
 export const CONFIG_KEYS = Object.freeze(['command', 'base', 'taskFiles', 'editFiles', 'timeoutSeconds', 'maxBlocks']);
-export const REQUIRED_KEYS = Object.freeze(['command']);
 export const DEFAULTS = Object.freeze({
   base: 'origin/main',
   taskFiles: Object.freeze(['openspec/changes/*/tasks.md']),
@@ -23,6 +23,7 @@ export const BLOCK_CAP = 3; // per failure key and session, whatever maxBlocks s
 export const SESSION_BLOCKS = 10; // backstop per session
 export const POLL_MS = 250;
 export const PROOF_WAIT_MS = 2000;
+const KILL_AFTER_MS = 5000;
 export const MANUAL = 'Run node .agents/harness/verify-gate/cli.mjs run by hand.';
 export const CONTENDED = 'verify: verification already running; nothing was checked.';
 export const PROOF = Object.freeze({
@@ -35,7 +36,9 @@ const UNSET = 'set verify-gate.command in .agents/harness.json to the verify arg
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
-const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+// The real clock, built per call so a test that replaces Date.now or the timer functions is seen.
+const realClock = () => ({ now: Date.now, setTimer: setTimeout, clearTimer: clearTimeout });
+const sleep = (ms, clock) => new Promise((r) => clock.setTimer(() => r(), Math.max(0, ms)));
 const strings = (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s !== '');
 
 // ---- config -------------------------------------------------------------------------------------
@@ -130,7 +133,7 @@ function writeTextAtomic(path, text) {
 
 // ---- local spawn and lock (cli.mjs run, and handlers run in process) ----------------------------
 
-export function localSpawn(argv, { cwd, env, timeoutMs, signal, maxBytes = Infinity } = {}) {
+export function localSpawn(argv, { cwd, env, timeoutMs, signal, maxBytes = Infinity } = {}, clock = realClock()) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -165,16 +168,29 @@ export function localSpawn(argv, { cwd, env, timeoutMs, signal, maxBytes = Infin
     };
     child.stdout.on('data', keep('stdout'));
     child.stderr.on('data', keep('stderr'));
-    const pgid = child.pid;
+    const pgid = child.pid; // undefined when the program could not start
     let timedOut = false;
-    const term = () => {
+    let killTimer;
+    const signalGroup = (sig) => {
+      if (!pgid) return;
       try {
-        process.kill(-pgid, 'SIGTERM');
+        process.kill(-pgid, sig);
       } catch {}
+    };
+    // `close` waits for every holder of the output, so after SIGKILL the streams are dropped: a helper
+    // that left the group cannot keep the run waiting.
+    const kill = () => {
+      signalGroup('SIGKILL');
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+    const term = () => {
+      signalGroup('SIGTERM');
+      if (pgid) killTimer ??= clock.setTimer(kill, KILL_AFTER_MS);
     };
     const timer =
       timeoutMs > 0
-        ? setTimeout(() => {
+        ? clock.setTimer(() => {
             timedOut = true;
             term();
           }, timeoutMs)
@@ -184,7 +200,8 @@ export function localSpawn(argv, { cwd, env, timeoutMs, signal, maxBytes = Infin
     let done = false;
     const finish = () => {
       done = true;
-      clearTimeout(timer);
+      clock.clearTimer(timer);
+      if (killTimer !== undefined) clock.clearTimer(killTimer);
       signal?.removeEventListener('abort', term);
     };
     child.on('error', (err) => {
@@ -216,15 +233,16 @@ export const localLock = Object.freeze({
   },
 });
 
-// Polls the lock every `pollMs` until `until`; null if it never came free.
-export async function waitLock(lock, dir, until, { pollMs = POLL_MS, signal } = {}) {
+// Polls the lock every `pollMs` until `until`; null if it never came free. The wait's timer and its
+// reading of the time left come from `clock`, so a test moves the deadline without waiting.
+export async function waitLock(lock, dir, until, { pollMs = POLL_MS, signal, clock = realClock() } = {}) {
   mkdirSync(dir, { recursive: true });
   for (;;) {
     const held = await lock.acquire(dir);
     if (held) return held;
-    const left = until - Date.now();
+    const left = until - clock.now();
     if (left <= 0 || signal?.aborted) return null;
-    await sleep(Math.min(pollMs, left));
+    await sleep(Math.min(pollMs, left), clock);
   }
 }
 
@@ -292,7 +310,7 @@ const readLedger = (dir) => {
   return v && Array.isArray(v.charges) ? { version: 1, charges: v.charges } : { version: 1, charges: [] };
 };
 
-async function withLedger(lock, dir, fn, until = Date.now() + LEDGER_WAIT_MS) {
+export async function withLedger(lock, dir, fn, until = Date.now() + LEDGER_WAIT_MS) {
   const held = await waitLock(lock, join(dir, 'ledger'), until, { pollMs: LEDGER_POLL_MS });
   if (!held) return undefined;
   try {
@@ -338,10 +356,131 @@ export const refundCharge = ({ lock, sessionDir, id }) =>
 
 const keysEqual = (a, b) => a && b && a.tree === b.tree && a.stat === b.stat;
 
+const passMatches = (pass, key, hash) => Boolean(pass && keysEqual(pass, key) && pass.config === hash);
+
+const gateEnv = (d, changed, changedPath, phasesFile) => ({
+  VERIFY_TRIGGER: d.trigger,
+  VERIFY_BASE: changed.base,
+  VERIFY_CHANGED_FILES: changedPath,
+  VERIFY_FILE: d.trigger === 'edit' ? d.file : undefined, // undefined unsets an inherited value
+  VERIFY_PHASES_FILE: phasesFile,
+});
+
+// The empty phase file for this run, or undefined when it cannot be created (the run goes on
+// without the variable). The path is removed first: a FIFO left by a crashed run would make
+// `writeFileSync` wait forever for a reader (design D2).
+export function emptyPhaseFile(path) {
+  if (!path) return undefined;
+  try {
+    rmSync(path, { force: true });
+    writeFileSync(path, '');
+    return path;
+  } catch {
+    return undefined;
+  }
+}
+
+// The run's phase lines, then the file goes; never throws.
+export function takePhases(path) {
+  if (!path) return undefined;
+  const text = readPhases(path);
+  try {
+    rmSync(path, { force: true });
+  } catch {}
+  return text;
+}
+
+async function passResult(d, key, hash, passFile, tail) {
+  if (d.trigger !== 'edit') {
+    const afterKey = await d.contentKey({
+      repoRoot: d.repoRoot,
+      stateDir: d.stateDir,
+      spawn: d.spawn,
+      signal: d.signal,
+    });
+    if (!d.signal?.aborted && keysEqual(afterKey, key)) {
+      writeJsonAtomic(join(d.stateDir, 'pass-stat.json'), { version: 1, stats: Object.fromEntries(key.statMap) });
+      writeJsonAtomic(passFile, { version: 1, tree: key.tree, stat: key.stat, config: hash, trigger: d.trigger });
+    }
+  }
+  return { status: 'passed', text: '', tail };
+}
+
+async function failedResult(d, cmd, run) {
+  const tail = run.tail || run.spawnError || '';
+  const failure = { argv: d.cfg.command, exitKind: run.exitKind, code: run.code, signal: run.signal, tail };
+  const detail = how(run, d.cfg);
+  const extra = d.onFailure ? await d.onFailure(failure) : {};
+  return {
+    status: 'failed',
+    text: `verify: ${cmd} failed (${detail}).${tail ? `\n\n${tail}` : ''}`,
+    detail,
+    tail,
+    failure,
+    ...extra,
+  };
+}
+
+async function attempt(d) {
+  const cmd = d.cfg.command.join(' ');
+  const key = await d.contentKey({
+    repoRoot: d.repoRoot,
+    stateDir: d.stateDir,
+    spawn: d.spawn,
+    signal: d.signal,
+  });
+  const hash = configHash(d.cfg);
+  const passFile = join(d.stateDir, 'pass.json');
+  if (passMatches(readJson(passFile), key, hash)) return { status: 'skipped', text: '' };
+
+  const lastStat = readJson(join(d.stateDir, 'pass-stat.json'));
+  const changed = await d.changedFiles({
+    repoRoot: d.repoRoot,
+    baseRef: d.cfg.base,
+    stateDir: d.stateDir,
+    statMap: key.statMap,
+    lastStatMap: lastStat?.stats ?? null,
+    spawn: d.spawn,
+    signal: d.signal,
+  });
+  const changedPath = join(d.stateDir, 'changed.txt');
+  writeTextAtomic(changedPath, changed.files.map((f) => `${f}\n`).join(''));
+  const phasesFile = emptyPhaseFile(d.phasesFile);
+  const env = gateEnv(d, changed, changedPath, phasesFile);
+  const started = d.elapsedNow();
+  const run = await d.runCommand({
+    spawn: d.spawn,
+    argv: d.cfg.command,
+    cwd: d.repoRoot,
+    env,
+    timeoutMs: d.cfg.timeoutSeconds * 1000,
+    signal: d.signal,
+    deadline: d.deadline,
+    cleanupDeadline: d.cleanupDeadline,
+    clock: d.clock,
+  });
+  const durationMs = Math.round(d.elapsedNow() - started);
+  const phases = takePhases(phasesFile);
+  const timing = { durationMs, exitKind: run.exitKind, ...(phases ? { phases } : {}) };
+  // An aborted run (the handler's deadline) touches no record; its result is discarded anyway.
+  if (d.signal?.aborted || run.exitKind === 'aborted')
+    return { status: 'failed', aborted: true, text: `verify: ${cmd} was aborted.`, ...timing, exitKind: 'aborted' };
+  if (run.exitKind === 'exit' && run.code === 0)
+    return { ...(await passResult(d, key, hash, passFile, run.tail)), ...timing };
+  if (d.trigger !== 'edit') rmSync(passFile, { force: true });
+  return { ...(await failedResult(d, cmd, run)), ...timing };
+}
+
+// The local spawn kills its own child on the clock; another spawn (the supervisor's) keeps its own.
+function boundSpawn(spawn, clock) {
+  return clock && spawn === localSpawn ? (argv, opts) => localSpawn(argv, opts, clock) : spawn;
+}
+
 // -> {status: 'skipped'|'passed'|'failed'|'contended', text, detail?, tail?, failure?, ...onFailure()}
 // `tail` is set on a pass too: the captured output of the run, which may be ''.
 // `stateDir` is the tool's state folder (lock, private index, records). `onFailure(failure)` runs
-// under the gate lock, so its decision is serialized with every other run.
+// under the gate lock, so its decision is serialized with every other run. `phasesFile`, when set,
+// is emptied for the run, passed as VERIFY_PHASES_FILE and read back into `phases`.
 export async function runGate({
   repoRoot,
   trigger,
@@ -352,79 +491,38 @@ export async function runGate({
   deadline,
   spawn = localSpawn,
   lock = localLock,
+  phasesFile,
   cleanupDeadline,
   onFailure,
   contentKey = defaultContentKey,
   changedFiles = defaultChangedFiles,
   runCommand = defaultRunCommand,
+  clock,
+  elapsedNow = () => performance.now(),
 }) {
   const cfg = resolveConfig(config);
   const until = Number.isFinite(deadline) ? deadline : Infinity;
-  const held = await waitLock(lock, stateDir, until, { signal });
+  const held = await waitLock(lock, stateDir, until, { signal, clock });
   if (!held) return { status: 'contended', text: CONTENDED };
-  const cmd = cfg.command.join(' ');
   try {
-    const key = await contentKey({ repoRoot, stateDir, spawn, signal });
-    const hash = configHash(cfg);
-    const passFile = join(stateDir, 'pass.json');
-    const pass = readJson(passFile);
-    if (pass && keysEqual(pass, key) && pass.config === hash) return { status: 'skipped', text: '' };
-
-    const lastStat = readJson(join(stateDir, 'pass-stat.json'));
-    const changed = await changedFiles({
+    return await attempt({
       repoRoot,
-      baseRef: cfg.base,
+      trigger,
+      file,
+      cfg,
       stateDir,
-      statMap: key.statMap,
-      lastStatMap: lastStat?.stats ?? null,
-      spawn,
-      signal,
-    });
-    const changedPath = join(stateDir, 'changed.txt');
-    writeTextAtomic(changedPath, changed.files.map((f) => `${f}\n`).join(''));
-    const env = {
-      VERIFY_TRIGGER: trigger,
-      VERIFY_BASE: changed.base,
-      VERIFY_CHANGED_FILES: changedPath,
-      VERIFY_FILE: trigger === 'edit' ? file : undefined, // undefined unsets an inherited value
-    };
-    const run = await runCommand({
-      spawn,
-      argv: cfg.command,
-      cwd: repoRoot,
-      env,
-      timeoutMs: cfg.timeoutSeconds * 1000,
       signal,
       deadline,
+      spawn: boundSpawn(spawn, clock),
+      phasesFile,
       cleanupDeadline,
+      onFailure,
+      contentKey,
+      changedFiles,
+      runCommand,
+      clock,
+      elapsedNow,
     });
-    // An aborted run (the handler's deadline) touches no record; its result is discarded anyway.
-    if (signal?.aborted || run.exitKind === 'aborted')
-      return { status: 'failed', aborted: true, text: `verify: ${cmd} was aborted.` };
-    const full = trigger !== 'edit';
-    if (run.exitKind === 'exit' && run.code === 0) {
-      if (full) {
-        const afterKey = await contentKey({ repoRoot, stateDir, spawn, signal });
-        if (!signal?.aborted && keysEqual(afterKey, key)) {
-          writeJsonAtomic(join(stateDir, 'pass-stat.json'), { version: 1, stats: Object.fromEntries(key.statMap) });
-          writeJsonAtomic(passFile, { version: 1, tree: key.tree, stat: key.stat, config: hash, trigger });
-        }
-      }
-      return { status: 'passed', text: '', tail: run.tail };
-    }
-    if (full) rmSync(passFile, { force: true });
-    const tail = run.tail || run.spawnError || '';
-    const failure = { argv: cfg.command, exitKind: run.exitKind, code: run.code, signal: run.signal, tail };
-    const detail = how(run, cfg);
-    const extra = onFailure ? await onFailure(failure) : {};
-    return {
-      status: 'failed',
-      text: `verify: ${cmd} failed (${detail}).${tail ? `\n\n${tail}` : ''}`,
-      detail,
-      tail,
-      failure,
-      ...extra,
-    };
   } finally {
     await held.release();
   }
@@ -441,9 +539,11 @@ export async function verifyPass({
   signal,
   deadline,
   contentKey = defaultContentKey,
+  clock,
 }) {
-  const until = Math.min(Date.now() + PROOF_WAIT_MS, Number.isFinite(deadline) ? deadline - 500 : Infinity);
-  const held = await waitLock(lock, stateDir, until, { signal });
+  const now = (clock?.now ?? Date.now)();
+  const until = Math.min(now + PROOF_WAIT_MS, Number.isFinite(deadline) ? deadline - 500 : Infinity);
+  const held = await waitLock(lock, stateDir, until, { signal, clock });
   if (!held) return PROOF.running;
   try {
     const pass = readJson(join(stateDir, 'pass.json'));
