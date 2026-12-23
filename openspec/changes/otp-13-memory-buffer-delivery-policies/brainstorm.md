@@ -95,13 +95,14 @@ Source: criteria
 - Downstream cost: holds — the RFC settles scope and limits; the open choices are local to one new package.
 - Reversible: holds — additive code and one additive settings field; no removed requirement or migration.
 - No staged review required: holds — the one Ask, Gate B, is answered; no owner instruction for staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Identical matched messages that arrive while the first is still buffered count as one event: it keeps its
