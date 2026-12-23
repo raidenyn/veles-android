@@ -8,7 +8,8 @@ import java.io.File
 /**
  * The boundary between the transport packages and the rest of the app (#120 M8): no production OTP
  * code or data is connected to the transport. A later protected-delivery task, reviewed on its own,
- * is what edits these lists; nothing else may.
+ * is what connects them. Any other new entry must be reviewed and carry no OTP code or data, such as
+ * the sharing-enabled flag below.
  */
 internal val transportPackages = listOf("sharing", "session", "pairing", "trust", "crypto")
 
