@@ -11,18 +11,22 @@ procedure of theirs.
 
 ## Who writes the board
 
-- **The conductor** claims a task, moves it through In progress to its merge, and keeps the run fields.
+- **The conductor** claims a task, sets it to In progress, and keeps the run fields.
+- **The board's own workflow** sets Done when the issue is closed.
 - **The owner** moves a task to Ready, and everything else that no run holds.
 - **Nothing in this repository** writes a board or holds a token for one: no script, workflow, skill or rule.
 
 Some moves have no automation, so the owner makes them: a task whose blockers closed stays in Backlog until it is set to
-Ready, and a task that cannot go on is set to Blocked by hand.
+Ready, and In review and Blocked are set by hand.
 
 ## Start a task
 
 Set it to Ready. The conductor opens a thread for it when a slot is free, no open issue blocks it and nobody has taken
-it. Ready tasks start in the order of their issue numbers. In the board's thread you can ask to start a Ready task
-first; that does not start a task that is not Ready.
+it. The issue's author and everyone who edited its text must be the agent's account or the owner of the repository;
+another issue stays in Ready and does not start.
+
+Ready tasks start in the order of their issue numbers. In the board's thread you can ask to start a Ready task first;
+that does not start a task that is not Ready. Ask there for the status when a Ready task does not start.
 
 ## A session you start yourself
 
@@ -60,8 +64,11 @@ request:
 ## Take a task back
 
 Stop the agent in the task's own thread. Then move the item out of In progress and In review, which also frees its slot.
+To go on by hand in the same worktree, first delete the run mark; with it every session there counts as the run.
 
 ## Hold the board
 
 Set `conductor: held` in the settings block of the board's readme. The conductor then starts and changes nothing on this
 board. A task thread that already works is not stopped by this; stop it in its thread.
+
+Keep the old value: putting it back starts the conductor again, and so does a new onboarding with `project-conductor`.

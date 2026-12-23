@@ -5,7 +5,7 @@ This capability defines who writes the project board of this repository and what
 ## ADDED Requirements
 
 ### Requirement: The conductor is the only writer of the board
-The project conductor SHALL be the only automation that claims tasks and moves them through the Status of the board. The
+The project conductor SHALL be the only automation that claims tasks and sets their Status when it takes them. The
 owner moves a task to Ready. In an ordinary session, skills from outside this repository write to the board only when the
 owner asks for that work: `project-conductor` to prepare a board, `task-publishing` and the breakdown skills to fill it.
 Inside a conductor run, `task-run` and the skills of an item run write what their own procedures name. No script, workflow, skill or rule of this repository MUST write a project board, and none MUST hold a
