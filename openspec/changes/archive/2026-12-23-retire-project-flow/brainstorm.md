@@ -86,6 +86,7 @@ Source: criteria
 - Reviewed: specs, 2 rounds, clean
 - Reviewed: tasks, 2 rounds, clean
 - Reviewed: plan, 1 rounds, clean
+- The finalize receipt was written after the archive instead of before it; the content is the same.
 
 ## Open Questions
 
