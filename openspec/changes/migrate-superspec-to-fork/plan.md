@@ -83,10 +83,10 @@ page. Two commits prepare it; one revertible commit makes the switch.
 
 ### Task 2.1: Replace the schema folder
 
-- [ ] **Step 1:** The tree is clean, the planning files included. Delete the old `W` of the planning run after a look at
+- [x] **Step 1:** The tree is clean, the planning files included. Delete the old `W` of the planning run after a look at
   it, then `BLOCK prepare` and `BLOCK plan`. Expected: 83 added, 2 removed, 7 replaced, 3 unchanged, exact match none,
   fork commit `cf90565`. Other numbers or another commit: design D1.
-- [ ] **Step 2:** `BLOCK apply`. Expected: `git status` shows changes only in the schema folder, with
+- [x] **Step 2:** `BLOCK apply`. Expected: `git status` shows changes only in the schema folder, with
   `.superspec-source.yaml`. `openspec schema validate superspec` passes.
 
 ### Task 2.2: Decision policy
@@ -94,9 +94,9 @@ page. Two commits prepare it; one revertible commit makes the switch.
 **Files:** create `openspec/decision-policy.md`; modify `.github/CODEOWNERS`, `docs/checks/check_agent_files.py`
 (`CODEOWNER_PATTERNS`, `CODEOWNER_SAMPLE_PATHS`), its test (`EXPECTED_CODEOWNER_PATTERNS` and the list near line 867).
 
-- [ ] **Step 1:** Add `/openspec/decision-policy.md` to both test lists. Expected: the pattern test fails.
-- [ ] **Step 2:** Add it to the two constants and to `CODEOWNERS` with the owner of its neighbours. The suite passes.
-- [ ] **Step 3:** Copy the template `$SETUP/references/decision-policy.md` and apply the table of design D2. Every other row
+- [x] **Step 1:** Add `/openspec/decision-policy.md` to both test lists. Expected: the pattern test fails.
+- [x] **Step 2:** Add it to the two constants and to `CODEOWNERS` with the owner of its neighbours. The suite passes.
+- [x] **Step 3:** Copy the template `$SETUP/references/decision-policy.md` and apply the table of design D2. Every other row
   equals the template: `diff` shows only the rows of D2.
 
 ### Task 2.3: Rules
@@ -107,7 +107,7 @@ page. Two commits prepare it; one revertible commit makes the switch.
 `scripts/hooked-rules.test.mjs`, `docs/checks/test_check_agent_files.py` (`EXPECTED_MOVED_RULES`),
 `scripts/tests/test_instruction_files.py` (`MOVED = "repo-real-device-testing.md"`).
 
-- [ ] **Step 1:** In `scripts/hooked-rules.test.mjs` set `RULES` to commit-types, pre-push-checks, real-device-testing,
+- [x] **Step 1:** In `scripts/hooked-rules.test.mjs` set `RULES` to commit-types, pre-push-checks, real-device-testing,
   ship-flow, `superspec-reminder`, in this order, and the moments to this table (C, P, D, S, R are the five):
 
   | Skill | Rules | | Command | Rules |
@@ -127,21 +127,21 @@ page. Two commits prepare it; one revertible commit makes the switch.
   reminder's stop list is exactly `superspec-finalize-pending`. Run `node --test scripts/hooked-rules.test.mjs`. Expected: failures for the
   missing rule files. A moment that differs from the table once the files exist is checked against the real regexes, and
   the spec's table, which must agree, wins.
-- [ ] **Step 2:** Write `repo-ship-flow.md`. Frontmatter: `skills` continue-change and archive-change; `commands` a regex for
+- [x] **Step 2:** Write `repo-ship-flow.md`. Frontmatter: `skills` continue-change and archive-change; `commands` a regex for
   `openspec instructions finalize` in the form of `repo-commit-types`, and one for `gh pr (create|ready|merge)` in the
   form of the gate there; the pointer: "After verify, the schema's `finalize` step carries the pull request to its merge; `master` also needs
   a branch that is not behind, answered and resolved threads, and `ci-ok` with `pr-title`; tracked work has more steps;
   read this file at finalize if it was not delivered." Body: the six points of design D3 with the texts of the spec, at most 2,000 bytes.
-- [ ] **Step 3:** Delete, copy, edit `harness.json` and the two Python tests, then run
+- [x] **Step 3:** Delete, copy, edit `harness.json` and the two Python tests, then run
   `node .agents/harness/rule-engine/cli.mjs pointers`. `pointers --check`, `check`, the node suite, both Python suites and
   `check_agent_files.py` pass; `AGENTS.md` has at most 40 lines; `cmp` of the reminder with the template is silent.
 
 ### Task 2.4: Configuration
 
-- [ ] **Step 1:** In `openspec/config.yaml` remove `operations:` and the review-gate comment, and set `rules` for proposal,
+- [x] **Step 1:** In `openspec/config.yaml` remove `operations:` and the review-gate comment, and set `rules` for proposal,
   design, specs, tasks and plan to this one entry: "When the review of this file alone ended, add the line
   `Reviewed: <artifact>, <rounds> rounds, <outcome>` under \"Decided without you\" in the change's `brainstorm.md`."
-- [ ] **Step 2:** Run the block `# onboard:lifecycle` of `$SETUP/SKILL.md`. Expected: `dirty:`, from
+- [x] **Step 2:** Run the block `# onboard:lifecycle` of `$SETUP/SKILL.md`. Expected: `dirty:`, from
   step 1, and `wrote: openspec/config.yaml`.
   `openspec lifecycle actions --at change.apply.completed --json` lists `superspec-apply-completed`, and
   `openspec instructions design --change migrate-superspec-to-fork --json` holds the rule.
@@ -150,40 +150,40 @@ page. Two commits prepare it; one revertible commit makes the switch.
 
 **Files:** `docs/superspec-workflow.md`, `.agents/rules/repo-tracker-intake.md`, `.agents/skills/github-project/SKILL.md`.
 
-- [ ] **Step 1:** In the page delete *Reviewer brief*, *Review passes and caps*, *Revision binding*, *Escalation*,
+- [x] **Step 1:** In the page delete *Reviewer brief*, *Review passes and caps*, *Revision binding*, *Escalation*,
   *Closeout* and *Monitoring*. The opening names the two rules that cite the page and says that the schema owns the steps.
   Move the tracker parts of *Closeout* into *Tracked work in the ship flow*, with the subsections *The draft pull
   request*, *Marked ready*, *Local merge* and *After the merge*; keep today's sentences about an incomplete `sync`, the
   keyword lag, the rejected or declined push, the blocking list, and the pull request closed without a merge. Drop the parts about archive and doc review.
-- [ ] **Step 2:** *Resume* covers an archived `tracker.md` whose pull request is missing or open, and sends to
+- [x] **Step 2:** *Resume* covers an archived `tracker.md` whose pull request is missing or open, and sends to
   `openspec/schemas/superspec/entrypoints/ship-resume.md`; a merged or closed one is no resume. *Follow-up work* uses "fits
   the approved scope and needs no new brainstorm". *tracker.md* says that the pull request line is written in the commit
   that records it in the archived `finalize.md`. No "closeout" remains.
-- [ ] **Step 3:** The tracker rule keeps its first sentence and gains one line: from the draft pull request on, read
+- [x] **Step 3:** The tracker rule keeps its first sentence and gains one line: from the draft pull request on, read
   *Tracked work in the ship flow*. The skill cites the new subsections; step 4 also greps
   `openspec/changes/archive/*/tracker.md` and reads the pull request's state; step 10 names the archived `--change-dir`.
-- [ ] **Step 4:** Check: every section that the two rules and the skill name in italics with this page is a heading of it
+- [x] **Step 4:** Check: every section that the two rules and the skill name in italics with this page is a heading of it
   (a grep per name); the page has no model name and no concrete project.
 
 ### Task 2.6: Other pages
 
-- [ ] **Step 1:** `docs/openspec-workflow.md`: the fork section says source, stamp, "never edit", update by the setup skill
+- [x] **Step 1:** `docs/openspec-workflow.md`: the fork section says source, stamp, "never edit", update by the setup skill
   with a report in `openspec/superspec-updates/`, where local needs go, and that a defect is reported to the fork.
   `docs/hook-delivered-rules.md`: the table and "The block brings the reminder". `docs/ci.md`: after "is not required",
   the sentence of design D4, and `CONTRIBUTING.md` points to it. `docs/github-project-setup.md`: lines 6 and 27. `docs/AGENTS.md:3`: "the superspec fork
   (version 6)".
-- [ ] **Step 2:** Delete `docs/dev/specs/superspec-review-gate.mdx` and `superspec-closeout.mdx` with their two lines in
+- [x] **Step 2:** Delete `docs/dev/specs/superspec-review-gate.mdx` and `superspec-closeout.mdx` with their two lines in
   `docs.json`. The docs suite and the site guard pass; the guard may warn that the two specs have no wrapper.
 
 ### Task 2.7: Commit
 
-- [ ] **Step 1:** List every changed path outside the schema folder in `W/extra`, one file per line, from
+- [x] **Step 1:** List every changed path outside the schema folder in `W/extra`, one file per line, from
   `git status --porcelain --untracked-files=all`. `BLOCK record`.
-- [ ] **Step 2:** `openspec schema validate superspec`, the Superpowers loop of `$SETUP/SKILL.md` step 5 and
+- [x] **Step 2:** `openspec schema validate superspec`, the Superpowers loop of `$SETUP/SKILL.md` step 5 and
   `openspec validate --all` pass; all suites of the touched nodes pass. After a fix run `BLOCK record` again.
-- [ ] **Step 3:** Write `W/report.md` in the form the skill gives, with one row per plan entry that is not unchanged, one
+- [x] **Step 3:** Write `W/report.md` in the form the skill gives, with one row per plan entry that is not unchanged, one
   per rule found, and the dropped diff whole. `BLOCK report`.
-- [ ] **Step 4:** Check the commit subject of `BLOCK commit` against the Conventional Commits rule, then run it. The owner's
+- [x] **Step 4:** Check the commit subject of `BLOCK commit` against the Conventional Commits rule, then run it. The owner's
   approval is design D1's. Its message has no trailer: amend the
   local commit once with the session's `Co-Authored-By` line. Expected: one commit, a clean tree. Tick 2.1 to 2.7 and commit the ticks.
 
