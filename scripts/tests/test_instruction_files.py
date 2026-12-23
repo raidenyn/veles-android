@@ -140,6 +140,19 @@ VIOLATIONS = (
     ("empty lists", demo(node_rule("")), NODE),
     ("no frontmatter", demo("x\n"), NODE),
     ("tab in frontmatter", demo("---\ntrigger:\tglob\n---\n"), NODE),
+    ("anchor", demo(node_rule().replace("glob\n", "&a glob\n", 1)), NODE),
+    ("alias", demo(node_rule().replace("glob\n", "*a\n", 1)), NODE),
+    ("double-quoted scalar", demo(node_rule().replace("glob\n", '"glob"\n', 1)), NODE),
+    ("single-quoted scalar", demo(node_rule().replace("glob\n", "'glob'\n", 1)), NODE),
+    ("colon in a value", demo(node_rule().replace("glob\n", "glob: x\n", 1)), NODE),
+    ("nested map", demo(node_rule().replace("trigger: glob\n", "trigger:\n  glob: x\n")), NODE),
+    ("unquoted flow item", demo(node_rule("rust/**")), NODE),
+    ("unquoted block item", demo("---\ntrigger: glob\nglobs:\n  - rust/**\npaths:\n  - rust/**\n---\n"), NODE),
+    ("invalid flow escape", demo(node_rule('"rust/\\q"')), NODE),
+    ("invalid block escape",
+     demo('---\ntrigger: glob\nglobs:\n  - "rust/\\q"\npaths:\n  - "rust/\\q"\n---\n'), NODE),
+    ("empty block list", demo('---\ntrigger: glob\nglobs:\npaths:\n  - "rust/**"\n---\n'), NODE),
+    ("no closing delimiter", demo(node_rule().replace("]\n---\n", "]\n")), NODE),
     ("globs and paths differ", demo(node_rule(paths='"rust/a/**"')), NODE),
     ("pattern outside the scope", demo(node_rule('"android/**"')), NODE),
     ("one of two patterns outside", demo(node_rule('"rust/**", "android/**"')), NODE),
@@ -207,8 +220,12 @@ class InstructionFilesTest(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="veles-instruction-files-")
         cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
         cls.env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        # Set by git for a hook, an alias or `rebase --exec`: the fixture's `git add` would then
+        # write the index of the repository the suite is run from.
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"):
+            cls.env.pop(name, None)
 
-    def lint(self, number, edit, track=True):
+    def lint(self, number, edit, track=True, untracked=()):
         """(exit code, output lines) of the lint on the clean fixture after ``edit``."""
         files, links = clean_files(), dict(LINKS)
         edit(files, links)
@@ -227,6 +244,8 @@ class InstructionFilesTest(unittest.TestCase):
         self.run_in(root, "git", "init", "-q")
         if track:
             self.run_in(root, "git", "add", "-A")
+        if untracked:
+            self.run_in(root, "git", "rm", "-r", "-q", "--cached", "--", *untracked)
         result = subprocess.run(["node", CLI, "lint", "--repo", root], cwd=root, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 universal_newlines=True)
@@ -260,6 +279,23 @@ class InstructionFilesTest(unittest.TestCase):
         code, output = self.lint(0, put("android/CLAUDE.md", "x"), track=False)
         self.assertEqual(code, 1)
         self.assertTrue(any("android/CLAUDE.md" in line for line in output), output)
+
+    def test_untracked_skill_with_its_link_is_accepted(self):
+        new = both(put(".agents/skills/local/SKILL.md", "# local\n"),
+                   link(".claude/skills/local", "../../.agents/skills/local"))
+        code, output = self.lint(0, new, untracked=(".agents/skills/local", ".claude/skills/local"))
+        self.assertEqual(code, 0, output)
+        code, output = self.lint(1, both(new, unlink(".claude/skills/local")),
+                                 untracked=(".agents/skills/local",))
+        self.assertEqual(code, 1, output)
+
+    def test_mapped_extra_node_file_needs_the_node_lines(self):
+        extra = both(put("site/AGENTS.md", "# site\n"), add(ROOT, "- `site/` — node\n"))
+        code, output = self.lint(0, extra)
+        self.assertEqual(code, 1)
+        for line in SETTINGS["nodes"]["lines"]:
+            self.assertTrue(any(found.startswith("error site/AGENTS.md:") and line in found
+                                for found in output), (line, output))
 
 
 if __name__ == "__main__":
