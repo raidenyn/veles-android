@@ -179,10 +179,15 @@ Live sessions on 2026-12-23, in throwaway clones with a local remote and stand-i
 | A turn end runs the verify gate | yes | yes | **no** |
 | The finalize reminder blocks once | yes | yes | **no** |
 | An edit under `.agents/harness/` is denied | yes | yes | yes |
+| An open conductor phase holds a turn end once | yes | yes | not checked |
+| Without a run mark no turn end is held | yes | yes | not checked |
+| A background helper of a conductor run is denied | yes | the check is for Claude Code only | the check is for Claude Code only |
 | Without hooks, the pointer block is in the context | yes | not checked | yes |
 
 - `opencode run --standalone` exits at the end of its turn, before the turn-end work can run. This limit is
   accepted: use a running server or the TUI, or run `node .agents/harness/verify-gate/cli.mjs run` afterwards.
+- `opencode run` against a server ends its output at the first turn end. The held turn goes on in the server, so look at
+  the session there.
 - `claude -p` in a new clone under a temporary folder did not load `AGENTS.md`, with or without hooks, so the
   pointer block was missing there. The hooks ran. In this repository's own worktree it was loaded.
 - Not run live: the OpenCode TUI, and the second delivery after a compaction (the tests in
