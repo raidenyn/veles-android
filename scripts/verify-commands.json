@@ -49,6 +49,12 @@
       "args": {"program": "node", "version_cmd": ["node", "--version"], "min": "22"},
       "fix": "Install Node 22 or newer and put it on PATH, or run `python3 -I scripts/verify.py config set path_prepend <node bin>`."
     },
+    "harness.node": {
+      "kind": "tool",
+      "resolver": "path-tool",
+      "args": {"program": "node", "version_cmd": ["node", "--version"], "min": "24"},
+      "fix": "Install Node 24 or newer (the agent harness tools need it) and put it on PATH, or run `python3 -I scripts/verify.py config set path_prepend <node bin>`."
+    },
     "npm": {
       "kind": "tool",
       "resolver": "path-tool",
@@ -673,7 +679,7 @@
           "kind": "test",
           "cwd": ".",
           "run": ["./gradlew", "scriptsTest"],
-          "requires": ["java-home", "python"],
+          "requires": ["java-home", "python", "harness.node"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
             {"path": "{gradle_user_home}/init.d/"}
@@ -723,7 +729,7 @@
             "verify/test/vendored-patches.test.mjs",
             "verify/test/workflow-contracts.test.mjs"
           ],
-          "requires": ["node", "verify.node-modules"],
+          "requires": ["harness.node", "verify.node-modules"],
           "inputs": [{"path": "verify/test"}],
           "ci": "tooling / unit-tests"
         },
