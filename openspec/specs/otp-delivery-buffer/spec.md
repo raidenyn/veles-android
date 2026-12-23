@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change otp-13-memory-buffer-delivery-policies. Update Purpose after archive.
+Which matched OTPs become desktop events, their identity, limits, expiry and lifecycle, and their isolation from local behaviour, logs and storage.
 
 ## Requirements
 
