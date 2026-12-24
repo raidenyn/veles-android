@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change otp-14-protected-pull. Update Purpose after archive.
+How a paired computer requests recent OTP events, what the phone answers, and how failures stay within one session.
 
 ## Requirements
 

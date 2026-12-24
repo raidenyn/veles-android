@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change otp-14-protected-pull. Update Purpose after archive.
+Which received events Chrome keeps, for how long, and what clears them.
 
 ## Requirements
 
