@@ -134,3 +134,12 @@ pull real OTPs. Gate B stays `OPEN` and must be accepted before any release buil
 gets a dated amendment, and OTP-15 needs its own decision.
 
 Answer: "Waive for OTP-14, gate pairing (Recommended)".
+
+### 2026-12-24: Chrome on macOS run (task 5.3)
+
+Parked: the Mac does not answer (`homepc --host mac status`: asleep or away, checked several times on
+2026-12-24); task 5.3 needs Chrome on macOS with a real phone. Options: wake the Mac and run it
+(recommended), or drop the macOS run from this change and state that in the pull request.
+
+Answer: "Should be available now. If not, ask Sirius via T3 to check waht happens." `homepc` still could
+not reach the Mac after that answer, and Sirius was not a linked T3 environment; a link was requested.
