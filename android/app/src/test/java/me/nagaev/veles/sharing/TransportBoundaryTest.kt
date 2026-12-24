@@ -21,6 +21,12 @@ private val allowedIntoTransport = listOf(
     "me/nagaev/veles/permissions/ui/PermissionsScreen.kt" to "sharing.SharingCard",
     // The app class hands the sharing-enabled flag to the OTP buffer; no OTP data goes to the transport.
     "me/nagaev/veles/VelesApplication.kt" to "sharing.SharingState",
+    // The reviewed protected-delivery connection (OTP-14): the handler that answers a paired desktop.
+    "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.ApplicationHandler",
+    "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.RecordType",
+    "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.SessionContext",
+    "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.SessionReject",
+    "me/nagaev/veles/delivery/di/DeliveryModule.kt" to "session.DeliveryRecordHandlerFactory",
 )
 
 private const val APP_PACKAGE = "me.nagaev.veles"
@@ -80,6 +86,12 @@ class TransportBoundaryTest {
         val path = "me/nagaev/veles/otp/NotificationListener.kt"
         val found = boundaryViolations(mapOf(path to "import me.nagaev.veles.sharing.SessionHost"))
         assertEquals(listOf("$path: me.nagaev.veles.sharing.SessionHost"), found)
+    }
+
+    @Test fun otherDeliveryFilesUsingTheTransportAreFound() {
+        val path = "me/nagaev/veles/delivery/DesktopDeliveryCoordinator.kt"
+        val found = boundaryViolations(mapOf(path to "import me.nagaev.veles.session.ApplicationHandler"))
+        assertEquals(listOf("$path: me.nagaev.veles.session.ApplicationHandler"), found)
     }
 
     @Test fun allowedReferencesPass() {
