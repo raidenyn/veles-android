@@ -96,13 +96,13 @@ Source: criteria
 - Downstream cost: holds — the RFC and the frozen protocol settle the contract; the open choices are local.
 - Reversible: holds — additive code, no stored data, no removed requirement, no migration.
 - No staged review required: holds — the one Ask, Gate B, is answered; no owner instruction for staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 3 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 3 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - After the last unanswered retransmission the phone drops the reference and keeps the session open.
