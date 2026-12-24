@@ -80,6 +80,6 @@ splits, renames or moves only and changes no behaviour, then runs `update`.
 1. Change the version, URL and digest in `verify/complexity/tools.json`. detekt changes together with `detekt`
    in `android/gradle/libs.versions.toml`.
 2. If Rust syntax is not understood, add the form to `rust.adjust`. If Biome misses a kind of function, add it
-   to `script.adjust`. Raise `rulesVersion` in `config.json` when naming or scoring rules change.
+   to `accessors.grit` and `script.adjust`. Raise `rulesVersion` in `config.json` when naming or scoring rules change.
 3. Run `update`. The check then measures the merge base with the new tools, so higher numbers from the tool
    itself pass while new complexity still fails.

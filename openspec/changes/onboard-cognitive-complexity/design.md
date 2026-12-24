@@ -95,9 +95,11 @@ pattern directly before `=>`, `if` or `|`. The dump is about 1 MB per file, so f
 and read as a stream. The dump does not name its file; when it shows a problem, the files of that process are dumped one
 by one to name it.
 
-Biome scores no `get`/`set` accessor and no static initialization block. In the staged copy `get` and `set` in front of
-an accessor are blanked and `static {` becomes a method `_sb_() {` of the same length, so all of them are scored as
-methods; a static block keeps the name `static`.
+Biome scores no `get`/`set` accessor and no static initialization block. A first Biome run with `accessors.grit`, over
+the files that hold one of those words, reports their spans. In the staged copy the `get` or `set` keyword is blanked
+and `static` becomes a method name `_sb_()` of the same length, so all of them are scored as methods; a static block
+keeps the name `static`. Biome reads more forms of its suppression comment than a pattern would catch, so every
+`biome-ignore` in the staged copy is renamed first and the exemption is reported from the original text.
 
 ### D6 Names in TypeScript/JavaScript
 

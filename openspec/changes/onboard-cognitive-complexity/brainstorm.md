@@ -241,6 +241,7 @@ Added while planning:
 - Batched review: 2 rounds, clean
 - Re-check: holds (apply)
 - Reviewer: claudeAgent/claude-opus-5-6#medium for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - **An assumption was wrong, with a fix inside the scope:** rust-code-analysis does not parse 8 files. The check blanks
   two known syntax forms in its temporary copy, and any other parse error fails the check. Adding a form is a change of
   the naming rules' version, so it re-measures the base.
