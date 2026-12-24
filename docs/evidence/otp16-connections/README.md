@@ -1,13 +1,13 @@
 # OTP-16 device run — 2026-12-24
 
-The Connections screen on two phones. **The computer half of the run is not done**: see "Not yet run".
+The Connections screen on two phones, and with a computer running Chrome.
 
 ## Under test
 
 | Item | Value |
 | --- | --- |
 | Branch | `feat/98-otp-16-add-android-desktop-sharing-and-c` |
-| Commit under test | `8bdb6184` |
+| Commit under test | `8bdb6184` for the phone checks, `bc6057fd` for the computer checks and the instrumented screen tests |
 | APK | fixture build, `me.nagaev.veles.otp23`, installed in place with `adb install -r` |
 | Signing certificate SHA-256 (built, and found in both installed APKs before the install) | `9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9` |
 | Phones | OnePlus 6T (A6013) and NE2215, both Android 15 |
@@ -39,9 +39,30 @@ Not captured from a phone: unreadable trust (it would need damaged data; `Connec
 Both phones were left as found: sharing off on the 6T, on (service stopped) on the NE2215, delivery policy
 "Phone unlocked", display size and font scale reset. The NE2215's existing pairing was not touched.
 
+## With a computer
+
+NE2215 and Windows 11 with Chrome 159 in a throwaway profile; the extension and the native host from the
+branch base `d79d4442` (this branch changes neither). Pairing on the computer is the extension's debug panel.
+
+| Check | Result |
+| --- | --- |
+| Pair with the code shown on the phone | "Paired. Check that the other device shows …"; Chrome shows the same fingerprint |
+| Connect from Chrome | the device moves to "Connected"; the notification reads "1 device connected" |
+| Device details | type, status, fingerprint, paired and last connected times |
+| Remove while connected | the dialog says the other device is asked too; "Pairing removed on both devices."; Chrome drops the phone |
+| Remove while not connected | "Removed from this phone. The other device may still list this phone until you remove it there."; Chrome: "Could not authenticate — re-pair required." |
+| Remove with sharing off | same notice and same failed reconnect after sharing is on again |
+
+Screenshots: `paired.png`, `connected.png`, `device-details.png`, `remove-dialog.png`, `removed.png`,
+`removed-not-connected.png`, `removed-sharing-off.png`.
+
+The 22 instrumented tests of the `connections` package passed on the OnePlus 6T.
+
+Seen and not changed: the "Paired" result stays on screen after that device is removed, until the screen is left.
+
+Afterwards the test registration, host and profile on the computer were deleted, and sharing was turned off
+on the NE2215, as it was found.
+
 ## Not yet run
 
-- **A computer:** pairing with the code, comparing fingerprints, connect and disconnect in the list and the
-  notification count, removal while connected, not connected and with sharing off, and the failed
-  reconnect. The Mac was asleep, and the PC's test Chrome and native host were in use by another run.
 - **TalkBack by ear.** The semantics are asserted by `ConnectionsScreenTest`; nobody has listened.
