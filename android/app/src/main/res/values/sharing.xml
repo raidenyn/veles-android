@@ -19,4 +19,9 @@
     <string name="sharing_bluetooth_off">Bluetooth is off.</string>
     <string name="sharing_failed">The Bluetooth service stopped.</string>
     <string name="sharing_trust_unreadable">Paired devices can\'t be read. Open to fix this.</string>
+    <string name="connections_removed_both">Pairing removed on both devices.</string>
+    <string name="connections_removed_here">Removed from this phone. The other device may still list this phone until you remove it there.</string>
+    <string name="connections_remove_failed">The device couldn\'t be removed. Try again.</string>
+    <string name="connections_reset_done">All pairings were removed. Pair your devices again.</string>
+    <string name="connections_reset_error">The reset didn\'t finish. Try again.</string>
 </resources>

@@ -21,6 +21,19 @@ private val allowedIntoTransport = listOf(
     "me/nagaev/veles/permissions/ui/PermissionsScreen.kt" to "sharing.SharingCard",
     // The app class hands the sharing-enabled flag to the OTP buffer; no OTP data goes to the transport.
     "me/nagaev/veles/VelesApplication.kt" to "sharing.SharingState",
+    // OTP-16: the Connections UI sees device summaries and states, never an OTP.
+    "me/nagaev/veles/connections/ConnectionsState.kt" to "sharing.PairingPhase",
+    "me/nagaev/veles/connections/ConnectionsState.kt" to "sharing.SharingAvailability",
+    "me/nagaev/veles/connections/ConnectionsState.kt" to "trust.PeerSummary",
+    "me/nagaev/veles/connections/ConnectionsState.kt" to "trust.TrustStatus",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "sharing.DesktopSharing",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "sharing.PairingPhase",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "sharing.RemoveOutcome",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "trust.PeerSummary",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "trust.TrustException",
+    "me/nagaev/veles/connections/ConnectionsViewModel.kt" to "trust.TrustStatus",
+    "me/nagaev/veles/connections/di/ConnectionsModule.kt" to "sharing.AndroidDesktopSharing",
+    "me/nagaev/veles/connections/di/ConnectionsModule.kt" to "sharing.DesktopSharing",
 )
 
 private const val APP_PACKAGE = "me.nagaev.veles"
