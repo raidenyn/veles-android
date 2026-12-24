@@ -71,9 +71,10 @@ internal fun offlinePeers(context: Context, scope: CoroutineScope): PeerOperatio
 internal class AndroidDesktopSharing(
     private val context: Context,
     private val scope: CoroutineScope,
-    offline: () -> PeerOperations = { offlinePeers(context, scope) },
+    private val offline: (() -> PeerOperations)? = null,
 ) : DesktopSharing {
-    private val offlineOwner by lazy(offline)
+    // Not a constructor default: lint crashes on one that reads the other constructor properties.
+    private val offlineOwner by lazy { offline?.invoke() ?: offlinePeers(context, scope) }
 
     /** Set while a reset runs and after one failed; a successful read must not clear the status then. */
     @Volatile private var resetFailed = false
