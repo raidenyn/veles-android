@@ -195,6 +195,8 @@ export type ConnectorAction =
     | { type: 'close_search' }
     | { type: 'open_pairing' }
     | { type: 'close_pairing' }
+    | { type: 'remove_phone'; peerId: string }
+    | { type: 'reset_pairing' }
     | { type: 'copy_code'; key: string }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
@@ -552,6 +554,8 @@ export class ConnectorApp {
     // schedule reconnect recovery.
     private pairingHandles = new Set<string>();
     private readonly pairingFlow = new PairingFlow();
+    /** Phones the user removed: whatever ends late for one of them does nothing. */
+    private readonly removedPeers = new Set<string>();
     private trustState: TrustStatus = 'ok';
 
     private phase: ConnectorPhase = 'starting';
@@ -720,7 +724,9 @@ export class ConnectorApp {
                 connecting: this.connects.inFlight(peerId),
                 reconnecting: cycle.scheduled || cycle.inFlight,
                 searching: this.isSearchedFor(peerId),
-                removing: handle !== null && this.sessions?.removalPending(handle) === true,
+                removing:
+                    this.removedPeers.has(peerId) ||
+                    (handle !== null && this.sessions?.removalPending(handle) === true),
                 chooseConnect: this.phoneStates.chooseConnect.has(peerId),
             };
         });
@@ -966,6 +972,12 @@ export class ConnectorApp {
             case 'close_pairing':
                 await this.closePairing();
                 return;
+            case 'remove_phone':
+                await this.removePhone(action.peerId);
+                return;
+            case 'reset_pairing':
+                await this.resetPairing();
+                return;
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
                 return;
@@ -1158,6 +1170,7 @@ export class ConnectorApp {
             return;
         }
         this.pairingFlow.paired(phone.label, shortFingerprint(phone.fingerprint));
+        this.removedPeers.delete(phone.installationId);
         this.takeOver(phone.installationId);
         this.render();
         void this.closeSearch();
@@ -1564,6 +1577,7 @@ export class ConnectorApp {
     private async onExhausted(key: string): Promise<void> {
         if (!key.startsWith('peer:')) return;
         const peerId = key.slice('peer:'.length);
+        if (this.removedPeers.has(peerId)) return;
         if (this.phoneStates.endCycle(peerId)) await this.forgetAddress(peerId);
         this.offerSearch(peerId);
     }
@@ -1576,6 +1590,7 @@ export class ConnectorApp {
     /** Starts the search for a phone, unless one is running or Bluetooth cannot be used. */
     private offerSearch(peerId: string): void {
         if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return;
+        if (this.removedPeers.has(peerId)) return;
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
             this.phoneStates.chooseConnect.add(peerId);
             this.render();
@@ -1637,6 +1652,67 @@ export class ConnectorApp {
     private async closeUserSearch(): Promise<void> {
         if (this.searchTarget?.kind === 'pair') await this.closePairing();
         else await this.closeSearch();
+    }
+
+    /**
+     * Removes a phone here whatever it answers (design D6): a connected phone is asked to remove
+     * this computer first, and the page says so when it did not confirm.
+     */
+    private async removePhone(peerId: string): Promise<void> {
+        if (this.coordinator === null || this.removedPeers.has(peerId)) return;
+        const label = this.directory?.phones.find(
+            (phone) => phone.installationId === peerId,
+        )?.label;
+        this.forsake(peerId);
+        this.render();
+        // A lost answer and a phone that cannot be asked end the same way.
+        const result = await this.removePeer(peerId).catch(() => 'kept-no-response' as const);
+        try {
+            await this.revokePeer(peerId);
+        } catch {
+            // The repository reported the store failure, which fails the page closed.
+            return;
+        }
+        await this.directory?.refresh().catch(() => undefined);
+        if (result === 'removed') this.render();
+        else this.showNotice({ kind: 'removal_unconfirmed', label: label ?? '' });
+    }
+
+    /** Ends everything that could still connect to this phone or speak about it. */
+    private forsake(peerId: string): void {
+        this.removedPeers.add(peerId);
+        this.takeOver(peerId);
+        this.phoneStates.heldBack.add(peerId);
+        this.phoneStates.succeeded(peerId);
+        if (this.userFailure?.peerId === peerId) this.userFailure = null;
+        if (this.isSearchedFor(peerId)) void this.closeSearch();
+    }
+
+    /** Offered only for a trust store that cannot be read; a healthy one is left alone. */
+    private async resetPairing(): Promise<void> {
+        if (this.trustState !== 're-pair-required') return;
+        for (const phone of this.directory?.phones ?? []) this.forsake(phone.installationId);
+        this.pairingFlow.close();
+        void this.closeSearch();
+        try {
+            await this.resetTrust();
+        } catch {
+            this.showNotice({ kind: 'reset_failed' });
+            return;
+        }
+        this.removedPeers.clear();
+        this.phoneStates.heldBack.clear();
+        await this.directory?.refresh().catch(() => undefined);
+        this.leaveUnreadableState();
+    }
+
+    /** The unreadable store's report does not go with `resetTrust` alone. */
+    private leaveUnreadableState(): void {
+        if (this.failure?.code === 'authentication_failed' && this.ready !== null) {
+            this.markReady();
+            return;
+        }
+        this.render();
     }
 
     /** Connect on a phone's row: one attempt at its saved address, then a search. */
@@ -1728,7 +1804,10 @@ export class ConnectorApp {
         const epoch = this.portGeneration;
         const token = this.session;
         const stale = (): boolean =>
-            this.disposed || epoch !== this.portGeneration || token !== this.session;
+            this.disposed ||
+            epoch !== this.portGeneration ||
+            token !== this.session ||
+            this.removedPeers.has(peerId);
         await this.loadInstallationIdentity();
         // Cancellation or port replacement during the identity read must be
         // observed before any transport connect is issued.

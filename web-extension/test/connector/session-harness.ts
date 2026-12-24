@@ -173,7 +173,10 @@ export interface TestTrust {
     repository: ChromeTrustRepository;
     keys: IndexedDbIdentityStore;
     identity: StoredIdentity;
+    /** `unreadable` lasts until the snapshot is written or dropped, as a reset does. */
+    faults: TrustFaults;
     bindVerifier(verifier: AuthenticationVerifier): void;
+    bindStoreFailure(sink: () => void): void;
     addPeer(
         phone: TestPhone,
         options?: { state?: TrustState; hint?: string; label?: string },
@@ -183,7 +186,13 @@ export interface TestTrust {
     clone(): TestTrust;
 }
 
+export interface TrustFaults {
+    unreadable: boolean;
+    unwritable: boolean;
+}
+
 interface TrustStorage {
+    faults: TrustFaults;
     keys: IndexedDbIdentityStore;
     identity: StoredIdentity;
     read(): TrustSnapshot | undefined;
@@ -203,16 +212,23 @@ async function createTrustStorage(clock: { now(): number }): Promise<TrustStorag
         peers: [],
     };
     let chain: Promise<unknown> = Promise.resolve();
+    const faults: TrustFaults = { unreadable: false, unwritable: false };
+    const change = (next: TrustSnapshot | undefined): void => {
+        if (faults.unwritable) throw new Error('durable write failed');
+        faults.unreadable = false;
+        snapshot = next;
+    };
     return {
+        faults,
         keys,
         identity,
         clock,
         read: () => (snapshot === undefined ? undefined : structuredClone(snapshot)),
         async write(next) {
-            snapshot = structuredClone(next);
+            change(structuredClone(next));
         },
         async clear() {
-            snapshot = undefined;
+            change(undefined);
         },
         lock: async <T>(operation: () => Promise<T>): Promise<T> => {
             const result = chain.then(operation);
@@ -230,9 +246,11 @@ function buildTrust(storage: TrustStorage): TestTrust {
     const holder: { verifier: AuthenticationVerifier } = {
         verifier: async () => false,
     };
+    const failures: { sink: () => void } = { sink: () => undefined };
     const local = {
         restrict: async (): Promise<void> => undefined,
-        read: async (): Promise<unknown> => storage.read(),
+        read: async (): Promise<unknown> =>
+            storage.faults.unreadable ? { version: 99 } : storage.read(),
         write: async (next: TrustSnapshot): Promise<void> => storage.write(next),
         clear: (): Promise<void> => storage.clear(),
     };
@@ -244,13 +262,18 @@ function buildTrust(storage: TrustStorage): TestTrust {
         storage.clock.now,
         () => 10_000,
         { id: owner, isAlive: async () => true },
+        () => failures.sink(),
     );
     return {
         repository,
+        faults: storage.faults,
         keys: storage.keys,
         identity: storage.identity,
         bindVerifier(verifier) {
             holder.verifier = verifier;
+        },
+        bindStoreFailure(sink) {
+            failures.sink = sink;
         },
         async addPeer(phone, options = {}) {
             const peerId = hexOf(phone.installationId);
@@ -787,8 +810,9 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         monotonic: context.clock.now,
         wall: context.clock.now,
         session: {
-            createRepository(verifier) {
+            createRepository(verifier, _proofs, onStoreFailure) {
                 trust.bindVerifier(verifier);
+                if (onStoreFailure !== undefined) trust.bindStoreFailure(onStoreFailure);
                 return trust.repository;
             },
             createEngineDeps(handle, peer, localInstallationId, repository, proofs) {
