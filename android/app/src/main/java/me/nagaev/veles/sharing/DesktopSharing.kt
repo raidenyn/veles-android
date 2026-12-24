@@ -155,26 +155,31 @@ internal class AndroidDesktopSharing(
         return peers
     }
 
-    override suspend fun remove(peerId: String): RemoveOutcome {
-        val outcome = onOwner({ previous, last ->
+    override suspend fun remove(peerId: String): RemoveOutcome = onOwner(
+        combine = { previous, last ->
             val answeredBefore = previous == RemoveOutcome.REMOVED_BOTH && last != RemoveOutcome.FAILED
             if (answeredBefore) previous else last
-        }) { owner ->
-            try {
-                val answer = owner.removeMutually(peerId)
-                owner.revoke(peerId)
-                if (answer == RemovalResult.REMOVED) RemoveOutcome.REMOVED_BOTH else RemoveOutcome.REMOVED_HERE
-            } catch (_: TrustException) {
-                RemoveOutcome.FAILED
-            }
+        },
+        publish = { SharingRuntime.changed() },
+    ) { owner ->
+        try {
+            val answer = owner.removeMutually(peerId)
+            owner.revoke(peerId)
+            if (answer == RemovalResult.REMOVED) RemoveOutcome.REMOVED_BOTH else RemoveOutcome.REMOVED_HERE
+        } catch (_: TrustException) {
+            RemoveOutcome.FAILED
         }
-        SharingRuntime.changed()
-        return outcome
     }
 
     override suspend fun reset(): Boolean {
         resetFailed = true
-        val completed = onOwner({ _, last -> last }) { owner ->
+        return onOwner(
+            combine = { _, last -> last },
+            publish = { completed ->
+                resetFailed = !completed
+                SharingRuntime.changed()
+            },
+        ) { owner ->
             try {
                 owner.reset()
                 true
@@ -184,16 +189,18 @@ internal class AndroidDesktopSharing(
                 SharingRuntime.resetEnded()
             }
         }
-        resetFailed = !completed
-        SharingRuntime.changed()
-        return completed
     }
 
     /**
      * Runs [block] on the running service, or on the offline coordinator. When another service owns
      * trust by the end, the operation runs once more on it; both operations are idempotent.
+     * [publish] runs in the application scope too: a caller that goes away must not lose it.
      */
-    private suspend fun <T> onOwner(combine: (previous: T, last: T) -> T, block: suspend (PeerOperations) -> T): T = scope.async {
+    private suspend fun <T> onOwner(
+        combine: (previous: T, last: T) -> T,
+        publish: (T) -> Unit,
+        block: suspend (PeerOperations) -> T,
+    ): T = scope.async {
         var used = SharingRuntime.live.value
         var result = block(used?.peers ?: offlineOwner)
         var now = SharingRuntime.live.value
@@ -202,6 +209,7 @@ internal class AndroidDesktopSharing(
             result = combine(result, block(now.peers))
             now = SharingRuntime.live.value
         }
+        publish(result)
         result
     }.await()
 }

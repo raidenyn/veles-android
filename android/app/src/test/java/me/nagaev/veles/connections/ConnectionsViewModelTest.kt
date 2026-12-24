@@ -338,6 +338,16 @@ class ConnectionsViewModelTest {
         assertNull(state(vm).notice)
     }
 
+    @Test fun confirmedRemovalClosesTheDetails() = test {
+        sharing.gate = CompletableDeferred()
+        val vm = viewModel()
+        vm.showDetails("aa")
+        vm.askRemove(peer("aa"))
+        vm.confirm()
+        assertNull(state(vm).detailsOf)
+        sharing.gate!!.complete(Unit)
+    }
+
     @Test fun doubleConfirmRemovesOnce() = test {
         sharing.gate = CompletableDeferred()
         val vm = viewModel()

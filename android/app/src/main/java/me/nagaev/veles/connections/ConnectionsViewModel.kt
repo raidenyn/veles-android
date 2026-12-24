@@ -149,7 +149,8 @@ internal class ConnectionsViewModel @Inject constructor(
     override fun confirm() {
         val confirmed = mutable.value.confirm ?: return
         if (mutable.value.busy) return
-        mutable.update { it.copy(confirm = null) }
+        // The details of a device that is being removed must not come back behind the confirmation.
+        mutable.update { it.copy(confirm = null, detailsOf = null) }
         when (confirmed) {
             Confirm.AlwaysPolicy -> viewModelScope.launch { settings.setDeliveryPolicy(DeliveryPolicy.ALWAYS) }
             Confirm.Reset -> destructive {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,7 +67,7 @@ internal fun ConnectionsScreen(
     onFix: (Fix) -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
@@ -76,9 +77,10 @@ internal fun ConnectionsScreen(
             }
             Heading(stringResource(R.string.connections_title))
         }
+        // Outside the list, so a result is seen and announced wherever the list is scrolled to.
+        Notice(state, actions)
         LazyColumn(Modifier.fillMaxSize().testTag(TestTags.CONNECTIONS_SCREEN)) {
             item { Text(stringResource(R.string.connections_intro), GUTTER) }
-            notice(state, actions)
             sharing(state, permissionBlocked, actions, onFix)
             trustError(state, actions)
             pairing(state, code, actions)
@@ -94,16 +96,18 @@ private fun Heading(text: String) {
     Text(text, GUTTER.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }
 
-private fun LazyListScope.notice(state: ConnectionsState, actions: ConnectionsActions) {
+@Composable
+private fun Notice(state: ConnectionsState, actions: ConnectionsActions) {
+    if (state.busy) {
+        Text(stringResource(R.string.connections_removing), GUTTER.semantics { liveRegion = LiveRegionMode.Polite })
+    }
     val notice = state.notice ?: return
-    item {
-        Column(GUTTER) {
-            Text(
-                notice.asString(),
-                Modifier.testTag(TestTags.CONNECTIONS_NOTICE).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            TextButton(onClick = actions::dismissNotice) { Text(stringResource(R.string.connections_close)) }
-        }
+    Column(GUTTER) {
+        Text(
+            notice.asString(),
+            Modifier.testTag(TestTags.CONNECTIONS_NOTICE).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        TextButton(onClick = actions::dismissNotice) { Text(stringResource(R.string.connections_close)) }
     }
 }
 

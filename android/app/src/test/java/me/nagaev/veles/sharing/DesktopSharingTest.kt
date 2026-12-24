@@ -288,6 +288,31 @@ class DesktopSharingTest {
         assertTrue("revoke:aa" in offline.calls)
     }
 
+    @Test fun cancelledResetCallerDoesNotLatchTheFailure() = runTest {
+        val sharing = sharing()
+        offline.gate = CompletableDeferred()
+        val caller = backgroundScope.launch { sharing.reset() }
+        runCurrent()
+        caller.cancel()
+        offline.gate!!.complete(Unit)
+        runCurrent()
+        SharingState.updateTrustStatus(TrustStatus.RE_PAIR_REQUIRED)
+        sharing.devices()
+        assertEquals(TrustStatus.OK, SharingState.trustStatus.value)
+    }
+
+    @Test fun cancelledCallerStillPublishesTheChange() = runTest {
+        val sharing = sharing()
+        offline.gate = CompletableDeferred()
+        val caller = backgroundScope.launch { sharing.remove("aa") }
+        runCurrent()
+        caller.cancel()
+        val before = sharing.changes.value
+        offline.gate!!.complete(Unit)
+        runCurrent()
+        assertTrue(sharing.changes.value > before)
+    }
+
     @Test fun resetReportsFailure() = runTest {
         val sharing = sharing()
         offline.failure = TrustStoreException()

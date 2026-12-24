@@ -1,11 +1,13 @@
 package me.nagaev.veles.connections
 
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,11 +28,17 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import me.nagaev.veles.R
+import me.nagaev.veles.common.UiText
 import me.nagaev.veles.common.ui.TestTags
 import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.sharing.PairingPhase
@@ -292,6 +300,43 @@ class ConnectionsScreenTest {
         assertNoOverflow("Expires in 4:32")
         state.value = running(devices = Devices.Unavailable)
         reachable(TestTags.CONNECTIONS_RESET)
+    }
+
+    @Test
+    fun noticeStaysVisibleAfterScrolling() {
+        state.value = running(devices = Devices.Loaded(listOf(peer("aa"), peer("bb"), peer("cc"))))
+        rule.setContent {
+            Box(Modifier.size(320.dp, 480.dp)) { ConnectionsScreen(state.value, null, false, actions, {}, {}) }
+        }
+        scrollTo(TestTags.CONNECTIONS_POLICY(DeliveryPolicy.ALWAYS))
+        state.value = state.value.copy(notice = UiText.Res(R.string.connections_removed_here))
+        rule.onNodeWithTag(TestTags.CONNECTIONS_NOTICE).assertIsDisplayed()
+    }
+
+    @Test
+    fun removalInProgressIsVisible() {
+        show(running().copy(busy = true))
+        rule.onNodeWithText("Removing…").assertIsDisplayed()
+    }
+
+    @Test
+    fun listEndsAboveTheNavigationBar() {
+        var host: View? = null
+        rule.setContent {
+            host = LocalView.current
+            ConnectionsScreen(running(), null, false, actions, {}, {})
+        }
+        val bar = 120
+        rule.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bar))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(host!!, insets)
+        }
+        rule.waitForIdle()
+        val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+        val list = rule.onNodeWithTag(TestTags.CONNECTIONS_SCREEN).fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("list ends at $list of $screen", list <= screen - bar)
     }
 
     private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
