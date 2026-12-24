@@ -10,7 +10,7 @@
 
 - [x] 2.1 Let the pull client receive pushes and the history count them from arrival, with the debug probe as an observer only; unit tests prove merge, one acknowledgement, repeats, malformed events, revocation during a push and a push during a pull, and the bundle guard passes (evidence: npm test, typecheck, lint, format, build, test:bundle at 2c992cf)
 - [x] 2.2 Show a pushed code and the row text; app tests prove appearance without a click, isolation of a second phone, and that a pushed code replaces the text of an empty pull (evidence: npm test, typecheck, lint, format, build, test:bundle at 2c992cf)
-- [ ] 2.3 Reconnect by itself after Chrome ended a session because of a broken record sequence; app tests prove recovery with and without a waiting pull, the limit of three, recovery after a user disconnect and a new manual connect, and that revoked, removed, reset and failed phones stay disconnected
+- [x] 2.3 Reconnect by itself after Chrome ended a session because of a broken record sequence; app tests prove recovery with and without a waiting pull, the limit of three, recovery after a user disconnect and a new manual connect, and that revoked, removed, reset and failed phones stay disconnected (evidence: npm test, typecheck, lint, format, build, test:bundle at 4ba9ef8)
 
 ## 3. Loss
 

@@ -154,6 +154,20 @@ class GattTransportBudgetTest {
         assertNull(fresh().let { feed(it, listOf(frame(0, false, 5, 1017, ByteArray(p)), frame(0, false, 5, 0, ByteArray(p)))) })
     }
 
+    @Test fun aLostMiddleFragmentDeliversNothingAndTheNextRecordStillArrives() {
+        val data = record(2 * literalPayload(517) + 100)
+        val sender = link(517)
+        assertTrue(sender.enqueue("a", data))
+        assertTrue(sender.enqueue("a", data))
+        val frames = drain(sender)
+        assertEquals("two records of three fragments", 6, frames.size)
+        val receiver = link(517)
+
+        assertNull(feed(receiver, listOf(frames[0], frames[2])))
+
+        assertArrayEquals(data, feed(receiver, frames.subList(3, 6)))
+    }
+
     @Test fun mtuOutsideTheSupportedRangeIsRefusedAndNeverRetained() {
         for (mtu in listOf(23, 184, 518, 1000)) {
             val transport = GattTransport { now }
