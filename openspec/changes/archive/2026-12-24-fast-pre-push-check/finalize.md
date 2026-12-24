@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `docs/pre-push-check-timing`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/212`
+- **Archive**: `openspec/changes/archive/2026-12-24-fast-pre-push-check/`, specs synced: `yes`
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/t3-42622997-10c4a6b544c55816`
