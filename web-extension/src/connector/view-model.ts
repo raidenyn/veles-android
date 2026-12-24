@@ -5,9 +5,10 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
+import type { LiveEvent } from '../delivery/history';
 import type { PhoneFacts, SearchTarget } from './phones';
+import type { TrustStatus } from './revocation';
 import type { PullState } from '../delivery/pull';
-import type { OtpEventRecord } from '../delivery/records';
 import type { ConnectorFailure } from './errors';
 import type { WireEvent } from './protocol';
 import type { ConnectionStatus, ConnectorSnapshot } from './state';
@@ -48,13 +49,26 @@ export interface ViewModelContext {
     shuttingDown?: boolean;
     /** The open full sessions, by connection handle. */
     pullSessions?: ReadonlyMap<string, PullSessionView>;
-    codes?: readonly OtpEventRecord[];
+    codes?: readonly LiveEvent[];
+    /** False until the stored codes were read. */
+    codesLoaded?: boolean;
+    copy?: CopyState;
+    notice?: Notice | null;
+    trustStatus?: TrustStatus;
     phones?: readonly PhoneFacts[];
     searchTarget?: SearchTarget | null;
     searchByUser?: boolean;
     /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
     userFailure?: UserFailure | null;
 }
+
+/** The outcome of the last copy, on its card. */
+export type CopyState = { key: string; result: 'copied' | 'failed' } | null;
+
+export type Notice =
+    | { kind: 'code_expired' }
+    | { kind: 'removal_unconfirmed'; label: string }
+    | { kind: 'reset_failed' };
 
 export interface UserFailure {
     peerId: string;
@@ -209,11 +223,11 @@ function canRefresh(status: ConnectionStatus, session: PullSessionView | undefin
     return session.pull?.kind !== 'pulling' && !session.removalPending;
 }
 
-function codeRows(events: readonly OtpEventRecord[] = []): CodeRow[] {
+function codeRows(events: readonly LiveEvent[] = []): CodeRow[] {
     return events.map(codeRow);
 }
 
-function codeRow(event: OtpEventRecord): CodeRow {
+function codeRow({ event }: LiveEvent): CodeRow {
     const amount = `${formatAmount(event.amountMagnitude, event.amountScale)} ${event.currency}`;
     return {
         key: `${event.phoneInstallationId}:${event.eventId}`,

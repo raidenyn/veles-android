@@ -429,7 +429,10 @@ describe('recent codes and pull results', () => {
             currency: 'THB',
         };
         const view = buildViewModel(snapshot(), {
-            codes: [event, { ...event, eventId: '02', merchant: '' }],
+            codes: [event, { ...event, eventId: '02', merchant: '' }].map((each) => ({
+                event: each,
+                remainingMillis: 1_000,
+            })),
         });
         expect(view.recentCodes).toEqual([
             { key: 'aa:01', text: '123456 · Test Shop · 100.50 THB' },

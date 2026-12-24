@@ -4,6 +4,7 @@ import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../sr
 import { ConnectorController } from '../../src/connector/controller';
 import { SessionManager } from '../../src/connector/sessions';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
+import type { HistoryPorts } from '../../src/delivery/history-mirror';
 import { ActivationEngine } from '../../src/pairing/activation';
 import { normalizeLowS } from '../../src/session/ecdsa';
 import type { ApplicationHandler, ClientEngineDeps } from '../../src/session/engine';
@@ -730,6 +731,9 @@ export interface AppFixtureOptions {
     extraHints?: string[];
     /** The live 0 ms timer, so that remembered phones connect by themselves. */
     automatic?: boolean;
+    /** The stored history of the page; none by default. */
+    codes?: HistoryPorts;
+    copyText?: (text: string) => Promise<void>;
     /** Wires the production activation exchange, for a phone whose pairing did not finish. */
     activation?: boolean;
 }
@@ -762,6 +766,8 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         ...(options.automatic === true
             ? { setTimeout: context.clock.setTimeout, clearTimeout: context.clock.clearTimeout }
             : manualTimers(context.clock)),
+        ...(options.codes === undefined ? {} : { codes: options.codes }),
+        ...(options.copyText === undefined ? {} : { copyText: options.copyText }),
         monotonic: context.clock.now,
         wall: context.clock.now,
         session: {

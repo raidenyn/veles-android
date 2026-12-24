@@ -60,12 +60,16 @@ import {
     buildViewModel,
     type ConnectorPhase,
     type ConnectorViewModel,
+    type CopyState,
+    type Notice,
     type FailureLike,
     type PullSessionView,
     type ReadySummary,
     type UserFailure,
 } from './connector/view-model';
-import { OtpHistory } from './delivery/history';
+import { eventKey, OtpHistory } from './delivery/history';
+import { HistoryMirror, type HistoryPorts } from './delivery/history-mirror';
+import { HISTORY_KEY } from './delivery/history-store';
 import { PullClient, type PullOutcome } from './delivery/pull';
 import type { ClientEngineDeps } from './session/engine';
 import type { DevelopmentProbe } from './debug/probe';
@@ -188,6 +192,7 @@ export type ConnectorAction =
     | { type: 'connect'; deviceHandle: string; peerId?: string }
     | { type: 'connect_phone'; peerId: string }
     | { type: 'close_search' }
+    | { type: 'copy_code'; key: string }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
@@ -243,6 +248,9 @@ export interface ConnectorAppDeps {
     view: ConnectorView;
     trustSource?: TrustHintSource;
     session?: ConnectorSessionOptions;
+    /** The stored history; without it the codes live only as long as the page. */
+    codes?: HistoryPorts;
+    copyText?: (text: string) => Promise<void>;
     setTimeout?: (fn: () => void, ms: number) => unknown;
     clearTimeout?: (handle: unknown) => void;
     setInterval?: (fn: () => void, ms: number) => unknown;
@@ -273,6 +281,10 @@ interface Readiness {
 const UI_HISTORY_NOTE = 'Latest 50 entries';
 /** A port that stayed open this long after `hello` proves its host. */
 const HOST_PROOF_MS = 60_000;
+/** How long a copy result or a notice stays. */
+const MESSAGE_MS = 5_000;
+/** How often the ages of live codes are redrawn. */
+const AGE_TICK_MS = 10_000;
 
 function readySummary(event: ReadyEvent): ReadySummary {
     return {
@@ -482,6 +494,17 @@ export class ConnectorApp {
     private searchTarget: SearchTarget | null = null;
     private searchByUser = false;
     private userFailure: UserFailure | null = null;
+    private mirror: HistoryMirror | null = null;
+    private readonly copyText: (text: string) => Promise<void>;
+    private copyState: CopyState = null;
+    private notice: Notice | null = null;
+    /** Only the newest copy may show its result. */
+    private copyAttempt = 0;
+    private copyTimer: unknown = null;
+    private noticeTimer: unknown = null;
+    private ageTimer: unknown = null;
+    /** Set by `hello`: only a port that answered it clears the codes when it ends. */
+    private portWasReady = false;
     private rememberedTimer: unknown = null;
     private proofTimer: unknown = null;
     private readonly recoveryEpochs = new Map<string, number>();
@@ -535,7 +558,9 @@ export class ConnectorApp {
         const pullTimers = timersOrGlobal(deps);
         this.clockTimers = pullTimers;
         this.connects = new PhoneConnects(pullTimers);
-        this.history = createHistory(deps, pullTimers, () => this.render());
+        this.history = createHistory(deps, pullTimers, () => this.historyChanged());
+        this.copyText = deps.copyText ?? ((text) => navigator.clipboard.writeText(text));
+        this.mirror = createMirror(deps, this.history);
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -810,10 +835,85 @@ export class ConnectorApp {
                 void this.handleAction(action);
             }),
         );
-        // The installation identity is loaded lazily on the first connect (and
-        // before every recovery attempt), so startup never creates trust
-        // material for a user who never connects.
+        // Reading the phones for the stored codes creates the installation identity on a first
+        // run. It is not awaited: the bridge does not wait for the store.
+        void this.mirror?.load(() => this.knownPhones());
         await this.restartHost(false);
+    }
+
+    private async knownPhones(): Promise<ReadonlySet<string>> {
+        const phones = (await this.directory?.refresh()) ?? [];
+        const active = phones.filter((phone) => isActiveFamily(phone.state));
+        return new Set(active.map((phone) => phone.installationId));
+    }
+
+    /** The end of the page: the stored codes stay for the next one. */
+    stopCodes(): void {
+        this.mirror?.stop();
+    }
+
+    private historyChanged(): void {
+        this.render();
+        this.mirror?.changed();
+        this.armAgeTick();
+    }
+
+    /** While a code is live, its age and its remaining time are redrawn every 10 s. */
+    private armAgeTick(): void {
+        if (this.disposed || this.history.live().length === 0) {
+            this.ageTimer = this.cancelTimer(this.ageTimer);
+            return;
+        }
+        this.ageTimer ??= this.clockTimers.setTimeout?.(() => {
+            this.ageTimer = null;
+            this.render();
+            this.armAgeTick();
+        }, AGE_TICK_MS);
+    }
+
+    private cancelTimer(timer: unknown): null {
+        if (timer !== null) this.clockTimers.clearTimeout?.(timer);
+        return null;
+    }
+
+    /** Called in the task of the click: nothing is awaited before the clipboard. */
+    private async copyCode(key: string): Promise<void> {
+        const found = this.history.live().find((each) => eventKey(each.event) === key);
+        if (found === undefined) {
+            this.showNotice({ kind: 'code_expired' });
+            return;
+        }
+        const attempt = ++this.copyAttempt;
+        let result: 'copied' | 'failed' = 'copied';
+        try {
+            await this.copyText(found.event.code);
+        } catch {
+            result = 'failed';
+        }
+        if (attempt !== this.copyAttempt || this.disposed) return;
+        this.showCopy({ key, result });
+    }
+
+    private showCopy(state: CopyState): void {
+        this.copyTimer = this.cancelTimer(this.copyTimer);
+        this.copyState = state;
+        this.copyTimer = this.clockTimers.setTimeout?.(() => {
+            this.copyTimer = null;
+            this.copyState = null;
+            this.render();
+        }, MESSAGE_MS);
+        this.render();
+    }
+
+    private showNotice(notice: Notice): void {
+        this.noticeTimer = this.cancelTimer(this.noticeTimer);
+        this.notice = notice;
+        this.noticeTimer = this.clockTimers.setTimeout?.(() => {
+            this.noticeTimer = null;
+            this.notice = null;
+            this.render();
+        }, MESSAGE_MS);
+        this.render();
     }
 
     private async loadInstallationIdentity(): Promise<void> {
@@ -844,6 +944,9 @@ export class ConnectorApp {
                 return;
             case 'connect_phone':
                 await this.runConnectPhone(action.peerId);
+                return;
+            case 'copy_code':
+                await this.copyCode(action.key);
                 return;
             case 'close_search':
                 await this.closeSearch();
@@ -1208,6 +1311,9 @@ export class ConnectorApp {
         this.cancelRemembered();
         this.cancelProof();
         this.connects.stop();
+        this.ageTimer = this.cancelTimer(this.ageTimer);
+        this.copyTimer = this.cancelTimer(this.copyTimer);
+        this.noticeTimer = this.cancelTimer(this.noticeTimer);
         this.storeFailure?.detach();
         void this.teardownPairing();
         this.pulls?.dispose();
@@ -1759,6 +1865,7 @@ export class ConnectorApp {
 
     private acceptReady(event: ReadyEvent): void {
         this.ready = readySummary(event);
+        this.portWasReady = true;
         this.failure = null;
         this.phase = 'ready';
         this.shuttingDown = false;
@@ -1803,8 +1910,10 @@ export class ConnectorApp {
         // ends. Close the core handle and keep the durable pending record so a
         // later recovery session can resume; the real tab teardown still deletes it.
         void this.abandonPairing();
-        // No event outlives the port that delivered it.
-        this.history.clear();
+        // No event outlives a port that answered `hello`. A host that never did delivered
+        // none, so its end keeps the stored codes.
+        if (this.portWasReady) this.history.clear();
+        this.portWasReady = false;
         // Every port death/replacement invalidates pending readiness and
         // recovery reads from the previous generation, including an ignored
         // user close used to restart the host.
@@ -1975,7 +2084,10 @@ export class ConnectorApp {
                 searchTarget: this.searchTarget,
                 searchByUser: this.searchByUser,
                 userFailure: this.userFailure,
-                codes: this.history.entries(),
+                codes: this.history.live(),
+                copy: this.copyState,
+                notice: this.notice,
+                trustStatus: this.trustState,
             }),
         );
     }
@@ -1994,6 +2106,28 @@ function connectFailed(
     return scope === 'occupied'
         ? { kind: 'occupied', failure }
         : { kind: 'failed', scope, failure };
+}
+
+function createMirror(deps: ConnectorAppDeps, history: OtpHistory): HistoryMirror | null {
+    if (deps.codes === undefined) return null;
+    return new HistoryMirror({
+        ...deps.codes,
+        history,
+        wall: deps.wall ?? (() => Date.now()),
+    });
+}
+
+/** The page's ports to `chrome.storage.session`; the worker is told of each write. */
+function sessionHistoryPorts(token: string): HistoryPorts {
+    return {
+        area: chrome.storage.session,
+        lock: (operation) => navigator.locks.request(HISTORY_KEY, operation),
+        notify: () => {
+            void chrome.runtime
+                .sendMessage({ type: 'veles.history.changed', token })
+                .catch(() => undefined);
+        },
+    };
 }
 
 function handleFocusToken(action: string, handle: string | undefined): FocusToken {
@@ -2489,6 +2623,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     const app = new ConnectorApp({
         controller,
         view: new DocumentConnectorView(document),
+        codes: sessionHistoryPorts(token),
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
@@ -2564,6 +2699,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     const onPageHide = (): void => {
         if (ended) return;
         ended = true;
+        app.stopCodes();
         armed = false;
         // Invalidate synchronously before awaiting worker I/O or processing callbacks.
         port?.disconnect();
