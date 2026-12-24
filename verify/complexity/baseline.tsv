@@ -13,7 +13,7 @@ android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNot
 android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.deliver	16
 android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.sealApplication	18
 android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt	GattTransport.receive	18
-android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt	SessionHost.handleStep	37
+android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt	SessionHost.handleStep	24
 android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt	SharingGattServer.<object>.onCharacteristicWriteRequest	56
 android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt	SharingGattServer.<object>.onConnectionStateChange	16
 android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt	SharingGattServer.<object>.onDescriptorWriteRequest	20

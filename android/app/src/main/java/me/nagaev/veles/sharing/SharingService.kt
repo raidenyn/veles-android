@@ -48,6 +48,7 @@ import me.nagaev.veles.session.PeerLookup
 import me.nagaev.veles.session.PeerRecord
 import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RemovalHandler
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.RemovalOperations
 import me.nagaev.veles.session.composeApplicationHandlers
 import me.nagaev.veles.trust.ActivationStep
@@ -220,9 +221,11 @@ internal class SharingService : Service() {
             trust,
             SystemClock::elapsedRealtime,
             pairingFactory = { gen -> pairing.connection(gen.serial) },
-            onSessionClosed = { sessionId ->
-                proofs.revoke(sessionId)
-                SharingRuntime.changed()
+            events = object : SessionEvents {
+                override fun closed(sessionId: String) {
+                    proofs.revoke(sessionId)
+                    SharingRuntime.changed()
+                }
             },
         )
         val coordinator = PeerRevocationCoordinator(

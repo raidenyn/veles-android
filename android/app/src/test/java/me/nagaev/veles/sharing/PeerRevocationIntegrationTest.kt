@@ -38,6 +38,7 @@ import me.nagaev.veles.session.Role
 import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionContext
 import me.nagaev.veles.session.SignatureFrame
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.TestClient
 import me.nagaev.veles.session.TestIdentity
 import me.nagaev.veles.session.TestPeers
@@ -130,7 +131,11 @@ class PeerRevocationIntegrationTest {
             trust = trust,
             clock = { clock.now },
             pairingFactory = { gen -> pairing.connection(gen.serial).also { pairings[gen.serial] = it } },
-            onSessionClosed = { sessionId -> proofs.revoke(sessionId) },
+            events = object : SessionEvents {
+                override fun closed(sessionId: String) {
+                    proofs.revoke(sessionId)
+                }
+            },
         )
         created = PeerRevocationCoordinator(
             trust,

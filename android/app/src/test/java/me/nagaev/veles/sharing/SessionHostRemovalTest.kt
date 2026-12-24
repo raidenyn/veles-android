@@ -14,6 +14,7 @@ import me.nagaev.veles.session.PreAuthCodec
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.RecordingRemovalOperations
 import me.nagaev.veles.session.RemovalHandler
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.RemovalOperations
 import me.nagaev.veles.session.Role
 import me.nagaev.veles.session.SignatureFrame
@@ -47,8 +48,9 @@ class SessionHostRemovalTest {
 
     private fun TestScope.host(
         transport: SessionTransport,
+        events: SessionEvents = object : SessionEvents {},
         factory: (ConnectionGeneration) -> PhoneSessionEngine,
-    ): SessionHost = SessionHost(backgroundScope, transport, factory, RecordingTrust(), clock = { clock.now })
+    ): SessionHost = SessionHost(backgroundScope, transport, factory, RecordingTrust(), clock = { clock.now }, events = events)
 
     private fun engine(
         client: TestClient,
@@ -93,6 +95,80 @@ class SessionHostRemovalTest {
     }
 
     private fun admission(): RecordAdmission = RecordAdmission { }
+
+    /** Events whose [settled] waits for the test, or for the end of the session. */
+    private class PendingSettlement : SessionEvents {
+        val gate = CompletableDeferred<Unit>()
+        override suspend fun settled(sessionId: String) = gate.await()
+        override fun closed(sessionId: String) {
+            gate.complete(Unit)
+        }
+    }
+
+    private fun requests(wire: RecordingTransport) = wire.sent.count { wireTypeOf(it.bytes) == RecordType.REMOVAL_REQUEST.wire }
+
+    @Test
+    fun removalWaitsForSettled() = runTest {
+        val client = TestClient()
+        val wire = RecordingTransport()
+        val pending = PendingSettlement()
+        val host = host(wire, pending) { engine(client, RecordingRemovalOperations()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client, wire)
+
+        val removal = async { host.requestRemoval(TrustEncoding.hex(client.installationId)) }
+        runCurrent()
+        assertEquals(0, requests(wire))
+
+        pending.gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, requests(wire))
+        host.onRecord(gen, client.record(RecordType.REMOVAL_RESPONSE.wire, 1uL), admission())
+        runCurrent()
+        assertEquals(RemovalResult.REMOVED, removal.await())
+    }
+
+    @Test
+    fun linkLostWhileWaitingForSettled() = runTest {
+        val client = TestClient()
+        val wire = RecordingTransport()
+        val host = host(wire, PendingSettlement()) { engine(client, RecordingRemovalOperations()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client, wire)
+
+        val removal = async { host.requestRemoval(TrustEncoding.hex(client.installationId)) }
+        runCurrent()
+        host.onDisconnected(gen)
+        runCurrent()
+
+        assertEquals(RemovalResult.KEPT_NO_RESPONSE, removal.await())
+        assertEquals(0, requests(wire))
+    }
+
+    @Test
+    fun cancelledWhileWaitingForSettled() = runTest {
+        val client = TestClient()
+        val wire = RecordingTransport()
+        val pending = PendingSettlement()
+        val host = host(wire, pending) { engine(client, RecordingRemovalOperations()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client, wire)
+        val peerId = TrustEncoding.hex(client.installationId)
+
+        val first = async { host.requestRemoval(peerId) }
+        runCurrent()
+        first.cancel()
+        runCurrent()
+        pending.gate.complete(Unit)
+        val second = async { host.requestRemoval(peerId) }
+        runCurrent()
+
+        assertEquals(1, requests(wire))
+        second.cancel()
+    }
 
     @Test
     fun requesterDeletesOnlyAfterValidResponse() = runTest {
