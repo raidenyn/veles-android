@@ -1,7 +1,7 @@
 # ble-sharing-availability Specification
 
 ## Purpose
-When the Android Device sharing transport may start, and how its published availability is derived: from the device prerequisites (Bluetooth LE, permissions, an adapter that is on) and from the result of the real BLE advertising attempt, never from the controller's multi-advertisement flag. It also fixes how an advertising failure ends the sharing service and how a later Start retries it.
+When the Android Desktop Sharing transport may start, and how its published availability is derived: from the device prerequisites (Bluetooth LE, permissions, an adapter that is on) and from the result of the real BLE advertising attempt, never from the controller's multi-advertisement flag. It also fixes how an advertising failure ends the sharing service and how a later Start retries it, and when the prerequisite is checked again while the Home or Connections screen is visible.
 
 ## Requirements
 

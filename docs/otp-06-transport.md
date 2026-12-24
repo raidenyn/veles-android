@@ -2,12 +2,12 @@
 
 ## Scope and operation
 
-The Home screen's **Device sharing transport** card requests Nearby devices
-permissions and starts the service from a visible action. The service immediately
+The **Connections** screen, which the Home **Desktop Sharing** card opens, requests
+Nearby devices permissions and starts the service from a visible action. The service immediately
 promotes itself to a `connectedDevice` foreground service. Starting with
 `startService` from the visible activity avoids an outstanding
 `startForegroundService` obligation if prerequisites disappear before promotion.
-The foreground notification opens Home and provides **Stop sharing**.
+The foreground notification opens Connections and provides **Stop sharing**.
 
 The enabled preference and actual availability are separate: an enabled but
 unavailable transport offers retry and disable. Android may restore a killed

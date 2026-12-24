@@ -1,7 +1,7 @@
 # sharing-card-copy Specification
 
 ## Purpose
-Which status lines the Device sharing card shows for each combination of the persisted sharing preference and the published availability. When sharing is enabled but the transport is not running and the availability is `Disabled` (for example after a package replacement, a restart or a system stop), the card says so plainly instead of showing the "does not share OTPs yet" availability line, which reads like a capability refusal. Every other combination keeps the lines the card has always shown, and the card's buttons do not change.
+Which status lines the Desktop Sharing card on Home shows for each combination of the persisted sharing preference and the published availability. When sharing is enabled but the transport is not running and the availability is `Disabled` (for example after a package replacement, a restart or a system stop), the card says so plainly instead of showing the "does not share OTPs yet" availability line, which reads like a capability refusal. Every other combination keeps the lines the card has always shown, and the card has no control of its own except opening the Connections screen, which shows the same state lines.
 
 ## Requirements
 
