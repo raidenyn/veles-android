@@ -84,6 +84,10 @@ interface Session {
     pushed: Set<string>;
     /** The last push was a repeat, so this session ends once it is acknowledged. */
     repeated: boolean;
+    /** An acknowledgement left this session: from then on a lost record can silence the phone. */
+    acknowledged: boolean;
+    /** This side ended the session because such a phone did not answer. */
+    silent: boolean;
 }
 
 /**
@@ -128,6 +132,8 @@ export class PullClient {
                             failed: false,
                             pushed: new Set(),
                             repeated: false,
+                            acknowledged: false,
+                            silent: false,
                         };
                         this.sessions.set(handle, session);
                         this.start(handle, session);
@@ -175,9 +181,10 @@ export class PullClient {
         );
     }
 
-    sessionClosed(handle: string, reason: string): void {
+    /** True when this side ended the session for a silence that a new session can repair. */
+    sessionClosed(handle: string, reason: string): boolean {
         const session = this.sessions.get(handle);
-        if (session === undefined) return;
+        if (session === undefined) return false;
         if (session.pending !== null) {
             if (INTERRUPTIONS.has(reason)) {
                 const pending = session.pending;
@@ -189,6 +196,7 @@ export class PullClient {
         }
         this.sessions.delete(handle);
         this.deps.onChange();
+        return session.silent;
     }
 
     dispose(): void {
@@ -218,7 +226,7 @@ export class PullClient {
             reject,
             timer: this.deps.setTimeout(() => {
                 if (session.pending !== pending) return;
-                this.fail(handle, session);
+                this.unanswered(handle, session);
                 this.deps.onChange();
                 this.deps.close(handle);
             }, PULL_RESPONSE_TIMEOUT_MS),
@@ -244,6 +252,31 @@ export class PullClient {
         if (session.failed) return;
         session.failed = true;
         this.deps.onFailed(handle);
+    }
+
+    /**
+     * A phone that missed a record ends its side without dropping the link, so after an
+     * acknowledgement silence may be a lost record: the pull is interrupted, not failed.
+     */
+    private unanswered(handle: string, session: Session): void {
+        if (!session.acknowledged) {
+            this.fail(handle, session);
+            return;
+        }
+        const pending = session.pending;
+        this.finish(session);
+        session.state = undefined;
+        session.silent = true;
+        pending?.reject(rejection('interrupted'));
+    }
+
+    private acknowledge(
+        session: Session,
+        eventId: string,
+        reply: (type: number, body: Uint8Array) => Promise<void>,
+    ): Promise<void> {
+        session.acknowledged = true;
+        return reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, eventId));
     }
 
     private refuse(handle: string, session: Session): never {
@@ -290,7 +323,7 @@ export class PullClient {
         this.deps.onAnswered(handle);
         this.deps.onChange();
         for (const event of events) {
-            await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
+            await this.acknowledge(session, event.eventId, reply);
         }
     }
 
@@ -315,7 +348,7 @@ export class PullClient {
             session.state = { kind: 'pushed' };
             this.deps.onChange();
         }
-        await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
+        await this.acknowledge(session, event.eventId, reply);
     }
 
     private policyAnswer(handle: string, session: Session, body: Uint8Array): void {

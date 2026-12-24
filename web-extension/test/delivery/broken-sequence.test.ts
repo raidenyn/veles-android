@@ -185,6 +185,51 @@ describe('a broken record sequence', () => {
         expect(postedSince(link.fixture, before)).toEqual(['send']);
     });
 
+    // A phone whose session is live sends a heartbeat every 60 s. Silence until the idle limit
+    // means that it ended its side, which does not drop the link.
+    it('reconnects when the phone falls silent', async () => {
+        const link = await idle();
+        await send(link, RecordType.PUSH_EVENT, 2n, event(link, 1));
+        await takeAck(link.fixture, link.side, 2n);
+
+        link.fixture.clock.advance(180_000);
+        await flush();
+        await closed(link);
+
+        expect(failureCode(link.fixture)).toBeNull();
+        await again(link);
+    });
+
+    it('reconnects when a refresh is unanswered after an acknowledgement', async () => {
+        const link = await idle();
+        await send(link, RecordType.PUSH_EVENT, 2n, event(link, 1));
+        await takeAck(link.fixture, link.side, 2n);
+        const refresh = link.fixture.app.pullRecent(link.handle);
+        const rejected = expect(refresh).rejects.toThrow('pull: interrupted');
+        await ackSend(link.fixture.currentPort(), await nextSend(link.fixture.currentPort()));
+
+        link.fixture.clock.advance(10_000);
+        await flush();
+        await closed(link);
+
+        await rejected;
+        expect(failureCode(link.fixture)).toBeNull();
+        await again(link);
+    });
+
+    it('does not reconnect when the opening pull is unanswered', async () => {
+        const link = await connected();
+        await ackSend(link.fixture.currentPort(), await nextSend(link.fixture.currentPort()));
+        const before = posted(link);
+
+        link.fixture.clock.advance(10_000);
+        await flush();
+        await closed(link);
+
+        expect(failureCode(link.fixture)).not.toBeNull();
+        await expectNoRecovery(link.fixture, before);
+    });
+
     it('reconnects when a refresh finds the gap', async () => {
         const link = await idle();
         const refresh = link.fixture.app.pullRecent(link.handle);

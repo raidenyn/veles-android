@@ -435,10 +435,12 @@ function createHistory(
 }
 
 /** How a full session ends when a record or its acknowledgement was lost on the way. */
-const BROKEN_SEQUENCE_REASONS: ReadonlySet<string> = new Set([
+const LOST_RECORD_REASONS: ReadonlySet<string> = new Set([
     'record_invalid',
     // Only a repeated push ends this way: a removal has its own stage.
     'close_after_reply',
+    // A live phone sends a heartbeat every 60 s, so this silence means that it ended its side.
+    'idle',
 ]);
 
 export class ConnectorApp {
@@ -648,14 +650,14 @@ export class ConnectorApp {
     }
 
     /**
-     * Marks the loss of a full session that ended on a record it could not open at its place, so
-     * it is reconnected although this connector closed the link itself. Never for a session that
+     * Marks the loss of a full session that ended on a lost record or a silent phone, so it is
+     * reconnected although this connector closed the link itself. Never for a session that
      * waited for a removal response: that response may be the record that showed the gap.
      */
     private onSessionEnded(handle: string, reason: string, removing: boolean): void {
         const full = this.pulls?.has(handle) === true;
-        this.pulls?.sessionClosed(handle, reason);
-        if (!BROKEN_SEQUENCE_REASONS.has(reason) || !full || removing) return;
+        const silent = this.pulls?.sessionClosed(handle, reason) === true;
+        if (!(silent || LOST_RECORD_REASONS.has(reason)) || !full || removing) return;
         const peerId = this.connectionPeerTargets.get(handle)?.peerId;
         if (peerId === undefined) return;
         const count = this.brokenRecordCounts.get(peerId) ?? 0;
