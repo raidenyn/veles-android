@@ -23,12 +23,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'dist');
 const SCAN = 'a000000000000001';
+const SCAN_B = 'a000000000000002';
+const SCAN_C = 'a000000000000003';
+const SCAN_AGAIN = 'a000000000000004';
+const PAIR_SCAN = 'a000000000000009';
 const DEVICE_A = 'b000000000000001';
 const DEVICE_B = 'b000000000000002';
 const DEVICE_C = 'b000000000000003';
 const CONNECTION_A = 'c000000000000001';
 const CONNECTION_B = 'c000000000000002';
 const CONNECTION_C = 'c000000000000003';
+const CONNECTION_D = 'c000000000000004';
 const VELES_SERVICE_UUID = '8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51';
 
 for (const required of ['connector.html', 'manifest.json']) {
@@ -97,12 +102,12 @@ function readyFor(requestId, apiVersion = 1) {
     };
 }
 
-function deviceFound(handle, label) {
+function deviceFound(handle, label, scanHandle = SCAN) {
     return {
         envelope_version: 1,
         api_version: 1,
         type: 'device_found',
-        scan_handle: SCAN,
+        scan_handle: scanHandle,
         device_handle: handle,
         label,
     };
@@ -128,32 +133,41 @@ function message(connectionHandle, recordBase64) {
     };
 }
 
-/**
- * Seeds one active trust peer. The production connector's `intendedPeer` needs exactly one
- * active-family record before it will post a transport connect.
- */
+/** Seeds three active trust peers: a transport connect is always for one known phone. */
 async function seedTrust(page) {
     return page.evaluate(async () => {
         const { ChromeTrustRepository } = await import(chrome.runtime.getURL('trust.js'));
         const repo = new ChromeTrustRepository(undefined, undefined, undefined, async () => true);
         await repo.identity();
-        const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-            'sign',
-            'verify',
-        ]);
-        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey));
-        const publicKey = Array.from(raw, (byte) => byte.toString(16).padStart(2, '0')).join('');
-        const installationId = 'b0000000000000000000000000000001';
-        await repo.addPending({
-            installationId,
-            publicKey,
-            label: 'Phone A',
-            deviceType: 0,
-            enrollmentTranscript: 'ab'.repeat(32),
-        });
-        await repo.confirm(installationId, 'complete', new Uint8Array([1]));
-        await repo.confirm(installationId, 'phone_active', new Uint8Array([1]));
-        return installationId;
+        const phones = {};
+        for (const [suffix, label] of ['Phone A', 'Phone B', 'Phone C'].entries()) {
+            const keys = await crypto.subtle.generateKey(
+                { name: 'ECDSA', namedCurve: 'P-256' },
+                true,
+                ['sign', 'verify'],
+            );
+            const jwk = (key) => crypto.subtle.exportKey('jwk', key);
+            const raw = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey));
+            const publicKey = Array.from(raw, (byte) => byte.toString(16).padStart(2, '0')).join(
+                '',
+            );
+            const installationId = `b000000000000000000000000000000${suffix + 1}`;
+            await repo.addPending({
+                installationId,
+                publicKey,
+                label,
+                deviceType: 0,
+                enrollmentTranscript: 'ab'.repeat(32),
+            });
+            await repo.confirm(installationId, 'complete', new Uint8Array([1]));
+            await repo.confirm(installationId, 'phone_active', new Uint8Array([1]));
+            phones[label] = {
+                installationId,
+                privateKey: await jwk(keys.privateKey),
+                publicKey: await jwk(keys.publicKey),
+            };
+        }
+        return phones;
     });
 }
 
@@ -163,27 +177,87 @@ async function waitForHarness(page) {
     });
 }
 
-async function connectViaUi(page, deviceRow, deviceHandle, connectionHandle, expectedRows) {
+async function waitForBadge(worker, expected) {
+    for (let i = 0; i < 100; i++) {
+        if ((await worker.evaluate(() => chrome.action.getBadgeText({}))) === expected) return;
+        await delay(50);
+    }
+    assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), expected);
+}
+
+const phoneRow = (page, name) =>
+    page.locator('#phone-list li', { has: page.locator('.name', { hasText: name }) });
+
+function scanState(requestId, scanHandle, status) {
+    return {
+        envelope_version: 1,
+        api_version: 1,
+        type: 'scan_state',
+        request_id: requestId,
+        scan_handle: scanHandle,
+        status,
+    };
+}
+
+/** Answers the scan that the page just asked for. */
+async function startScan(page, scanHandle) {
+    const scan = await nextPostOfType(page, 'start_scan');
+    assert.equal(scan.service_uuid, VELES_SERVICE_UUID);
+    await emit(page, scanState(scan.request_id, scanHandle, 'started'));
+}
+
+/** Opens the search for one phone through its row. */
+async function openSearch(page, name, scanHandle) {
+    await phoneRow(page, name).locator('button[data-action="connect_phone"]').click();
+    await startScan(page, scanHandle);
+}
+
+async function waitForDevices(page, count) {
+    await page.waitForFunction(
+        (expected) => document.querySelectorAll('#device-list li').length === expected,
+        count,
+        { timeout: 10_000 },
+    );
+}
+
+/** The link closes the search that led to it; the host reports the stopped scan. */
+async function answerStopScan(page, scanHandle) {
+    await page.waitForFunction(
+        (handle) =>
+            window.__velesConnectorHarness
+                .posted()
+                .some((entry) => entry.type === 'stop_scan' && entry.scan_handle === handle),
+        scanHandle,
+    );
+    const stop = (await posted(page)).findLast(
+        (entry) => entry.type === 'stop_scan' && entry.scan_handle === scanHandle,
+    );
+    await emit(page, scanState(stop.request_id, scanHandle, 'stopped'));
+}
+
+/** Connects a found device; a `phone` then authenticates on the link and sends one code. */
+async function connectViaUi(page, deviceRow, deviceHandle, connectionHandle, phone) {
     await page.click(`#device-list li:nth-child(${deviceRow}) button`);
     const request = await nextPostOfType(page, 'connect');
     assert.equal(request.device_handle, deviceHandle);
     assert.equal(request.api_version, 1);
     await emit(page, connected(request.request_id, connectionHandle));
-    await page.waitForFunction(
-        (expected) => document.querySelectorAll('#connection-list li').length === expected,
-        expectedRows,
-        { timeout: 15_000 },
+    if (phone === undefined) return;
+    await page.evaluate(
+        ([handle, keys, code]) => window.__velesConnectorHarness.authenticate(handle, keys, code),
+        [connectionHandle, phone.keys, phone.code],
     );
-    assert.equal(
-        await page.evaluate(
-            (expected) =>
-                document.querySelector(`#connection-list button[data-handle="${expected}"]`) !==
-                null,
-            connectionHandle,
-        ),
-        true,
+    await page.waitForSelector(
+        `#phone-list button[data-action="disconnect"][data-handle="${connectionHandle}"]`,
+        { state: 'visible', timeout: 15_000 },
     );
+    await answerStopScan(page, phone.scan);
 }
+
+const linkedHandles = (page) =>
+    page.$$eval('#phone-list button[data-action="disconnect"]:not([hidden])', (buttons) =>
+        buttons.map((button) => button.dataset.handle),
+    );
 
 try {
     await cp(dist, extension, { recursive: true });
@@ -282,9 +356,16 @@ try {
     }));
     assert.match(missingHost.status, /Native bridge not installed/i);
     assert.match(missingHost.hostStatus, /not installed/i);
-    assert.match(missingHost.guidance, /Install the compatible Veles Native Bridge/);
+    assert.match(
+        missingHost.guidance,
+        process.platform === 'linux' && !remote
+            ? /available for Windows and macOS only/
+            : /Veles Native Bridge/,
+    );
     assert.equal(missingHost.searchDisabled, true);
     assert.equal(missingHost.retryDisabled, false);
+    // Seeded before the harness page opens: the page reads the phones when it starts.
+    const phones = await seedTrust(production);
     await production.close();
 
     // Keep the genuine connector path: lifecycle authorization intentionally
@@ -296,7 +377,6 @@ try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/connector.html`);
     await waitForHarness(page);
-    await seedTrust(page);
 
     const hello = await nextPost(page);
     assert.equal(hello.type, 'hello');
@@ -305,25 +385,21 @@ try {
     await waitForText(page, '#status', 'Connector ready.');
     await waitForText(page, '#host-status', 'API 1');
 
-    await page.click('#search-button');
-    const scan = await nextPost(page);
-    assert.equal(scan.type, 'start_scan');
-    assert.equal(scan.service_uuid, VELES_SERVICE_UUID);
-    await emit(page, {
-        envelope_version: 1,
-        api_version: 1,
-        type: 'scan_state',
-        request_id: scan.request_id,
-        scan_handle: SCAN,
-        status: 'started',
-    });
+    // The keyboard opens pairing: the focus enters the panel, and closing gives it back.
+    await page.focus('#pair-button');
+    await page.keyboard.press('Enter');
+    await startScan(page, PAIR_SCAN);
+    await waitForText(page, '#search-heading', 'Pair a phone');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'search-heading');
+    await page.click('#close-search-button');
+    await answerStopScan(page, PAIR_SCAN);
+    await page.waitForSelector('#search-panel', { state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pair-button');
+
+    await openSearch(page, 'Phone A', SCAN);
     await emit(page, deviceFound(DEVICE_A, 'Phone A'));
     await emit(page, deviceFound(DEVICE_B, 'Phone B'));
-    await page.waitForFunction(
-        () => document.querySelectorAll('#device-list li').length === 2,
-        null,
-        { timeout: 10_000 },
-    );
+    await waitForDevices(page, 2);
     assert.match(await page.locator('#device-list').textContent(), /Phone A[\s\S]*Phone B/);
 
     // Task 4 residual: a focused row must survive an unrelated list rebuild.
@@ -331,49 +407,58 @@ try {
     const focusedHandle = await page.evaluate(() => document.activeElement?.dataset.handle ?? null);
     assert.equal(focusedHandle, DEVICE_A);
     await emit(page, deviceFound(DEVICE_C, 'Phone C'));
-    await page.waitForFunction(
-        () => document.querySelectorAll('#device-list li').length === 3,
-        null,
-        { timeout: 10_000 },
-    );
+    await waitForDevices(page, 3);
     assert.equal(
         await page.evaluate(() => document.activeElement?.dataset.handle ?? null),
         DEVICE_A,
         'focus should survive an unrelated device-list rebuild',
     );
 
-    await connectViaUi(page, 1, DEVICE_A, CONNECTION_A, 1);
-    await connectViaUi(page, 2, DEVICE_B, CONNECTION_B, 2);
-    assert.match(await page.locator('#connection-list').textContent(), /Phone A/);
-    assert.match(await page.locator('#connection-list').textContent(), /Phone B/);
-    assert.deepEqual(
-        await page.$$eval('#connection-list button[data-action="disconnect"]', (buttons) =>
-            buttons.map((button) => button.dataset.handle),
-        ),
-        [CONNECTION_A, CONNECTION_B],
-    );
+    await connectViaUi(page, 1, DEVICE_A, CONNECTION_A, {
+        keys: phones['Phone A'],
+        scan: SCAN,
+        code: '012345',
+    });
+    await openSearch(page, 'Phone B', SCAN_B);
+    await emit(page, deviceFound(DEVICE_B, 'Phone B', SCAN_B));
+    await waitForDevices(page, 3);
+    await connectViaUi(page, 2, DEVICE_B, CONNECTION_B, {
+        keys: phones['Phone B'],
+        scan: SCAN_B,
+        code: '223344',
+    });
+    assert.deepEqual(await linkedHandles(page), [CONNECTION_A, CONNECTION_B]);
 
-    // Task 4 residual: when the initiating row becomes disabled/removed after
-    // success, focus moves to a meaningful surviving control.
+    // Task 4 residual: when the initiating control is gone after success, focus moves to a
+    // meaningful surviving one.
+    await openSearch(page, 'Phone C', SCAN_C);
+    await emit(page, deviceFound(DEVICE_C, 'Phone C', SCAN_C));
+    await waitForDevices(page, 3);
     await page.focus('#device-list li:nth-child(3) button');
-    assert.equal(
-        await page.evaluate(() => document.activeElement?.dataset.handle ?? null),
-        DEVICE_C,
-    );
-    await connectViaUi(page, 3, DEVICE_C, CONNECTION_C, 3);
-    const fallbackFocus = await page.evaluate(() => ({
-        id: document.activeElement?.id ?? null,
-        disabled: document.activeElement?.getAttribute('disabled') !== null,
-    }));
-    assert.ok(
-        fallbackFocus.id === 'search-button' || fallbackFocus.id === 'reconnect-button',
-        `focus should fall back to an enabled connector control, got ${String(fallbackFocus.id)}`,
-    );
+    await connectViaUi(page, 3, DEVICE_C, CONNECTION_C, {
+        keys: phones['Phone C'],
+        scan: SCAN_C,
+        code: '334455',
+    });
+    const fallbackFocus = await page.evaluate(() => {
+        const active = document.activeElement;
+        return {
+            id: active?.id ?? null,
+            inPhones: active?.closest('#phones-section') !== null,
+            disabled: active?.getAttribute('disabled') !== null,
+        };
+    });
+    assert.equal(fallbackFocus.inPhones, true, `focus is on ${String(fallbackFocus.id)}`);
     assert.equal(fallbackFocus.disabled, false);
+
+    // Every authenticated phone sent one code; the badge counts them.
+    await page.waitForFunction(() => document.querySelectorAll('#code-list li').length === 3);
+    assert.match(await page.locator('#code-list').textContent(), /012345/);
+    await waitForBadge(worker, '3');
 
     // Disconnect routing is checked in the real DOM too: row C must post C's
     // handle and leave A/B connected.
-    await page.click('#connection-list li:nth-child(3) button[data-action="disconnect"]');
+    await phoneRow(page, 'Phone C').locator('button[data-action="disconnect"]').click();
     const disconnectRequest = await nextPostOfType(page, 'disconnect');
     assert.equal(disconnectRequest.type, 'disconnect');
     assert.equal(disconnectRequest.connection_handle, CONNECTION_C);
@@ -384,17 +469,10 @@ try {
         request_id: disconnectRequest.request_id,
         connection_handle: CONNECTION_C,
     });
-    await page.waitForFunction(
-        () => document.querySelectorAll('#connection-list li').length === 2,
-        null,
-        { timeout: 10_000 },
-    );
-    assert.deepEqual(
-        await page.$$eval('#connection-list button[data-action="disconnect"]', (buttons) =>
-            buttons.map((button) => button.dataset.handle),
-        ),
-        [CONNECTION_A, CONNECTION_B],
-    );
+    await phoneRow(page, 'Phone C')
+        .locator('button[data-action="disconnect"]')
+        .waitFor({ state: 'hidden', timeout: 10_000 });
+    assert.deepEqual(await linkedHandles(page), [CONNECTION_A, CONNECTION_B]);
 
     // Whole-record boundary through the real packaged controller/UI: a 4096-byte
     // record is accepted and diagnosed, while 4097 bytes fails closed visibly.
@@ -402,8 +480,22 @@ try {
     await page.locator('#diagnostics').evaluate((element) => {
         element.open = true;
     });
+    await openSearch(page, 'Phone C', SCAN_AGAIN);
+    await emit(page, deviceFound(DEVICE_C, 'Phone C', SCAN_AGAIN));
+    await waitForDevices(page, 3);
+    await connectViaUi(page, 3, DEVICE_C, CONNECTION_D);
     await page.click('#synthetic-copy-arm');
-    await emit(page, message(CONNECTION_A, exact));
+    // The client hello is out; the phone never proves itself on this link.
+    const unproven = await nextPostOfType(page, 'send');
+    assert.equal(unproven.connection_handle, CONNECTION_D);
+    await emit(page, {
+        envelope_version: 1,
+        api_version: 1,
+        type: 'sent',
+        request_id: unproven.request_id,
+        connection_handle: CONNECTION_D,
+    });
+    await emit(page, message(CONNECTION_D, exact));
     await waitForText(page, '#diagnostics-list', 'bytes=4096');
     await waitForText(page, '#synthetic-copy-status', 'Synthetic code copied.');
     assert.equal(
@@ -413,13 +505,13 @@ try {
         ),
         0,
     );
+    // The exact-boundary record reaches the SessionManager, whose unauthenticated session fails
+    // closed: the phone that the user chose reports it.
+    await waitForText(page, '#error-banner', 'This was not Phone C');
+    // The 4097-byte record must add no diagnostic and must leave the connector closed.
     const oversized = Buffer.alloc(4097, 0x44).toString('base64');
-    await emit(page, message(CONNECTION_A, oversized));
-    // OTP-09: the exact-boundary record is routed to SessionManager, whose fake
-    // unauthenticated session fails closed; the visible result is still the
-    // generic authentication failure. The 4097-byte record must add no
-    // diagnostic and must leave the connector closed.
-    await waitForText(page, '#error-banner', 'Could not authenticate');
+    await emit(page, message(CONNECTION_D, oversized));
+    await waitForText(page, '#error-banner', 'The Native Messaging port closed.');
     assert.doesNotMatch(
         (await page.locator('#diagnostics-list').textContent()) ?? '',
         /bytes=4097/,
@@ -516,7 +608,7 @@ try {
             const state = await worker.evaluate(
                 async ({ key, tabId }) => ({
                     generation: (await chrome.storage.session.get(key))[key],
-                    badge: await chrome.action.getBadgeText({ tabId }).catch(() => ''),
+                    badge: await chrome.action.getBadgeText({}),
                     exists: await chrome.tabs.get(tabId).then(
                         () => true,
                         () => false,
@@ -530,7 +622,7 @@ try {
         const observed = await worker.evaluate(
             async ({ key, tabId }) => ({
                 hasGeneration: (await chrome.storage.session.get(key))[key] != null,
-                badge: await chrome.action.getBadgeText({ tabId }).catch(() => ''),
+                badge: await chrome.action.getBadgeText({}),
                 tab: await chrome.tabs.get(tabId).catch(() => ({})),
             }),
             { key: generationKey, tabId },

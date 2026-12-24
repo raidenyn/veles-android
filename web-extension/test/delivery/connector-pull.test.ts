@@ -31,45 +31,22 @@ import {
     type PhoneSide,
 } from '../connector/session-harness';
 
+import { eventBytes } from './event-bytes';
+
 const CODE = '424242';
 const MERCHANT = 'Zebra Shop';
 const LIFETIME_SECONDS = 600;
-
-function hexBytes(text: string): number[] {
-    return (text.match(/../g) ?? []).map((byte) => parseInt(byte, 16));
-}
-
-function ascii(text: string): number[] {
-    return [...new TextEncoder().encode(text)];
-}
-
-function eventBytes(phoneId: string, n: number, merchant = MERCHANT): number[] {
-    return [
-        ...hexBytes(phoneId),
-        ...new Array<number>(15).fill(0),
-        n,
-        ...new Array<number>(8).fill(0),
-        0,
-        0,
-        (LIFETIME_SECONDS >> 8) & 0xff,
-        LIFETIME_SECONDS & 0xff,
-        0,
-        CODE.length,
-        ...ascii(CODE),
-        0,
-        merchant.length,
-        ...ascii(merchant),
-        ...new Array<number>(8).fill(0),
-        0,
-        ...ascii('THB'),
-    ];
-}
 
 /** A `pull_events` body with the events numbered [numbers]; a string renames the merchant. */
 function events(phoneId: string, ...numbers: (number | string)[]): Uint8Array {
     const merchant = numbers.find((each) => typeof each === 'string') ?? MERCHANT;
     const ids = numbers.filter((each) => typeof each === 'number');
-    return Uint8Array.from([ids.length, ...ids.flatMap((n) => eventBytes(phoneId, n, merchant))]);
+    return Uint8Array.from([
+        ids.length,
+        ...ids.flatMap((n) =>
+            eventBytes({ phoneId, n, code: CODE, merchant, lifetimeSeconds: LIFETIME_SECONDS }),
+        ),
+    ]);
 }
 
 function history(fixture: AppFixture): OtpHistory {
