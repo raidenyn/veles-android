@@ -115,6 +115,7 @@ Re-check: holds (apply)
 - Re-check: holds (apply)
 - Executor: direct plan, executed inline by the session (superpowers:executing-plans), since every task builds on the previous one.
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for the head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Release builds can now open a pairing window, only from the Connections screen. No OTP is sent by this change.
 - The reset of unreadable trust is offered in release builds, only when trust cannot be read.
 - Opening the Connections screen reads the trust store, which creates the phone's local identity on first use.

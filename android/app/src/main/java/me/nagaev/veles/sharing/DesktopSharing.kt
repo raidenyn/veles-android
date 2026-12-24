@@ -66,7 +66,7 @@ internal fun offlinePeers(context: Context, scope: CoroutineScope): PeerOperatio
 
 /**
  * Joins the running service ([SharingRuntime]) with an offline coordinator. Trust-changing work runs
- * in the application scope, so a screen that goes away cannot stop it halfway.
+ * in the application scope, so a screen that goes away cannot stop it halfway. So does a read.
  */
 internal class AndroidDesktopSharing(
     private val context: Context,
@@ -141,7 +141,11 @@ internal class AndroidDesktopSharing(
         SharingRuntime.changed()
     }
 
-    override suspend fun devices(): List<PeerSummary> {
+    // The first read creates the identity key and its row; one cancelled between them would leave
+    // trust unreadable, so the read runs in the application scope like the changes do.
+    override suspend fun devices(): List<PeerSummary> = scope.async { runCatching { readDevices() } }.await().getOrThrow()
+
+    private suspend fun readDevices(): List<PeerSummary> {
         val owner = SharingRuntime.live.value?.peers ?: offlineOwner
         val failuresBefore = SharingState.trustFailures
         val peers = try {

@@ -67,9 +67,11 @@ class DesktopSharingTest {
         var gate: CompletableDeferred<Unit>? = null
         var onReset: suspend () -> Unit = {}
         var readGate: CompletableDeferred<Unit>? = null
+        var reads = 0
 
         override suspend fun peers(): List<PeerSummary> {
             readGate?.await()
+            reads += 1
             failure?.let { throw it }
             return list
         }
@@ -311,6 +313,17 @@ class DesktopSharingTest {
         offline.gate!!.complete(Unit)
         runCurrent()
         assertTrue(sharing.changes.value > before)
+    }
+
+    @Test fun cancelledCallerDoesNotStopTheRead() = runTest {
+        offline.readGate = CompletableDeferred()
+        val sharing = sharing()
+        val caller = launch { sharing.devices() }
+        runCurrent()
+        caller.cancel()
+        offline.readGate!!.complete(Unit)
+        runCurrent()
+        assertEquals(1, offline.reads)
     }
 
     @Test fun resetReportsFailure() = runTest {
