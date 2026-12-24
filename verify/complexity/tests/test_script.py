@@ -114,6 +114,11 @@ class ScriptTest(ToolTest):
         result = self.measure({"head/a.ts": source})
         self.assertEqual(self.named(result), [("test(\"a \\'b\\' c\")", 2)])
 
+    def test_an_unclosed_title_with_many_backslashes_ends(self):
+        call = 'test("' + "\\a" * 40
+        name = script._call_name([call], ((1, 1), (1, len(call) + 1)), "test")
+        self.assertEqual(name, "test(callback)")
+
     def test_offsets_survive_a_byte_order_mark_and_wide_characters(self):
         body = "{ if (this) {} if (this) {} }"
         source = "class A { static " + body + " }\r\nconst s = '\U0001F600'; class B { static " + body + " }\r\n"

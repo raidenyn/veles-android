@@ -200,7 +200,7 @@ def _callee(text):
 def _call_name(lines, call, callee):
     (line, column), end = call[0], call[1]
     text = "\n".join(lines[line - 1 : end[0]])[column - 1 :]
-    title = re.match(r"""\s*(?:<[^()]*>)?\s*\(\s*(['"`])((?:\\.|(?!\1).)*)\1""", text[len(callee) :], re.S)
+    title = re.match(r"""\s*(?:<[^()]*>)?\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1""", text[len(callee) :], re.S)
     if title:
         return '{}("{}")'.format(_callee(callee), " ".join(title.group(2).split()))
     return "{}(callback)".format(_callee(callee))
