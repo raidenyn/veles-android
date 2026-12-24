@@ -27,7 +27,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 ## 4. Packaged extension in Chromium
 
 - [x] 4.1 Add `scripts/test-history-browser.mjs` to `npm run test:browser`; it proves codes without a host, badge count, copy into the real clipboard, clean-up by the alarm after the page closed, no code in local or sync storage, no access to session storage from a content script, 320 px layout, target size, forced colours and keyboard use (evidence: test-history-browser.mjs in Chromium, both mutations fail it at 7ff2639)
-- [ ] 4.2 Bring `scripts/test-connector-browser.mjs` to the new page; it passes at least as far as on the base commit
+- [x] 4.2 Bring `scripts/test-connector-browser.mjs` to the new page; it passes at least as far as on the base commit (evidence: test-connector-browser.mjs reaches the same point as base 12debbf (Chromium closes in waitForRevocation after tab discard) at 92e7cdd)
 
 ## 5. Documentation
 
