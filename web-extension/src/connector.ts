@@ -397,6 +397,34 @@ class InstallationIdentityCache {
     }
 }
 
+interface PullTimers {
+    setTimeout: (fn: () => void, ms: number) => unknown;
+    clearTimeout: (handle: unknown) => void;
+}
+
+function timersOrGlobal(deps: ConnectorAppDeps): PullTimers {
+    return {
+        setTimeout: deps.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms)),
+        clearTimeout:
+            deps.clearTimeout ??
+            ((handle) =>
+                globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>)),
+    };
+}
+
+function createHistory(
+    deps: ConnectorAppDeps,
+    timers: PullTimers,
+    onChange: () => void,
+): OtpHistory {
+    return new OtpHistory({
+        monotonic: deps.monotonic ?? (() => performance.now()),
+        wall: deps.wall ?? (() => Date.now()),
+        ...timers,
+        onChange,
+    });
+}
+
 export class ConnectorApp {
     private readonly controller: ConnectorControllerLike;
     private readonly view: ConnectorView;
@@ -477,19 +505,8 @@ export class ConnectorApp {
         };
         const session = deps.session;
         this.proofs = new ProofRegistry();
-        const setTimer =
-            deps.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
-        const clearTimer =
-            deps.clearTimeout ??
-            ((handle: unknown) =>
-                globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>));
-        this.history = new OtpHistory({
-            monotonic: deps.monotonic ?? (() => performance.now()),
-            wall: deps.wall ?? (() => Date.now()),
-            setTimeout: setTimer,
-            clearTimeout: clearTimer,
-            onChange: () => this.render(),
-        });
+        const pullTimers = timersOrGlobal(deps);
+        this.history = createHistory(deps, pullTimers, () => this.render());
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -581,19 +598,7 @@ export class ConnectorApp {
             holder.verify = manager.verifier;
             this.repository = repository;
             this.sessions = manager;
-            this.pulls = new PullClient({
-                history: this.history,
-                send: (handle, type, body) => manager.sendApplication(handle, type, body),
-                close: (handle) => manager.close(handle),
-                onChange: () => this.render(),
-                onFailed: (handle) => {
-                    // Marked before the failure shows, so this link's loss schedules no reconnect.
-                    this.sessionFailedHandles.add(handle);
-                    if (!this.disposed) this.applyFailure(synthesizePullFailed());
-                },
-                setTimeout: setTimer,
-                clearTimeout: clearTimer,
-            });
+            this.pulls = this.createPullClient(manager, pullTimers);
             const coordinator = createRevocationCoordinator({
                 repo: repository,
                 sessions: manager,
@@ -608,6 +613,23 @@ export class ConnectorApp {
             sink.attach(() => this.failClosed());
             this.trustSource = deps.trustSource ?? createChromeTrustHintSource(repository);
         }
+    }
+
+    private createPullClient(manager: SessionManager, timers: PullTimers): PullClient {
+        return new PullClient({
+            history: this.history,
+            send: (handle, type, body) => manager.sendApplication(handle, type, body),
+            close: (handle) => manager.close(handle),
+            onChange: () => this.render(),
+            onFailed: (handle) => this.onPullFailed(handle),
+            ...timers,
+        });
+    }
+
+    private onPullFailed(handle: string): void {
+        // Marked before the failure shows, so this link's loss schedules no reconnect.
+        this.sessionFailedHandles.add(handle);
+        if (!this.disposed) this.applyFailure(synthesizePullFailed());
     }
 
     async start(): Promise<void> {

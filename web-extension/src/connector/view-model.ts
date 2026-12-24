@@ -190,6 +190,15 @@ export function formatAmount(magnitude: bigint, scale: number): string {
     return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
+function canRefresh(status: ConnectionStatus, session: PullSessionView | undefined): boolean {
+    if (session === undefined || status !== 'connected') return false;
+    return session.pull?.kind !== 'pulling' && !session.removalPending;
+}
+
+function codeRows(events: readonly OtpEventRecord[] = []): CodeRow[] {
+    return events.map(codeRow);
+}
+
 function codeRow(event: OtpEventRecord): CodeRow {
     const amount = `${formatAmount(event.amountMagnitude, event.amountScale)} ${event.currency}`;
     return {
@@ -239,6 +248,33 @@ function incompatibleGuidance(): Guidance {
     };
 }
 
+/** Failures that end one phone's session; the user can connect to it again. */
+const SESSION_GUIDANCE: ReadonlyMap<string, Pick<Guidance, 'title' | 'message'>> = new Map([
+    [
+        'authentication_failed',
+        {
+            title: 'Could not authenticate',
+            message:
+                'The phone and this connector could not complete a verified reconnect session. No record was sent or replayed. Choose Connect again, or re-pair the phone if it keeps failing.',
+        },
+    ],
+    [
+        'pull_failed',
+        { title: 'Could not get recent codes', message: 'Connect to the phone again to retry.' },
+    ],
+]);
+
+function retryableSession(text: Pick<Guidance, 'title' | 'message'>): Guidance {
+    return {
+        kind: 'retryable',
+        ...text,
+        actionLabel: 'Retry',
+        canRetry: true,
+        bleControlsEnabled: true,
+        noAutomaticReplay: true,
+    };
+}
+
 export function guidanceFor(
     failure: FailureLike | null | undefined,
     context: GuidanceContext = {},
@@ -255,30 +291,8 @@ export function guidanceFor(
 
     if (failure === null || failure === undefined) return null;
 
-    if (failure.code === 'authentication_failed') {
-        return {
-            kind: 'retryable',
-            title: 'Could not authenticate',
-            message:
-                'The phone and this connector could not complete a verified reconnect session. No record was sent or replayed. Choose Connect again, or re-pair the phone if it keeps failing.',
-            actionLabel: 'Retry',
-            canRetry: true,
-            bleControlsEnabled: true,
-            noAutomaticReplay: true,
-        };
-    }
-
-    if (failure.code === 'pull_failed') {
-        return {
-            kind: 'retryable',
-            title: 'Could not get recent codes',
-            message: 'Connect to the phone again to retry.',
-            actionLabel: 'Retry',
-            canRetry: true,
-            bleControlsEnabled: true,
-            noAutomaticReplay: true,
-        };
-    }
+    const session = SESSION_GUIDANCE.get(failure.code);
+    if (session !== undefined) return retryableSession(session);
 
     if (
         failure.code === 'port_closed' ||
@@ -484,11 +498,7 @@ export function buildViewModel(
             queuedBytes: connection.queuedBytes,
             canDisconnect: bleAllowed && connection.status !== 'disconnecting',
             pullText: pullText(session?.pull),
-            canRefresh:
-                session !== undefined &&
-                connection.status === 'connected' &&
-                session.pull?.kind !== 'pulling' &&
-                !session.removalPending,
+            canRefresh: canRefresh(connection.status, session),
         };
     });
 
@@ -594,7 +604,7 @@ export function buildViewModel(
         },
         devices,
         connections,
-        recentCodes: (context.codes ?? []).map(codeRow),
+        recentCodes: codeRows(context.codes),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
             .map((entry) => ({ at: entry.at, text: diagnosticText(entry) })),
