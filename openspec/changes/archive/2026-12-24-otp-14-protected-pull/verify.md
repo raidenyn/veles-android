@@ -60,7 +60,7 @@
 | D5 history and expiry | memory only, lifetime counted from the request | "Bounded merged history", "Lifetime is never extended" | none |
 | D6 pull client | 10 s wait, strict answers, no retry loop | "Strict answers", "Failures stay within one session" | none |
 | D7 clearing | revocation and port loss clear events | "Events that Chrome may no longer keep are cleared" | none |
-| D10 release pairing | release builds stay unpaired | "Release builds stay unpaired while Gate B is open" | none |
+| D10 release pairing | production extension stays unpaired; Android release waived | "Production extension builds stay unpaired while Gate B is open" | none. Corrected after the head review: at `a33e7413` the row did not cover #211, merged later |
 
 **Drift warnings** (non-blocking):
 

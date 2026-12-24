@@ -171,10 +171,11 @@ storage or an error text on either side.
 - **WHEN** an event was pulled, and the phone's log, the app's files, the connector's diagnostics and the extension's storage are searched for its code and merchant
 - **THEN** none of them contains either value
 
-### Requirement: Release builds stay unpaired while Gate B is open
-While the Gate B evidence is not accepted, a release build of the Android app and a production build of the
-extension MUST NOT offer a way to pair. An automated check MUST fail when either changes before acceptance.
+### Requirement: Production extension builds stay unpaired while Gate B is open
+While the Gate B evidence is not accepted, a production build of the extension MUST NOT offer a way to pair. An
+automated check MUST fail when it does. Release builds of the Android app MAY pair and answer pulls before
+acceptance (owner decision, 2026-12-24).
 
-#### Scenario: Pairing enabled too early
-- **WHEN** the release Android build opens a pairing window while `docs/gate-b/matrix.json` does not say accepted
-- **THEN** the automated check fails
+#### Scenario: Pairing panel in a production bundle
+- **WHEN** the production extension bundle contains a pairing panel
+- **THEN** the bundle check fails

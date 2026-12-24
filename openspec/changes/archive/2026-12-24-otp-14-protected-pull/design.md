@@ -194,11 +194,11 @@ counts as synthetic when its merchant is `Veles synthetic` and its currency `XTS
 returns ids and lifetimes, replaces code and merchant with `[redacted]` and the amount with 0, and shows
 nothing in the readout.
 
-### D10: Release builds stay unpaired while Gate B is open
+### D10: Only the production extension stays unpaired while Gate B is open
 
-A unit test reads `docs/gate-b/matrix.json`. While `gate_b_accepted` is not `true`, it requires that the release
-`attachPairing` is the empty function. The bundle test already forbids the pairing panel in the production
-extension.
+The bundle test forbids the pairing panel in the production extension. The Android release build is not held
+back: the owner widened the Gate B waiver on 2026-12-24, after the head review found that OTP-16 (#211) lets a
+release build pair from the Connections screen. No test guards Android release pairing.
 
 ## Risks / Trade-offs
 
@@ -209,7 +209,7 @@ extension.
   pull in one helper; no production switch is added for tests.
 - [An older phone build without the handler answers `app_error`] → Shown as `pull_failed`, with no reconnect loop.
 - [Debug builds hold real OTPs in Chrome memory while Gate B is open] → The owner accepted this. Hooks hide real
-  content, and D10 guards release.
+  content; D10 covers only the production extension.
 - [A new shared bundle chunk] → The bundle test's file list is updated on purpose.
 
 ## Migration Plan

@@ -1,6 +1,6 @@
 ## Why
 
-Since OTP-13 the phone holds recent OTPs in memory, but a paired computer cannot get them: release builds end the session on a pull request, and debug builds answer with synthetic data. This change delivers the first real transfer. It also covers codes that arrived while the computer was disconnected, which OTP-15's push cannot do. Gate B is still open; the owner waived it for this change on 2026-12-24, on the condition that release builds cannot pair a computer until it is accepted.
+Since OTP-13 the phone holds recent OTPs in memory, but a paired computer cannot get them: release builds end the session on a pull request, and debug builds answer with synthetic data. This change delivers the first real transfer. It also covers codes that arrived while the computer was disconnected, which OTP-15's push cannot do. Gate B is still open; the owner waived it for this change on 2026-12-24, first for debug builds only, then, the same day, for Android release builds too.
 
 ## What Changes
 
@@ -24,7 +24,7 @@ Since OTP-13 the phone holds recent OTPs in memory, but a paired computer cannot
 Also:
 - A bad or missing answer ends only that phone's session and shows an error.
 - Chrome keeps at most five events for all phones together, in page memory only.
-- A test keeps release builds unable to pair while Gate B is open, and the RFC records the waiver.
+- The production extension stays without pairing while Gate B is open, and the RFC records the waiver.
 
 Not included: push (OTP-15), session-storage history, badge, copy and final layout (OTP-17), automatic copy (OTP-18).
 

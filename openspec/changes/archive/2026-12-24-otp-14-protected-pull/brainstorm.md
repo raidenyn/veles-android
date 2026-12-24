@@ -72,7 +72,8 @@ Chosen: one production responder on the phone, and one production pull owner in 
 - **Gate B (owner, 2026-12-24).** The RFC required accepted Gate B evidence before OTP-14 sends a real OTP;
   `docs/gate-b/matrix.json` still says `OPEN`. The owner chose "Waive for OTP-14, gate pairing
   (Recommended)". OTP-14 is built and wired in, and debug builds can pull real OTPs. Gate B stays open and
-  must be accepted before a release build can pair a computer. OTP-15 needs its own decision.
+  must be accepted before a release build can pair a computer. OTP-15 needs its own decision. **Widened the same
+  day** (see "Questions to the owner"): Android release builds may pair and send real OTPs before acceptance.
 - A pull while sharing is disabled ends the session. Reporting an empty history would be a false answer.
 - Chrome counts a lifetime from the moment it sent the request, not from when the answer arrived. Transfer
   time then shortens the display and never extends it.
@@ -140,6 +141,8 @@ Batched review: 2 rounds, clean
   deliberate crypto hold must go through `patchSubtle`.
 - Finalize: verify passed with one warning, the optional `test:connector-browser` script. The device runs were made on
   earlier commits with identical product code and were not repeated after the test-only commits.
+- Head review, round 1: 1 high (release builds could pair and send real OTPs since #211; the owner widened the
+  waiver, see "Questions to the owner"), 1 low (the verify record predated #211; corrected).
 
 ## Open Questions
 
@@ -168,3 +171,15 @@ not reach the Mac after that answer, and Sirius was not a linked T3 environment;
 Later answers, same day: the router, not the Mac, holds WireGuard; "Can you delegate all related task to
 the machine agnet instead?" The run was done by an agent on the Mac through a T3 link, with the phone
 steps done from the dev container. No longer parked.
+
+### 2026-12-24: Release builds can send real OTPs (pull request #213)
+
+Question: the head review found that OTP-16 (#211, merged while this change was built) lets a release build pair
+from the Connections screen, so with this change a release build could send real OTPs while Gate B is `OPEN`.
+The waiver covered debug builds only, and the guard test missed that path. Options: block delivery in release
+builds (recommended), block pairing in release builds, or widen the waiver.
+
+Answer: "Widen the waiver. We are not going to use or publish the app til the end of the proeject." Release
+builds may pair and send real OTPs. Gate B stays `OPEN`. The guard test `GateBReleasePairingTest` was removed,
+and the "Release builds stay unpaired" requirement now covers only the production extension. This replaces the
+release condition in the entries above.
