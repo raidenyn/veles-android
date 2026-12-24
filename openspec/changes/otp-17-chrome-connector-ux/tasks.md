@@ -31,7 +31,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 ## 5. Documentation
 
-- [ ] 5.1 Amend the RFC (pairing in production builds, codes that outlast the page, only a port that was ready clears codes when it closes, global badge) and update `docs/otp-07-connector.md`, `docs/otp-08-background-clipboard.md` and the Gate B runbook; the docs checks pass
+- [x] 5.1 Amend the RFC (pairing in production builds, codes that outlast the page, only a port that was ready clears codes when it closes, global badge) and update `docs/otp-07-connector.md`, `docs/otp-08-background-clipboard.md` and the Gate B runbook; the docs checks pass (evidence: docs checks, site check, Gate B journey tests 10/10 at 20d0131)
 
 Not a task here: the page `docs/dev/specs/chrome-connector-page.mdx` and its entry in `docs.json` are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
 
