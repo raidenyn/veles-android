@@ -230,6 +230,9 @@ Re-check: holds (apply)
 - One check for all modules, incremental locally and full in CI.
 - The advance notice is an always-on rule, not a hook-delivered one: it must also reach sessions that use no workflow
   skill.
+- Pay-down issues #214 to #228 are filed before the pull request, not after the merge, each blocked by #210: one per
+  module, and two or three where a module has more than about 40 entries (native host, installer), so that every
+  baseline entry belongs to exactly one issue.
 
 Added while planning:
 

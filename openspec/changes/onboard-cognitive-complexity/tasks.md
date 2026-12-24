@@ -25,7 +25,7 @@
 
 ## 5. Proof and pay-down
 
-- [ ] 5.1 Every acceptance line of the issue is shown on the real repository, in both modes, with times; a fresh agent session names the limit before it reads a file
-- [ ] 5.2 Pay-down issues are filed, one or more per module, shipped code first, and listed for the pull request
+- [x] 5.1 Every acceptance line of the issue is shown on the real repository, in both modes, with times; a fresh agent session names the limit before it reads a file (evidence: acceptance run in both modes on the real repository, turn-end gate catch and fresh session at eaf80ad1)
+- [x] 5.2 Pay-down issues are filed, one or more per module, shipped code first, and listed for the pull request (evidence: issues #214 to #228 read back, 308 entries each in one issue at eaf80ad1)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
