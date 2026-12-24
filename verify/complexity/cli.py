@@ -265,11 +265,12 @@ def update(context, options):
 
 def _relative(context, name):
     """A path below the root, given relative to it or to the working folder."""
-    if (context.root / name).is_file():
-        return Path(name).as_posix()
-    full = Path(name).resolve()
+    full = context.root / name
+    if not full.is_file():
+        full = Path(name)
     if not full.is_file():
         raise InputError("no such file: {}".format(name))
+    full = full.resolve()
     try:
         return full.relative_to(context.root.resolve()).as_posix()
     except ValueError:

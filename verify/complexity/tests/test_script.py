@@ -59,6 +59,58 @@ class ScriptTest(ToolTest):
         result = self.measure({"head/a.ts": source})
         self.assertEqual(self.named(result), [("A.static", 2), ("A.v", 2), ("A.w", 2), ("y", 2)])
 
+    def test_no_suppression_form_hides_a_function(self):
+        rule = "lint/complexity/noExcessiveCognitiveComplexity: x"
+        forms = [
+            "/*\n{0} " + rule + "\n*/",
+            "// {0} lint(complexity/noExcessiveCognitiveComplexity): x",
+            "/* note\n   {0} " + rule + " */",
+            "// {0} " + rule,
+        ]
+        for form in forms:
+            with self.subTest(form=form):
+                source = form.format("biome" + "-ignore") + "\nfunction a(x) { if (x) {} if (x) {} }\n"
+                result = self.measure({"head/a.ts": source})
+                self.assertEqual(self.named(result), [("a", 2)])
+                self.assertEqual(len(result.exemptions), 1)
+
+    def test_every_accessor_and_static_block_form_is_scored(self):
+        body = "{ if (this) {} if (this) {} return 1 }"
+        forms = [
+            "class A { get [K[0]]() %s }",
+            "class A { get /*c*/ x() %s }",
+            "class A { get // c\n x() %s }",
+            "class A { get [\n K\n ]() %s }",
+            "class A { set 'a\\'b'(v) %s }",
+            "class A { @dec('// get') public static get x() %s }",
+            "class A { static /*c*/ %s }".replace("%s", "{ if (this) {} if (this) {} }") + "%.0s",
+            "const o = { get [K.a[0]]() %s }",
+        ]
+        for form in forms:
+            with self.subTest(form=form):
+                result = self.measure({"head/a.ts": form % body})
+                self.assertEqual([s.score for s in result.scores], [2])
+
+    def test_offsets_survive_a_byte_order_mark_and_wide_characters(self):
+        body = "{ if (this) {} if (this) {} }"
+        source = "class A { static " + body + " }\r\nconst s = '\U0001F600'; class B { static " + body + " }\r\n"
+        for name, text in (("plain", source), ("mark", "\ufeff" + source)):
+            with self.subTest(name=name):
+                result = self.measure({"head/a.ts": text})
+                self.assertEqual(self.named(result), [("A.static", 2), ("B.static", 2)])
+
+    def test_get_and_set_as_plain_names_stay(self):
+        source = (
+            "const f = get as (x: string) => string;\nif (get in (o)) {}\nlet x = o.get\n"
+            "if (x) {}\nlet y = set instanceof (Object)\n"
+            "test('get foo (bar)', () => { if (x) {} if (x) {} })\n"
+            "test('static { x', () => { if (x) {} if (x) {} })\n"
+        )
+        result = self.measure({"head/a.ts": source})
+        self.assertEqual(
+            self.named(result), [('test("get foo (bar)")', 2), ('test("static { x")', 2)]
+        )
+
     def test_tsx(self):
         source = "export const C = (p) => { if (p) { return <b/> } if (p) {} return null }\n"
         self.assertEqual(self.named(self.measure({"head/a.tsx": source})), [("C", 2)])

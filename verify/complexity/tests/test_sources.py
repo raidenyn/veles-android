@@ -9,7 +9,8 @@ FOLDER = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FOLDER))
 
 import baseline  # noqa: E402
-import sources  # noqa: E402
+import sources
+from baseline import InputError  # noqa: E402
 
 ENV = dict(
     os.environ,
@@ -109,6 +110,12 @@ class SourcesTest(RepoFixture):
         with tempfile.TemporaryDirectory() as folder:
             sources.stage(pathlib.Path(folder), "head", {"a/b.py": b"z"})
             self.assertEqual((pathlib.Path(folder) / "head/a/b.py").read_bytes(), b"z")
+
+    def test_stage_stays_inside_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for path in ("/etc/hosts", "../up.py", "a/../../up.py"):
+                with self.subTest(path=path), self.assertRaises(InputError):
+                    sources.stage(pathlib.Path(folder), "head", {path: b"z"})
 
 
 if __name__ == "__main__":

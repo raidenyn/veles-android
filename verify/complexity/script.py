@@ -1,4 +1,5 @@
 """TypeScript/JavaScript scores from Biome, named through a GritQL plugin (design D4 to D6)."""
+import bisect
 import json
 import os
 import re
@@ -13,41 +14,97 @@ CEILING = 255
 _RULE = "lint/complexity/noExcessiveCognitiveComplexity"
 _FUNCTIONS = ("function", "anonymous", "constructor", "static", "default")
 _LITERALS = ("constructor", "static", "default")
-_EXEMPT = re.compile(r"(?://|/\*|\*)\s*biome-ignore(?:-all|-start)?\s+([^\n:]*)")
+# Any mention counts: Biome reads more comment forms than a pattern for comments would catch.
+_IGNORE = "biome-ignore"
+_EXEMPT = re.compile(_IGNORE + r"(?:-all|-start)?\s+([^\n:]*)")
 _EXEMPTED = ("lint", "lint/complexity", _RULE)
-# Biome scores no accessor and no static block. In the staged copy both become methods of the same
-# length, so positions and branches stay.
-_ACCESSOR = re.compile(r"\b(get|set)(?=\s+(?:#?[\w$]+|\[[^\]\n]*\]|\"[^\"\n]*\"|'[^'\n]*')\s*\()")
-_STATIC_BLOCK = re.compile(r"\bstatic(?=\s*\{)")
+# Biome scores no accessor and no static block. In the staged copy both become methods at the nodes
+# Biome itself reports, with the same length, so positions and branches stay.
+_MAY_HOLD = re.compile(r"\b(?:get|set|static)\b")
+_SKIPPED = re.compile(r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|/\*.*?\*/|//[^\n]*''', re.S)
 _STATIC_NAME = "_sb_"
 
 
-def adjust(text) -> str:
-    text = _ACCESSOR.sub("   ", text)
-    return _STATIC_BLOCK.sub(_STATIC_NAME + "()", text)
+def _offset(starts, point):
+    return starts[point[0] - 1] + point[1] - 1
 
 
-def _rewrite(folder, files):
+def _keyword(head, word):
+    """Where the last `word` of `head` begins, strings and comments aside."""
+    code = _SKIPPED.sub(lambda match: " " * len(match.group()), head)
+    found = list(re.finditer(r"\b{}\b".format(word), code))
+    return found[-1].start() if found else None
+
+
+def _edits(text, spans, path):
+    """`(offset, length, replacement)` per accessor and static block of one file."""
+    starts = [0] + [match.end() for match in re.finditer("\n", text)]
+    names = sorted(_offset(starts, start) for start, _, kind in spans if kind == "name")
+    for start, _, kind in spans:
+        begin = _offset(starts, start)
+        if kind == "static":
+            yield begin, len(kind), _STATIC_NAME + "()"
+        elif kind != "name":
+            name = names[bisect.bisect_left(names, begin)]
+            found = _keyword(text[begin:name], kind)
+            if found is None:
+                raise InputError("{}:{}: no `{}` keyword found".format(path, start[0], kind))
+            yield begin + found, len(kind), " " * len(kind)
+
+
+def adjust(text, spans, path="") -> str:
+    for offset, length, replacement in sorted(_edits(text, spans, path), reverse=True):
+        text = text[:offset] + replacement + text[offset + length :]
+    return text
+
+
+def _exemptions(path, text):
+    for number, line in enumerate(text.split("\n"), 1):
+        for match in _EXEMPT.finditer(line):
+            words = match.group(1).replace("(", "/").replace(")", " ").split()
+            if set(words) & set(_EXEMPTED):
+                yield Exemption(path, number, line.strip())
+
+
+def _read(folder, path):
+    try:
+        return (folder / path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise InputError("{} is not UTF-8: {}".format(path, error))
+
+
+def _neutralize(folder, files):
+    """Switch every suppression off in the staged copy and return what the files said."""
+    exemptions = []
     for path in files:
-        target = folder / path
-        try:
-            text = target.read_bytes().decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise InputError("{} is not UTF-8: {}".format(path, error))
-        target.write_bytes(adjust(text).encode("utf-8"))
+        text = _read(folder, path)
+        exemptions.extend(_exemptions(path, text))
+        if _IGNORE in text:
+            (folder / path).write_bytes(text.replace(_IGNORE, "biome_ignore").encode("utf-8"))
+    return exemptions
 
 
-def _configs(folder):
-    """The plain configuration and the one that adds the name plugin."""
-    plain, named = folder / ".biome", folder / ".biome-names"
-    for target in (plain, named):
-        target.mkdir(exist_ok=True)
-    shutil.copy(str(FOLDER / "biome.json"), str(plain / "biome.json"))
+def _rewrite(folder, files, binary, run):
+    wanted = [path for path in files if _MAY_HOLD.search(_read(folder, path))]
+    if not wanted:
+        return
+    config = _config(folder, ".biome-accessors", "accessors.grit")
+    diagnostics = _lint(folder, config, wanted, binary, run)
+    _scores(diagnostics)
+    for path, spans in _spans(diagnostics).items():
+        (folder / path).write_bytes(adjust(_read(folder, path), spans, path).encode("utf-8"))
+
+
+def _config(folder, name, plugin=None):
+    """A configuration folder, with a GritQL plugin when one is named."""
+    target = folder / name
+    target.mkdir(exist_ok=True)
     config = json.loads((FOLDER / "biome.json").read_text("utf-8"))
-    config["plugins"] = ["./names.grit"]
-    (named / "biome.json").write_text(json.dumps(config), "utf-8")
-    shutil.copy(str(FOLDER / "names.grit"), str(named / "names.grit"))
-    return plain, named
+    if plugin:
+        config["plugins"] = ["./" + plugin]
+        shutil.copy(str(FOLDER / plugin), str(target / plugin))
+    (target / "biome.json").write_text(json.dumps(config), "utf-8")
+    return target
 
 
 def _lint(folder, config, files, binary, run):
@@ -184,22 +241,18 @@ def _wanting_names(files, scores, named, limit):
     return sorted(wanted)
 
 
-def _exemptions(folder, path):
-    lines = (folder / path).read_text("utf-8", "replace").split("\n")
-    for number, line in enumerate(lines, 1):
-        for match in _EXEMPT.finditer(line):
-            if set(match.group(1).split()) & set(_EXEMPTED):
-                yield Exemption(path, number, line.strip())
-
-
 def measure(folder, files, box, run, named, limit=15):
     folder = Path(folder)
-    _rewrite(folder, files)
-    plain, naming = _configs(folder)
     binary = box.locate("biome")
+    exemptions = _neutralize(folder, files)
+    _rewrite(folder, files, binary, run)
+    plain = _config(folder, ".biome")
     found = _scores(_lint(folder, plain, files, binary, run))
     wanted = _wanting_names(files, found, named, limit)
-    spans = _spans(_lint(folder, naming, wanted, binary, run)) if wanted else {}
+    spans = {}
+    if wanted:
+        naming = _config(folder, ".biome-names", "names.grit")
+        spans = _spans(_lint(folder, naming, wanted, binary, run))
     scores = []
     for path, items in found.items():
         lines = (folder / path).read_text("utf-8", "replace").split("\n") if path in wanted else []
@@ -209,5 +262,4 @@ def measure(folder, files, box, run, named, limit=15):
             else:
                 name = "<unnamed:{}:{}>".format(*position)
             scores.append(Score(path, name, score, position[0]))
-    exemptions = [e for path in files for e in _exemptions(folder, path)]
     return Result(scores, exemptions, list(files))

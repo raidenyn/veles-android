@@ -23,6 +23,12 @@ class ShowTest(CliFixture):
         self.run_cli("show", "a.py")
         self.assertOutput(r"f 5 listed \(entry 40\)")
 
+    def test_absolute_and_dotted_paths(self):
+        for name in (str(self.root / "a.py"), "../{}/a.py".format(self.root.name)):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_cli("show", name), 0, self.output)
+                self.assertOutput(r"a.py:1 f 40 listed \(entry 40\)")
+
     def test_out_of_scope(self):
         self.assertEqual(self.run_cli("show", "r.md"), 0)
         self.assertOutput("r.md not measured")

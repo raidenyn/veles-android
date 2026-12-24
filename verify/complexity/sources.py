@@ -1,5 +1,7 @@
 """Files in scope, what changed, and the staging copy (design D3 and D10)."""
+import os
 import subprocess
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from baseline import InputError
@@ -79,6 +81,8 @@ class Repo:
 def stage(folder, tree, contents):
     """Write `folder/<tree>/<path>` for every file."""
     for path, data in contents.items():
+        if os.path.isabs(path) or ".." in Path(path).parts:
+            raise InputError("{} leaves the staging folder".format(path))
         target = folder / tree / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
