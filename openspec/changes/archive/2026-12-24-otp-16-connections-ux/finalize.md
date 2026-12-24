@@ -6,9 +6,9 @@
 ## Branch state
 - **Branch**: `feat/98-otp-16-add-android-desktop-sharing-and-c`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/211`
+- **Archive**: `openspec/changes/archive/2026-12-24-otp-16-connections-ux/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-98-otp-16-add-andr-f54897750d73b398`
