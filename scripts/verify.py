@@ -73,7 +73,7 @@ KEEP_RUNS = 10
 LAST_RUN_VERSION = 1
 LAST_RUN_POINTER = "build/verify/last-run.json"
 # Remembered passes (design D6): the canonical document's version and the environment allowlist.
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 2
 PASSES_POINTER = "passes.json"
 ENV_VARS = frozenset((
     "PATH", "HOME", "JAVA_HOME", "JAVA_OPTS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
@@ -1165,7 +1165,8 @@ def _files_digest(node, changed, ctx):
 
     A tracked, unmodified file contributes its index mode and blob id (`git ls-files -s -z`); a
     modified, staged or untracked one its working-tree mode and content sha256; a deleted one
-    `deleted` (design D6).
+    `deleted` (design D6). A changed path also says whether git tracks it: some checks list only
+    tracked files, so a pass with an untracked file must not cover the commit that adds it.
     """
     cmap = _component_map(ctx)
     if cmap is None:
@@ -1185,11 +1186,11 @@ def _files_digest(node, changed, ctx):
             full = _abs_path(ctx, path)
             if path in changed:
                 if not ctx.fs.exists(full):
-                    entries.append([path, "deleted", None])
+                    entries.append([path, "deleted", None, path in index])
                     continue
                 info = ctx.fs.lstat(full)
                 entries.append([path, _mode_text(info.st_mode),
-                                _sha256(ctx.fs.read_bytes(full))])
+                                _sha256(ctx.fs.read_bytes(full)), path in index])
             else:
                 mode, blob = index[path]
                 entries.append([path, mode, blob])
@@ -1569,7 +1570,7 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
     step, probe or resolver starts: it and every later step are `not_reached`, which is reported
     and makes the run incomplete but is not a problem.
 
-    `use_passes` is true only for the verify gate's turn-end command: a node whose stored key still
+    `use_passes` is true only for the verify gate's two commands: a node whose stored key still
     matches is skipped as `PASS (remembered)`. A task-gate pass may be recorded; `--branch` never
     writes, and a manual task-gate run never reads. A record is written only when fresh observations after the run
     reproduce the source-side key computed before it.

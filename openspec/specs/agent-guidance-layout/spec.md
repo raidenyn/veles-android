@@ -33,7 +33,7 @@ Each of `android/`, `web-extension/`, `rust/`, `protocol/`, `native-bridge/`, `n
 
 #### Scenario: Android lint rule
 - **WHEN** an agent works under `android/`
-- **THEN** `android/AGENTS.md` lists no lint rule and documents neither `./gradlew spotlessCheck detekt lintDebug` nor the source-guard scripts; those remain `check` commands of the `android` node in `scripts/verify-commands.json`, so both gates run them, and `.agents/rules/android-lint-before-push.md` does not exist
+- **THEN** `android/AGENTS.md` lists no lint rule and documents neither `./gradlew spotlessCheck detekt lintDebug` nor the source-guard scripts; those remain commands of the `android` node in `scripts/verify-commands.json` (both gates run them, except `lintDebug`, which the branch gate and CI run), and `.agents/rules/android-lint-before-push.md` does not exist
 
 #### Scenario: Raw Log guard keeps its behaviour
 - **WHEN** `android/scripts/check-raw-log.sh` runs from the repository root
