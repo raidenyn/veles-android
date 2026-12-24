@@ -12,7 +12,10 @@ function rig() {
     let removed!: (id: number) => void;
     let replaced: ((added: number, removed: number) => void) | undefined;
     const writes: unknown[] = [];
-    const badges: string[] = [];
+    const badges: { text: string; tabId?: number }[] = [];
+    const titles: string[] = [];
+    let alarm!: (value: { name: string }) => void;
+    const alarms: unknown[] = [];
     const api = {
         runtime: {
             id: 'extension',
@@ -44,11 +47,28 @@ function rig() {
                 set: async (value: Record<string, unknown>) => {
                     Object.assign(data, value);
                 },
+                remove: async (key: string) => {
+                    Reflect.deleteProperty(data, key);
+                },
             },
         },
+        alarms: {
+            onAlarm: {
+                addListener(fn: typeof alarm) {
+                    alarm = fn;
+                },
+            },
+            create: async (_name: string, info: unknown) => {
+                alarms.push(info);
+            },
+            clear: async () => undefined,
+        },
         action: {
-            setBadgeText: async ({ text }: { text: string }) => {
-                badges.push(text);
+            setBadgeText: async (value: { text: string; tabId?: number }) => {
+                badges.push(value);
+            },
+            setTitle: async ({ title }: { title: string }) => {
+                titles.push(title);
             },
         },
         tabs: {
@@ -76,7 +96,10 @@ function rig() {
             closeDocument: async () => undefined,
         },
     };
-    setupBackgroundServices(api as unknown as typeof chrome);
+    const locks = {
+        request: (_name: string, _options: unknown, callback: () => Promise<unknown>) => callback(),
+    };
+    setupBackgroundServices(api as unknown as typeof chrome, locks);
     const sender = {
         id: 'extension',
         url: 'chrome-extension://extension/connector.html',
@@ -95,6 +118,10 @@ function rig() {
         sender,
         writes,
         badges,
+        titles,
+        alarms,
+        alarm: (name: string) => alarm({ name }),
+        updatedOther: (change: chrome.tabs.OnUpdatedInfo) => updated(9, change),
         updated: (change: chrome.tabs.OnUpdatedInfo) => updated(7, change),
         removed: () => removed(7),
         replaced: () => replaced?.(8, 7),
@@ -133,9 +160,90 @@ describe('worker service wiring', () => {
                 ok: false,
             });
             expect(r.writes.length).toBe(1);
-            expect(r.badges.at(-1)).toBe('');
         },
     );
+    async function counted() {
+        const r = rig();
+        const { token } = await r.send({ type: 'veles.lifecycle.activate' });
+        const wallExpiry = Date.now() + 600_000;
+        r.data['veles.history.v1'] = {
+            version: 1,
+            highestWall: Date.now(),
+            entries: [
+                {
+                    wallExpiry,
+                    event: {
+                        phoneInstallationId: 'aa'.repeat(16),
+                        eventId: 'bb'.repeat(16),
+                        receiptEpochSeconds: '0',
+                        remainingLifetime: 600,
+                        code: '012345',
+                        merchant: '',
+                        amountMagnitude: '0',
+                        amountScale: 0,
+                        currency: 'THB',
+                    },
+                },
+            ],
+        };
+        expect(await r.send({ type: 'veles.history.changed', token })).toEqual({ ok: true });
+        return { ...r, token };
+    }
+
+    it('shows the count on every tab for a valid token', async () => {
+        const r = await counted();
+
+        expect(r.badges.at(-1)).toEqual({ text: '1' });
+        expect(r.titles.at(-1)).toBe('Veles OTP: 1 recent code');
+        expect(r.alarms).toHaveLength(1);
+    });
+
+    it('refuses extra fields, foreign senders and the removed status message', async () => {
+        const r = await counted();
+        const changed = { type: 'veles.history.changed', token: r.token };
+
+        expect(await r.send({ ...changed, extra: 1 })).toEqual({ ok: false });
+        expect(await r.send(changed, { ...r.sender, url: 'https://example.com/' })).toEqual({
+            ok: false,
+        });
+        expect(await r.send({ type: 'veles.lifecycle.status', token: r.token })).toEqual({});
+    });
+
+    it.each(['frozen', 'discarded', 'removed', 'replaced'])(
+        'clears the badge of a %s owner tab at once',
+        async (transition) => {
+            const r = await counted();
+
+            if (transition === 'removed') r.removed();
+            else if (transition === 'replaced') r.replaced();
+            else r.updated({ [transition]: true });
+
+            await vi.waitFor(() => expect(r.badges.at(-1)).toEqual({ text: '' }));
+        },
+    );
+
+    it('leaves the badge when another tab goes', async () => {
+        const r = await counted();
+
+        r.updatedOther({ frozen: true });
+        await r.send({ type: 'veles.lifecycle.check', token: r.token });
+
+        expect(r.badges.at(-1)).toEqual({ text: '1' });
+    });
+
+    it('ignores an alarm with another name', async () => {
+        const r = await counted();
+        delete r.data['veles.history.v1'];
+        const before = r.badges.length;
+
+        r.alarm('other');
+        await r.send({ type: 'veles.lifecycle.check', token: r.token });
+        expect(r.badges).toHaveLength(before);
+        r.alarm('veles.history.expiry');
+
+        await vi.waitFor(() => expect(r.badges.at(-1)).toEqual({ text: '' }));
+    });
+
     it('rejects wrong-page activation and unexpected payload fields', async () => {
         const r = rig();
         expect(

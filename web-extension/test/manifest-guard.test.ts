@@ -23,6 +23,7 @@ describe('manifest baseline guard (exact match)', () => {
             'nativeMessaging',
             'offscreen',
             'clipboardWrite',
+            'alarms',
         ]);
         expect(m.minimum_chrome_version).toBe('132');
     });

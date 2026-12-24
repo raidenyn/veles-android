@@ -43,8 +43,9 @@ describe('dist/ contents (post-build artifact)', () => {
         expect(connectorModules).toHaveLength(1);
         const chunkBases = [
             'clipboard',
+            // The service worker's ownership module shares this chunk with the stored codes.
+            'history-store',
             'modulepreload-polyfill',
-            'ownership',
             'pairing-panel',
             'probe',
             'repository',
@@ -101,6 +102,11 @@ describe('dist/ contents (post-build artifact)', () => {
         const background = readFileSync(join(DIST, 'background.js'), 'utf8');
         expect(background).not.toContain(asset);
         expect(background).not.toContain('veles_crypto');
+        const imports = [...background.matchAll(/from\s*"\.\/(chunks\/[^"]+)"/g)];
+        expect(imports.length).toBeGreaterThan(0);
+        for (const [, chunk] of imports) {
+            expect(readFileSync(join(DIST, chunk), 'utf8'), chunk).not.toContain('veles_crypto');
+        }
     });
 
     it('dist/manifest.json matches the canonical generator exactly', () => {

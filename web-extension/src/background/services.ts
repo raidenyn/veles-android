@@ -1,13 +1,37 @@
 import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
+import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
-export function setupBackgroundServices(api: typeof chrome): void {
+function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryBadge {
+    return new HistoryBadge({
+        area: api.storage.session,
+        lock: stealingLock(locks, {
+            setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+            clearTimeout: (handle) =>
+                globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+        }),
+        wall: () => Date.now(),
+        setBadge: async (text, title) => {
+            await Promise.all([api.action.setBadgeText({ text }), api.action.setTitle({ title })]);
+        },
+        setAlarm: async (when) => {
+            if (when === null) await api.alarms.clear(EXPIRY_ALARM);
+            else await api.alarms.create(EXPIRY_ALARM, { when });
+        },
+    });
+}
+
+export function setupBackgroundServices(
+    api: typeof chrome,
+    locks: StealableLocks = navigator.locks as unknown as StealableLocks,
+): void {
+    const badge = createHistoryBadge(api, locks);
     const lifecycle = new LifecycleCoordinator({
         id: api.runtime.id,
         getURL: (path) => api.runtime.getURL(path),
         storage: api.storage.session,
         getTab: (id) => api.tabs.get(id),
-        badge: (tabId, text) => api.action.setBadgeText({ tabId, text }),
+        ended: (tabId) => badge.ended(tabId),
         token: () => crypto.randomUUID(),
     });
     const admissions = new Map<string, () => Promise<boolean>>();
@@ -55,13 +79,29 @@ export function setupBackgroundServices(api: typeof chrome): void {
     api.tabs.onReplaced.addListener((_addedTabId, removedTabId) => {
         void lifecycle.invalidate(removedTabId).catch(() => undefined);
     });
+    api.alarms.onAlarm.addListener((alarm) => {
+        if (alarm.name === EXPIRY_ALARM) void badge.expired().catch(() => undefined);
+    });
+    const historyChanged = async (
+        token: unknown,
+        sender: chrome.runtime.MessageSender,
+    ): Promise<{ ok: boolean }> => {
+        const tabId = sender.tab?.id;
+        if (
+            sender.id !== api.runtime.id ||
+            sender.url !== api.runtime.getURL('connector.html') ||
+            tabId === undefined
+        )
+            return { ok: false };
+        return { ok: await badge.changed(tabId, () => lifecycle.valid(token, sender)) };
+    };
     api.runtime.onMessage.addListener((message: unknown, sender, respond) => {
         if (typeof message !== 'object' || message === null || Array.isArray(message)) return false;
         const value = message as Record<string, unknown>;
         const fields: Record<string, string> = {
             'veles.lifecycle.activate': 'type',
             'veles.lifecycle.check': 'token,type',
-            'veles.lifecycle.status': 'connected,token,type',
+            'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
             'veles.clipboard.copy': 'code,token,type',
             'veles.clipboard.commit': 'operationId,type',
@@ -89,12 +129,8 @@ export function setupBackgroundServices(api: typeof chrome): void {
                     return { token: await lifecycle.activate(sender) };
                 case 'veles.lifecycle.check':
                     return { ok: await lifecycle.valid(value.token, sender) };
-                case 'veles.lifecycle.status':
-                    return {
-                        ok:
-                            typeof value.connected === 'boolean' &&
-                            (await lifecycle.status(value.token, sender, value.connected)),
-                    };
+                case 'veles.history.changed':
+                    return historyChanged(value.token, sender);
                 case 'veles.lifecycle.end': {
                     return { ok: await lifecycle.end(value.token, sender) };
                 }

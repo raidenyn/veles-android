@@ -2233,18 +2233,6 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         armed = false;
         void copy();
     });
-    const stopStatus = controller.onChange((snapshot) => {
-        if (!ended)
-            void chrome.runtime
-                .sendMessage({
-                    type: 'veles.lifecycle.status',
-                    token,
-                    connected: snapshot.connections.some(
-                        (connection) => connection.status === 'connected',
-                    ),
-                })
-                .catch(() => undefined);
-    });
     const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;
@@ -2253,7 +2241,6 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         // Invalidate synchronously before awaiting worker I/O or processing callbacks.
         port?.disconnect();
         stopRecords();
-        stopStatus();
         stopPurge();
         probe?.dispose();
         app.dispose();

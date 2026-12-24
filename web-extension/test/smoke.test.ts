@@ -20,6 +20,7 @@ describe('extension manifest', () => {
             'nativeMessaging',
             'offscreen',
             'clipboardWrite',
+            'alarms',
         ]);
         expect(m).not.toHaveProperty('host_permissions');
         expect(m).not.toHaveProperty('web_accessible_resources');
