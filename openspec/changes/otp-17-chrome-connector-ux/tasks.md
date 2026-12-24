@@ -4,7 +4,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 - [x] 1.1 Add the stored history format with strict parsing and sweeping (design D1); unit tests prove the round trip with `bigint` fields, every rejected malformation, expiry, the limit and the clock set back (evidence: history-store tests at 0bb632d)
 - [x] 1.2 Let `OtpHistory` give a snapshot, live entries with their remaining time, and restore stored entries; tests with injected clocks prove that a restore never extends a lifetime, never undoes a clear or a removal, and only takes known phones (evidence: history restore tests at 6632f4c)
-- [ ] 1.3 Add the mirror between history and session storage; tests prove no write before the load ended, one write after it, joined writes, a clear that reaches the store, a stolen lock, a failed write, and that ending the page leaves the store alone
+- [x] 1.3 Add the mirror between history and session storage; tests prove no write before the load ended, one write after it, joined writes, a clear that reaches the store, a stolen lock, a failed write, and that ending the page leaves the store alone (evidence: history-mirror tests at 27b8b19)
 - [ ] 1.4 Add the badge and the clean-up to the service worker with the `alarms` permission, and remove the `ON` badge and its message; worker tests prove count, alarm times, clearing at once for frozen, discarded, removed and replaced tabs, a late change of an ended page, another tab's end, and the stolen lock; the manifest and smoke tests hold the new permission list
 
 ## 2. Connecting to phones
