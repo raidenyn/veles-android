@@ -127,6 +127,16 @@ extension still has no pairing. Gate B stays `OPEN` in `docs/gate-b/matrix.json`
 app is used or published. This replaces the condition on OTP-14 in the entry of 2026-12-23. OTP-15 needs its own
 decision.
 
+Amended on 2026-12-24 (owner decision, given in the OTP-17 task thread; not a GitHub approval): the production
+build of the extension may pair phones while Gate B is open. It must not be published or given to users before
+Gate B is accepted. This replaces the sentence "The production extension still has no pairing" in the entry of
+OTP-14.
+
+Amended on 2026-12-24 with OTP-17 (approved with its task file): received codes stay in Chrome's browser-session
+storage until they expire, also when the connector page is reloaded, closed, frozen or discarded. Only the end of
+a native port that had become ready clears them, not a missing bridge. The toolbar badge is global: it shows the
+number of live codes while the connector page is alive, and replaces the per-tab diagnostic badge.
+
 This RFC is the canonical product and technical specification for sharing OTP
 transaction data between Veles Android and locally connected external devices:
 a Veles Chrome extension today, and a LILYGO T-WATCH-S3 family (ESP32-S3)

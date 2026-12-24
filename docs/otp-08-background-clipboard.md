@@ -11,8 +11,9 @@ references, suppresses late authorization results and disconnects once.
 
 The worker observes `tabs.onUpdated` frozen/discarded transitions,
 `tabs.onRemoved`, and the removed tab ID in `tabs.onReplaced`. Revocation is synchronous in memory, persists in session
-storage, and clears the tab diagnostic badge. The badge is diagnostic (`ON` for
-an available raw connection), not an authenticated peer or OTP indicator.
+storage, and clears the badge. The badge is global and shows the number of live
+codes while the connector page is alive. Received codes outlive the page: they
+stay in browser-session storage until they expire, and an alarm removes them.
 Document freeze/pagehide also invalidates locally before closing transport.
 Resume reloads the connector and negotiates a fresh host without replaying sends.
 
@@ -39,8 +40,8 @@ terminal events before EOF. Request completion/timeouts cancel any envelope not
 yet posted through the asynchronous gate. Bootstrap lifecycle guards are installed
 before ownership/activation awaits; failed activation releases ownership.
 
-Required manifest changes: `offscreen` and `clipboardWrite` permissions in
-addition to `storage` and `nativeMessaging`; Chrome minimum 132 for the
+Required manifest changes: `offscreen`, `clipboardWrite` and `alarms`
+permissions in addition to `storage` and `nativeMessaging`; Chrome minimum 132 for the
 `frozen` transition API. CSP and host/tab permissions remain unchanged.
 
 ## Verification ledger (2026-11-04; physical acceptance recorded 2026-11-06)

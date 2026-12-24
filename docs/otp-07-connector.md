@@ -36,9 +36,9 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
 
 ## What is implemented
 
-- Manifest permissions are exactly `storage` + `nativeMessaging`; the action has
-  a title and no popup, `activeTab`, `tabs`, host permissions, or
-  `web_accessible_resources`.
+- Manifest permissions are exactly `storage`, `nativeMessaging`, `offscreen`,
+  `clipboardWrite` and `alarms`; the action has a title and no popup,
+  `activeTab`, `tabs`, host permissions, or `web_accessible_resources`.
 - The service-worker launcher discovers or creates one root `connector.html`
   page using a runtime ping and a `storage.session` tab-id fast path, never
   `tabs.query({ url })` or `tab.url`, and serializes concurrent clicks.
@@ -63,12 +63,15 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
   inject/reuse ids.
 - Scans, discovered devices, and connections are separate stores. One scan can
   discover multiple phones and each connection routes its own whole records.
-- Hints come only from active peers in the existing `ChromeTrustRepository`.
-  `connected` hints are provisional display data. The connector never calls
-  `authenticated()`, fabricates proof, or persists a hint on connect.
-- Reconnect is bounded at three attempts (1 s, 2 s, 4 s), is per peer/host, and
-  never runs after user disconnect, intentional close, shutdown, tab close,
-  incompatible API, or missing host. Loss recovery is gated on negotiated
+- Saved addresses come only from peers of the active family in the existing
+  `ChromeTrustRepository`, which keeps an address after a successful
+  authentication. The connector drops one only when the phone did not answer at
+  it. It never fabricates proof or persists an address on connect.
+- When the host becomes ready, the connector connects each of these phones by its
+  saved address. Reconnect is bounded at three attempts (1 s, 2 s, 4 s), is per
+  peer/host, and never runs after user disconnect, intentional close, shutdown,
+  tab close, incompatible API, or missing host. When a phone does not answer, a
+  search for it starts. Loss recovery is gated on negotiated
   transport readiness, not the global UI error phase, so a retryable failure on
   one operation cannot suppress another phone's loss recovery.
 - Validated unsolicited host errors (for example a mid-scan
@@ -76,9 +79,11 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
   as typed visible failures with macOS permission guidance. They are not
   presented as correlated request failures, do not close a healthy port, and do
   not disturb unrelated live connections.
-- The UI provides startup/host status, search/stop, discovered devices, connect,
-  connection rows, disconnect, error guidance, Reconnect/Retry, Shutdown, and a
-  bounded metadata-only diagnostics disclosure. Dynamic text uses `textContent`.
+- The UI provides startup/host status and install guidance, recent codes with
+  Copy, one row for each paired phone (connect, disconnect, refresh, remove),
+  pairing, a search for a phone, a reset of unreadable pairing data,
+  Reconnect/Retry, Shutdown, and a bounded metadata-only diagnostics disclosure.
+  Dynamic text uses `textContent`.
 - Missing host and incompatible API fail closed with visible install/update
   guidance and disabled BLE controls, while an explicit Retry remains enabled.
 
