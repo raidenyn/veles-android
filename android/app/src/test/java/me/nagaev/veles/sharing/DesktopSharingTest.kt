@@ -40,11 +40,10 @@ class DesktopSharingTest {
     private val offline = FakePeers()
     private var offlineCreated = 0
 
-    private fun TestScope.sharing(scope: CoroutineScope = backgroundScope) =
-        AndroidDesktopSharing(app, scope) {
-            offlineCreated += 1
-            offline
-        }
+    private fun TestScope.sharing(scope: CoroutineScope = backgroundScope) = AndroidDesktopSharing(app, scope) {
+        offlineCreated += 1
+        offline
+    }
 
     @After fun reset() {
         SharingRuntime.detach()

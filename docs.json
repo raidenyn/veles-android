@@ -83,8 +83,7 @@
                   "docs/dev/specs/android-standalone-build",
                   "docs/dev/specs/ble-sharing-availability",
                   "docs/dev/specs/ble-transport-hardening",
-                  "docs/dev/specs/sharing-card-copy",
-                  "docs/dev/specs/connections-screen"
+                  "docs/dev/specs/sharing-card-copy"
                 ]
               },
               {

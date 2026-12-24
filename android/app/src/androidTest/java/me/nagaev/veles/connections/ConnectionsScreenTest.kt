@@ -72,8 +72,7 @@ class ConnectionsScreenTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag(TestTags.CONNECTIONS_SCREEN).performScrollToNode(hasTestTag(tag))
 
-    private fun scrollToText(text: String) =
-        rule.onNodeWithTag(TestTags.CONNECTIONS_SCREEN).performScrollToNode(hasText(text))
+    private fun scrollToText(text: String) = rule.onNodeWithTag(TestTags.CONNECTIONS_SCREEN).performScrollToNode(hasText(text))
 
     private fun absent(text: String) = rule.onNodeWithText(text, substring = true).assertDoesNotExist()
 

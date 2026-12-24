@@ -81,5 +81,4 @@ private const val FINGERPRINT_DIGITS = 12
 private const val FINGERPRINT_GROUP = 4
 
 /** The display form of OTP2-REC-011. */
-internal fun shortFingerprint(hex: String): String =
-    hex.take(FINGERPRINT_DIGITS).uppercase().chunked(FINGERPRINT_GROUP).joinToString(" ")
+internal fun shortFingerprint(hex: String): String = hex.take(FINGERPRINT_DIGITS).uppercase().chunked(FINGERPRINT_GROUP).joinToString(" ")

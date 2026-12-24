@@ -191,16 +191,15 @@ internal class AndroidDesktopSharing(
      * Runs [block] on the running service, or on the offline coordinator. When another service owns
      * trust by the end, the operation runs once more on it; both operations are idempotent.
      */
-    private suspend fun <T> onOwner(combine: (previous: T, last: T) -> T, block: suspend (PeerOperations) -> T): T =
-        scope.async {
-            var used = SharingRuntime.live.value
-            var result = block(used?.peers ?: offlineOwner)
-            while (true) {
-                val now = SharingRuntime.live.value ?: break
-                if (now === used) break
-                used = now
-                result = combine(result, block(now.peers))
-            }
-            result
-        }.await()
+    private suspend fun <T> onOwner(combine: (previous: T, last: T) -> T, block: suspend (PeerOperations) -> T): T = scope.async {
+        var used = SharingRuntime.live.value
+        var result = block(used?.peers ?: offlineOwner)
+        while (true) {
+            val now = SharingRuntime.live.value ?: break
+            if (now === used) break
+            used = now
+            result = combine(result, block(now.peers))
+        }
+        result
+    }.await()
 }
