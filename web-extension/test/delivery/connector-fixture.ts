@@ -135,8 +135,11 @@ export async function lose(fixture: AppFixture, handle = HANDLE_CONNECTION): Pro
     await flush();
 }
 
-/** Answers the automatic reconnect of the first phone, on a new connection handle. */
-export async function reconnect(fixture: AppFixture): Promise<PhoneSide> {
+/** Answers the automatic reconnect of the first phone, on the connection [handle]. */
+export async function reconnect(
+    fixture: AppFixture,
+    handle = HANDLE_CONNECTION_2,
+): Promise<PhoneSide> {
     fixture.clock.advance(1_000);
     await flush();
     const posted = await fixture.currentPort().nextPosted();
@@ -144,13 +147,13 @@ export async function reconnect(fixture: AppFixture): Promise<PhoneSide> {
     await fixture.currentPort().emit(
         connectedEvent({
             request_id: posted.request_id as string,
-            connection_handle: HANDLE_CONNECTION_2,
+            connection_handle: handle,
             platform_hint: HINT,
         }),
     );
     const side = await answerHandshake(fixture, {
         phone: fixture.phone,
-        connectionHandle: HANDLE_CONNECTION_2,
+        connectionHandle: handle,
     });
     await flush();
     return side;

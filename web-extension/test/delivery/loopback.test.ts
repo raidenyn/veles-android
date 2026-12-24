@@ -63,6 +63,7 @@ class Client {
         close: () => undefined,
         onChange: () => undefined,
         onFailed: () => undefined,
+        onAnswered: () => undefined,
         setTimeout: () => 0,
         clearTimeout: () => undefined,
     });

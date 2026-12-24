@@ -31,6 +31,8 @@ export interface PullClientDeps {
     onChange(): void;
     /** The session of [handle] failed; it must not be reconnected automatically. */
     onFailed(handle: string): void;
+    /** A pull of [handle] was answered, with events or with a blocked report. */
+    onAnswered(handle: string): void;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
 }
@@ -50,6 +52,8 @@ const INTERRUPTIONS = new Set([
     'send_failed',
     'idle',
     'resource_exhausted',
+    // A lost, repeated or reordered record: the connector reconnects and pulls again.
+    'record_invalid',
 ]);
 
 /** The rejection texts of a pull promise. None holds anything from a record. */
@@ -138,6 +142,11 @@ export class PullClient {
             this.deps.onChange();
         });
         return pending.promise;
+    }
+
+    /** True for a full session, the only kind that pulls and receives pushes. */
+    has(handle: string): boolean {
+        return this.sessions.has(handle);
     }
 
     state(handle: string): PullState | undefined {
@@ -266,6 +275,7 @@ export class PullClient {
         session.state = count > 0 ? { kind: 'received', count } : { kind: 'empty' };
         // Settled before the first acknowledgement, so a refresh from a listener is a new pull.
         pending.resolve({ kind: 'events', events });
+        this.deps.onAnswered(handle);
         this.deps.onChange();
         for (const event of events) {
             await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
@@ -308,6 +318,7 @@ export class PullClient {
         this.finish(session);
         session.state = { kind: 'blocked', policy: report.policy };
         pending.resolve({ kind: 'blocked', policy: report.policy });
+        this.deps.onAnswered(handle);
         this.deps.onChange();
     }
 }

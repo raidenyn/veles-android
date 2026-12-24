@@ -4,12 +4,12 @@
 - [x] 1.2 Add the per-session push queue; unit tests with an injected clock prove the 10-second limit, three retransmissions, the drop, the 16-reference limit and settlement, and the shared retransmission trace runs in the Kotlin conformance suite (evidence: PushQueueTest and ScenarioConformanceTest at 22de3bb)
 - [x] 1.3 Give the session host the send step and the session callbacks; host tests prove that a record is built only inside the step, that a pending removal refuses it, and that a removal waits for an unanswered push (evidence: SessionHostPushTest and SessionHostRemovalTest at 6dfba48)
 - [x] 1.4 Add the push session and the fan-out, and let the coordinator report new event ids; unit tests prove every scenario of `otp-protected-push` that needs no transport (evidence: PushSessionTest, PushFanOutTest, DesktopDeliveryCoordinatorTest, OtpPullHandlerTest at d92a601)
-- [ ] 1.5 Wire them into the sharing service in release and debug builds; service, boundary, router and pull tests pass, and an armed Gate B fixture holds real pushes back
+- [x] 1.5 Wire them into the sharing service in release and debug builds; service, boundary, router and pull tests pass, and an armed Gate B fixture holds real pushes back (evidence: testDebugUnitTest, lintDebug, sessionLoopbackCheck, releaseHookGuard at 3fcf131)
 
 ## 2. Chrome
 
-- [ ] 2.1 Let the pull client receive pushes and the history count them from arrival, with the debug probe as an observer only; unit tests prove merge, one acknowledgement, repeats, malformed events, revocation during a push and a push during a pull, and the bundle guard passes
-- [ ] 2.2 Show a pushed code and the row text; app tests prove appearance without a click, isolation of a second phone, and that a pushed code replaces the text of an empty pull
+- [x] 2.1 Let the pull client receive pushes and the history count them from arrival, with the debug probe as an observer only; unit tests prove merge, one acknowledgement, repeats, malformed events, revocation during a push and a push during a pull, and the bundle guard passes (evidence: npm test, typecheck, lint, format, build, test:bundle at 2c992cf)
+- [x] 2.2 Show a pushed code and the row text; app tests prove appearance without a click, isolation of a second phone, and that a pushed code replaces the text of an empty pull (evidence: npm test, typecheck, lint, format, build, test:bundle at 2c992cf)
 - [ ] 2.3 Reconnect by itself after Chrome ended a session because of a broken record sequence; app tests prove recovery with and without a waiting pull, the limit of three, recovery after a user disconnect and a new manual connect, and that revoked, removed, reset and failed phones stay disconnected
 
 ## 3. Loss

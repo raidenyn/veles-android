@@ -48,6 +48,7 @@ class Harness {
     readonly close = vi.fn();
     readonly onChange = vi.fn();
     readonly onFailed = vi.fn();
+    readonly onAnswered = vi.fn();
     readonly history = new OtpHistory({
         monotonic: () => this.now,
         wall: () => 10_000_000 + this.now,
@@ -61,6 +62,7 @@ class Harness {
         close: this.close,
         onChange: this.onChange,
         onFailed: this.onFailed,
+        onAnswered: this.onAnswered,
         setTimeout: (fn, ms) => {
             const id = this.next++;
             this.timers.set(id, { fn, ms });
