@@ -5,6 +5,7 @@ import java.nio.ByteBuffer
 private const val MAX_EVENTS = 5
 private const val INSTALLATION_ID_BYTES = 16
 private const val EVENT_ID_BYTES = 16
+private const val HEX_RADIX = 16
 private const val INTERACTIVE_BIT = 0x01
 private const val UNLOCKED_BIT = 0x02
 private const val RESPONSE_TO_PULL_BIT = 0x08
@@ -61,6 +62,6 @@ internal object OtpRecordCodec {
 
     private fun idBytes(id: String): ByteArray {
         require(id.length == EVENT_ID_BYTES * 2) { "event id is 32 hex characters" }
-        return ByteArray(EVENT_ID_BYTES) { id.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        return ByteArray(EVENT_ID_BYTES) { id.substring(it * 2, it * 2 + 2).toInt(HEX_RADIX).toByte() }
     }
 }
