@@ -105,12 +105,15 @@ Source: criteria
 - No staged review required: holds — no planned work meets an Ask or Stop row; no owner instruction for staged review.
 Re-check: holds
 Batched review: 3 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
 - Review mode: batch (criteria).
 - Re-check: holds
 - Batched review: 3 rounds, clean
+- Re-check: holds (apply)
+- Executor: direct plan, executed inline by the session (superpowers:executing-plans), since every task builds on the previous one.
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Release builds can now open a pairing window, only from the Connections screen. No OTP is sent by this change.
 - The reset of unreadable trust is offered in release builds, only when trust cannot be read.
