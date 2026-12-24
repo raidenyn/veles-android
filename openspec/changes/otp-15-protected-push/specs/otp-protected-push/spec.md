@@ -144,6 +144,12 @@ In a `full` session Chrome MUST validate a `push_event` with the same bounds as 
 authenticated phone's id. It MUST merge a valid event into the history first and then send one `event_ack`, also for a known
 event and for a remaining lifetime of 0. A malformed push MUST end only that session, with nothing stored or acknowledged, an
 error shown and no automatic reconnect. A push MUST NOT settle an outstanding pull.
+A second push of one event in the same session means that the phone missed the acknowledgement. Chrome MUST acknowledge
+it, then end the session and reconnect.
+
+#### Scenario: Repeated push
+- **WHEN** a push of an event arrives a second time in one session
+- **THEN** Chrome acknowledges it, ends the session, reconnects without a user action and pulls, and the history holds the event once
 
 #### Scenario: New code appears
 - **WHEN** a valid push arrives while the connector page is open

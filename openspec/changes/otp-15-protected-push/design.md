@@ -228,6 +228,18 @@ and `handleChange` treats that as intended.
   malformed push or pull answer) keeps today's behaviour.
 - The mark is removed with the handle and when the port closes.
 
+### D13: What the device runs changed
+
+The phone ending its session does not drop the Bluetooth link: the computer holds it, and Android's GATT server cannot
+close it. Two consequences were measured with a Windows computer and are handled in Chrome.
+
+- A lost acknowledgement is noticed by the phone only. Chrome learns of it from the repeated push, which the phone sends
+  for no other reason. Chrome acknowledges the repeat and then ends the session itself, with the engine's
+  reply-then-close outcome, and that end counts as a broken sequence under D12.
+- The computer releases a link it closed only after about 3 seconds (3.2 s measured). A connect inside that time reuses
+  the link, the phone rejects the new hello on its old session, and the connect after it hangs. The first reconnect
+  after a broken sequence therefore waits 5 seconds instead of 1.
+
 ## Risks / Trade-offs
 
 - [The computer shows a pushed code longer than the phone allows, by the transfer time] → The contract counts from

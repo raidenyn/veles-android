@@ -121,6 +121,8 @@ Batched review: 3 rounds, clean
 - The conformance inventory entry of the retransmission trace changes from deferred to executed. The protocol text and
   the fixtures stay as they are.
 - The adb test push stays outside the queue, so a debug phone can have it unanswered beside a real push.
+- Device runs: a repeated push makes Chrome end the session and reconnect, because the phone's end of a session does not
+  drop the link. The first reconnect after a broken record sequence waits 5 seconds, not 1 (design D13).
 - The failed Windows prewarm result of OTP-08 stays as it is. This change does not resolve or waive it.
 
 ## Open Questions
