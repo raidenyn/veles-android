@@ -170,7 +170,7 @@ VIOLATIONS = (
     ("repo rule at 24,001 bytes", bytes_to(KEYS, 24001), KEYS),
     ("repo rule with globs", put(KEYS, ALWAYS_ON.replace("---\n\n", 'globs: ["a"]\n---\n\n')), KEYS),
     ("repo rule not always on", put(KEYS, node_rule('"**"')), KEYS),
-    ("fourth always-on rule", both(put(RULES + "repo-x.md", ALWAYS_ON), add(ROOT, "`%srepo-x.md`\n" % RULES)),
+    ("extra always-on rule", both(put(RULES + "repo-x.md", ALWAYS_ON), add(ROOT, "`%srepo-x.md`\n" % RULES)),
      RULES + "repo-x.md"),
     ("always-on rule missing", drop(KEYS), KEYS),
     ("always-on rule not listed", swap(ROOT, KEYS, "x"), None),

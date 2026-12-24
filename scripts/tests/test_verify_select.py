@@ -55,7 +55,7 @@ class SelectionTest(unittest.TestCase):
             ["scripts/committed.py", "scripts/staged.py",
              "scripts/unstaged.py", "scripts/untracked.py"],
         )
-        self.assertEqual(selection.reasons, {"tooling": "scripts/committed.py"})
+        self.assertEqual(selection.reasons, {"tooling": "scripts/committed.py", "complexity": "scripts/committed.py"})
         self.assertFalse(selection.only_unowned)
         self.assertEqual(
             git.calls,
@@ -68,7 +68,7 @@ class SelectionTest(unittest.TestCase):
         path = "scripts/deleted_test.py"
         selection = self.run_select(git_for(diff=[path]))
         self.assertEqual(selection.files, [path])
-        self.assertEqual(selection.reasons, {"tooling": path})
+        self.assertEqual(selection.reasons, {"tooling": path, "complexity": path})
 
     def test_move_counts_both_sides(self):
         # `--no-renames` reports a move as its old path plus its new path; both select nodes.
@@ -86,8 +86,8 @@ class SelectionTest(unittest.TestCase):
         path = "web-extension/src/background.ts"
         selection = self.run_select(git_for(unstaged=[path]))
         self.assertEqual(set(selection.reasons),
-                         {"web-extension", "protocol", "supply-chain"})
-        for node in ("web-extension", "protocol", "supply-chain"):
+                         {"web-extension", "protocol", "supply-chain", "complexity"})
+        for node in ("web-extension", "protocol", "supply-chain", "complexity"):
             self.assertEqual(selection.reasons[node], path)
         self.assertFalse(selection.only_unowned)
 
@@ -146,7 +146,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(selection.base, "b" * 40)
         self.assertIn(("commit", "topic-base"), git.calls)
         self.assertNotIn(("merge_base", "origin/master"), git.calls)
-        self.assertEqual(selection.reasons, {"tooling": "scripts/a.py"})
+        self.assertEqual(selection.reasons, {"tooling": "scripts/a.py", "complexity": "scripts/a.py"})
 
     def test_explicit_base_not_a_commit(self):
         git = git_for(errors={"commit": GitError("fatal: Needed a single revision")})

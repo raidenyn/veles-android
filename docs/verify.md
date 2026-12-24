@@ -160,7 +160,8 @@ when both are equal and no step declares `"reuse": false`. Records live in
 complete is a miss. A remembered node prints `PASS (remembered)`.
 
 Declare in `inputs` every file a command reads that the component map gives to another node.
-Choose `"reuse": false` when you cannot bound a step's inputs; `--branch` and CI always run fresh.
+Choose `"reuse": false` when you cannot bound a step's inputs; `--branch` and CI always run fresh. The complexity
+check is never remembered, because it compares with the merge base, which is not one of its files.
 
 ## Generated files
 

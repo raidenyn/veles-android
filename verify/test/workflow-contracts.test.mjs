@@ -664,7 +664,7 @@ test('host check workflow runs the installer format, lint and tests on all three
 
 const COMPONENT_MAP = JSON.parse(await readFile(new URL('.github/components.json', root), 'utf8'));
 const CI_NODES = Object.keys(COMPONENT_MAP.nodes);
-const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native-host', 'installer', 'bridge-scaffold', 'tooling', 'docs'];
+const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native-host', 'installer', 'bridge-scaffold', 'tooling', 'docs', 'complexity'];
 
 // Every command ci.yml and build-native-host.yml ran before the component split. Each must run in exactly
 // one check-*.yml (per owner: the host build-contract suite in native-host, the installer suites through
@@ -1467,11 +1467,48 @@ test('the remote-code scan scopes exist and cover the CI, tooling and hook sourc
   const { REMOTE_CODE_SCOPES, missingScopes } = await import(new URL('verify/check-remote-code.mjs', root));
   assert.deepEqual(await missingScopes(repository, REMOTE_CODE_SCOPES), [], 'every remote-code scope must exist');
   assert.deepEqual(await missingScopes(repository, ['web-extension/manifest.json']), ['web-extension/manifest.json'], 'a missing scope must be reported');
-  for (const scope of ['.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml', '.github/workflows/ci.yml', '.github/workflows/pr-title.yml', 'scripts', '.githooks', 'web-extension/vite.config.ts']) {
+  for (const scope of ['.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml', '.github/workflows/check-complexity.yml', '.github/workflows/ci.yml', '.github/workflows/pr-title.yml', 'scripts', '.githooks', 'web-extension/vite.config.ts']) {
     assert.ok(REMOTE_CODE_SCOPES.includes(scope), `the remote-code scan must cover ${scope}`);
   }
   for (const scope of ['.github/workflows/build-native-host.yml', 'web-extension/manifest.json', 'docs/checks/', '.github/workflows/check-docs.yml']) {
     assert.ok(!REMOTE_CODE_SCOPES.includes(scope), `the remote-code scan must not list ${scope}`);
+  }
+});
+
+const COMPLEXITY_COMMANDS = [
+  'python3 -I verify/complexity/cli.py install',
+  'python3 -m unittest discover -s verify/complexity/tests -v',
+  'python3 -I verify/complexity/cli.py check --full --require-base',
+];
+
+function assertComplexityCheck(source) {
+  const executable = executableYaml(source);
+  const block = workflowJobBlocks(executable).check;
+  assert.ok(block, 'check-complexity.yml must define the check job');
+  assert.match(block, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n\s+with:\n\s+ref: \$\{\{ inputs\.commit-sha \}\}\n\s+fetch-depth: 0\n/, 'the check needs the full history');
+  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: temurin\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
+  const runs = shellCommands(executable).map((command) => command.trim()).filter((command) => command.startsWith('python3'));
+  assert.deepEqual(runs, COMPLEXITY_COMMANDS, 'install, the tests, then the full check');
+  assertStepsCanFail(executable, 'check-complexity.yml');
+  assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
+}
+
+test('complexity runs its tests and the full check on the full history', async () => {
+  const source = await workflow('check-complexity.yml');
+  assertComplexityCheck(source);
+  const mutations = {
+    'no full history': (text) => text.replace('          fetch-depth: 0\n', ''),
+    'no --full': (text) => text.replace(' --full', ''),
+    'no --require-base': (text) => text.replace(' --require-base', ''),
+    'ignored failure': (text) => text.replace('      - run: python3 -I verify/complexity/cli.py check', '      - continue-on-error: true\n        run: python3 -I verify/complexity/cli.py check'),
+  };
+  for (const command of COMPLEXITY_COMMANDS) {
+    mutations[`no ${command}`] = (text) => text.replace(`      - run: ${command}\n`, '');
+  }
+  for (const [label, mutate] of Object.entries(mutations)) {
+    const mutated = mutate(source);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-complexity.yml`);
+    assert.throws(() => assertComplexityCheck(mutated), `the contract must reject ${label}`);
   }
 });
 

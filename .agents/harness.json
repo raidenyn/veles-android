@@ -75,7 +75,7 @@
       "dir": ".agents/rules",
       "cap": 24000,
       "repoCap": 4096,
-      "alwaysOn": ["repo-no-time-based-tests.md", "repo-project-board.md", "repo-signing-keys.md"],
+      "alwaysOn": ["repo-cognitive-complexity.md", "repo-no-time-based-tests.md", "repo-project-board.md", "repo-signing-keys.md"],
       "moved": {
         "repo-conventional-commits.md": ".agents/hooked-rules/repo-commit-types.md",
         "repo-pre-push-checks.md": ".agents/hooked-rules/repo-pre-push-checks.md",

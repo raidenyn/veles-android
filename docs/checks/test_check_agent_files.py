@@ -140,9 +140,10 @@ OPENCODE_PACKAGE = "opencode-rules@>=2.0.0 <3"
 OLD_PLUGIN = "./scripts/opencode-hooked-rules"
 RUNTIME_PLUGIN = "./.agents/harness/hook-runtime/opencode"
 RUNTIME_PLUGIN_INDEX = ".agents/harness/hook-runtime/opencode/index.mjs"
-# The three always-on `repo-*` rules the root AGENTS.md lists, once the other rules moved
+# The four always-on `repo-*` rules the root AGENTS.md lists, once the other rules moved
 # to `.agents/hooked-rules/`.
 EXPECTED_REPO_RULES = (
+    "repo-cognitive-complexity.md",
     "repo-no-time-based-tests.md",
     "repo-project-board.md",
     "repo-signing-keys.md",
