@@ -549,6 +549,7 @@ val sessionLoopbackCheck = tasks.register<Exec>("sessionLoopbackCheck") {
         "test/gate-b/import-guard.test.ts",
         "test/gate-b/enrollment-journey.test.ts",
         "test/gate-b/records-journey.test.ts",
+        "test/delivery/loopback.test.ts",
     )
 }
 
