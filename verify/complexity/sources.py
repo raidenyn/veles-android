@@ -36,9 +36,9 @@ class Repo:
     def files(self) -> List[str]:
         """In scope: tracked or untracked and not ignored, a regular file that exists."""
         names = self._names("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-        return sorted(name for name in set(names) if self._measured(name))
+        return sorted(name for name in set(names) if self.measured(name))
 
-    def _measured(self, name):
+    def measured(self, name):
         path = self.root / name
         return self.config.language(name) is not None and path.is_file() and not path.is_symlink()
 
