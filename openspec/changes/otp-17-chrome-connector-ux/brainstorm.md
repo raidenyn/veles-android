@@ -126,6 +126,18 @@ Reviewed: plan, 2 rounds, clean
 - The installer link goes to the GitHub releases page of this repository; no installer is published there yet.
 - If the system clock is set back while the page is closed, a code can show for longer than it should, but never
   more than its lifetime after the page opens. Chrome offers no clock that would detect this.
+- A connect that the user starts lifts a phone's hold-back when it starts, not only when it succeeds (design D4);
+  after a failed one the next host restart retries that phone.
+- Closing a search stops only a scan that is running; one that is still starting runs until its own limit.
+- The development panels are wider than 320 px; the browser checks remove them. Production has none.
+- A search opened while the previous scan still stops starts no new scan; `Search again` does.
+- Apply review, low findings left open: the removal and reset notices go after 5 s; a row can say `Searching…`
+  after its scan ended; a second device choice during a connect is dropped and the failure shows for it;
+  `No phone is paired yet.` can show before the first read or with an unreadable store; `Could not authenticate`
+  can stay after a reset without a bridge; the badge owner can be removed for a page that reports during a removal;
+  cancelling a pairing announces `Choose the phone from the list.`; after a refused scan, `Search again` then
+  `Close` leaves the scan running for up to 300 s; an automatic search can open for a phone that was just removed
+  when its link drops before the removal answer is sent.
 
 ## Open Questions
 
