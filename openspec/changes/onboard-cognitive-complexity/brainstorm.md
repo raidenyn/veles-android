@@ -242,12 +242,9 @@ Added while planning:
 - Re-check: holds (apply)
 - Reviewer: claudeAgent/claude-opus-5-6#medium for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
-- Apply review: 3 rounds, no critical or high finding left. Low findings not fixed: test titles cut at an escaped quote;
-  a detekt version mismatch seen only by the full run; two `@Suppress` forms not reported (the function is still scored);
-  the Kotlin helper failing (exit 2) on U+2028 in a name or a non-ASCII path under `LC_ALL=C`; the indentation of the
-  last brace in `scripts/verify-commands.json`; a quote in a decorator's regex literal, with a matching comment between
-  `get` and the name, hiding that accessor; a computed accessor after a field without a semicolon, and a regex quote,
-  failing with exit 2; bare CR line endings ending in a traceback.
+- Apply review: no critical or high finding left. Low findings not fixed: the Kotlin helper failing (exit 2) on U+2028
+  in a name or on a non-ASCII path under `LC_ALL=C`; a computed accessor after a field without a semicolon failing with
+  exit 2; bare CR line endings ending in a traceback.
 - **An assumption was wrong, with a fix inside the scope:** rust-code-analysis does not parse 8 files. The check blanks
   two known syntax forms in its temporary copy, and any other parse error fails the check. Adding a form is a change of
   the naming rules' version, so it re-measures the base.
