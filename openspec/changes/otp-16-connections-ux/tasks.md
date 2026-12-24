@@ -9,7 +9,7 @@
 
 - [x] 2.1 `ConnectionsViewModel` and `ConnectionsState`: unit tests with virtual time cover start problems, countdown, devices, two-step removal, reset and policy (evidence: ConnectionsViewModelTest, DeviceNameTest, TransportBoundaryTest at 81ee1d33)
 - [x] 2.2 Connections screen: Compose tests on an emulator cover every state, action, dialog, the secure flag and accessibility (evidence: ConnectionsScreenTest+ConnectionsRouteTest 14/14 on OnePlus 6T API 35 under .otp16test; boundary and connections unit tests pass at f61a6a35)
-- [ ] 2.3 Home card, route, notification entry and boundary list: navigation tests pass and the old `SharingCard` controls are gone
+- [x] 2.3 Home card, route, notification entry and boundary list: navigation tests pass and the old `SharingCard` controls are gone (evidence: VelesPermissionsAppTests+OpenConnectionsTest 18/18 on OnePlus 6T API 35 under .otp16test; boundary test passes at d4a05c8f)
 
 ## 3. Proof and documentation
 
