@@ -7,7 +7,7 @@
 
 ## 2. Connections UI
 
-- [ ] 2.1 `ConnectionsViewModel` and `ConnectionsState`: unit tests with virtual time cover start problems, countdown, devices, two-step removal, reset and policy
+- [x] 2.1 `ConnectionsViewModel` and `ConnectionsState`: unit tests with virtual time cover start problems, countdown, devices, two-step removal, reset and policy (evidence: ConnectionsViewModelTest, DeviceNameTest, TransportBoundaryTest at 81ee1d33)
 - [ ] 2.2 Connections screen: Compose tests on an emulator cover every state, action, dialog, the secure flag and accessibility
 - [ ] 2.3 Home card, route, notification entry and boundary list: navigation tests pass and the old `SharingCard` controls are gone
 
