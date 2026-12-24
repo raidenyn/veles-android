@@ -106,29 +106,30 @@ describe('trust-scoped hints', () => {
         expect(valid).toEqual([{ peerId: 'p1', label: 'Pixel', hint }]);
     });
 
-    it('calls only activePeers on an injected repository object', async () => {
-        const activePeers = vi.fn(async () => [
-            {
-                installationId: 'p1',
-                label: 'Pixel',
-                platformHint: 'winrt:opaque',
-            },
-            {
-                installationId: 'p2',
-                label: 'No hint',
-            },
+    it('calls only peers() and keeps the active family with an address', async () => {
+        const record = (installationId: string, state: string, platformHint?: string) => ({
+            installationId,
+            label: installationId,
+            state,
+            platformHint,
+        });
+        const peers = vi.fn(async () => [
+            record('p1', 'active', 'winrt:one'),
+            record('p2', 'active_activation_pending', 'winrt:two'),
+            record('p3', 'pending', 'winrt:three'),
+            record('p4', 'active'),
         ]);
         const authenticated = vi.fn(async () => {
             throw new Error('must not authenticate');
         });
         const write = vi.fn();
-        const repository = { activePeers, authenticated, write };
-        const source = repositoryHintSource(repository);
+        const source = repositoryHintSource({ peers, authenticated, write } as never);
 
         expect(await source.activePeers()).toEqual([
-            { peerId: 'p1', label: 'Pixel', hint: 'winrt:opaque' },
+            { peerId: 'p1', label: 'p1', hint: 'winrt:one' },
+            { peerId: 'p2', label: 'p2', hint: 'winrt:two' },
         ]);
-        expect(activePeers).toHaveBeenCalledTimes(1);
+        expect(peers).toHaveBeenCalledTimes(1);
         expect(authenticated).not.toHaveBeenCalled();
         expect(write).not.toHaveBeenCalled();
     });
