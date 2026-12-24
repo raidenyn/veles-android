@@ -143,9 +143,9 @@ internal class SharingService : Service() {
                 val listener: ConnectionListener = if (BuildConfig.DEBUG && TransportMode.instrumentationEcho) {
                     InstrumentationEchoListener(transport)
                 } else {
-                    sessionHost(transport)
+                    sessionHost(BuildSessionExtensions.transport(this, transport))
                 }
-                gatt = SharingGattServer(this, ::onGattState, listener).also {
+                gatt = SharingGattServer(this, ::onGattState, BuildSessionExtensions.listener(this, listener)).also {
                     transport.server = it
                     it.start()
                 }

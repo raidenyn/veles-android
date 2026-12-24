@@ -54,6 +54,7 @@
             <intent-filter>
                 <action android:name="me.nagaev.veles.debug.DELIVERY_STATUS" />
                 <action android:name="me.nagaev.veles.debug.DELIVERY_POLICY" />
+                <action android:name="me.nagaev.veles.debug.DROP_NEXT" />
             </intent-filter>
         </receiver>
     </application>

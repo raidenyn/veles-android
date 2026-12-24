@@ -23,10 +23,13 @@ import me.nagaev.veles.debugprobe.NoSessions
 import me.nagaev.veles.debugprobe.PROBE_TAG
 import me.nagaev.veles.debugprobe.PowerManagerWakeResource
 import me.nagaev.veles.debugprobe.ProbeReceiver
+import me.nagaev.veles.debugprobe.RecordFaults
 import me.nagaev.veles.debugprobe.SessionProbeSessions
 import me.nagaev.veles.debugprobe.SyntheticEventSource
+import me.nagaev.veles.sharing.ConnectionListener
 import me.nagaev.veles.sharing.PairingEndpoint
 import me.nagaev.veles.sharing.SessionHost
+import me.nagaev.veles.sharing.SessionTransport
 import me.nagaev.veles.trust.ActivationVerifier
 import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.PeerRevocationCoordinator
@@ -116,6 +119,19 @@ object BuildSessionExtensions {
 
     /** An armed Gate B fixture holds real pushes back, so its evidence stays synthetic (OTP-15 design D8). */
     fun pushAllowed(): Boolean = DebugProbeRuntime.fixture?.armed != true
+
+    /** `DROP_NEXT` loses one record between the session host and the radio. */
+    fun transport(context: Context, next: SessionTransport): SessionTransport = faults(context).transport(next)
+
+    fun listener(context: Context, next: ConnectionListener): ConnectionListener = faults(context).listener(next)
+
+    private fun faults(context: Context): RecordFaults = DebugProbeRuntime.faults ?: run {
+        val logger = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            DebugProbeEntryPoint::class.java,
+        ).velesLog()
+        RecordFaults { line -> logger.d(PROBE_TAG, line) }.also { DebugProbeRuntime.faults = it }
+    }
 
     fun attach(host: SessionHost) {
         DebugProbeRuntime.host = host
