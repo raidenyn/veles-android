@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import { OtpHistory } from '../../src/delivery/history';
+import type { OtpEventRecord } from '../../src/delivery/records';
+
+const PHONE_A = 'aa'.repeat(16);
+const PHONE_B = 'bb'.repeat(16);
+
+function event(n: number, lifetime: number, phone = PHONE_A): OtpEventRecord {
+    return {
+        phoneInstallationId: phone,
+        eventId: n.toString(16).padStart(32, '0'),
+        receiptEpochSeconds: 0n,
+        remainingLifetime: lifetime,
+        code: `code-${n}`,
+        merchant: '',
+        amountMagnitude: 0n,
+        amountScale: 0,
+        currency: 'THB',
+    };
+}
+
+/** A monotonic and a wall clock the test moves, and timers it fires by hand. */
+class Clocks {
+    mono = 0;
+    wallValue = 10_000_000;
+    changes = 0;
+    private next = 1;
+    readonly timers = new Map<number, { fn: () => void; ms: number }>();
+    readonly armed: number[] = [];
+
+    deps = {
+        monotonic: () => this.mono,
+        wall: () => this.wallValue,
+        setTimeout: (fn: () => void, ms: number) => {
+            const id = this.next++;
+            this.timers.set(id, { fn, ms });
+            this.armed.push(ms);
+            return id;
+        },
+        clearTimeout: (handle: unknown) => {
+            this.timers.delete(handle as number);
+        },
+        onChange: () => {
+            this.changes += 1;
+        },
+    };
+
+    /** Both clocks move together, as on an awake computer. */
+    at(ms: number): void {
+        this.wallValue += ms - this.mono;
+        this.mono = ms;
+    }
+
+    fire(): void {
+        const [id, timer] = [...this.timers][0];
+        this.timers.delete(id);
+        this.at(this.mono + timer.ms);
+        timer.fn();
+    }
+}
+
+function setup() {
+    const clocks = new Clocks();
+    const history = new OtpHistory(clocks.deps);
+    const add = (phone: string, ...events: OtpEventRecord[]) =>
+        history.merge(history.begin(phone), events);
+    const ids = () => history.entries().map((entry) => entry.code);
+    return { clocks, history, add, ids };
+}
+
+describe('OtpHistory', () => {
+    it('merges by phone and event id', () => {
+        const { history, add } = setup();
+        add(PHONE_A, event(1, 60));
+        add(PHONE_A, event(1, 60));
+        expect(history.entries()).toHaveLength(1);
+        add(PHONE_B, event(1, 60, PHONE_B));
+        expect(history.entries()).toHaveLength(2);
+    });
+
+    it('counts from the request', () => {
+        const { clocks, history, ids } = setup();
+        const anchor = history.begin(PHONE_A);
+        clocks.at(4_000);
+        history.merge(anchor, [event(1, 60)]);
+        clocks.at(59_999);
+        expect(ids()).toEqual(['code-1']);
+        clocks.at(60_000);
+        expect(ids()).toEqual([]);
+    });
+
+    it('repeat never extends', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 100));
+        clocks.at(10_000);
+        add(PHONE_A, event(1, 600));
+        clocks.at(99_999);
+        expect(ids()).toEqual(['code-1']);
+        clocks.at(100_000);
+        expect(ids()).toEqual([]);
+    });
+
+    it('repeat can shorten', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 600));
+        clocks.at(10_000);
+        add(PHONE_A, event(1, 50));
+        clocks.at(59_999);
+        expect(ids()).toEqual(['code-1']);
+        clocks.at(60_000);
+        expect(ids()).toEqual([]);
+    });
+
+    it('lifetime zero is not stored', () => {
+        const { add, ids } = setup();
+        expect(add(PHONE_A, event(1, 0))).toBe(true);
+        expect(ids()).toEqual([]);
+    });
+
+    it('limit across phones', () => {
+        const { add, ids } = setup();
+        add(PHONE_A, event(1, 100), event(2, 200), event(3, 300), event(4, 400));
+        add(PHONE_B, event(5, 500, PHONE_B), event(6, 550, PHONE_B), event(7, 600, PHONE_B));
+        expect(ids()).toEqual(['code-7', 'code-6', 'code-5', 'code-4', 'code-3']);
+    });
+
+    it('sleep', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 600));
+        clocks.wallValue += 601_000;
+        expect(ids()).toEqual([]);
+    });
+
+    it('wall set back 1 s', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 60));
+        clocks.wallValue -= 1_000;
+        expect(ids()).toEqual(['code-1']);
+        clocks.at(60_000);
+        expect(ids()).toEqual([]);
+    });
+
+    it('wall set back 2 001 ms', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 60));
+        clocks.wallValue -= 2_001;
+        expect(ids()).toEqual([]);
+        expect(add(PHONE_A, event(2, 60))).toBe(true);
+        expect(ids()).toEqual(['code-2']);
+    });
+
+    it('wall set back during a pull', () => {
+        const { clocks, history, ids } = setup();
+        const anchor = history.begin(PHONE_A);
+        clocks.wallValue = 6_400_000;
+        history.merge(anchor, [event(1, 60)]);
+        clocks.wallValue = 6_459_999;
+        expect(ids()).toEqual(['code-1']);
+        clocks.wallValue = 6_460_000;
+        expect(ids()).toEqual([]);
+    });
+
+    it('small steps back do not add up', () => {
+        const { clocks, add, ids } = setup();
+        add(PHONE_A, event(1, 600));
+        for (let step = 0; step < 2; step += 1) {
+            clocks.wallValue -= 1_000;
+            expect(ids()).toEqual(['code-1']);
+        }
+        clocks.wallValue -= 1_000;
+        expect(ids()).toEqual([]);
+    });
+
+    it('removePhone', () => {
+        const { history, add, ids } = setup();
+        const anchorA = history.begin(PHONE_A);
+        const anchorB = history.begin(PHONE_B);
+        add(PHONE_A, event(1, 60));
+        add(PHONE_B, event(2, 70, PHONE_B));
+        history.removePhone(PHONE_A);
+        expect(ids()).toEqual(['code-2']);
+        expect(history.merge(anchorA, [event(3, 60)])).toBe(false);
+        expect(history.merge(anchorB, [event(4, 80, PHONE_B)])).toBe(true);
+        expect(ids()).toEqual(['code-4', 'code-2']);
+    });
+
+    it('clear', () => {
+        const { history, add, ids } = setup();
+        const anchor = history.begin(PHONE_B);
+        add(PHONE_A, event(1, 60));
+        history.clear();
+        expect(ids()).toEqual([]);
+        expect(history.merge(anchor, [event(2, 60, PHONE_B)])).toBe(false);
+        expect(ids()).toEqual([]);
+    });
+
+    it('timer purges', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 40));
+        const changes = clocks.changes;
+        clocks.fire();
+        clocks.fire();
+        expect(clocks.armed).toEqual([30_000, 10_000]);
+        expect(clocks.changes).toBeGreaterThan(changes);
+        expect(history.entries()).toEqual([]);
+        expect(clocks.timers.size).toBe(0);
+    });
+
+    it('dispose', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 40));
+        const changes = clocks.changes;
+        history.dispose();
+        expect(clocks.timers.size).toBe(0);
+        expect(clocks.changes).toBe(changes);
+        expect(history.entries()).toEqual([]);
+    });
+});
