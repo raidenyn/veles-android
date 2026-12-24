@@ -286,7 +286,7 @@ describe('OTP-07 integration — host negotiation and visible failures', () => {
         await started;
 
         expect(view.last.guidance?.kind).toBe('missing_host');
-        expect(view.last.guidance?.message).toContain('Install the compatible Veles');
+        expect(view.last.guidance?.message).toContain('available for Windows and macOS only');
         expect(view.last.controls.ble).toBe(false);
         expect(view.last.controls.search.enabled).toBe(false);
         expect(view.last.controls.reconnect).toMatchObject({ label: 'Retry', enabled: true });

@@ -1,7 +1,8 @@
-// What the page knows about each paired phone, without wording: the view model turns these facts
-// into rows.
+// What the page knows about each paired phone, and the row that shows it.
 
-import type { FailureLike } from './view-model';
+import { fullName } from './code-cards';
+import { phoneFailureText } from './page-text';
+import type { FailureLike, PullSessionView } from './view-model';
 import { shortFingerprint } from './phone-directory';
 import type { PeerSummary } from './revocation';
 
@@ -78,4 +79,164 @@ export class PhoneStates {
             ...live(phone.installationId),
         }));
     }
+}
+
+export type PhoneState =
+    | 'connected'
+    | 'connecting'
+    | 'reconnecting'
+    | 'searching'
+    | 'not_connected'
+    | 'unfinished'
+    | 'limited';
+
+/** `label` is the accessible name. */
+export interface RowAction {
+    visible: boolean;
+    enabled: boolean;
+    label: string;
+}
+
+export interface PhoneRow {
+    peerId: string;
+    name: string;
+    fingerprint: string;
+    showFingerprint: boolean;
+    state: PhoneState;
+    stateText: string;
+    pullText: string | null;
+    note: string | null;
+    connectionHandle: string | null;
+    connect: RowAction;
+    disconnect: RowAction;
+    refresh: RowAction;
+    remove: RowAction;
+}
+
+/** A phone's name, with the fingerprint only while another phone has the same one. */
+export interface PhoneName {
+    label: string;
+    fingerprint: string | null;
+}
+
+export function phoneNames(phones: readonly PhoneFacts[]): ReadonlyMap<string, PhoneName> {
+    const count = new Map<string, number>();
+    for (const phone of phones) count.set(phone.label, (count.get(phone.label) ?? 0) + 1);
+    return new Map(
+        phones.map((phone) => [
+            phone.peerId,
+            {
+                label: phone.label,
+                fingerprint: (count.get(phone.label) ?? 0) > 1 ? phone.fingerprint : null,
+            },
+        ]),
+    );
+}
+
+export interface RowContext {
+    /** True while the page may start a Bluetooth action. */
+    ble: boolean;
+    pairing: boolean;
+    windows: boolean;
+    /** The link of this handle can still be told to disconnect. */
+    canDisconnect(handle: string): boolean;
+    /** The connected link of this handle can be asked for codes. */
+    canRefresh(handle: string): boolean;
+    pullText(session: PullSessionView | undefined): string | null;
+    sessions: ReadonlyMap<string, PullSessionView>;
+    /** The phone whose device the user chose in a search and that failed. */
+    chosenFailure: string | null;
+}
+
+const STATE_TEXT: Readonly<Record<PhoneState, string>> = {
+    connected: 'Connected',
+    connecting: 'Connecting…',
+    reconnecting: 'Reconnecting…',
+    searching: 'Searching…',
+    not_connected: 'Not connected',
+    unfinished: 'Setup is not finished',
+    limited: 'Connected without codes. Disconnect and connect again to get codes.',
+};
+
+const WINDOWS_HINT_AFTER = 3;
+
+function phoneState(phone: PhoneFacts): PhoneState {
+    if (phone.connecting) return 'connecting';
+    if (phone.connectionHandle !== null) return phone.sessionFull ? 'connected' : 'limited';
+    if (phone.reconnecting) return 'reconnecting';
+    if (phone.searching) return 'searching';
+    return phone.record === 'active' ? 'not_connected' : 'unfinished';
+}
+
+function failureNote(phone: PhoneFacts, name: string, context: RowContext): string | null {
+    if (phone.failure === null) return null;
+    return phoneFailureText(name, phone.failure.failure, {
+        scope: phone.failure.scope,
+        chosen: context.chosenFailure === phone.peerId,
+        unfinished: phone.record !== 'active',
+    });
+}
+
+function windowsHint(phone: PhoneFacts, name: string, context: RowContext): string | null {
+    if (!context.windows || (phone.failure?.inARow ?? 0) < WINDOWS_HINT_AFTER) return null;
+    return `If this keeps happening, remove ${name} from the Bluetooth devices in Windows settings.`;
+}
+
+function rowNote(phone: PhoneFacts, name: string, context: RowContext): string | null {
+    const parts = [
+        failureNote(phone, name, context),
+        phone.chooseConnect ? 'Choose Connect to search for this phone.' : null,
+        windowsHint(phone, name, context),
+    ].filter((part) => part !== null);
+    return parts.length === 0 ? null : parts.join(' ');
+}
+
+function rowActions(
+    phone: PhoneFacts,
+    name: string,
+    context: RowContext,
+): Pick<PhoneRow, 'connect' | 'disconnect' | 'refresh' | 'remove'> {
+    const handle = phone.connectionHandle;
+    const free = !phone.removing;
+    const idle = handle === null && !phone.connecting && !phone.searching;
+    return {
+        connect: {
+            visible: idle,
+            enabled: idle && free && context.ble && !context.pairing,
+            label: `Connect ${name}`,
+        },
+        disconnect: {
+            visible: handle !== null,
+            enabled: handle !== null && free && context.canDisconnect(handle),
+            label: `Disconnect ${name}`,
+        },
+        refresh: {
+            visible: handle !== null && phone.sessionFull,
+            enabled: handle !== null && free && context.canRefresh(handle),
+            label: `Refresh codes from ${name}`,
+        },
+        remove: { visible: true, enabled: free, label: `Remove ${name}` },
+    };
+}
+
+export function phoneRows(phones: readonly PhoneFacts[], context: RowContext): PhoneRow[] {
+    const names = phoneNames(phones);
+    return phones.map((phone) => {
+        const own = names.get(phone.peerId) ?? { label: phone.label, fingerprint: null };
+        const name = fullName(own);
+        const state = phoneState(phone);
+        const handle = phone.connectionHandle;
+        return {
+            peerId: phone.peerId,
+            name: phone.label,
+            fingerprint: phone.fingerprint,
+            showFingerprint: own.fingerprint !== null,
+            state,
+            stateText: STATE_TEXT[state],
+            pullText: context.pullText(handle === null ? undefined : context.sessions.get(handle)),
+            note: rowNote(phone, name, context),
+            connectionHandle: handle,
+            ...rowActions(phone, name, context),
+        };
+    });
 }

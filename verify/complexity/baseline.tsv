@@ -283,7 +283,6 @@ web-extension/src/connector/sessions.ts	SessionManager.constructor.this.verifier
 web-extension/src/connector/state.ts	ConnectorState.apply	34
 web-extension/src/connector/state.ts	ConnectorState.applyDeviceFound	21
 web-extension/src/connector/view-model.ts	buildViewModel	49
-web-extension/src/connector/view-model.ts	guidanceFor	22
 web-extension/src/pairing/activation.ts	SessionActivation.handle	16
 web-extension/src/pairing/link.ts	PairingLink.receive.then(callback)	35
 web-extension/src/pairing/link.ts	PairingLink.start	31

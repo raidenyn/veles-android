@@ -41,6 +41,7 @@ import {
 } from './connector/phone-connects';
 import { isActiveFamily, PhoneDirectory, shortFingerprint } from './connector/phone-directory';
 import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
+import { browserSystem, type System } from './connector/page-text';
 import { PairingFlow, type PairingView } from './connector/pairing-flow';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
@@ -256,6 +257,8 @@ export interface ConnectorAppDeps {
     /** The stored history; without it the codes live only as long as the page. */
     codes?: HistoryPorts;
     copyText?: (text: string) => Promise<void>;
+    /** The browser's system, for the words about the Native Bridge. */
+    system?: System;
     setTimeout?: (fn: () => void, ms: number) => unknown;
     clearTimeout?: (handle: unknown) => void;
     setInterval?: (fn: () => void, ms: number) => unknown;
@@ -524,6 +527,8 @@ export class ConnectorApp {
     private searchByUser = false;
     private userFailure: UserFailure | null = null;
     private mirror: HistoryMirror | null = null;
+    private codesLoaded = false;
+    private readonly system: System;
     private readonly copyText: (text: string) => Promise<void>;
     private copyState: CopyState = null;
     private notice: Notice | null = null;
@@ -583,6 +588,8 @@ export class ConnectorApp {
         this.history = createHistory(deps, pullTimers, () => this.historyChanged());
         this.copyText = deps.copyText ?? ((text) => navigator.clipboard.writeText(text));
         this.mirror = createMirror(deps, this.history);
+        this.codesLoaded = this.mirror === null;
+        this.system = deps.system ?? 'other';
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -852,7 +859,7 @@ export class ConnectorApp {
         );
         // Reading the phones for the stored codes creates the installation identity on a first
         // run. It is not awaited: the bridge does not wait for the store.
-        void this.mirror?.load(() => this.knownPhones());
+        void this.mirror?.load(() => this.knownPhones()).finally(() => this.noteCodesRead());
         await this.restartHost(false);
     }
 
@@ -865,6 +872,11 @@ export class ConnectorApp {
     /** The end of the page: the stored codes stay for the next one. */
     stopCodes(): void {
         this.mirror?.stop();
+    }
+
+    private noteCodesRead(): void {
+        this.codesLoaded = true;
+        this.render();
     }
 
     private historyChanged(): void {
@@ -2303,6 +2315,9 @@ export class ConnectorApp {
                 notice: this.notice,
                 trustStatus: this.trustState,
                 pairing: this.pairingFlow.view,
+                phones: this.phoneFacts(),
+                codesLoaded: this.codesLoaded,
+                system: this.system,
             }),
         );
     }
@@ -2838,6 +2853,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     const app = new ConnectorApp({
         controller,
         view: new DocumentConnectorView(document),
+        system: browserSystem(navigator),
         codes: sessionHistoryPorts(token),
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
