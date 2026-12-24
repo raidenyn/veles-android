@@ -18,6 +18,8 @@ class InputError(Exception):
 Entry = NamedTuple("Entry", [("path", str), ("name", str), ("score", int)])
 Baseline = NamedTuple("Baseline", [("setup", str), ("entries", List[Entry])])
 Exemption = NamedTuple("Exemption", [("path", str), ("line", int), ("text", str)])
+# What a language adapter answers; `scores` holds `ratchet.Score` values, `files` the files it covered.
+Result = NamedTuple("Result", [("scores", list), ("exemptions", List[Exemption]), ("files", List[str])])
 
 
 class Config:
