@@ -1,8 +1,8 @@
 ## 1. Phone
 
-- [ ] 1.1 Encode event lists and policy reports; unit tests match the shared encoding fixtures byte for byte
-- [ ] 1.2 Add the production pull handler behind a factory interface of the transport; unit tests prove each answer, the acknowledgement rules, the redacted log lines and the exact boundary entries
-- [ ] 1.3 Make it the one responder in release and debug builds, with the armed fixture taking over; router, service and loopback tests pass, and a test keeps release pairing closed while Gate B is open
+- [x] 1.1 Encode event lists and policy reports; unit tests match the shared encoding fixtures byte for byte (evidence: OtpRecordCodecTest 7/7 and detekt at 56c534c5)
+- [x] 1.2 Add the production pull handler behind a factory interface of the transport; unit tests prove each answer, the acknowledgement rules, the redacted log lines and the exact boundary entries (evidence: OtpPullHandlerTest 13/13, TransportBoundaryTest 6/6 and detekt at 0c8a5fe4)
+- [x] 1.3 Make it the one responder in release and debug builds, with the armed fixture taking over; router, service and loopback tests pass, and a test keeps release pairing closed while Gate B is open (evidence: testDebugUnitTest, sessionLoopbackCheck, releaseHookGuard, detekt, spotlessCheck at 225d1a79)
 
 ## 2. Chrome
 
