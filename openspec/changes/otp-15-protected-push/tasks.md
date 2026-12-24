@@ -3,7 +3,7 @@
 - [x] 1.1 Encode a pushed event and an unsolicited policy report; unit tests match the shared encoding fixtures byte for byte (evidence: OtpRecordCodecTest and detekt at 216e492)
 - [x] 1.2 Add the per-session push queue; unit tests with an injected clock prove the 10-second limit, three retransmissions, the drop, the 16-reference limit and settlement, and the shared retransmission trace runs in the Kotlin conformance suite (evidence: PushQueueTest and ScenarioConformanceTest at 22de3bb)
 - [x] 1.3 Give the session host the send step and the session callbacks; host tests prove that a record is built only inside the step, that a pending removal refuses it, and that a removal waits for an unanswered push (evidence: SessionHostPushTest and SessionHostRemovalTest at 6dfba48)
-- [ ] 1.4 Add the push session and the fan-out, and let the coordinator report new event ids; unit tests prove every scenario of `otp-protected-push` that needs no transport
+- [x] 1.4 Add the push session and the fan-out, and let the coordinator report new event ids; unit tests prove every scenario of `otp-protected-push` that needs no transport (evidence: PushSessionTest, PushFanOutTest, DesktopDeliveryCoordinatorTest, OtpPullHandlerTest at d92a601)
 - [ ] 1.5 Wire them into the sharing service in release and debug builds; service, boundary, router and pull tests pass, and an armed Gate B fixture holds real pushes back
 
 ## 2. Chrome

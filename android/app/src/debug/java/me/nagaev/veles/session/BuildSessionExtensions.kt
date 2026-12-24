@@ -114,6 +114,9 @@ object BuildSessionExtensions {
         return handler
     }
 
+    /** An armed Gate B fixture holds real pushes back, so its evidence stays synthetic (OTP-15 design D8). */
+    fun pushAllowed(): Boolean = DebugProbeRuntime.fixture?.armed != true
+
     fun attach(host: SessionHost) {
         DebugProbeRuntime.host = host
         val fixture = DebugProbeRuntime.fixture ?: return

@@ -3,14 +3,7 @@ package me.nagaev.veles.session
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-
-/**
- * What the transport needs from protected delivery: a handler for the pull records. The delivery
- * package implements it, so no transport file names OTP code.
- */
-interface DeliveryRecordHandlerFactory {
-    fun create(installationId: () -> ByteArray): ApplicationHandler
-}
+import kotlinx.coroutines.CoroutineScope
 
 /** Runs [records] inside the session's own step and seals what it returns at once. */
 fun interface RecordSender {
@@ -30,8 +23,23 @@ interface SessionEvents {
     suspend fun settled(sessionId: String) = Unit
 }
 
+/**
+ * What the transport needs from protected delivery: the handler for the pull records and the session
+ * callbacks that push. The delivery package implements it, so no transport file names OTP code.
+ */
+interface DeliveryRecords : SessionEvents {
+    val handler: ApplicationHandler
+
+    /** Ends the listening for new events; the caller cancels the scope. */
+    fun stop()
+}
+
+interface DeliveryRecordsFactory {
+    fun create(installationId: () -> ByteArray, scope: CoroutineScope, pushAllowed: () -> Boolean): DeliveryRecords
+}
+
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface DeliveryRecordsEntryPoint {
-    fun deliveryRecords(): DeliveryRecordHandlerFactory
+    fun deliveryRecords(): DeliveryRecordsFactory
 }

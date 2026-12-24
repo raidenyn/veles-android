@@ -16,6 +16,9 @@ object BuildSessionExtensions {
     @Suppress("UnusedParameter")
     fun attach(host: SessionHost) = Unit
 
+    /** Release builds have no synthetic mode, so real pushes are never held back. */
+    fun pushAllowed(): Boolean = true
+
     /** Release builds schedule no Gate B push, so there is nothing to detach (OTP-12 D5). */
     fun detach() = Unit
 
