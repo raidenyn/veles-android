@@ -226,6 +226,89 @@ def check(context, options):
     return 1 if lines else 0
 
 
+def _refusals(context, plan, measured):
+    """What stops `update`: new or grown complexity, a rise above an own entry, an exemption."""
+    limit = context.config.limit
+    own = plan.own if plan.own and plan.own.setup == context.setup else None
+    base = _base_entries(context, plan, measured)
+    if base is None and own is not None:
+        base = own.entries
+    found = ratchet.judge(base, None, measured.head, limit, ceiling=_ceiling(context))
+    if own is not None:
+        found += [f for f in ratchet.difference(own.entries, measured.head, limit) if f.kind == "worse"]
+    unique = {(f.path, f.name, f.score): f for f in reversed(found)}
+    lines = [_describe(f, limit) for _, f in sorted(unique.items())]
+    return lines + ["{}:{} exemption is not allowed: {}".format(*e) for e in measured.exemptions]
+
+
+def _write(path, text):
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_bytes(text.encode("utf-8"))
+    os.replace(str(temp), str(path))
+
+
+def update(context, options):
+    plan = plan_check(context, True, False, options.base)
+    measured = _measure(context, plan)
+    refusals = _refusals(context, plan, measured)
+    if refusals:
+        for line in refusals:
+            context.out("complexity: REFUSED {}".format(line))
+        context.out("complexity: nothing was written")
+        return 1
+    entries = ratchet.entries_above(measured.head, context.config.limit)
+    (context.root / OWN).parent.mkdir(parents=True, exist_ok=True)
+    _write(context.root / OWN, baseline.render(context.setup, entries))
+    context.out("complexity: wrote {} with {} entries".format(OWN, len(entries)))
+    return 0
+
+
+def _relative(context, name):
+    """A path below the root, given relative to it or to the working folder."""
+    if (context.root / name).is_file():
+        return Path(name).as_posix()
+    full = Path(name).resolve()
+    if not full.is_file():
+        raise InputError("no such file: {}".format(name))
+    try:
+        return full.relative_to(context.root.resolve()).as_posix()
+    except ValueError:
+        raise InputError("{} is outside the repository".format(name))
+
+
+def _entry_scores(document):
+    groups = {}
+    for entry in document.entries if document else []:
+        groups.setdefault((entry.path, entry.name), []).append(entry.score)
+    return groups
+
+
+def _shown(context, scores, listed):
+    for score in sorted(scores, key=lambda s: (s.path, s.line, -s.score)):
+        entries = listed.get((score.path, score.name), [])
+        if entries:
+            entry = entries.pop(0)
+            yield "{}:{} {} {} listed (entry {})".format(score.path, score.line, score.name, score.score, entry)
+        elif score.score >= context.config.near:
+            yield "{}:{} {} {}".format(score.path, score.line, score.name, score.score)
+
+
+def show(context, options):
+    paths = [_relative(context, name) for name in options.files]
+    measured_paths = [p for p in paths if context.config.language(p)]
+    for path in paths:
+        if path not in measured_paths:
+            context.out("{} not measured".format(path))
+    if not measured_paths:
+        return 0
+    head = context.contents(measured_paths)
+    answer = context.run_tools(head, {}, set(measured_paths))
+    listed = _entry_scores(context.own_baseline())
+    for line in _shown(context, answer.head, listed):
+        context.out(line)
+    return 0
+
+
 def install(context, options):
     box = context.services.box
     for tool in TOOL_ORDER:
@@ -241,10 +324,13 @@ def _parser():
     checking.add_argument("--require-base", action="store_true")
     checking.add_argument("--base", default="origin/master")
     commands.add_parser("install")
+    updating = commands.add_parser("update")
+    updating.add_argument("--base", default="origin/master")
+    commands.add_parser("show").add_argument("files", nargs="+")
     return parser
 
 
-COMMANDS = {"check": check, "install": install}
+COMMANDS = {"check": check, "install": install, "show": show, "update": update}
 
 
 def main(argv=None, env=None, out=print, root=None, services=None) -> int:
@@ -253,7 +339,7 @@ def main(argv=None, env=None, out=print, root=None, services=None) -> int:
     try:
         options = _parser().parse_args(argv)
         if options.command is None:
-            raise InputError("usage: cli.py check|install")
+            raise InputError("usage: cli.py check|update|show|install")
         return COMMANDS[options.command](Context(env, out, root, services), options)
     except SystemExit as stop:
         return 0 if stop.code == 0 else 2
