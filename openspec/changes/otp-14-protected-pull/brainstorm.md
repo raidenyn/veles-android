@@ -143,3 +143,7 @@ Parked: the Mac does not answer (`homepc --host mac status`: asleep or away, che
 
 Answer: "Should be available now. If not, ask Sirius via T3 to check waht happens." `homepc` still could
 not reach the Mac after that answer, and Sirius was not a linked T3 environment; a link was requested.
+
+Later answers, same day: the router, not the Mac, holds WireGuard; "Can you delegate all related task to
+the machine agnet instead?" The run was done by an agent on the Mac through a T3 link, with the phone
+steps done from the dev container. No longer parked.
