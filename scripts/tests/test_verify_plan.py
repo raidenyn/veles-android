@@ -631,6 +631,20 @@ class RealTablePlanTest(unittest.TestCase):
         self.assertNotIn("bridge.test", planned_ids(node))
         self.assertEqual(node.notes, ["NOT RUN (branch gate only: bridge.test)"])
 
+    def test_real_table_slow_checks_are_left_to_the_branch_gate_and_ci(self):
+        table = real_table()
+        ctx = make_context(repo=REPO, fs=Fs())
+        for node, changed, slow in (
+                ("android", ["android/app/build.gradle.kts"],
+                 ["android.lint", "android.release-hook-guard"]),
+                ("supply-chain", ["verify/package.json"], ["supply-chain.supply-chain"])):
+            task = plan(table, selection(changed, [node]), "task", ctx, ctx.runner.run).nodes[node]
+            branch = plan(table, selection(changed, [node]), "branch", ctx, ctx.runner.run).nodes[node]
+            for step_id in slow:
+                self.assertNotIn(step_id, planned_ids(task))
+                self.assertIn("NOT RUN (branch gate only: %s)" % step_id, task.notes)
+                self.assertIn(step_id, planned_ids(branch))
+
     def test_real_table_connected_is_device(self):
         # D4.4: the connected test is never planned; the android node carries the device note.
         table = real_table()

@@ -349,8 +349,8 @@ class ProducerTest(GateFixture):
 
 class FailureIsolationTest(GateFixture):
     def test_mixed_failure_and_skip(self):
-        # Spec "Mixed failure and skip": the lint check is NOT RUN without a JDK, the raw-`Log`
-        # guard fails, the node is FAIL, its details keep the lint skip with its fix, exit 1.
+        # Spec "Mixed failure and skip": the detekt check is NOT RUN without a JDK, the raw-`Log`
+        # guard fails, the node is FAIL, its details keep the detekt skip with its fix, exit 1.
         script = self.machine()
         script[("android/scripts/check-raw-log.sh",)] = Outcome(
             "fail", code=1, tail=["::error::android.util.Log"])
@@ -363,14 +363,14 @@ class FailureIsolationTest(GateFixture):
         result = outcome.results["android"]
         self.assertEqual(result.status, "FAIL")
         failures = {step_id: entry for step_id, entry, _rerun in result.failures}
-        self.assertEqual(failures["android.lint"].kind, "not_run")
-        self.assertIn(".java-version", failures["android.lint"].error)
-        self.assertIn("JDK 21", failures["android.lint"].fix)
+        self.assertEqual(failures["android.detekt"].kind, "not_run")
+        self.assertIn(".java-version", failures["android.detekt"].error)
+        self.assertIn("JDK 21", failures["android.detekt"].fix)
         self.assertEqual(failures["android.raw-log"].kind, "fail")
         self.assertEqual(exit_code(outcome.results, outcome.errors), 1)
         text = render(outcome.results, outcome.errors)
-        self.assertIn("android.lint: NOT RUN", text)
-        self.assertIn(failures["android.lint"].fix, text)
+        self.assertIn("android.detekt: NOT RUN", text)
+        self.assertIn(failures["android.detekt"].fix, text)
 
 
 class DeadlineTest(GateFixture):

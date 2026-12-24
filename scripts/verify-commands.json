@@ -189,7 +189,7 @@
         },
         {
           "id": "android.lint",
-          "kind": "check",
+          "kind": "test",
           "cwd": "android",
           "run": ["./gradlew", "lintDebug"],
           "requires": ["java-home", "android-sdk"],
@@ -228,7 +228,7 @@
         },
         {
           "id": "android.release-hook-guard",
-          "kind": "check",
+          "kind": "test",
           "cwd": "android",
           "run": ["./gradlew", ":app:releaseHookGuard"],
           "requires": ["java-home", "android-sdk", "android-ndk", "rustup"],
@@ -657,7 +657,7 @@
       "commands": [
         {
           "id": "supply-chain.supply-chain",
-          "kind": "check",
+          "kind": "test",
           "cwd": ".",
           "run": ["verify/verify-supply-chain.sh"],
           "requires": ["node", "npm", "verify.node-modules", "cargo-deny", "cargo-cyclonedx"],
@@ -682,7 +682,12 @@
           "requires": ["java-home", "python", "harness.node"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "android/scripts/check-raw-log.sh"},
+            {"path": "android/scripts/check-pairing-code.sh"},
+            {"path": "web-extension/scripts/check-pairing-code.sh"},
+            {"path": "web-extension/package.json"},
+            {"path": "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"}
           ],
           "ci": "tooling / unit-tests",
           "related": {
@@ -739,7 +744,19 @@
           "cwd": ".",
           "run": ["sh", "verify/check-root-aliases.sh"],
           "requires": [],
-          "inputs": [{"path": "verify/check-root-aliases.sh"}],
+          "inputs": [
+            {"path": "verify/check-root-aliases.sh"},
+            {"path": "android/build.gradle.kts"},
+            {"path": "android/settings.gradle.kts"},
+            {"path": "android/gradle.properties"},
+            {"path": "android/gradle/libs.versions.toml"},
+            {"path": "android/app/build.gradle.kts"},
+            {"path": "rust/build.gradle.kts"},
+            {"path": "rust/settings.gradle.kts"},
+            {"path": "rust/ndk-version"},
+            {"path": "rust/rust-toolchain.toml"},
+            {"path": "rust/toolchain-tools.toml"}
+          ],
           "ci": "tooling / unit-tests"
         },
         {
@@ -815,7 +832,7 @@
           "cwd": ".",
           "run": ["python3", "docs/checks/check_gate_b_matrix.py"],
           "requires": ["python"],
-          "inputs": []
+          "inputs": [{"path": "protocol/conformance/gate-b-journeys.json"}]
         },
         {
           "id": "docs.site-check",
@@ -832,7 +849,7 @@
           "cwd": ".",
           "run": ["python3", "-m", "unittest", "discover", "-s", "docs/checks", "-p", "test_*.py", "-v"],
           "requires": ["python"],
-          "inputs": [],
+          "inputs": [{"path": "protocol/conformance/gate-b-journeys.json"}],
           "ci": "docs / unit-tests",
           "related": {
             "strategy": "name-map",

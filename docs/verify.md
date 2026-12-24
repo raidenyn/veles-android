@@ -22,7 +22,7 @@ Both gates select the same nodes: the changed paths against `git merge-base orig
 selects nothing; an unaccounted path is a selection error naming `.github/components.json`.
 `--list` (or `--dry-run`) prints the selection and the plan without running a probe or a command
 (the list-only target resolvers are the exception). The task gate reuses a remembered pass
-only at the `turn-end` level; the branch gate never does.
+only when the verify gate runs it; a run by hand and the branch gate never do.
 
 Exit codes: `1` for a `FAIL` or a timeout, `2` for usage, a selection error, a contended run or an
 unexpected `NOT RUN`, else `0`. A run with no changed path prints
@@ -39,7 +39,9 @@ and optional `env_exit`/`env_patterns` that turn a known environment failure int
 Kinds:
 
 - `check` — a static check, formatting check or lint;
-- `test` — a test command, with an optional `related` strategy;
+- `test` — a test command, with an optional `related` strategy, or a slow check that is left to the branch
+  gate and CI: `android.lint`, `android.release-hook-guard` (it builds the minified release APK) and
+  `supply-chain.supply-chain` have no `related`, so the task gate reports them as branch-only;
 - `device` — a run that needs a real device or emulator; both gates report
   `NOT RUN (device test; real-device rule)`;
 - `platform` — a macOS, Windows or release-only command; both gates report it as an expected skip.
@@ -148,15 +150,16 @@ is a `platform` entry with the honest `ci` value `"none (no CI job; a local fixt
 
 ## Remembered passes
 
-Only the verify gate's `turn-end` command reuses a pass. A run by hand and the push check run every
-selected command. The key is a sha256 over the plan,
+Both commands of the verify gate reuse a pass; a run by hand runs every selected command. The key is a sha256 over the plan,
 the node entry, the effective environment (build-affecting variables and every resolved tool's path
-and version), the affected tracked and changed files, the declared input trees, and each consumed
+and version), the affected tracked and changed files (for a changed file also whether git tracks it, because some checks
+list only tracked files: a pass with an untracked file does not cover its commit), the declared input trees, and each consumed
 generated output. The source side is computed before and after the run; a record is written only
 when both are equal and no step declares `"reuse": false`. Records live in
 `build/verify/passes.json` and are deleted on that node's `FAIL` or `NOT RUN`; any read that cannot
 complete is a miss. A remembered node prints `PASS (remembered)`.
 
+Declare in `inputs` every file a command reads that the component map gives to another node.
 Choose `"reuse": false` when you cannot bound a step's inputs; `--branch` and CI always run fresh.
 
 ## Generated files
@@ -209,8 +212,8 @@ An edit alone starts no check.
 - **The turn-end command** runs the task gate in the active checkout, with remembered passes, on a clean and
   on a dirty tree. Its deadline is the level's limit less 60 seconds.
 - **The push check** (`--push`) refuses a checkout with a staged, modified or untracked file: it exits `2`,
-  starts no check and says to commit or remove the changes. Otherwise it runs the task gate without
-  remembered passes. Its deadline is what the `turn-end` limit leaves of the `task-end` limit, less 60
+  starts no check and says to commit or remove the changes. Otherwise it runs the task gate with
+  remembered passes, so a node that passed at the turn end with the same inputs is not run twice. Its deadline is what the `turn-end` limit leaves of the `task-end` limit, less 60
   seconds. A pass of the whole level on a clean checkout is the proof that opens the push gate
   (`docs/hook-delivered-rules.md`, "The push proof").
 - **A deadline that cuts a run short** is a failure, never a pass: run it again.
@@ -296,5 +299,7 @@ Accepted at the design review; each has a workaround.
 8. The process groups of a killed run (for example a running Gradle) live until the next run's orphan
    cleanup. Run the verifier again.
 9. The first run in a checkout that was never built compiles everything. With many affected nodes it can reach
-   the level's limit and fail, about 28 minutes in. Run it again: the builds are warm by then, and the
-   `turn-end` command skips the nodes that passed. Missing packages and tools show as `NOT RUN` with their fix.
+   the level's limit and fail, about 28 minutes in. Run it again: the builds are warm by then, and both
+   commands skip the nodes that passed. Missing packages and tools show as `NOT RUN` with their fix.
+10. A remembered pass does not see a change of a file that belongs to another node when the command that reads it does
+    not declare it in `inputs`. Declare such a file. Until then run `python3 -I scripts/verify.py` by hand; CI runs fresh.

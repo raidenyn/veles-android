@@ -627,6 +627,26 @@ class RememberedLookupTest(FingerprintFixture):
         runner, outcome = self.lookup(files=files)
         self.assert_commands_ran(runner, outcome)
 
+    def lookup_after_recording(self, before, after):
+        first = run_gate("task", None, self.context(git=before), self.table, fixture_cmap())
+        self.assertEqual(first.results["web-extension"].status, "PASS")
+        self.assertIn("task/web-extension", self.read_passes())
+        return self.lookup(git=after)
+
+    def test_pass_with_an_untracked_file_does_not_cover_its_commit(self):
+        # A check that lists tracked files did not see the file, so its commit must run again.
+        runner, outcome = self.lookup_after_recording(
+            FakeGit(untracked=[EXT], base=BASE),
+            FakeGit(diff=[EXT], base=BASE, index={EXT: ("100644", "a" * 40)}))
+        self.assert_commands_ran(runner, outcome)
+
+    def test_pass_with_a_modified_tracked_file_covers_its_commit(self):
+        runner, outcome = self.lookup_after_recording(
+            FakeGit(unstaged=[EXT], base=BASE, index={EXT: ("100644", "a" * 40)}),
+            FakeGit(diff=[EXT], base=BASE, index={EXT: ("100644", "b" * 40)}))
+        self.assertEqual(outcome.results["web-extension"].status, "PASS (remembered)")
+        self.assertEqual(self.step_calls(runner), [])
+
 
 class RustProducerInputTest(FingerprintFixture):
     """The rust producers declare what the build reads, not its own build-output trees."""
@@ -679,6 +699,38 @@ class RustProducerInputTest(FingerprintFixture):
         fi = self.fingerprint_input(node_plan=plan, changed=[], entry="entry")
         self.assertNotEqual(fingerprint(fi, self.context(files=self.crate_files())),
                             fingerprint(fi, self.context(files=files)))
+
+
+class ForeignInputTest(FingerprintFixture):
+    """A command declares the files of other nodes that it reads, so their edit ends its pass."""
+
+    READS = {
+        ("tooling", "tooling.scripts-test"): (
+            "android/scripts/check-raw-log.sh", "android/scripts/check-pairing-code.sh",
+            "web-extension/scripts/check-pairing-code.sh", "web-extension/package.json",
+            "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"),
+        ("tooling", "tooling.root-aliases"): (
+            "android/build.gradle.kts", "android/app/build.gradle.kts", "rust/build.gradle.kts"),
+        ("docs", "docs.gate-b-matrix"): ("protocol/conformance/gate-b-journeys.json",),
+        ("docs", "docs.tests"): ("protocol/conformance/gate-b-journeys.json",),
+    }
+
+    def test_edit_of_a_foreign_file_invalidates(self):
+        table = real_table()
+        for (node, step_id), paths in self.READS.items():
+            step = [entry for entry in table.nodes[node].commands if entry.id == step_id][0]
+            plan = NodePlan(steps=[PlannedStep(step=step, argv=list(step.run))])
+            for path in paths:
+                with self.subTest(step=step_id, path=path):
+                    self.assertTrue(os.path.isfile(os.path.join(REPO, path)))
+                    keys = []
+                    for content in (b"one", b"two"):
+                        files = self.environment()
+                        files[self.path(path)] = content
+                        fi = self.fingerprint_input(node_plan=plan, changed=[], entry="entry")
+                        keys.append(fingerprint(fi, self.context(files=files)))
+                    self.assertIsNotNone(keys[0])
+                    self.assertNotEqual(keys[0], keys[1])
 
 
 class PassesTest(unittest.TestCase):
