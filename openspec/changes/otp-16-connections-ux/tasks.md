@@ -1,6 +1,6 @@
 ## 1. Transport side
 
-- [ ] 1.1 `PairingWindow.snapshot()` and `PairingControl`: every pairing phase, its order and a stale result are covered by unit tests with an injected clock
+- [x] 1.1 `PairingWindow.snapshot()` and `PairingControl`: every pairing phase, its order and a stale result are covered by unit tests with an injected clock (evidence: PairingWindowTest, PairingControlTest at ad1423ea)
 - [ ] 1.2 `SharingState.recheck` and the new card copy: all rules of `ble-sharing-availability` and all 14 line combinations plus the trust line, and a trust status that a later successful read clears, pass as unit tests
 - [ ] 1.3 `PeerOperations`, `SharingRuntime` and `DesktopSharing` with the offline owner: list, remove and reset are proven online, offline and across a change of owner, a starting service included, by unit tests
 - [ ] 1.4 `SharingService` wiring: the runtime is attached and detached with the service, changes are signalled, and the notification shows the count and opens Connections, proven by Robolectric tests
