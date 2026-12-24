@@ -68,6 +68,8 @@ Batched review: 3 rounds, clean
 - Batched review, round 1: two high findings (undeclared files of other nodes; a stale scenario in `agent-guidance-layout`) and
   one low, all fixed. Round 2: one high finding rejected, because `tooling.verify-tests` and `native-host.build-contract` are
   branch-only, so no remembered pass covers them; one low finding fixed by narrowing the requirement.
+- Whole-branch review, round 1: no critical or high finding; two low ones (`verify/cargo-tools.toml` and two files checked only for
+  existence were not declared as inputs), both fixed.
 
 ## Open Questions
 

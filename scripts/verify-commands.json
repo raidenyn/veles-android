@@ -687,7 +687,9 @@
             {"path": "android/scripts/check-pairing-code.sh"},
             {"path": "web-extension/scripts/check-pairing-code.sh"},
             {"path": "web-extension/package.json"},
-            {"path": "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"}
+            {"path": "android/app/src/main/java/me/nagaev/veles/otp/handlers/RegexMessageHandler.kt"},
+            {"path": "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"},
+            {"path": "protocol/conformance/gate-b-journeys.json"}
           ],
           "ci": "tooling / unit-tests",
           "related": {
@@ -746,6 +748,7 @@
           "requires": [],
           "inputs": [
             {"path": "verify/check-root-aliases.sh"},
+            {"path": "verify/cargo-tools.toml"},
             {"path": "android/build.gradle.kts"},
             {"path": "android/settings.gradle.kts"},
             {"path": "android/gradle.properties"},

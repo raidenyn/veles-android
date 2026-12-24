@@ -22,9 +22,9 @@ Gradle caches; the CI jobs.
   file keeps its key across its commit, so its pass is reused; a new file changes its key when it is added, so its node runs again.
 - **D4: Declare files of other nodes.** The key covers the files of the node and the declared `inputs`. The commands of the task gate
   that need no Gradle were run in a clone with reset access times to list the files of other nodes that they read. Declared as a result: for
-  `tooling.scripts-test` the raw-log script, both pairing-code scripts, `web-extension/package.json` and
-  `RegexMessageHandlerTest.kt`; for `docs.gate-b-matrix` and `docs.tests` `protocol/conformance/gate-b-journeys.json`. For
-  `tooling.root-aliases`, a Gradle dry run, the Gradle files of `android/` and `rust/`.
+  `tooling.scripts-test` the raw-log script, both pairing-code scripts, `web-extension/package.json`,
+  `gate-b-journeys.json`, and `RegexMessageHandler.kt` with its test; for `docs.gate-b-matrix` and `docs.tests` `protocol/conformance/gate-b-journeys.json`. For
+  `tooling.root-aliases`, a Gradle dry run, the Gradle files of `android/` and `rust/` and `verify/cargo-tools.toml`, which the root build reads.
   Commands that only the branch gate runs (`tooling.verify-tests`, `native-host.build-contract` and the other `test` entries without
   `related`) need no declaration: no gate that records or reads a pass plans them, so no pass covers them, before this change or after.
 - A run by hand still reads no record, so it stays the way to force a full task gate.

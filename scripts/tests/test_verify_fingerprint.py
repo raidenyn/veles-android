@@ -708,9 +708,12 @@ class ForeignInputTest(FingerprintFixture):
         ("tooling", "tooling.scripts-test"): (
             "android/scripts/check-raw-log.sh", "android/scripts/check-pairing-code.sh",
             "web-extension/scripts/check-pairing-code.sh", "web-extension/package.json",
-            "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"),
+            "android/app/src/main/java/me/nagaev/veles/otp/handlers/RegexMessageHandler.kt",
+            "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt",
+            "protocol/conformance/gate-b-journeys.json"),
         ("tooling", "tooling.root-aliases"): (
-            "android/build.gradle.kts", "android/app/build.gradle.kts", "rust/build.gradle.kts"),
+            "android/build.gradle.kts", "android/app/build.gradle.kts", "rust/build.gradle.kts",
+            "verify/cargo-tools.toml"),
         ("docs", "docs.gate-b-matrix"): ("protocol/conformance/gate-b-journeys.json",),
         ("docs", "docs.tests"): ("protocol/conformance/gate-b-journeys.json",),
     }
