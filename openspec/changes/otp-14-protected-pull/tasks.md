@@ -10,15 +10,15 @@
 - [x] 2.2 Add the in-memory history; tests with injected clocks prove merge, limit, expiry on both clocks, clearing and late answers (evidence: history.test.ts 15/15, typecheck and lint at 259daf04)
 - [x] 2.3 Add the pull client; tests prove the opening pull, one outstanding pull, every row of design D6, the 10-second limit and interruption (evidence: pull.test.ts 39/39, typecheck and lint at 72a22b0a)
 - [x] 2.4 Wire both into the connector; app tests prove reconnect pulls, isolation of a failing phone, no reconnect loop, and clearing on revoke, removal, reset, store failure and port closure; the debug hooks use the same pull and hide real content, and the production bundle guard passes (evidence: npm test, typecheck, lint, test:bundle 8/8 at 36ae74ad)
-- [ ] 2.5 Show the pull result, the refresh button and the recent codes; view-model and page tests prove the texts, exact amounts and disappearance on expiry
+- [x] 2.5 Show the pull result, the refresh button and the recent codes; view-model and page tests prove the texts, exact amounts and disappearance on expiry (evidence: npm test 816, test:bundle 8/8 at 310aa460; connector browser script passes its connector-page checks in Docker Chromium and stops at the tab-discard step, as the base commit does)
 
 ## 3. End to end
 
-- [ ] 3.1 Add a loopback of the real Kotlin coordinator, handler and engine with the real TypeScript engine, pull client and history; it passes in `sessionLoopbackCheck` with policy change, eviction, expiry, lost answer, lost acknowledgement, stale record, sharing off and unknown peer
+- [x] 3.1 Add a loopback of the real Kotlin coordinator, handler and engine with the real TypeScript engine, pull client and history; it passes in `sessionLoopbackCheck` with policy change, eviction, expiry, lost answer, lost acknowledgement, stale record, sharing off and unknown peer (evidence: sessionLoopbackCheck 22/22 at b26cc3d6)
 
 ## 4. Documentation
 
-- [ ] 4.1 Update `docs/android.md` and the Gate B runbook, and record the Gate B waiver in the RFC; the docs checks pass
+- [x] 4.1 Update `docs/android.md` and the Gate B runbook, and record the Gate B waiver in the RFC; the docs checks pass (evidence: check_site, 212 docs checks and gate-b journey checks at 322463fd)
 
 Not a task here: the two capability pages under `docs/dev/specs/` and their `docs.json` entries are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
 
