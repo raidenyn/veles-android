@@ -54,6 +54,8 @@ const INTERRUPTIONS = new Set([
     'resource_exhausted',
     // A lost, repeated or reordered record: the connector reconnects and pulls again.
     'record_invalid',
+    // A repeated push, which this side ends the session for.
+    'close_after_reply',
 ]);
 
 /** The rejection texts of a pull promise. None holds anything from a record. */
@@ -78,6 +80,10 @@ interface Session {
     pending: Pending | null;
     state: PullState | undefined;
     failed: boolean;
+    /** The events this session pushed, to tell a repeat from a new push. */
+    pushed: Set<string>;
+    /** The last push was a repeat, so this session ends once it is acknowledged. */
+    repeated: boolean;
 }
 
 /**
@@ -108,6 +114,10 @@ export class PullClient {
                         if (session === null) throw new SessionReject();
                         await this.answer(handle, session, type, body, reply);
                     },
+                    // The phone repeats a push only when it missed the acknowledgement. It then
+                    // ends its side, which does not drop the link, so this side ends the session.
+                    closeAfterReply: (type) =>
+                        type === RecordType.PUSH_EVENT && session?.repeated === true,
                     unprompted: () => {
                         if (!full) return [];
                         session = {
@@ -116,6 +126,8 @@ export class PullClient {
                             pending: null,
                             state: undefined,
                             failed: false,
+                            pushed: new Set(),
+                            repeated: false,
                         };
                         this.sessions.set(handle, session);
                         this.start(handle, session);
@@ -296,6 +308,8 @@ export class PullClient {
         } catch {
             this.refuse(handle, session);
         }
+        session.repeated = session.pushed.has(event.eventId);
+        session.pushed.add(event.eventId);
         if (!this.deps.history.merge(anchor, [event])) return;
         if (session.pending === null && event.remainingLifetime > 0) {
             session.state = { kind: 'pushed' };

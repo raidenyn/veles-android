@@ -139,8 +139,9 @@ export async function lose(fixture: AppFixture, handle = HANDLE_CONNECTION): Pro
 export async function reconnect(
     fixture: AppFixture,
     handle = HANDLE_CONNECTION_2,
+    delayMs = 1_000,
 ): Promise<PhoneSide> {
-    fixture.clock.advance(1_000);
+    fixture.clock.advance(delayMs);
     await flush();
     const posted = await fixture.currentPort().nextPosted();
     expect(posted.type).toBe('connect');

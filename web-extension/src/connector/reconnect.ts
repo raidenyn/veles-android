@@ -12,6 +12,9 @@ import type { ReconnectTarget } from './hints';
 
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 export const RECONNECT_MAX_ATTEMPTS = 3;
+// A link this side closed stays up in the operating system for a few seconds (3.2 s measured on
+// Windows). A connect inside that time reuses it, and the phone rejects the new hello.
+export const RELEASE_DELAY_MS = 5_000;
 
 export type ReconnectSuppressionReason =
     | 'intentional_close'
@@ -183,7 +186,11 @@ export class ReconnectPolicy {
      * Start (or restart) one bounded cycle for `key`. Returns false when the
      * policy is globally/per-peer suppressed or this key already has a timer.
      */
-    schedule(key: string, target: ReconnectTarget): boolean {
+    schedule(
+        key: string,
+        target: ReconnectTarget,
+        firstDelayMs: number = RECONNECT_DELAYS_MS[0],
+    ): boolean {
         if (this.globalSuppression !== null || this.peerSuppression.has(key)) return false;
         // One cycle per key. A fresh loss notification while that cycle is
         // scheduled, in flight, or exhausted must not renew the allowance;
@@ -198,7 +205,7 @@ export class ReconnectPolicy {
             token: this.nextToken(),
         };
         this.entries.set(key, entry);
-        this.arm(entry, RECONNECT_DELAYS_MS[0] as number);
+        this.arm(entry, firstDelayMs);
         this.notify();
         return true;
     }

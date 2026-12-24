@@ -86,7 +86,7 @@ const nextHandle = () => `c${String((links += 1)).padStart(15, '0')}`;
 /** The automatic reconnect, on a new connection. */
 async function again(link: Link): Promise<Link> {
     const handle = nextHandle();
-    return { fixture: link.fixture, side: await reconnect(link.fixture, handle), handle };
+    return { fixture: link.fixture, side: await reconnect(link.fixture, handle, 5_000), handle };
 }
 
 /** Breaks [times] sessions in a row before their pull is answered, reconnecting each. */
@@ -133,6 +133,20 @@ async function connectByHand(fixture: AppFixture): Promise<Link> {
 }
 
 describe('a broken record sequence', () => {
+    it('waits for the released link before it reconnects', async () => {
+        const link = await idle();
+        await gap(link);
+        const before = posted(link);
+
+        link.fixture.clock.advance(4_999);
+        await flush();
+        expect(postedSince(link.fixture, before)).toEqual([]);
+
+        link.fixture.clock.advance(1);
+        await flush();
+        expect(postedSince(link.fixture, before)).toEqual(['connect']);
+    });
+
     it('reconnects after a lost push, and the pull brings the event', async () => {
         const link = await idle();
 
@@ -141,6 +155,34 @@ describe('a broken record sequence', () => {
         await answer(await again(link), 1);
 
         expect(phones(link.fixture)).toEqual([link.fixture.peerId]);
+    });
+
+    // The phone repeats a push only when it missed the acknowledgement, and its end of the
+    // session does not drop the link, so Chrome is the side that has to end it.
+    it('acknowledges a repeated push, then reconnects', async () => {
+        const link = await idle();
+        await send(link, RecordType.PUSH_EVENT, 2n, event(link, 1));
+        await takeAck(link.fixture, link.side, 2n);
+
+        await send(link, RecordType.PUSH_EVENT, 3n, event(link, 1));
+        await takeAck(link.fixture, link.side, 3n);
+        await closed(link);
+
+        expect(failureCode(link.fixture)).toBeNull();
+        await answer(await again(link), 1);
+        expect(phones(link.fixture)).toEqual([link.fixture.peerId]);
+    });
+
+    it('keeps the session when a push repeats an event the pull brought', async () => {
+        const link = await connected();
+        await answer(link, 1);
+        await takeAck(link.fixture, link.side, 2n);
+        const before = posted(link);
+
+        await send(link, RecordType.PUSH_EVENT, 2n, event(link, 1));
+        await takeAck(link.fixture, link.side, 3n);
+
+        expect(postedSince(link.fixture, before)).toEqual(['send']);
     });
 
     it('reconnects when a refresh finds the gap', async () => {

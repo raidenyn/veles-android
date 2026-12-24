@@ -37,6 +37,7 @@ import type { ConnectorClose, ConnectorResult, NativePortLike } from './connecto
 import type { WireEvent } from './connector/protocol';
 import {
     RECONNECT_MAX_ATTEMPTS,
+    RELEASE_DELAY_MS,
     ReconnectPolicy,
     type ReconnectAttempt,
 } from './connector/reconnect';
@@ -433,6 +434,13 @@ function createHistory(
     });
 }
 
+/** How a full session ends when a record or its acknowledgement was lost on the way. */
+const BROKEN_SEQUENCE_REASONS: ReadonlySet<string> = new Set([
+    'record_invalid',
+    // Only a repeated push ends this way: a removal has its own stage.
+    'close_after_reply',
+]);
+
 export class ConnectorApp {
     private readonly controller: ConnectorControllerLike;
     private readonly view: ConnectorView;
@@ -647,7 +655,7 @@ export class ConnectorApp {
     private onSessionEnded(handle: string, reason: string, removing: boolean): void {
         const full = this.pulls?.has(handle) === true;
         this.pulls?.sessionClosed(handle, reason);
-        if (reason !== 'record_invalid' || !full || removing) return;
+        if (!BROKEN_SEQUENCE_REASONS.has(reason) || !full || removing) return;
         const peerId = this.connectionPeerTargets.get(handle)?.peerId;
         if (peerId === undefined) return;
         const count = this.brokenRecordCounts.get(peerId) ?? 0;
@@ -1307,7 +1315,10 @@ export class ConnectorApp {
         ) {
             return;
         }
-        if (this.reconnect.schedule(key, target)) {
+        // Only a broken sequence is recovered after this side closed the link itself.
+        const delay =
+            scope.kind === 'associated' && scope.onlyActive ? RELEASE_DELAY_MS : undefined;
+        if (this.reconnect.schedule(key, target, delay)) {
             this.recoveryEpochs.set(key, epoch);
         }
         this.render();
