@@ -15,7 +15,7 @@
 ## 3. Loss
 
 - [x] 3.1 Extend the delivery loopback with the real fan-out; `sessionLoopbackCheck` proves lost push, lost acknowledgement, repeated and reordered records, the end after three retransmissions, policy change, stale acknowledgement and recovery by a pull (evidence: sessionLoopbackCheck 34 passed, GattTransportBudgetTest, host fragmentation test at d3aa332)
-- [ ] 3.2 Add the debug-only command that drops the next push or acknowledgement; unit tests prove that exactly one matching record is dropped, and the release guard finds neither the command nor its class
+- [x] 3.2 Add the debug-only command that drops the next push or acknowledgement; unit tests prove that exactly one matching record is dropped, and the release guard finds neither the command nor its class (evidence: RecordFaultsTest, detekt, lintDebug, releaseHookGuard at 009db2f)
 
 ## 4. Documentation
 
