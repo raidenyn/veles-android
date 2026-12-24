@@ -1,0 +1,33 @@
+## 1. Phone
+
+- [ ] 1.1 Encode a pushed event and an unsolicited policy report; unit tests match the shared encoding fixtures byte for byte
+- [ ] 1.2 Add the per-session push queue; unit tests with an injected clock prove the 10-second limit, three retransmissions, the drop, the 16-reference limit and settlement, and the shared retransmission trace runs in the Kotlin conformance suite
+- [ ] 1.3 Give the session host the send step and the session callbacks; host tests prove that a record is built only inside the step, that a pending removal refuses it, and that a removal waits for an unanswered push
+- [ ] 1.4 Add the push session and the fan-out, and let the coordinator report new event ids; unit tests prove every scenario of `otp-protected-push` that needs no transport
+- [ ] 1.5 Wire them into the sharing service in release and debug builds; service, boundary, router and pull tests pass, and an armed Gate B fixture holds real pushes back
+
+## 2. Chrome
+
+- [ ] 2.1 Let the pull client receive pushes and the history count them from arrival, with the debug probe as an observer only; unit tests prove merge, one acknowledgement, repeats, malformed events, revocation during a push and a push during a pull, and the bundle guard passes
+- [ ] 2.2 Show a pushed code and the row text; app tests prove appearance without a click, isolation of a second phone, and that a pushed code replaces the text of an empty pull
+- [ ] 2.3 Reconnect by itself after Chrome ended a session because of a broken record sequence; app tests prove recovery with and without a waiting pull, the limit of three, recovery after a user disconnect and a new manual connect, and that revoked, removed, reset and failed phones stay disconnected
+
+## 3. Loss
+
+- [ ] 3.1 Extend the delivery loopback with the real fan-out; `sessionLoopbackCheck` proves lost push, lost acknowledgement, repeated and reordered records, the end after three retransmissions, policy change, stale acknowledgement and recovery by a pull
+- [ ] 3.2 Add the debug-only command that drops the next push or acknowledgement; unit tests prove that exactly one matching record is dropped, and the release guard finds neither the command nor its class
+
+## 4. Documentation
+
+- [ ] 4.1 Update `docs/android.md` and the Gate B runbook, and record the owner's Gate B decision in the RFC; the docs checks pass
+
+Not a task here: the page `docs/dev/specs/otp-protected-push.mdx` and its `docs.json` entry are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
+
+## 5. Verification
+
+- [ ] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass
+- [ ] 5.2 Run the push scenarios with a real phone and Chrome on Windows, and record the results for the pull request
+- [ ] 5.3 Run the push scenarios with Chrome on macOS, and the two-computer scenarios with both, and record the results for the pull request
+- [ ] 5.4 Run the loss scenarios on Windows and on macOS, and record injected fault, timeout, acknowledgement, recovery and cleanup for each, apart from the results of 5.2 and 5.3
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
