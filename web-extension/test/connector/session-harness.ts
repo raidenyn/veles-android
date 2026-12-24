@@ -725,6 +725,19 @@ export async function answerPull(
 export class TestView implements ConnectorView {
     readonly models: ConnectorViewModel[] = [];
     private listener: ((action: ConnectorAction) => void) | null = null;
+    private codeListener: ((code: string) => void) | null = null;
+
+    onPairingCode(listener: (code: string) => void): () => void {
+        this.codeListener = listener;
+        return () => {
+            if (this.codeListener === listener) this.codeListener = null;
+        };
+    }
+
+    /** What the view reports when a code is submitted on the page. */
+    typeCode(code: string): void {
+        this.codeListener?.(code);
+    }
 
     render(viewModel: ConnectorViewModel): void {
         this.models.push(viewModel);

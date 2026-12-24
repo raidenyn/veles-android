@@ -14,6 +14,7 @@
 import { ConnectorController } from './connector/controller';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
+import { wireSyntheticCopy } from './connector/synthetic-copy';
 import {
     synthesizeAuthenticationFailed,
     synthesizeMissingHost,
@@ -858,6 +859,8 @@ export class ConnectorApp {
                 void this.handleAction(action);
             }),
         );
+        const typed = this.view.onPairingCode?.((code) => void this.submitPairingCode(code));
+        if (typed !== undefined) this.unsubscribers.push(typed);
         // Reading the phones for the stored codes creates the installation identity on a first
         // run. It is not awaited: the bridge does not wait for the store.
         void this.mirror?.load(() => this.knownPhones()).finally(() => this.noteCodesRead());
@@ -2603,6 +2606,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         controller,
         view: new DocumentConnectorView(document),
         system: browserSystem(navigator),
+        copyText: (text) => navigator.clipboard.writeText(text),
         codes: sessionHistoryPorts(token),
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
@@ -2632,55 +2636,17 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
             onChange: (listener: () => void) => controller.onChange(() => listener()),
         });
     }
-    const copyStatus = document.getElementById('synthetic-copy-status');
-    const copyButton = document.getElementById('synthetic-copy-button');
-    const armButton = document.getElementById('synthetic-copy-arm');
-    let armed = false;
-    let copying = false;
-    const copy = async (): Promise<void> => {
-        if (ended || copying) return;
-        copying = true;
-        if (copyStatus) copyStatus.textContent = 'Copying synthetic test code…';
-        try {
-            const result: unknown = await chrome.runtime.sendMessage({
-                type: 'veles.clipboard.copy',
-                token,
-                code: '012345',
-            });
-            if (!ended && copyStatus)
-                copyStatus.textContent =
-                    typeof result === 'object' &&
-                    result !== null &&
-                    (result as { ok?: unknown }).ok === true
-                        ? 'Synthetic code copied.'
-                        : 'Copy failed. Transport remains connected; retry explicitly.';
-        } catch {
-            if (!ended && copyStatus)
-                copyStatus.textContent =
-                    'Copy failed. Transport remains connected; retry explicitly.';
-        } finally {
-            copying = false;
-        }
-    };
-    copyButton?.addEventListener('click', () => void copy());
-    armButton?.addEventListener('click', () => {
-        if (ended) return;
-        armed = true;
-        if (copyStatus)
-            copyStatus.textContent = 'Armed: next raw message copies synthetic code 012345 once.';
-    });
-    const stopRecords = controller.onRecord(() => {
-        // Diagnostic only: never interpret or copy raw record bytes as OTP data.
-        if (!armed || ended) return;
-        armed = false;
-        void copy();
+    const stopRecords = wireSyntheticCopy({
+        document,
+        token,
+        onRecord: (listener) => controller.onRecord(listener),
+        ended: () => ended,
     });
     const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;
         ended = true;
         app.stopCodes();
-        armed = false;
         // Invalidate synchronously before awaiting worker I/O or processing callbacks.
         port?.disconnect();
         stopRecords();

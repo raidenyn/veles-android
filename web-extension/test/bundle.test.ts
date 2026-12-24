@@ -183,6 +183,14 @@ describe('guard bundle excludes the debug probe', () => {
         expect(walk(GUARD)).toContain('background.js');
     });
 
+    it('offers pairing on the production page', () => {
+        const texts = walk(GUARD).filter((file) => /\.(html|js)$/.test(file));
+        const offering = texts.filter((file) =>
+            readFileSync(join(GUARD, file), 'utf8').includes('Pair a phone'),
+        );
+        expect(offering).toContain('connector.html');
+    });
+
     it('contains none of the debug hook or synthetic probe strings', () => {
         const files = walk(GUARD);
         const hits: string[] = [];

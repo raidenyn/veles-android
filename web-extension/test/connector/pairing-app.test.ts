@@ -281,6 +281,20 @@ describe('pairing from the page', () => {
         expect(port(fixture).posted).toHaveLength(before);
     });
 
+    it('takes the code that the view reports, and none after the page is gone', async () => {
+        const fixture = await started();
+        await open(fixture);
+        await choose(fixture);
+        fixture.view.typeCode('12345');
+        await flush();
+        expect(view(fixture)).toEqual({ step: 'code', device: DEVICE_LABEL, invalid: true });
+        const models = fixture.view.models.length;
+        fixture.app.dispose();
+        fixture.view.typeCode(CODE);
+        await flush();
+        expect(fixture.view.models).toHaveLength(models);
+    });
+
     it('shows the new phone and connects to it on the same device', async () => {
         const fixture = await started();
         const device = await paired(fixture);
