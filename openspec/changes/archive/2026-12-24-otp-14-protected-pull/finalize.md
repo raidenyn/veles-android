@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/96-otp-14-implement-protected-pull-of-recen`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/213`
+- **Archive**: `openspec/changes/archive/2026-12-24-otp-14-protected-pull/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-96-otp-14-implemen-b4601586ccd508ba`
