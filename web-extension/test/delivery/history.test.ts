@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { OtpHistory } from '../../src/delivery/history';
+import {
+    parseHistory,
+    serializeHistory,
+    type HistorySnapshot,
+} from '../../src/delivery/history-store';
 import type { OtpEventRecord } from '../../src/delivery/records';
 
 const PHONE_A = 'aa'.repeat(16);
@@ -214,5 +219,152 @@ describe('OtpHistory', () => {
         expect(clocks.timers.size).toBe(0);
         expect(clocks.changes).toBe(changes);
         expect(history.entries()).toEqual([]);
+    });
+});
+
+describe('OtpHistory restore', () => {
+    const PHONES = new Set([PHONE_A, PHONE_B]);
+
+    function stored(highestWall: number, ...entries: [OtpEventRecord, number][]): HistorySnapshot {
+        return {
+            highestWall,
+            entries: entries.map(([each, wallExpiry]) => ({ event: each, wallExpiry })),
+        };
+    }
+
+    function restored(clocks: Clocks, history: OtpHistory, expiry: number, n = 1): boolean {
+        const snapshot = stored(clocks.wallValue, [event(n, 600), clocks.wallValue + expiry]);
+        return history.restore(snapshot, history.mark(), PHONES);
+    }
+
+    it('keeps the lifetime that is left', () => {
+        const { clocks, history } = setup();
+        restored(clocks, history, 100_000);
+
+        expect(history.live()).toEqual([{ event: event(1, 600), remainingMillis: 100_000 }]);
+        clocks.mono += 100_000;
+        expect(history.live()).toEqual([]);
+    });
+
+    it('expires on the wall clock alone', () => {
+        const { clocks, history } = setup();
+        restored(clocks, history, 100_000);
+
+        clocks.wallValue += 100_000;
+
+        expect(history.live()).toEqual([]);
+    });
+
+    it('does not lengthen when the wall clock is slightly behind', () => {
+        const { clocks, history } = setup();
+        const highest = clocks.wallValue;
+        clocks.wallValue = highest - 1_000;
+
+        history.restore(stored(highest, [event(1, 600), highest + 5_000]), history.mark(), PHONES);
+
+        expect(history.live()[0].remainingMillis).toBe(5_000);
+    });
+
+    it.each([
+        [100_000, 50_000],
+        [20_000, 20_000],
+    ])('keeps the earlier expiry of a pull that came first (%i ms stored)', (left, expected) => {
+        const { clocks, history, add } = setup();
+        const mark = history.mark();
+        add(PHONE_A, event(1, 50));
+
+        history.restore(
+            stored(clocks.wallValue, [event(1, 600), clocks.wallValue + left]),
+            mark,
+            PHONES,
+        );
+
+        expect(history.live().map((each) => each.remainingMillis)).toEqual([expected]);
+    });
+
+    it('is not extended by a later pull', () => {
+        const { clocks, history, add } = setup();
+        restored(clocks, history, 100_000);
+
+        add(PHONE_A, event(1, 600));
+
+        expect(history.live()[0].remainingMillis).toBe(100_000);
+    });
+
+    it('does nothing after a clear since the mark', () => {
+        const { clocks, history } = setup();
+        const mark = history.mark();
+        history.clear();
+
+        const done = history.restore(
+            stored(clocks.wallValue, [event(1, 600), clocks.wallValue + 1_000]),
+            mark,
+            PHONES,
+        );
+
+        expect(done).toBe(false);
+        expect(history.entries()).toEqual([]);
+    });
+
+    it('skips a phone removed since the mark, and a phone it does not know', () => {
+        const { clocks, history } = setup();
+        const mark = history.mark();
+        history.removePhone(PHONE_A);
+        const expiry = clocks.wallValue + 1_000;
+        const other = 'cc'.repeat(16);
+
+        history.restore(
+            stored(
+                clocks.wallValue,
+                [event(1, 600), expiry],
+                [event(2, 600, PHONE_B), expiry],
+                [event(3, 600, other), expiry],
+            ),
+            mark,
+            PHONES,
+        );
+
+        expect(history.entries().map((each) => each.code)).toEqual(['code-2']);
+    });
+
+    it('keeps the five that expire last', () => {
+        const { clocks, history, add, ids } = setup();
+        add(PHONE_A, event(1, 10), event(2, 200), event(3, 300));
+        const wall = clocks.wallValue;
+
+        history.restore(
+            stored(
+                wall,
+                ...[4, 5, 6, 7].map((n): [OtpEventRecord, number] => [
+                    event(n, 600, PHONE_B),
+                    wall + n * 20_000,
+                ]),
+            ),
+            history.mark(),
+            PHONES,
+        );
+
+        expect(ids()).toEqual(['code-3', 'code-2', 'code-7', 'code-6', 'code-5']);
+    });
+
+    it('reports one change for a restore and none for nothing', () => {
+        const { clocks, history } = setup();
+        history.restore(null, history.mark(), PHONES);
+        expect(clocks.changes).toBe(0);
+
+        restored(clocks, history, 1_000);
+
+        expect(clocks.changes).toBe(1);
+    });
+
+    it('gives the live entries as a snapshot that round trips', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 10), event(2, 600));
+        clocks.at(20_000);
+
+        const snapshot = history.snapshot();
+
+        expect(snapshot.entries.map((each) => each.event.code)).toEqual(['code-2']);
+        expect(parseHistory(serializeHistory(snapshot))).toEqual(snapshot);
     });
 });
