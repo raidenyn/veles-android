@@ -13,13 +13,14 @@ import { synthesizePortClosed } from '../../src/connector/errors';
 import { ClientMachine, type ClientTrustRepository } from '../../src/pairing/client-machine';
 import type { PairingCore } from '../../src/pairing/core';
 import { PairingFrameType, encodePairingFrame } from '../../src/pairing/frames';
+import { ProofRegistry } from '../../src/pairing/proofs';
 import {
     fingerprintDisplay,
     isEnrollmentKeysWiped,
     pairFingerprint,
 } from '../../src/pairing/enrollment';
 import { initPairingCore, openHandleCount, PairingExecution } from '../../src/pairing/core';
-import { PairingLink, type PairingTransport } from '../../src/pairing/link';
+import { ACTIVATION_HOLD_MS, PairingLink, type PairingTransport } from '../../src/pairing/link';
 import { RecordType } from '../../src/session/wire';
 import { bytes } from '../../src/trust/model';
 import type { ChromeTrustRepository } from '../../src/trust/repository';
@@ -947,6 +948,70 @@ describe('client enrollment machine', () => {
             expect(link.machine.state).toBe('awaiting_complete');
         } finally {
             await link.dispose();
+            phone.close();
+        }
+    });
+
+    it('completed_peer_id_names_the_phone_only_after_activation_also_once_stopped', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const transport = new FakeTransport();
+        const phone = await PhonePeer.create({ code: '000042' });
+        const proofs = new ProofRegistry();
+        trust.bindVerifier(async (peer, stage, proof) =>
+            proofs.consume(peer.installationId, stage, proof),
+        );
+        const link = await PairingLink.start({
+            controller: transport,
+            repo: trust.repository,
+            proofs,
+            code: '000042',
+            clock: clock.now,
+            deviceHandle: 'device-5',
+            tickIntervalMs: 0,
+            setTimeout: clock.setTimeout,
+            clearTimeout: clock.clearTimeout,
+        });
+        try {
+            await link.receive(phone.offerFor(transport.sent[0]));
+            await link.receive(caFrame(phone.acceptPoint(transport.sent[1])));
+            await phone.acceptConfirmB(transport.sent[2]);
+            await link.receive(await phone.identityFrame());
+            await phone.acceptClientIdentity(transport.sent[3]);
+            await link.receive(await phone.prepareFrame());
+            expect(link.boundPeerId()).toBe(hexOf(phone.installationId));
+            expect(link.completedPeerId()).toBeUndefined();
+
+            await link.receive(await phone.completeFrame());
+            expect(link.completedPeerId()).toBe(hexOf(phone.installationId));
+            clock.advance(ACTIVATION_HOLD_MS);
+            await flush();
+            expect(link.boundPeerId()).toBeUndefined();
+            expect(link.completedPeerId()).toBe(hexOf(phone.installationId));
+        } finally {
+            await link.dispose();
+            phone.close();
+        }
+    });
+
+    it('completed_peer_id_stays_undefined_after_a_failure', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const transport = new FakeTransport();
+        const phone = await PhonePeer.create({ code: '000042' });
+        const link = await PairingLink.start({
+            controller: transport,
+            repo: trust.repository,
+            code: '000042',
+            clock: clock.now,
+            deviceHandle: 'device-6',
+            tickIntervalMs: 0,
+        });
+        try {
+            await link.receive(phone.offerFor(transport.sent[0]));
+            await link.terminate();
+            expect(link.completedPeerId()).toBeUndefined();
+        } finally {
             phone.close();
         }
     });

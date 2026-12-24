@@ -6,6 +6,7 @@
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
 import type { LiveEvent } from '../delivery/history';
+import type { PairingView } from './pairing-flow';
 import type { PhoneFacts, SearchTarget } from './phones';
 import type { TrustStatus } from './revocation';
 import type { PullState } from '../delivery/pull';
@@ -60,6 +61,7 @@ export interface ViewModelContext {
     searchByUser?: boolean;
     /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
     userFailure?: UserFailure | null;
+    pairing?: PairingView;
 }
 
 /** The outcome of the last copy, on its card. */
@@ -178,9 +180,14 @@ export interface ConnectorViewModel {
     connections: ConnectionRow[];
     recentCodes: CodeRow[];
     diagnostics: DiagnosticRow[];
+    pairing: PairingView;
 }
 
 const UI_DIAGNOSTICS_MAX = 50;
+
+function pairingView(context: ViewModelContext): PairingView {
+    return context.pairing ?? { step: 'closed' };
+}
 const HINT_DISPLAY_MAX = 80;
 
 interface GuidanceContext {
@@ -633,6 +640,7 @@ export function buildViewModel(
         devices,
         connections,
         recentCodes: codeRows(context.codes),
+        pairing: pairingView(context),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
             .map((entry) => ({ at: entry.at, text: diagnosticText(entry) })),

@@ -39,8 +39,9 @@ import {
     type ConnectAttempt,
     type ConnectOutcome,
 } from './connector/phone-connects';
-import { isActiveFamily, PhoneDirectory } from './connector/phone-directory';
+import { isActiveFamily, PhoneDirectory, shortFingerprint } from './connector/phone-directory';
 import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
+import { PairingFlow, type PairingView } from './connector/pairing-flow';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
 import {
@@ -192,6 +193,8 @@ export type ConnectorAction =
     | { type: 'connect'; deviceHandle: string; peerId?: string }
     | { type: 'connect_phone'; peerId: string }
     | { type: 'close_search' }
+    | { type: 'open_pairing' }
+    | { type: 'close_pairing' }
     | { type: 'copy_code'; key: string }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
@@ -441,6 +444,30 @@ function timersOrGlobal(deps: ConnectorAppDeps): PullTimers {
     };
 }
 
+/** What the pairing link runs on: the app's injected timers and its monotonic clock. */
+type LinkTimers = Partial<PullTimers> & {
+    setInterval?: (fn: () => void, ms: number) => unknown;
+    clearInterval?: (handle: unknown) => void;
+    clock?: () => number;
+};
+
+function linkTimers(deps: ConnectorAppDeps): LinkTimers {
+    return {
+        ...sessionTimers(deps),
+        ...(deps.setInterval === undefined ? {} : { setInterval: deps.setInterval }),
+        ...(deps.clearInterval === undefined ? {} : { clearInterval: deps.clearInterval }),
+        ...(deps.monotonic === undefined ? {} : { clock: deps.monotonic }),
+    };
+}
+
+/** Only the injected timers, so that a session keeps its own defaults for the others. */
+function sessionTimers(deps: ConnectorAppDeps): Partial<PullTimers> {
+    return {
+        ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
+        ...(deps.clearTimeout === undefined ? {} : { clearTimeout: deps.clearTimeout }),
+    };
+}
+
 function createHistory(
     deps: ConnectorAppDeps,
     timers: PullTimers,
@@ -524,6 +551,7 @@ export class ConnectorApp {
     // An enrollment connection is not a session: its disappearance must never
     // schedule reconnect recovery.
     private pairingHandles = new Set<string>();
+    private readonly pairingFlow = new PairingFlow();
     private trustState: TrustStatus = 'ok';
 
     private phase: ConnectorPhase = 'starting';
@@ -537,22 +565,12 @@ export class ConnectorApp {
     private portGeneration = 0;
     private ignoreUserClose = 0;
     private readiness: Readiness | null = null;
-    private readonly timers: {
-        setTimeout?: (fn: () => void, ms: number) => unknown;
-        clearTimeout?: (handle: unknown) => void;
-        setInterval?: (fn: () => void, ms: number) => unknown;
-        clearInterval?: (handle: unknown) => void;
-    };
+    private readonly timers: LinkTimers;
 
     constructor(deps: ConnectorAppDeps) {
         this.controller = deps.controller;
         this.view = deps.view;
-        this.timers = {
-            ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
-            ...(deps.clearTimeout === undefined ? {} : { clearTimeout: deps.clearTimeout }),
-            ...(deps.setInterval === undefined ? {} : { setInterval: deps.setInterval }),
-            ...(deps.clearInterval === undefined ? {} : { clearInterval: deps.clearInterval }),
-        };
+        this.timers = linkTimers(deps);
         const session = deps.session;
         this.proofs = new ProofRegistry();
         const pullTimers = timersOrGlobal(deps);
@@ -603,15 +621,6 @@ export class ConnectorApp {
                 bytes((await repository.identity()).installationId, 16),
             );
             this.identities = identities;
-            const timers =
-                deps.setTimeout === undefined && deps.clearTimeout === undefined
-                    ? undefined
-                    : {
-                          ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
-                          ...(deps.clearTimeout === undefined
-                              ? {}
-                              : { clearTimeout: deps.clearTimeout }),
-                      };
             const manager = new SessionManager(
                 deps.controller,
                 repository,
@@ -641,7 +650,7 @@ export class ConnectorApp {
                           };
                 },
                 () => deps.controller.portGeneration,
-                timers,
+                sessionTimers(deps),
                 (sessionId) => this.proofs.revoke(sessionId),
                 // The coordinator selects a live enrollment link by its bound peer id only.
                 () => this.pairingLinks(),
@@ -949,7 +958,13 @@ export class ConnectorApp {
                 await this.copyCode(action.key);
                 return;
             case 'close_search':
-                await this.closeSearch();
+                await this.closeUserSearch();
+                return;
+            case 'open_pairing':
+                await this.openPairing();
+                return;
+            case 'close_pairing':
+                await this.closePairing();
                 return;
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
@@ -973,11 +988,20 @@ export class ConnectorApp {
      * tab teardown (`dispose`) is what closes the core handle and deletes this
      * enrollment's pending record (OTP2-STA-010d).
      */
-    async startPairing(deviceHandle: string, code: string): Promise<boolean> {
+    startPairing(deviceHandle: string, code: string): Promise<boolean> {
+        return this.runPairing(deviceHandle, code, false);
+    }
+
+    /** `forFlow`: the page's pairing shows its own failure and reacts to the end of the link. */
+    private async runPairing(
+        deviceHandle: string,
+        code: string,
+        forFlow: boolean,
+    ): Promise<boolean> {
         if (this.disposed || this.shuttingDown) return false;
         const repository = this.repository;
         if (repository === null) {
-            this.applyFailure(synthesizeAuthenticationFailed());
+            this.pairingRefused(forFlow);
             return false;
         }
         // Own this attempt before the teardown await: a cancel, teardown, replacement or trust
@@ -987,32 +1011,7 @@ export class ConnectorApp {
         // user or connector-context cancellation (which deletes it).
         const abortMark = this.pairingAbort;
         const aborted = (): boolean => this.pairingAbort !== abortMark;
-        await this.teardownPairing();
-        if (!this.isPairingAttemptLive(attempt)) {
-            if (attempt === this.pairingAttempt) this.pairingEnded = true;
-            return false;
-        }
-        // A reset owns the trust store until it has discarded it and refreshed the identity. A
-        // startup begun during one waits here and installs nothing while it runs (finding 3):
-        // otherwise its link would be absent from `closeAll()`'s snapshot and would survive the
-        // reset, persisting enrollment state under the identity the reset deleted.
-        const identities = this.identities;
-        if (identities !== null) {
-            const admitted = await identities.settled();
-            // Recheck ownership after waiting: an abort, a cancel, a replacement or a tab
-            // teardown during the wait must stop this startup before it installs a link.
-            if (!this.isPairingAttemptLive(attempt)) {
-                if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                return false;
-            }
-            if (!admitted) {
-                // The store may still hold the identity a failed reset could not discard: no
-                // enrollment may start with it.
-                this.pairingEnded = true;
-                this.applyFailure(synthesizeAuthenticationFailed());
-                return false;
-            }
-        }
+        if (!(await this.admitPairing(attempt, forFlow))) return false;
         this.pairingEnded = false;
         try {
             const link = await PairingLink.start({
@@ -1036,43 +1035,159 @@ export class ConnectorApp {
                 onConnected: (connectionHandle) => {
                     this.pairingHandles.add(connectionHandle);
                 },
-                onEnded: () => {
-                    // A superseded attempt must not end the current one.
-                    if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                },
+                onEnded: () => this.notePairingEnded(attempt, forFlow),
             });
             if (!this.isPairingAttemptLive(attempt)) {
-                // Aborted, cancelled, torn down or replaced while starting: never install
-                // a link for an attempt the connector no longer owns.
-                if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                // Abort is non-destructive: only the handle and the core are released.
-                if (aborted()) await link.terminate();
-                else await link.dispose();
-                // A disconnect that already left the controller snapshot was
-                // consumed by `handleChange`; otherwise keep the registration so a
-                // later removal of an ambiguous link never schedules recovery.
-                if (
-                    !this.controller
-                        .snapshot()
-                        .connections.some(
-                            (connection) => connection.handle === link.connectionHandle,
-                        )
-                ) {
-                    this.pairingHandles.delete(link.connectionHandle);
-                }
+                await this.discardStartup(link, attempt, aborted());
                 return false;
             }
             this.pairingLink = link;
+            // A link that stopped during its start reported that before it was installed.
+            if (forFlow && this.pairingEnded) void this.finishPairing();
             return true;
         } catch {
-            if (this.isPairingAttemptLive(attempt)) {
-                this.pairingEnded = true;
-                this.applyFailure(synthesizeAuthenticationFailed());
-            } else if (attempt === this.pairingAttempt) {
-                this.pairingEnded = true;
-            }
+            const live = this.isPairingAttemptLive(attempt);
+            this.dropPairing(attempt);
+            if (live) this.pairingRefused(forFlow);
             return false;
         }
+    }
+
+    /** Ends the previous enrollment and waits out a reset; false when this one must not start. */
+    private async admitPairing(attempt: number, forFlow: boolean): Promise<boolean> {
+        await this.teardownPairing();
+        if (!this.isPairingAttemptLive(attempt)) return this.dropPairing(attempt);
+        // A reset owns the trust store until it has discarded it and refreshed the identity. A
+        // startup begun during one waits here and installs nothing while it runs (finding 3):
+        // otherwise its link would be absent from `closeAll()`'s snapshot and would survive the
+        // reset, persisting enrollment state under the identity the reset deleted.
+        const identities = this.identities;
+        if (identities === null) return true;
+        const admitted = await identities.settled();
+        // Recheck ownership after waiting: an abort, a cancel, a replacement or a tab
+        // teardown during the wait must stop this startup before it installs a link.
+        if (!this.isPairingAttemptLive(attempt)) return this.dropPairing(attempt);
+        if (admitted) return true;
+        // The store may still hold the identity a failed reset could not discard: no
+        // enrollment may start with it.
+        this.pairingEnded = true;
+        this.pairingRefused(forFlow);
+        return false;
+    }
+
+    /** A startup that is not installed leaves the current attempt ended; always false. */
+    private dropPairing(attempt: number): false {
+        if (attempt === this.pairingAttempt) this.pairingEnded = true;
+        return false;
+    }
+
+    private pairingRefused(forFlow: boolean): void {
+        if (!forFlow) this.applyFailure(synthesizeAuthenticationFailed());
+    }
+
+    /** Never installs a link for an attempt the connector no longer owns. */
+    private async discardStartup(
+        link: PairingLink,
+        attempt: number,
+        aborted: boolean,
+    ): Promise<void> {
+        this.dropPairing(attempt);
+        // Abort is non-destructive: only the handle and the core are released.
+        if (aborted) await link.terminate();
+        else await link.dispose();
+        // A disconnect that already left the controller snapshot was consumed by
+        // `handleChange`; otherwise keep the registration so a later removal of an ambiguous
+        // link never schedules recovery.
+        const tracked = this.controller
+            .snapshot()
+            .connections.some((connection) => connection.handle === link.connectionHandle);
+        if (!tracked) this.pairingHandles.delete(link.connectionHandle);
+    }
+
+    private notePairingEnded(attempt: number, forFlow: boolean): void {
+        // A superseded attempt must not end the current one.
+        if (attempt !== this.pairingAttempt) return;
+        this.pairingEnded = true;
+        if (forFlow && this.pairingLink !== null) void this.finishPairing();
+    }
+
+    get pairingView(): PairingView {
+        return this.pairingFlow.view;
+    }
+
+    private async openPairing(): Promise<void> {
+        if (!this.canRunBleAction() || this.pairingFlow.view.step === 'running') return;
+        this.pairingFlow.start();
+        await this.openSearch({ kind: 'pair' }, true);
+    }
+
+    private choosePairingDevice(deviceHandle: string): void {
+        const device = this.devices.find((each) => each.handle === deviceHandle);
+        this.pairingFlow.choose(deviceHandle, device?.label ?? '');
+        this.render();
+    }
+
+    /** The code goes to the enrollment only: never into an action, a model or a report. */
+    async submitPairingCode(code: string): Promise<void> {
+        const deviceHandle = this.pairingFlow.deviceHandle;
+        const accepted = this.pairingFlow.accept(code);
+        this.render();
+        if (!accepted || deviceHandle === null) return;
+        const started = await this.runPairing(deviceHandle, code, true);
+        if (!started) this.failPairing();
+    }
+
+    private failPairing(): void {
+        if (this.pairingFlow.view.step !== 'running') return;
+        this.pairingFlow.fail();
+        this.render();
+        void this.closeSearch();
+    }
+
+    /** The flow's link ended: a completed activation connects the phone, anything else failed. */
+    private async finishPairing(): Promise<void> {
+        const link = this.pairingLink;
+        const deviceHandle = this.pairingFlow.deviceHandle;
+        if (link === null || deviceHandle === null) return;
+        const peerId = link.completedPeerId();
+        const phone = peerId === undefined ? undefined : await this.pairedPhone(peerId);
+        // A cancel or a lost port during the read already said what happened.
+        if (this.pairingFlow.view.step !== 'running') return;
+        if (phone === undefined) {
+            this.failPairing();
+            return;
+        }
+        this.pairingFlow.paired(phone.label, shortFingerprint(phone.fingerprint));
+        this.takeOver(phone.installationId);
+        this.render();
+        void this.closeSearch();
+        // Pairing stands when this fails: the phone's row says why and offers Connect.
+        await this.connectAt(phone.installationId, { deviceHandle });
+    }
+
+    private async pairedPhone(peerId: string): Promise<PeerSummary | undefined> {
+        const phones = await this.directory?.refresh().catch(() => undefined);
+        return phones?.find((phone) => phone.installationId === peerId);
+    }
+
+    private async closePairing(): Promise<void> {
+        if (this.pairingFlow.view.step === 'running') await this.cancelPairing();
+        this.pairingFlow.close();
+        this.render();
+        await this.closeSearch();
+    }
+
+    /** A link lost before the activation completed will answer nothing more. */
+    private notePairingLost(handle: string): void {
+        const link = this.pairingLink;
+        if (this.pairingFlow.view.step !== 'running' || link === null) return;
+        if (link.connectionHandle !== handle || link.completedPeerId() !== undefined) return;
+        void link.terminate();
+    }
+
+    private endPairingWithPort(): void {
+        this.pairingFlow.fail();
+        if (this.pairingFlow.busy) this.pairingFlow.close();
     }
 
     /** Starts a new enrollment generation, invalidating every pending startup. */
@@ -1474,7 +1589,7 @@ export class ConnectorApp {
     }
 
     private isPairing(): boolean {
-        return this.pairingLink !== null && !this.pairingEnded;
+        return this.pairingFlow.busy || (this.pairingLink !== null && !this.pairingEnded);
     }
 
     /** The scans that run now; one without a handle yet counts as an empty string. */
@@ -1509,7 +1624,19 @@ export class ConnectorApp {
         if (this.searchTarget === null) return;
         this.searchTarget = null;
         this.render();
-        for (const handle of this.scanHandles()) await this.runStopScan(handle);
+        // An expired scan is stopping by itself: a stop for it is refused as unknown.
+        const started = this.controller
+            .snapshot()
+            .scans.filter((scan) => scan.status === 'started');
+        for (const scan of started) {
+            if (scan.handle !== undefined) await this.runStopScan(scan.handle);
+        }
+    }
+
+    /** Closing the search that pairing uses closes the pairing with it. */
+    private async closeUserSearch(): Promise<void> {
+        if (this.searchTarget?.kind === 'pair') await this.closePairing();
+        else await this.closeSearch();
     }
 
     /** Connect on a phone's row: one attempt at its saved address, then a search. */
@@ -1545,6 +1672,10 @@ export class ConnectorApp {
 
     /** A device chosen in a search is the target phone; without a target it is as before. */
     private async runChoice(deviceHandle: string, peerId?: string): Promise<void> {
+        if (peerId === undefined && this.pairingFlow.busy) {
+            this.choosePairingDevice(deviceHandle);
+            return;
+        }
         const target = this.searchTarget;
         if (peerId !== undefined || target?.kind !== 'phone') {
             await this.runConnect(deviceHandle, peerId);
@@ -1910,6 +2041,7 @@ export class ConnectorApp {
         // ends. Close the core handle and keep the durable pending record so a
         // later recovery session can resume; the real tab teardown still deletes it.
         void this.abandonPairing();
+        this.endPairingWithPort();
         // No event outlives a port that answered `hello`. A host that never did delivered
         // none, so its end keeps the stored codes.
         if (this.portWasReady) this.history.clear();
@@ -1988,7 +2120,10 @@ export class ConnectorApp {
     /** A link that left the snapshot gets a recovery cycle, unless its loss was expected. */
     private recoverLost(handle: string, status: TrackedConnection['status']): void {
         if (this.removalHoldHandles.delete(handle)) return;
-        if (this.pairingHandles.delete(handle)) return;
+        if (this.pairingHandles.delete(handle)) {
+            this.notePairingLost(handle);
+            return;
+        }
         if (this.userDisconnectHandles.delete(handle)) return;
         // The connect that opened this link reports its outcome itself.
         if (this.openingHandles.has(handle)) return;
@@ -2088,6 +2223,7 @@ export class ConnectorApp {
                 copy: this.copyState,
                 notice: this.notice,
                 trustStatus: this.trustState,
+                pairing: this.pairingFlow.view,
             }),
         );
     }

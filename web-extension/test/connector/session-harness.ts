@@ -70,6 +70,20 @@ export class SessionClock {
         if (typeof handle === 'number') this.tasks.delete(handle);
     };
 
+    /** Runs once for each `advance` that passes its period. */
+    readonly setInterval = (fn: () => void, ms: number): number => {
+        const id = this.nextId;
+        this.nextId += 1;
+        const run = (): void => {
+            this.tasks.set(id, { due: this.value + ms, run });
+            fn();
+        };
+        this.tasks.set(id, { due: this.value + ms, run });
+        return id;
+    };
+
+    readonly clearInterval = (handle: unknown): void => this.clearTimeout(handle);
+
     advance(ms: number): void {
         this.value += ms;
         for (const [id, task] of [...this.tasks]) {
@@ -766,6 +780,8 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         ...(options.automatic === true
             ? { setTimeout: context.clock.setTimeout, clearTimeout: context.clock.clearTimeout }
             : manualTimers(context.clock)),
+        setInterval: context.clock.setInterval,
+        clearInterval: context.clock.clearInterval,
         ...(options.codes === undefined ? {} : { codes: options.codes }),
         ...(options.copyText === undefined ? {} : { copyText: options.copyText }),
         monotonic: context.clock.now,
