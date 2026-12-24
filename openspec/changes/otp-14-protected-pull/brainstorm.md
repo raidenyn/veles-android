@@ -138,6 +138,8 @@ Batched review: 2 rounds, clean
   pull failure text says "Connect" next to a "Reconnect" button that restarts the bridge; the plaintext event
   body is not zeroed when the reply throws; one overlong comment line; the test harness does not say that a
   deliberate crypto hold must go through `patchSubtle`.
+- Finalize: verify passed with one warning, the optional `test:connector-browser` script. The device runs were made on
+  earlier commits with identical product code and were not repeated after the test-only commits.
 
 ## Open Questions
 
