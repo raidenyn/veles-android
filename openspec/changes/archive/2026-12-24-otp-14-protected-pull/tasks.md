@@ -2,9 +2,9 @@
 
 - [x] 1.1 Encode event lists and policy reports; unit tests match the shared encoding fixtures byte for byte (evidence: OtpRecordCodecTest 7/7 and detekt at 56c534c5)
 - [x] 1.2 Add the production pull handler behind a factory interface of the transport; unit tests prove each answer, the acknowledgement rules, the redacted log lines and the exact boundary entries (evidence: OtpPullHandlerTest 13/13, TransportBoundaryTest 6/6 and detekt at 0c8a5fe4)
-- [x] 1.3 Make it the one responder in release and debug builds, with the armed fixture taking over; router, service and loopback tests pass, and a test keeps release pairing closed while Gate B is open (evidence: testDebugUnitTest, sessionLoopbackCheck, releaseHookGuard, detekt, spotlessCheck at 225d1a79)
+- [x] 1.3 Make it the one responder in release and debug builds, with the armed fixture taking over; router, service and loopback tests pass, and a test keeps release pairing closed while Gate B is open (evidence: testDebugUnitTest, sessionLoopbackCheck, releaseHookGuard, detekt, spotlessCheck at 225d1a79) (The release-pairing test was later removed, when the owner widened the Gate B waiver.)
 
-## 2. Chrome (The release-pairing test was removed after the owner widened the Gate B waiver.)
+## 2. Chrome
 
 - [x] 2.1 Add the strict decoder for events and policy reports; the shared encoding fixtures and the extra bounds tests pass (evidence: records.test.ts 31/31, typecheck and lint at f7f9322c)
 - [x] 2.2 Add the in-memory history; tests with injected clocks prove merge, limit, expiry on both clocks, clearing and late answers (evidence: history.test.ts 15/15, typecheck and lint at 259daf04)
