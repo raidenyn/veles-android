@@ -82,7 +82,7 @@ function storedPhones(data: Record<string, unknown>): string[] {
 }
 
 function shown(fixture: AppFixture): number {
-    return fixture.view.last.recentCodes.length;
+    return fixture.view.last.codeCards.length;
 }
 
 interface Rig {
@@ -144,7 +144,7 @@ function internals(fixture: AppFixture) {
 }
 
 async function copyFirst(fixture: AppFixture): Promise<string> {
-    const key = fixture.view.last.recentCodes[0].key;
+    const key = fixture.view.last.codeCards[0].key;
     await fixture.app.handleAction({ type: 'copy_code', key });
     return key;
 }
@@ -300,7 +300,7 @@ describe('manual copy', () => {
     it('copies exactly the code in the task of the click, and the result leaves', async () => {
         const copyText = vi.fn(async () => undefined);
         const { fixture } = await started({ copyText });
-        const key = fixture.view.last.recentCodes[0].key;
+        const key = fixture.view.last.codeCards[0].key;
 
         const action = fixture.app.handleAction({ type: 'copy_code', key });
         expect(copyText.mock.calls).toEqual([[CODE]]);
@@ -334,7 +334,7 @@ describe('manual copy', () => {
     it('says that an expired code is gone and copies nothing', async () => {
         const copyText = vi.fn(async () => undefined);
         const { fixture } = await started({ copyText });
-        const key = fixture.view.last.recentCodes[0].key;
+        const key = fixture.view.last.codeCards[0].key;
         // The timer of the expiry has not run yet.
         fixture.clock.value += 600_000;
 
@@ -356,7 +356,7 @@ describe('manual copy', () => {
 
     it('gives a second copy its own five seconds', async () => {
         const fixture = await two(async () => undefined);
-        const [first, second] = fixture.view.last.recentCodes;
+        const [first, second] = fixture.view.last.codeCards;
         await fixture.app.handleAction({ type: 'copy_code', key: first.key });
         fixture.clock.advance(3_000);
         await fixture.app.handleAction({ type: 'copy_code', key: second.key });
@@ -371,7 +371,7 @@ describe('manual copy', () => {
         const waiting = deferred();
         let calls = 0;
         const fixture = await two(() => (calls++ === 0 ? waiting.promise : Promise.resolve()));
-        const [first, second] = fixture.view.last.recentCodes;
+        const [first, second] = fixture.view.last.codeCards;
         const early = fixture.app.handleAction({ type: 'copy_code', key: first.key });
         await fixture.app.handleAction({ type: 'copy_code', key: second.key });
 

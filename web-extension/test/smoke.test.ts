@@ -57,7 +57,7 @@ describe('root connector page', () => {
             'search-button',
             'scan-status',
             'device-list',
-            'connection-list',
+            'phone-list',
             'error-banner',
             'reconnect-button',
             'shutdown-button',

@@ -149,11 +149,6 @@ export interface ConnectionRow {
     canRefresh: boolean;
 }
 
-export interface CodeRow {
-    key: string;
-    text: string;
-}
-
 export interface DiagnosticRow {
     at: number;
     text: string;
@@ -186,9 +181,10 @@ export interface ConnectorViewModel {
     controls: ConnectorControls;
     devices: DeviceRow[];
     connections: ConnectionRow[];
-    recentCodes: CodeRow[];
     diagnostics: DiagnosticRow[];
     pairing: PairingView;
+    /** The scan that Stop search ends; null while none runs. */
+    scanHandle: string | null;
     codeCards: CodeCard[];
     codesLoaded: boolean;
     phones: PhoneRow[];
@@ -200,6 +196,13 @@ export interface ConnectorViewModel {
 const UI_DIAGNOSTICS_MAX = 50;
 
 export { formatAmount, guidanceFor };
+
+function scanHandle(snapshot: ConnectorSnapshot): string | null {
+    const scan = snapshot.scans.find(
+        (each) => each.status === 'started' || each.status === 'stopping',
+    );
+    return scan?.handle ?? null;
+}
 
 function pairingView(context: ViewModelContext): PairingView {
     return context.pairing ?? { step: 'closed' };
@@ -232,18 +235,6 @@ function pullText(pull: PullState | undefined): string | null {
 function canRefresh(status: ConnectionStatus, session: PullSessionView | undefined): boolean {
     if (session === undefined || status !== 'connected') return false;
     return session.pull?.kind !== 'pulling' && !session.removalPending;
-}
-
-function codeRows(events: readonly LiveEvent[] = []): CodeRow[] {
-    return events.map(codeRow);
-}
-
-function codeRow({ event }: LiveEvent): CodeRow {
-    const amount = `${formatAmount(event.amountMagnitude, event.amountScale)} ${event.currency}`;
-    return {
-        key: `${event.phoneInstallationId}:${event.eventId}`,
-        text: [event.code, event.merchant, amount].filter((part) => part !== '').join(' · '),
-    };
 }
 
 function formatDiagnostic(at: number, direction: string, type: string, extra: string): string {
@@ -525,8 +516,8 @@ export function buildViewModel(
         },
         devices,
         connections,
-        recentCodes: codeRows(context.codes),
         ...pageParts(context, devices, connections, bleAllowed),
+        scanHandle: scanHandle(snapshot),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
             .map((entry) => ({ at: entry.at, text: diagnosticText(entry) })),

@@ -42,6 +42,7 @@ import {
 import { isActiveFamily, PhoneDirectory, shortFingerprint } from './connector/phone-directory';
 import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
 import { browserSystem, type System } from './connector/page-text';
+import { DocumentConnectorView } from './connector/page-view';
 import { PairingFlow, type PairingView } from './connector/pairing-flow';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
@@ -286,7 +287,6 @@ interface Readiness {
     promise: Promise<boolean>;
 }
 
-const UI_HISTORY_NOTE = 'Latest 50 entries';
 /** A port that stayed open this long after `hello` proves its host. */
 const HOST_PROOF_MS = 60_000;
 /** How long a copy result or a notice stays. */
@@ -2360,56 +2360,6 @@ function sessionHistoryPorts(token: string): HistoryPorts {
     };
 }
 
-function handleFocusToken(action: string, handle: string | undefined): FocusToken {
-    return handle === undefined ? { action } : { action, handle };
-}
-
-function requireElement(document: Document, id: string): HTMLElement {
-    const element = document.getElementById(id);
-    if (element === null) throw new Error(`connector page is missing #${id}`);
-    return element;
-}
-
-function actionButton(
-    document: Document,
-    action: ConnectorAction['type'],
-    label: string,
-    handle?: string,
-): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.dataset.action = action;
-    if (handle !== undefined) {
-        button.dataset.handle = handle;
-        button.setAttribute('aria-label', `${label} ${handle}`);
-    }
-    return button;
-}
-
-interface FocusToken {
-    action: string;
-    handle?: string;
-}
-
-interface ConnectorElements {
-    status: HTMLElement;
-    hostStatus: HTMLElement;
-    hostGuidance: HTMLElement;
-    search: HTMLButtonElement;
-    stopScan: HTMLButtonElement;
-    scanStatus: HTMLElement;
-    deviceList: HTMLElement;
-    connectionList: HTMLElement;
-    recentCodes: HTMLElement;
-    errorBanner: HTMLElement;
-    reconnect: HTMLButtonElement;
-    reconnectStatus: HTMLElement;
-    shutdown: HTMLButtonElement;
-    diagnostics: HTMLElement;
-    diagnosticsList: HTMLElement;
-}
-
 /**
  * Drops expired events when the page becomes visible: its timers may not have run while it was
  * hidden or the computer slept. Returns the removal of the listener.
@@ -2425,223 +2375,7 @@ export function purgeOnVisible(
     return () => document.removeEventListener('visibilitychange', listener);
 }
 
-export class DocumentConnectorView implements ConnectorView {
-    private readonly elements: ConnectorElements;
-    private actionListener: ((action: ConnectorAction) => void) | null = null;
-    private readonly clickHandler = (event: Event): void => {
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-        const button = target.closest('button[data-action]');
-        if (!(button instanceof HTMLButtonElement)) return;
-        const action = button.dataset.action;
-        const handle = button.dataset.handle;
-        if (action === 'search' || action === 'retry' || action === 'shutdown') {
-            this.emit({ type: action });
-            return;
-        }
-        if (handle === undefined) return;
-        if (action === 'stop_scan') this.emit({ type: 'stop_scan', handle });
-        if (action === 'connect') this.emit({ type: 'connect', deviceHandle: handle });
-        if (action === 'disconnect') this.emit({ type: 'disconnect', connectionHandle: handle });
-        if (action === 'refresh_codes') {
-            this.emit({ type: 'refresh_codes', connectionHandle: handle });
-        }
-    };
-
-    constructor(private readonly document: Document) {
-        this.elements = {
-            status: requireElement(document, 'status'),
-            hostStatus: requireElement(document, 'host-status'),
-            hostGuidance: requireElement(document, 'host-guidance'),
-            search: requireElement(document, 'search-button') as HTMLButtonElement,
-            stopScan: requireElement(document, 'stop-scan-button') as HTMLButtonElement,
-            scanStatus: requireElement(document, 'scan-status'),
-            deviceList: requireElement(document, 'device-list'),
-            connectionList: requireElement(document, 'connection-list'),
-            recentCodes: requireElement(document, 'recent-codes'),
-            errorBanner: requireElement(document, 'error-banner'),
-            reconnect: requireElement(document, 'reconnect-button') as HTMLButtonElement,
-            reconnectStatus: requireElement(document, 'reconnect-status'),
-            shutdown: requireElement(document, 'shutdown-button') as HTMLButtonElement,
-            diagnostics: requireElement(document, 'diagnostics'),
-            diagnosticsList: requireElement(document, 'diagnostics-list'),
-        };
-        this.elements.search.dataset.action = 'search';
-        this.elements.stopScan.dataset.action = 'stop_scan';
-        this.elements.reconnect.dataset.action = 'retry';
-        this.elements.shutdown.dataset.action = 'shutdown';
-        document.addEventListener('click', this.clickHandler);
-    }
-
-    onAction(listener: (action: ConnectorAction) => void): () => void {
-        this.actionListener = listener;
-        return () => {
-            if (this.actionListener === listener) this.actionListener = null;
-        };
-    }
-
-    render(view: ConnectorViewModel): void {
-        this.elements.status.textContent = view.statusText;
-        this.elements.status.dataset.phase = view.phase;
-        this.elements.hostStatus.textContent = view.hostStatusText;
-        this.elements.hostGuidance.textContent = view.guidance?.message ?? '';
-        this.elements.hostGuidance.hidden = view.guidance === null;
-        this.elements.scanStatus.textContent = view.scanStatusText;
-        this.elements.reconnectStatus.textContent = view.reconnectStatusText ?? '';
-        this.elements.reconnectStatus.hidden = view.reconnectStatusText === null;
-
-        this.elements.search.textContent = view.controls.search.label;
-        this.elements.search.disabled = !view.controls.search.enabled;
-        this.elements.stopScan.textContent = view.controls.stopScan.label;
-        this.elements.stopScan.hidden = !view.controls.stopScan.visible;
-        this.elements.stopScan.disabled = !view.controls.stopScan.enabled;
-
-        this.elements.reconnect.textContent = view.controls.reconnect.label;
-        this.elements.reconnect.disabled = !view.controls.reconnect.enabled;
-        this.elements.shutdown.textContent = view.controls.shutdown.label;
-        this.elements.shutdown.disabled = !view.controls.shutdown.enabled;
-
-        this.elements.errorBanner.hidden = view.error === null;
-        this.elements.errorBanner.textContent = view.error?.message ?? '';
-
-        const focus = this.captureListFocus();
-        this.renderDevices(view);
-        this.renderConnections(view);
-        this.renderRecentCodes(view);
-        this.renderDiagnostics(view);
-        this.restoreListFocus(focus);
-    }
-
-    dispose(): void {
-        this.document.removeEventListener('click', this.clickHandler);
-        this.actionListener = null;
-    }
-
-    private emit(action: ConnectorAction): void {
-        this.actionListener?.(action);
-    }
-
-    private captureListFocus(): FocusToken | null {
-        const active = this.document.activeElement;
-        if (!(active instanceof HTMLButtonElement)) return null;
-        if (!active.closest('#device-list, #connection-list')) return null;
-        const action = active.dataset.action;
-        if (action === undefined) return null;
-        return handleFocusToken(action, active.dataset.handle);
-    }
-
-    private restoreListFocus(token: FocusToken | null): void {
-        if (token === null) return;
-        for (const list of [this.elements.deviceList, this.elements.connectionList]) {
-            for (const element of list.querySelectorAll('button[data-action]')) {
-                if (!(element instanceof HTMLButtonElement)) continue;
-                if (
-                    element.dataset.action === token.action &&
-                    element.dataset.handle === token.handle &&
-                    !element.disabled
-                ) {
-                    element.focus();
-                    return;
-                }
-            }
-        }
-        // The initiating row may disappear after a successful action. Move
-        // focus to a meaningful surviving control rather than dropping it.
-        if (!this.elements.search.disabled) {
-            this.elements.search.focus();
-        } else if (!this.elements.reconnect.disabled) {
-            this.elements.reconnect.focus();
-        }
-    }
-
-    private renderDevices(view: ConnectorViewModel): void {
-        const rows = view.devices.map((device) => {
-            const item = this.document.createElement('li');
-            const label = this.document.createElement('span');
-            label.textContent = device.label;
-            item.append(label);
-            if (device.hintLabel !== null) {
-                const hint = this.document.createElement('span');
-                hint.textContent = device.hintLabel;
-                hint.dataset.role = 'hint';
-                item.append(hint);
-            }
-            const button = actionButton(this.document, 'connect', 'Connect', device.handle);
-            button.disabled = !device.canConnect;
-            button.setAttribute('aria-label', `Connect to ${device.label}`);
-            item.append(button);
-            return item;
-        });
-        this.elements.deviceList.replaceChildren(...rows);
-    }
-
-    private renderConnections(view: ConnectorViewModel): void {
-        const rows = view.connections.map((connection) => {
-            const item = this.document.createElement('li');
-            const label = this.document.createElement('span');
-            label.textContent = `${connection.label} · ${connection.status}`;
-            item.append(label);
-            if (connection.hintLabel !== null) {
-                const hint = this.document.createElement('span');
-                hint.textContent = connection.hintLabel;
-                hint.dataset.role = 'hint';
-                item.append(hint);
-            }
-            if (connection.queuedOperations > 0) {
-                const queued = this.document.createElement('span');
-                queued.textContent = `${connection.queuedOperations} queued operation${connection.queuedOperations === 1 ? '' : 's'}`;
-                item.append(queued);
-            }
-            if (connection.pullText !== null) {
-                const pull = this.document.createElement('span');
-                pull.textContent = connection.pullText;
-                pull.dataset.role = 'pull';
-                item.append(pull);
-            }
-            const refresh = actionButton(
-                this.document,
-                'refresh_codes',
-                'Refresh codes',
-                connection.handle,
-            );
-            refresh.disabled = !connection.canRefresh;
-            refresh.setAttribute('aria-label', `Refresh codes from ${connection.label}`);
-            item.append(refresh);
-            const button = actionButton(
-                this.document,
-                'disconnect',
-                'Disconnect',
-                connection.handle,
-            );
-            button.disabled = !connection.canDisconnect;
-            button.setAttribute('aria-label', `Disconnect ${connection.label}`);
-            item.append(button);
-            return item;
-        });
-        this.elements.connectionList.replaceChildren(...rows);
-    }
-
-    private renderRecentCodes(view: ConnectorViewModel): void {
-        const texts = view.recentCodes.map((code) => code.text);
-        const rows = (texts.length === 0 ? ['No recent codes.'] : texts).map((text) => {
-            const item = this.document.createElement('li');
-            item.textContent = text;
-            return item;
-        });
-        this.elements.recentCodes.replaceChildren(...rows);
-    }
-
-    private renderDiagnostics(view: ConnectorViewModel): void {
-        const summary = this.elements.diagnostics.querySelector('summary');
-        if (summary !== null) summary.textContent = `Diagnostics (${UI_HISTORY_NOTE})`;
-        const rows = view.diagnostics.map((entry) => {
-            const item = this.document.createElement('li');
-            item.textContent = entry.text;
-            return item;
-        });
-        this.elements.diagnosticsList.replaceChildren(...rows);
-    }
-}
+export { DocumentConnectorView };
 
 // ---------------------------------------------------------------------------
 // Production bootstrap
@@ -2729,6 +2463,14 @@ function productionSessionOptions(): ConnectorSessionOptions {
     };
 }
 
+const SECONDARY_DISABLED = [
+    'search-button',
+    'stop-scan-button',
+    'reconnect-button',
+    'shutdown-button',
+    'pair-button',
+];
+
 function renderSecondaryPage(
     document: Document,
     outcome: Extract<OwnershipClaimOutcome, { owner: false }>,
@@ -2746,16 +2488,22 @@ function renderSecondaryPage(
         hostStatus.textContent = 'This tab is not connected to the Native Bridge.';
     }
     const guidance = document.getElementById('host-guidance');
-    if (guidance !== null) {
-        guidance.textContent =
+    const text = document.getElementById('guidance-text');
+    if (guidance !== null && text !== null) {
+        text.textContent =
             outcome.ownerTab === undefined
                 ? 'Only one connector tab may own the Native Bridge. Close this tab and use the existing connector.'
                 : 'Only one connector tab may own the Native Bridge. The existing connector tab was focused.';
         guidance.hidden = false;
     }
-    for (const id of ['search-button', 'stop-scan-button', 'reconnect-button', 'shutdown-button']) {
+    for (const id of SECONDARY_DISABLED) {
         const element = document.getElementById(id);
         if (element instanceof HTMLButtonElement) element.disabled = true;
+    }
+    // This tab has no codes and no phones to show.
+    for (const id of ['codes-section', 'phones-section']) {
+        const element = document.getElementById(id);
+        if (element !== null) element.hidden = true;
     }
 }
 

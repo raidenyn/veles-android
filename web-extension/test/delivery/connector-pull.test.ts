@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentConnectorView, purgeOnVisible } from '../../src/connector';
+import { fakeDocument, type FakeDocument } from '../connector/fake-dom';
 
 import type { OtpHistory } from '../../src/delivery/history';
 import type { ApplicationHandler } from '../../src/session/engine';
@@ -167,87 +168,8 @@ async function expectNoRecovery(fixture: AppFixture, from: number): Promise<void
     expect(postedSince(fixture, from)).not.toContain('start_scan');
 }
 
-/** The few DOM members the connector's view touches, with no HTML parser at all. */
-class FakeElement {
-    readonly dataset: Record<string, string> = {};
-    children: FakeElement[] = [];
-    textContent = '';
-    hidden = false;
-    disabled = false;
-
-    constructor(readonly tagName: string) {}
-
-    append(...nodes: FakeElement[]): void {
-        this.children.push(...nodes);
-    }
-
-    replaceChildren(...nodes: FakeElement[]): void {
-        this.children = nodes;
-    }
-
-    setAttribute(name: string, value: string): void {
-        this.dataset[name] = value;
-    }
-
-    closest(): FakeElement {
-        return this;
-    }
-
-    querySelectorAll(): FakeElement[] {
-        return [];
-    }
-
-    focus(): void {
-        this.dataset.focused = 'true';
-    }
-
-    querySelector(): null {
-        return null;
-    }
-
-    all(): FakeElement[] {
-        return [this, ...this.children.flatMap((child) => child.all())];
-    }
-}
-
-class FakeDocument {
-    readonly created: string[] = [];
-    readonly elements = new Map<string, FakeElement>();
-    readonly listeners = new Map<string, (event: unknown) => void>();
-    activeElement: FakeElement | null = null;
-    hidden = false;
-
-    getElementById(id: string): FakeElement {
-        const element = this.elements.get(id) ?? new FakeElement('div');
-        this.elements.set(id, element);
-        return element;
-    }
-
-    createElement(tagName: string): FakeElement {
-        this.created.push(tagName);
-        return new FakeElement(tagName);
-    }
-
-    addEventListener(name: string, listener: (event: unknown) => void): void {
-        this.listeners.set(name, listener);
-    }
-
-    removeEventListener(name: string): void {
-        this.listeners.delete(name);
-    }
-
-    texts(id: string): string[] {
-        return this.getElementById(id)
-            .all()
-            .map((element) => element.textContent)
-            .filter((text) => text !== '');
-    }
-}
-
 function page(): { document: FakeDocument; view: DocumentConnectorView } {
-    vi.stubGlobal('Element', FakeElement);
-    vi.stubGlobal('HTMLButtonElement', FakeElement);
-    const document = new FakeDocument();
+    const document = fakeDocument();
     return { document, view: new DocumentConnectorView(document as unknown as Document) };
 }
 
@@ -268,9 +190,11 @@ describe('connector page', () => {
 
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual([`${CODE} · <b>x</b> · 0 THB`]);
+        expect(document.texts('code-list')).toEqual(
+            expect.arrayContaining([CODE, '<b>x</b>', '0 THB']),
+        );
         expect(document.created).not.toContain('b');
-        expect(document.texts('connection-list')).toContain('Received 1 recent code.');
+        expect(document.texts('phone-list')).toContain('Received 1 recent code.');
     });
 
     it('asks once when Refresh codes is pressed', async () => {
@@ -278,13 +202,10 @@ describe('connector page', () => {
         const { document, view } = page();
         view.onAction((action) => void fixture.app.handleAction(action));
         view.render(fixture.view.last);
-        const button = document
-            .getElementById('connection-list')
-            .all()
-            .find((element) => element.textContent === 'Refresh codes');
+        const button = document.find('phone-list', 'Refresh codes');
         const before = fixture.currentPort().posted.length;
 
-        document.listeners.get('click')?.({ target: button });
+        document.click(button);
         await flush();
 
         expect(postedSince(fixture, before)).toEqual(['send']);
@@ -299,7 +220,8 @@ describe('connector page', () => {
         fixture.clock.advance(LIFETIME_SECONDS * 1_000);
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
     });
 
     it('empties the list when the page becomes visible after a delayed timer', async () => {
@@ -312,7 +234,8 @@ describe('connector page', () => {
         document.listeners.get('visibilitychange')?.({});
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
         stop();
         expect(document.listeners.has('visibilitychange')).toBe(false);
     });

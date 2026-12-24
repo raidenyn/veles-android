@@ -274,7 +274,7 @@ describe('connector.html static contract', () => {
             'stop-scan-button',
             'scan-status',
             'device-list',
-            'connection-list',
+            'phone-list',
             'error-banner',
             'reconnect-button',
             'shutdown-button',
@@ -438,9 +438,9 @@ describe('recent codes and pull results', () => {
                 remainingMillis: 1_000,
             })),
         });
-        expect(view.recentCodes).toEqual([
-            { key: 'aa:01', text: '123456 · Test Shop · 100.50 THB' },
-            { key: 'aa:02', text: '123456 · 100.50 THB' },
+        expect(view.codeCards.map((card) => [card.key, card.merchant, card.amount])).toEqual([
+            ['aa:01', 'Test Shop', '100.50 THB'],
+            ['aa:02', null, '100.50 THB'],
         ]);
     });
 
@@ -551,9 +551,7 @@ describe('the page model', () => {
     });
 
     it('holds no installation id, address or handle outside its own fields', () => {
-        // `recentCodes` is the old list, which the page view replaces.
-        const { connections, devices, diagnostics, recentCodes, ...view } = page();
-        void recentCodes;
+        const { connections, devices, diagnostics, ...view } = page();
         void connections;
         void devices;
         void diagnostics;
