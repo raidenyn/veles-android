@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 
-import {
-    chooseReconnectTarget,
-    hintsFromPeers,
-    repositoryHintSource,
-    type PeerHint,
-} from '../../src/connector/hints';
+import { hintsFromPeers, repositoryHintSource, type PeerHint } from '../../src/connector/hints';
 import {
     RECONNECT_DELAYS_MS,
     RECONNECT_MAX_ATTEMPTS,
@@ -62,32 +57,6 @@ const peer = (peerId: string, hint: string, label = 'Phone'): PeerHint => ({
 });
 
 describe('trust-scoped hints', () => {
-    it('selects search when there are no active hints', () => {
-        expect(chooseReconnectTarget([])).toEqual({ kind: 'search', reason: 'none' });
-    });
-
-    it('selects the one active peer hint', () => {
-        expect(chooseReconnectTarget([peer('p1', 'winrt:one')])).toEqual({
-            kind: 'hint',
-            peerId: 'p1',
-            hint: 'winrt:one',
-        });
-    });
-
-    it('treats two different hints as ambiguous rather than choosing a peer', () => {
-        expect(chooseReconnectTarget([peer('p1', 'winrt:one'), peer('p2', 'winrt:two')])).toEqual({
-            kind: 'search',
-            reason: 'ambiguous',
-        });
-    });
-
-    it('treats duplicate hints from different peers as ambiguous as well', () => {
-        expect(chooseReconnectTarget([peer('p1', 'same'), peer('p2', 'same')])).toEqual({
-            kind: 'search',
-            reason: 'ambiguous',
-        });
-    });
-
     it('ignores empty, control-character, oversized and malformed hints', () => {
         const peers = [
             peer('', 'winrt:no-peer'),
@@ -97,7 +66,6 @@ describe('trust-scoped hints', () => {
             { peerId: 'p4', label: 'Phone' } as unknown as PeerHint,
         ];
         expect(hintsFromPeers(peers)).toEqual([]);
-        expect(chooseReconnectTarget(peers)).toEqual({ kind: 'search', reason: 'invalid' });
     });
 
     it('accepts a valid UTF-8 hint at the byte ceiling and trims only for display', () => {

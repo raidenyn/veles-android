@@ -53,6 +53,7 @@ import {
     connectForSession,
     createTestController,
     deferred,
+    manualTimers,
     emitRecord,
     PhoneSide,
     ackDisconnect,
@@ -1355,8 +1356,7 @@ function createAppFixture(): AppFixture {
     const app = new ConnectorApp({
         controller: controller.controller,
         view: new SilentView(),
-        setTimeout: controller.clock.setTimeout,
-        clearTimeout: controller.clock.clearTimeout,
+        ...manualTimers(controller.clock),
         session: {
             createRepository(verifier, _proofs, onStoreFailure) {
                 const repository = new ChromeTrustRepository(

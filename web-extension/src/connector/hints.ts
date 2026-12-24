@@ -97,23 +97,6 @@ export function hintsFromPeers(peers: readonly PeerHint[]): PeerHint[] {
 }
 
 /**
- * Pick a single unambiguous peer hint. More than one candidate is reported as
- * ambiguous even when the hint strings happen to be equal: a hint must never
- * silently select one peer identity over another.
- */
-export function chooseReconnectTarget(peers: readonly PeerHint[]): ReconnectTarget {
-    const valid = hintsFromPeers(peers);
-    if (valid.length === 1) {
-        const peer = valid[0] as PeerHint;
-        return { kind: 'hint', peerId: peer.peerId, hint: peer.hint };
-    }
-    if (valid.length > 1) return { kind: 'search', reason: 'ambiguous' };
-
-    const hadHint = peers.some((peer) => typeof peer.hint === 'string' && peer.hint.length > 0);
-    return { kind: 'search', reason: hadHint ? 'invalid' : 'none' };
-}
-
-/**
  * Adapt the existing trust repository to the hint source. Only `peers()` is
  * called, and the active family is kept, so that a phone whose activation is
  * not yet mirrored can reconnect too; the adapter never authenticates or mutates trust. The

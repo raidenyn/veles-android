@@ -83,6 +83,20 @@ export class SessionClock {
     }
 }
 
+/**
+ * The clock's timers without the delay of 0 ms, which is what starts the connect of the
+ * remembered phones: tests about other things then see no connect by itself.
+ */
+export function manualTimers(clock: Pick<SessionClock, 'setTimeout' | 'clearTimeout'>): {
+    setTimeout: (fn: () => void, ms: number) => number;
+    clearTimeout: (handle: unknown) => void;
+} {
+    return {
+        setTimeout: (fn, ms) => (ms === 0 ? 0 : clock.setTimeout(fn, ms)),
+        clearTimeout: clock.clearTimeout,
+    };
+}
+
 // Shared scripted-phone harness for the connector session tests.
 //
 // The harness never supplies a second authentication verifier: the one
@@ -196,6 +210,7 @@ async function createTrustStorage(clock: { now(): number }): Promise<TrustStorag
 }
 
 function buildTrust(storage: TrustStorage): TestTrust {
+    const owner = crypto.randomUUID();
     const holder: { verifier: AuthenticationVerifier } = {
         verifier: async () => false,
     };
@@ -212,7 +227,7 @@ function buildTrust(storage: TrustStorage): TestTrust {
         (peer, stage, proof) => holder.verifier(peer, stage, proof),
         storage.clock.now,
         () => 10_000,
-        { id: crypto.randomUUID(), isAlive: async () => true },
+        { id: owner, isAlive: async () => true },
     );
     return {
         repository,
@@ -235,8 +250,9 @@ function buildTrust(storage: TrustStorage): TestTrust {
                 state: options.state ?? 'active',
                 createdAtMillis: 1_000,
                 lastSeenMillis: null,
-                pendingContext: null,
-                pendingSince: null,
+                // The repository rejects a pending record without its owner and time.
+                pendingContext: options.state === 'pending' ? owner : null,
+                pendingSince: options.state === 'pending' ? storage.clock.now() : null,
                 ...(options.hint === undefined ? {} : { platformHint: options.hint }),
             });
             await storage.write(snapshot);
@@ -702,6 +718,10 @@ export interface AppFixtureOptions {
     hint?: string;
     handler?: ApplicationHandler;
     extraPhones?: number;
+    /** Addresses of the extra phones, in order. */
+    extraHints?: string[];
+    /** The live 0 ms timer, so that remembered phones connect by themselves. */
+    automatic?: boolean;
 }
 
 export async function createAppFixture(options: AppFixtureOptions = {}): Promise<AppFixture> {
@@ -721,6 +741,7 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         const otherId = await trust.addPeer(other, {
             state: options.state ?? 'active',
             label: `Second phone ${index + 1}`,
+            hint: options.extraHints?.[index],
         });
         extra.push({ phone: other, peerId: otherId });
     }
@@ -728,8 +749,9 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
     const app = new ConnectorApp({
         controller: context.controller,
         view,
-        setTimeout: context.clock.setTimeout,
-        clearTimeout: context.clock.clearTimeout,
+        ...(options.automatic === true
+            ? { setTimeout: context.clock.setTimeout, clearTimeout: context.clock.clearTimeout }
+            : manualTimers(context.clock)),
         monotonic: context.clock.now,
         wall: context.clock.now,
         session: {

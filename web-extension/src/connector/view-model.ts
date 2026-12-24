@@ -5,6 +5,7 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
+import type { PhoneFacts } from './phones';
 import type { PullState } from '../delivery/pull';
 import type { OtpEventRecord } from '../delivery/records';
 import type { ConnectorFailure } from './errors';
@@ -34,6 +35,8 @@ export interface ReconnectView {
     scheduled: boolean;
     inFlight: boolean;
     suppressed: boolean;
+    /** The cycle used its last attempt. */
+    exhausted: boolean;
 }
 
 export interface ViewModelContext {
@@ -46,6 +49,7 @@ export interface ViewModelContext {
     /** The open full sessions, by connection handle. */
     pullSessions?: ReadonlyMap<string, PullSessionView>;
     codes?: readonly OtpEventRecord[];
+    phones?: readonly PhoneFacts[];
 }
 
 export interface PullSessionView {
@@ -518,7 +522,7 @@ export function buildViewModel(
               ? `Reconnect attempt ${Math.min(reconnect.attempts, reconnect.maxAttempts)} of ${reconnect.maxAttempts} in progress.`
               : reconnect.scheduled
                 ? `Reconnect attempt ${Math.min(reconnect.attempts + 1, reconnect.maxAttempts)} of ${reconnect.maxAttempts} pending.`
-                : reconnect.attempts > 0
+                : reconnect.exhausted
                   ? `Reconnect stopped after ${reconnect.attempts} of ${reconnect.maxAttempts} attempts.`
                   : null;
 

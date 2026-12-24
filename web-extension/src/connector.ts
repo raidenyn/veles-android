@@ -22,9 +22,10 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
+import { connectFailureScope } from './connector/failure-scope';
 import {
-    chooseReconnectTarget,
     createChromeTrustHintSource,
+    type PeerHint,
     type ReconnectTarget,
     type TrustHintSource,
 } from './connector/hints';
@@ -33,9 +34,20 @@ import {
     type ConnectorOwnershipApi,
     type OwnershipClaimOutcome,
 } from './connector/ownership';
+import {
+    PhoneConnects,
+    type ConnectAttempt,
+    type ConnectOutcome,
+} from './connector/phone-connects';
+import { PhoneDirectory } from './connector/phone-directory';
+import { PhoneStates, type PhoneFacts } from './connector/phones';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
-import { ReconnectPolicy, type ReconnectAttempt } from './connector/reconnect';
+import {
+    ReconnectPolicy,
+    type ReconnectAttempt,
+    type ReconnectOutcome,
+} from './connector/reconnect';
 import {
     createRevocationCoordinator,
     type PeerSummary,
@@ -43,7 +55,7 @@ import {
     type TrustStatus,
 } from './connector/revocation';
 import { SessionManager, type RemovalResult, type SessionController } from './connector/sessions';
-import type { ConnectorSnapshot } from './connector/state';
+import type { ConnectorSnapshot, ConnectTarget } from './connector/state';
 import {
     buildViewModel,
     type ConnectorPhase,
@@ -256,6 +268,8 @@ interface Readiness {
 }
 
 const UI_HISTORY_NOTE = 'Latest 50 entries';
+/** A port that stayed open this long after `hello` proves its host. */
+const HOST_PROOF_MS = 60_000;
 
 function readySummary(event: ReadyEvent): ReadySummary {
     return {
@@ -455,7 +469,15 @@ export class ConnectorApp {
      */
     private readonly removalHoldHandles = new Set<string>();
     private readonly connectionPeerTargets = new Map<string, PeerTarget>();
-    private readonly suppressedPeerIds = new Set<string>();
+    private readonly phoneStates = new PhoneStates();
+    /** Null when this connector has no trust wiring. */
+    private directory: PhoneDirectory | null = null;
+    private readonly connects: PhoneConnects;
+    /** Links whose connect has not finished: their loss is that connect's outcome. */
+    private readonly openingHandles = new Set<string>();
+    private readonly clockTimers: PullTimers;
+    private rememberedTimer: unknown = null;
+    private proofTimer: unknown = null;
     private readonly recoveryEpochs = new Map<string, number>();
     private trackedConnections = new Map<string, TrackedConnection>();
     private devices: readonly { handle: string; label: string }[] = [];
@@ -473,7 +495,6 @@ export class ConnectorApp {
     // An enrollment connection is not a session: its disappearance must never
     // schedule reconnect recovery.
     private pairingHandles = new Set<string>();
-    private userDisconnectSeen = false;
     private trustState: TrustStatus = 'ok';
 
     private phase: ConnectorPhase = 'starting';
@@ -506,6 +527,8 @@ export class ConnectorApp {
         const session = deps.session;
         this.proofs = new ProofRegistry();
         const pullTimers = timersOrGlobal(deps);
+        this.clockTimers = pullTimers;
+        this.connects = new PhoneConnects(pullTimers);
         this.history = createHistory(deps, pullTimers, () => this.render());
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
@@ -606,6 +629,10 @@ export class ConnectorApp {
                 historyCleanup: (peerId) => this.history.removePhone(peerId),
             });
             this.coordinator = coordinator;
+            this.directory = new PhoneDirectory(
+                () => coordinator.peers(),
+                () => this.render(),
+            );
             // Late binding: the manager exists before the coordinator it hands to the handler.
             this.removal = createRemovalHandler(coordinator);
             // A store failure observed anywhere — lookup, authentication, pairing, activation
@@ -629,7 +656,110 @@ export class ConnectorApp {
     private onPullFailed(handle: string): void {
         // Marked before the failure shows, so this link's loss schedules no reconnect.
         this.sessionFailedHandles.add(handle);
-        if (!this.disposed) this.applyFailure(synthesizePullFailed());
+        if (this.disposed) return;
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId === undefined) {
+            this.applyFailure(synthesizePullFailed());
+            return;
+        }
+        this.phoneStates.heldBack.add(peerId);
+        this.phoneStates.fail(peerId, 'phone', synthesizePullFailed());
+        this.render();
+    }
+
+    /** The paired phones and what the page knows about each; wording is the view model's. */
+    phoneFacts(): readonly PhoneFacts[] {
+        const sessions = this.pullSessions();
+        return this.phoneStates.facts(this.directory?.phones ?? [], (peerId) => {
+            const handle = this.handleOf(peerId);
+            const cycle = this.reconnect.statusFor(`peer:${peerId}`);
+            return {
+                connectionHandle: handle,
+                sessionFull: handle !== null && sessions.has(handle),
+                connecting: this.connects.inFlight(peerId),
+                reconnecting: cycle.scheduled || cycle.inFlight,
+                searching: false,
+                removing: handle !== null && this.sessions?.removalPending(handle) === true,
+                chooseConnect: false,
+            };
+        });
+    }
+
+    private handleOf(peerId: string): string | null {
+        for (const [handle, target] of this.connectionPeerTargets) {
+            if (target.peerId === peerId) return handle;
+        }
+        return null;
+    }
+
+    private refreshPhones(): void {
+        void this.directory?.refresh().catch(() => undefined);
+    }
+
+    private armRemembered(): void {
+        this.cancelRemembered();
+        this.rememberedTimer = this.clockTimers.setTimeout?.(() => {
+            this.rememberedTimer = null;
+            void this.connectRemembered();
+        }, 0);
+    }
+
+    private cancelRemembered(): void {
+        if (this.rememberedTimer === null) return;
+        this.clockTimers.clearTimeout?.(this.rememberedTimer);
+        this.rememberedTimer = null;
+    }
+
+    /** One `peer:` cycle for each remembered phone that is free to connect. */
+    private async connectRemembered(): Promise<void> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        this.refreshPhones();
+        const peers = await this.savedAddresses();
+        if (this.disposed || epoch !== this.portGeneration || token !== this.session) return;
+        for (const peer of peers) this.scheduleRemembered(peer, epoch);
+        this.render();
+    }
+
+    private async savedAddresses(): Promise<readonly PeerHint[]> {
+        try {
+            return await this.trustSource.activePeers();
+        } catch {
+            // A denied or unavailable trust read is not authentication: no phone is remembered.
+            return [];
+        }
+    }
+
+    private scheduleRemembered(peer: PeerHint, epoch: number): void {
+        const { peerId, hint } = peer;
+        if (this.phoneStates.heldBack.has(peerId) || this.handleOf(peerId) !== null) return;
+        if (this.connects.inFlight(peerId)) return;
+        const key = `peer:${peerId}`;
+        const target: ReconnectTarget = { kind: 'hint', peerId, hint };
+        if (this.reconnect.schedule(key, target, { firstDelayMs: 0 })) {
+            this.recoveryEpochs.set(key, epoch);
+        }
+    }
+
+    /** The host proved itself: its allowance starts anew. */
+    private proveHost(): void {
+        this.cancelProof();
+        this.reconnect.noteSuccess('host');
+    }
+
+    private armProof(): void {
+        this.cancelProof();
+        if (!this.reconnect.hasCycle('host')) return;
+        this.proofTimer = this.clockTimers.setTimeout?.(() => {
+            this.proofTimer = null;
+            this.proveHost();
+        }, HOST_PROOF_MS);
+    }
+
+    private cancelProof(): void {
+        if (this.proofTimer === null) return;
+        this.clockTimers.clearTimeout?.(this.proofTimer);
+        this.proofTimer = null;
     }
 
     async start(): Promise<void> {
@@ -855,6 +985,7 @@ export class ConnectorApp {
     /** Local revocation through the coordinator (design D2/D8): delete, then close that peer. */
     async revokePeer(peerId: string): Promise<void> {
         await this.requireCoordinator().revoke(peerId);
+        this.refreshPhones();
     }
 
     /**
@@ -871,7 +1002,10 @@ export class ConnectorApp {
         const remove = (): Promise<RemovalResult> => {
             const result = coordinator.removeMutually(peerId);
             // The row's refresh button follows the pending removal, both ways.
-            const update = (): void => this.render();
+            const update = (): void => {
+                this.refreshPhones();
+                this.render();
+            };
             void result.then(update, update);
             update();
             return result;
@@ -960,6 +1094,7 @@ export class ConnectorApp {
             // admission is released, so a connection admitted by this reset already sees `ok`.
             this.reportTrustStatus('ok');
             identities.endReset(true);
+            this.refreshPhones();
         };
         const next = this.resetChain.then(run, run);
         this.resetChain = next.then(
@@ -1032,6 +1167,9 @@ export class ConnectorApp {
         this.nextPairingAttempt();
         this.session += 1;
         this.reconnect.dispose();
+        this.cancelRemembered();
+        this.cancelProof();
+        this.connects.stop();
         this.storeFailure?.detach();
         void this.teardownPairing();
         this.pulls?.dispose();
@@ -1124,7 +1262,7 @@ export class ConnectorApp {
         );
     }
 
-    private async attemptRecovery(attempt: ReconnectAttempt): Promise<boolean> {
+    private async attemptRecovery(attempt: ReconnectAttempt): Promise<ReconnectOutcome> {
         if (this.disposed || this.shuttingDown || this.reconnect.suppressed) return false;
         const hostAttempt = attempt.key === 'host';
         // A link-recovery cycle belongs to the port that carried that link.
@@ -1132,129 +1270,137 @@ export class ConnectorApp {
         // owns replacement after an unexpected port loss. A cycle scheduled
         // before that port generation changed is invalid even if a timer fires
         // after the replacement is open.
-        if (!hostAttempt) {
-            const scheduledEpoch = this.recoveryEpochs.get(attempt.key);
-            if (
-                scheduledEpoch === undefined ||
-                scheduledEpoch !== this.portGeneration ||
-                !this.controller.isOpen()
-            ) {
-                return false;
-            }
-        }
+        if (!hostAttempt && !this.ownsPort(attempt.key)) return false;
 
         const epoch = this.portGeneration;
         const token = this.session;
         if (!this.isAttemptLive(attempt, epoch, token)) return false;
         if (!(await this.ensureHostReady(epoch))) return false;
         if (!this.isAttemptLive(attempt, epoch, token)) return false;
+        // The host cycle only reopens the host; phones connect on their own cycles.
+        if (hostAttempt) return 'unproven';
+        if (attempt.target.kind === 'hint') return this.recoverPhone(attempt.target);
+        return this.recoverBySearch(attempt, epoch, token);
+    }
 
-        if (attempt.target.kind === 'hint') {
-            await this.loadInstallationIdentity();
-            // Cancellation or port replacement during the identity read must be
-            // observed before any transport connect is issued.
+    private ownsPort(key: string): boolean {
+        const epoch = this.recoveryEpochs.get(key);
+        return epoch === this.portGeneration && this.controller.isOpen();
+    }
+
+    /**
+     * The saved address is only an opaque OS search candidate: the attempt
+     * succeeds, and renews the phone's allowance, only after the authentication
+     * gate opens. A failed one is a consumed attempt.
+     */
+    private async recoverPhone(
+        target: Extract<ReconnectTarget, { kind: 'hint' }>,
+    ): Promise<boolean> {
+        const outcome = await this.connectAt(target.peerId, { platformHint: target.hint });
+        return outcome.kind === 'connected';
+    }
+
+    private async recoverBySearch(
+        attempt: ReconnectAttempt,
+        epoch: number,
+        token: number,
+    ): Promise<boolean> {
+        const searching = this.controller
+            .snapshot()
+            .scans.some((scan) => ['starting', 'started', 'stopping'].includes(scan.status));
+        if (!searching) {
+            const result = await this.controller.startScan();
             if (!this.isAttemptLive(attempt, epoch, token)) return false;
-            // A host restart is always negotiated first, then the hint is used
-            // only as an opaque OS search candidate. It never authenticates:
-            // the attempt succeeds, and renews the peer's allowance, only after
-            // the authentication gate opens and the class is fixed.
-            const target = attempt.target;
-            const result = await this.controller.connect({ platformHint: target.hint });
-            if (!this.isAttemptLive(attempt, epoch, token)) {
-                if (result.ok) {
-                    // A successful transport connect that no longer belongs to
-                    // this attempt must not outlive it unowned.
-                    await this.controller
-                        .disconnect(result.event.connection_handle)
-                        .catch(() => undefined);
-                }
-                return false;
-            }
             if (!result.ok) {
                 this.applyFailure(result.error);
                 return false;
             }
-            const authenticated = await this.authenticateConnection(
-                result.event,
-                target.peerId,
-                token,
-                target.hint,
-            );
-            if (!this.isAttemptLive(attempt, epoch, token)) return false;
-            // A failed authentication is a consumed attempt: the policy arms
-            // the next try or stops at its bound.
-            if (!authenticated) return false;
             this.recoveryEpochs.delete(attempt.key);
-            // A confirmed reconnect renews this peer's future allowance even
-            // if an obsolete cycle from an older port generation still
-            // existed; no user-disconnect suppression is created.
-            this.reconnect.discard(`peer:${target.peerId}`);
-            this.recoveryEpochs.delete(`peer:${target.peerId}`);
-            this.markReady();
-            return true;
         }
-
-        const snapshot = this.controller.snapshot();
-        if (
-            snapshot.scans.some(
-                (scan) =>
-                    scan.status === 'starting' ||
-                    scan.status === 'started' ||
-                    scan.status === 'stopping',
-            )
-        ) {
-            this.markReady();
-            return true;
-        }
-
-        const result = await this.controller.startScan();
-        if (!this.isAttemptLive(attempt, epoch, token)) return false;
-        if (!result.ok) {
-            this.applyFailure(result.error);
-            return false;
-        }
-        this.recoveryEpochs.delete(attempt.key);
         this.markReady();
         return true;
+    }
+
+    /** One connect in flight for each phone, for automatic and user connects alike. */
+    private async connectAt(peerId: string, target: ConnectTarget): Promise<ConnectOutcome> {
+        const joined = this.connects.inFlight(peerId);
+        const result = this.connects.run(peerId, () => this.attemptConnect(peerId, target));
+        this.render();
+        const outcome = await result;
+        if (!joined) this.noteOutcome(peerId, outcome);
+        return outcome;
+    }
+
+    private async attemptConnect(
+        peerId: string,
+        target: ConnectTarget,
+    ): ReturnType<ConnectAttempt> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        const stale = (): boolean =>
+            this.disposed || epoch !== this.portGeneration || token !== this.session;
+        await this.loadInstallationIdentity();
+        // Cancellation or port replacement during the identity read must be
+        // observed before any transport connect is issued.
+        if (stale()) return { kind: 'stale' };
+        const result = await this.controller.connect(target);
+        if (stale()) {
+            if (result.ok) await this.closeUnowned(result.event.connection_handle);
+            return { kind: 'stale' };
+        }
+        if (!result.ok) return connectFailed(result.error, target);
+        const handle = result.event.connection_handle;
+        this.openingHandles.add(handle);
+        try {
+            const hint = 'platformHint' in target ? target.platformHint : undefined;
+            const opened = await this.authenticateConnection(result.event, peerId, token, hint);
+            if (stale()) return { kind: 'stale' };
+            if (opened) return { kind: 'connected' };
+            const failure = synthesizeAuthenticationFailed();
+            return { kind: 'failed', scope: 'phone', failure };
+        } finally {
+            this.openingHandles.delete(handle);
+        }
+    }
+
+    /** A link that no longer belongs to this attempt must not outlive it unowned. */
+    private async closeUnowned(handle: string): Promise<void> {
+        await this.controller.disconnect(handle).catch(() => undefined);
+    }
+
+    private noteOutcome(peerId: string, outcome: ConnectOutcome): void {
+        if (outcome.kind === 'stale') return;
+        if (outcome.kind === 'connected') {
+            this.notePhoneConnected(peerId);
+            return;
+        }
+        if (outcome.scope === 'address' || outcome.scope === 'phone') {
+            this.phoneStates.fail(peerId, outcome.scope, outcome.failure);
+            this.refreshPhones();
+            this.render();
+            return;
+        }
+        this.applyFailure(outcome.failure);
+    }
+
+    private notePhoneConnected(peerId: string): void {
+        this.phoneStates.succeeded(peerId);
+        // Whoever started the connect, the phone's cycle is over.
+        this.reconnect.noteSuccess(`peer:${peerId}`);
+        this.recoveryEpochs.delete(`peer:${peerId}`);
+        this.proveHost();
+        this.refreshPhones();
+        // An earlier Bluetooth failure leaves the page.
+        this.markReady();
     }
 
     private async scheduleAutomaticRecovery(key: string, scope: RecoveryScope): Promise<void> {
         if (this.disposed || this.shuttingDown || this.reconnect.suppressed) return;
         const epoch = this.portGeneration;
         const token = this.session;
-        let target: ReconnectTarget;
-        try {
-            const peers = await this.trustSource.activePeers();
-            if (scope.kind === 'associated') {
-                const match = peers.find(
-                    (peer) => peer.peerId === scope.peer.peerId && peer.hint === scope.peer.hint,
-                );
-                target =
-                    match === undefined || this.suppressedPeerIds.has(match.peerId)
-                        ? { kind: 'search', reason: 'none' }
-                        : { kind: 'hint', peerId: match.peerId, hint: match.hint };
-            } else if (scope.kind === 'host') {
-                const chosen = this.userDisconnectSeen
-                    ? ({ kind: 'search', reason: 'none' } as const)
-                    : chooseReconnectTarget(peers);
-                target =
-                    chosen.kind === 'hint' && this.suppressedPeerIds.has(chosen.peerId)
-                        ? { kind: 'search', reason: 'none' }
-                        : chosen;
-            } else {
-                // A link with no defensible peer association must not select
-                // an unrelated active peer's hint. Fall back to search.
-                target = { kind: 'search', reason: 'none' };
-            }
-        } catch {
-            // A denied/unavailable trust read is not authentication. Recover
-            // through explicit search instead of treating it as a hint.
-            target =
-                scope.kind === 'host'
-                    ? { kind: 'search', reason: 'invalid' }
-                    : { kind: 'search', reason: 'none' };
-        }
+        const target = await this.recoveryTarget(scope);
         if (
+            target === null ||
             this.disposed ||
             this.shuttingDown ||
             epoch !== this.portGeneration ||
@@ -1267,6 +1413,17 @@ export class ConnectorApp {
             this.recoveryEpochs.set(key, epoch);
         }
         this.render();
+    }
+
+    /** Null when the loss gets no cycle. */
+    private async recoveryTarget(scope: RecoveryScope): Promise<ReconnectTarget | null> {
+        // A link with no defensible peer association must not select an
+        // unrelated phone's address: it recovers by a search.
+        if (scope.kind !== 'associated') return { kind: 'search', reason: 'none' };
+        const peers = await this.savedAddresses();
+        const match = peers.find((peer) => peer.peerId === scope.peer.peerId);
+        if (match === undefined || this.phoneStates.heldBack.has(match.peerId)) return null;
+        return { kind: 'hint', peerId: match.peerId, hint: match.hint };
     }
 
     private markReady(): void {
@@ -1288,6 +1445,7 @@ export class ConnectorApp {
         const result = await this.controller.startScan();
         if (token !== this.session || this.disposed) return;
         if (result.ok) {
+            this.proveHost();
             this.markReady();
             return;
         }
@@ -1321,23 +1479,9 @@ export class ConnectorApp {
             this.applyFailure(synthesizeAuthenticationFailed());
             return;
         }
-        const result = await this.controller.connect({ deviceHandle });
-        if (token !== this.session || this.disposed) {
-            // The connect succeeded for an attempt this connector no longer
-            // owns; close it instead of leaving an unauthenticated link open.
-            if (result.ok) {
-                void this.controller
-                    .disconnect(result.event.connection_handle)
-                    .catch(() => undefined);
-            }
-            return;
-        }
-        if (!result.ok) {
-            this.applyFailure(result.error);
-            return;
-        }
-        if (!(await this.authenticateConnection(result.event, intended, token))) return;
-        this.markReady();
+        // A choice of the user for this phone lifts an earlier hold-back.
+        this.phoneStates.heldBack.delete(intended);
+        await this.connectAt(intended, { deviceHandle });
     }
 
     private async intendedPeer(explicit?: string): Promise<string | undefined> {
@@ -1355,7 +1499,7 @@ export class ConnectorApp {
     /**
      * Runs the authenticated session for one transport connect. Only an open
      * gate fixes the connection's peer target; a transport success or a failed
-     * authentication leaves it unset and reports the generic failure.
+     * authentication leaves it unset, and the caller reports the generic failure.
      */
     private async authenticateConnection(
         event: ConnectedEvent,
@@ -1379,9 +1523,8 @@ export class ConnectorApp {
                 this.sessionFailedHandles.add(handle);
                 await this.controller.disconnect(handle).catch(() => undefined);
                 if (token !== this.session || this.disposed) return false;
-                // Surface the refusal as the generic authentication failure; the reset's own
-                // failure already reported the single "re-pair required" status.
-                this.applyFailure(synthesizeAuthenticationFailed());
+                // The caller reports the refusal as the generic authentication failure; the
+                // reset's own failure already reported the single "re-pair required" status.
                 return false;
             }
         }
@@ -1390,7 +1533,6 @@ export class ConnectorApp {
         if (token !== this.session || this.disposed) return false;
         if (opened.result !== 'authenticated') {
             this.sessionFailedHandles.add(handle);
-            this.applyFailure(synthesizeAuthenticationFailed());
             return false;
         }
         this.connectionPeerTargets.set(handle, {
@@ -1405,8 +1547,7 @@ export class ConnectorApp {
         if (this.disposed) return;
         const token = this.session;
         const peer = this.connectionPeerTargets.get(connectionHandle);
-        if (peer !== undefined) this.suppressedPeerIds.add(peer.peerId);
-        this.userDisconnectSeen = true;
+        if (peer !== undefined) this.phoneStates.heldBack.add(peer.peerId);
         this.userDisconnectHandles.add(connectionHandle);
         this.reconnect.cancel(
             peer === undefined ? `connection:${connectionHandle}` : `peer:${peer.peerId}`,
@@ -1464,6 +1605,8 @@ export class ConnectorApp {
         this.phase = 'ready';
         this.shuttingDown = false;
         if (event.platform !== 'macos') this.macPermissionDenied = false;
+        this.armRemembered();
+        this.armProof();
         this.render();
     }
 
@@ -1509,6 +1652,10 @@ export class ConnectorApp {
         // user close used to restart the host.
         this.portGeneration += 1;
         this.readiness = null;
+        this.cancelRemembered();
+        this.cancelProof();
+        this.connects.stop();
+        this.openingHandles.clear();
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
@@ -1568,6 +1715,26 @@ export class ConnectorApp {
         if (!this.shuttingDown) void this.scheduleAutomaticRecovery('host', { kind: 'host' });
     }
 
+    /** A link that left the snapshot gets a recovery cycle, unless its loss was expected. */
+    private recoverLost(handle: string, status: TrackedConnection['status']): void {
+        if (this.removalHoldHandles.delete(handle)) return;
+        if (this.pairingHandles.delete(handle)) return;
+        if (this.userDisconnectHandles.delete(handle)) return;
+        // The connect that opened this link reports its outcome itself.
+        if (this.openingHandles.has(handle)) return;
+
+        const peer = this.connectionPeerTargets.get(handle);
+        if (peer !== undefined && this.phoneStates.heldBack.has(peer.peerId)) return;
+        if (this.sessionFailedHandles.delete(handle)) return;
+        const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
+        if (this.reconnect.isSuppressed(key)) return;
+        if (status !== 'connected' && status !== 'ambiguous') return;
+        void this.scheduleAutomaticRecovery(
+            key,
+            peer === undefined ? { kind: 'link' } : { kind: 'associated', peer },
+        );
+    }
+
     private handleChange(snapshot: ConnectorSnapshot): void {
         if (this.disposed) return;
         this.devices = snapshot.devices.map((device) => ({
@@ -1594,21 +1761,7 @@ export class ConnectorApp {
         // show an error banner while the host and other links stay valid.
         if (this.ready !== null && this.controller.isOpen() && !this.shuttingDown) {
             for (const [handle, previous] of this.trackedConnections) {
-                if (next.has(handle)) continue;
-                if (this.removalHoldHandles.delete(handle)) continue;
-                if (this.pairingHandles.delete(handle)) continue;
-                if (this.userDisconnectHandles.delete(handle)) continue;
-
-                const peer = this.connectionPeerTargets.get(handle);
-                if (peer !== undefined && this.suppressedPeerIds.has(peer.peerId)) continue;
-                if (this.sessionFailedHandles.delete(handle)) continue;
-                const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
-                if (this.reconnect.isSuppressed(key)) continue;
-                if (previous.status !== 'connected' && previous.status !== 'ambiguous') continue;
-                void this.scheduleAutomaticRecovery(
-                    key,
-                    peer === undefined ? { kind: 'link' } : { kind: 'associated', peer },
-                );
+                if (!next.has(handle)) this.recoverLost(handle, previous.status);
             }
         }
         for (const handle of [...this.userDisconnectHandles]) {
@@ -1652,10 +1805,9 @@ export class ConnectorApp {
                 macPermissionDenied: this.macPermissionDenied,
                 shuttingDown: this.shuttingDown,
                 reconnect: {
-                    attempts: this.reconnect.attempts,
+                    // The page-wide line is about the bridge; a phone's cycle is on its row.
+                    ...this.reconnect.statusFor('host'),
                     maxAttempts: this.reconnect.maxAttempts,
-                    scheduled: this.reconnect.scheduled,
-                    inFlight: this.reconnect.inFlight,
                     suppressed: this.reconnect.suppressed,
                 },
                 pullSessions: this.pullSessions(),
@@ -1668,6 +1820,17 @@ export class ConnectorApp {
 // ---------------------------------------------------------------------------
 // Production DOM view
 // ---------------------------------------------------------------------------
+
+function connectFailed(
+    failure: FailureLike,
+    target: ConnectTarget,
+): Awaited<ReturnType<ConnectAttempt>> {
+    const kind = 'platformHint' in target ? 'address' : 'device';
+    const scope = connectFailureScope(failure, kind);
+    return scope === 'occupied'
+        ? { kind: 'occupied', failure }
+        : { kind: 'failed', scope, failure };
+}
 
 function handleFocusToken(action: string, handle: string | undefined): FocusToken {
     return handle === undefined ? { action } : { action, handle };

@@ -81,9 +81,8 @@ function phones(fixture: AppFixture): string[] {
         .map((event) => event.phoneInstallationId);
 }
 
-function failureCode(fixture: AppFixture): string | null {
-    const failure = (fixture.app as unknown as { failure: { code: string } | null }).failure;
-    return failure?.code ?? null;
+function phoneFailureCodes(fixture: AppFixture): string[] {
+    return fixture.app.phoneFacts().flatMap((phone) => phone.failure?.failure.code ?? []);
 }
 
 function postedSince(fixture: AppFixture, from: number): string[] {
@@ -382,7 +381,7 @@ describe('connector pull', () => {
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION_2);
         await flush();
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         expect(
             fixture.app.sessions?.authenticatedSessions().map((session) => session.handle),
         ).toEqual([HANDLE_CONNECTION]);
@@ -407,7 +406,7 @@ describe('connector pull', () => {
             body: Uint8Array.of(1, 0, 0),
         });
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await expectNoRecovery(fixture, before);
     });
@@ -421,7 +420,7 @@ describe('connector pull', () => {
         fixture.clock.advance(10_000);
         await flush();
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await expectNoRecovery(fixture, before);
     });
