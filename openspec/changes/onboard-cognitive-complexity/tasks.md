@@ -19,7 +19,7 @@
 
 ## 4. Where it runs
 
-- [ ] 4.1 Component node, workflow, `ci-ok`, scanner scope, verify table and every test that pins them, in one commit
+- [x] 4.1 Component node, workflow, `ci-ok`, scanner scope, verify table and every test that pins them, in one commit (evidence: workflow-contracts 62/62, scripts suites, verify gate complexity PASS at c39f1604)
 - [ ] 4.2 The always-on rule, its settings and the tests that pin the set of rules
 - [ ] 4.3 `docs/cognitive-complexity.md` and the pages that point to it
 

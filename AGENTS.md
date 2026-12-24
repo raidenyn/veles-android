@@ -24,7 +24,7 @@ Read `<dir>/AGENTS.md` before changing files there; node detail lives in the doc
 
 ## Rules
 
-Always on: `.agents/rules/repo-no-time-based-tests.md`, `.agents/rules/repo-project-board.md`, `.agents/rules/repo-signing-keys.md`;
+Always on: `.agents/rules/repo-cognitive-complexity.md`, `.agents/rules/repo-no-time-based-tests.md`, `.agents/rules/repo-project-board.md`, `.agents/rules/repo-signing-keys.md`;
 node rules are path-scoped and listed in each node's `AGENTS.md`. OpenCode needs the `opencode-rules` plugin pinned in
 `opencode.json` (`docs/opencode-rules.md`); do not run `/init`; a parent `CLAUDE.md` hides `AGENTS.md`.
 

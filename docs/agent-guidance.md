@@ -13,7 +13,7 @@ all count. Exactly 40 passes; 41 fails the agent-file check with
 Each file holds only its scope's purpose, commands, constraints, a `## Rules` section, the start-at-root
 notice and links to the docs pages that hold the detail. Architecture and procedures belong in `docs/`.
 
-The root is the tightest file: the node map and the three `repo-*` paths must stay there. A change that
+The root is the tightest file: the node map and the four `repo-*` paths must stay there. A change that
 adds a node, a `repo-*` rule, a hooked rule or a root line must compress the root or move a fact to docs.
 Each hooked rule adds one line to the root pointer block when `pointers` runs; the hook procedure
 and the cap are stated in [`docs/AGENTS.md`](AGENTS.md#hook-delivered-rules).
