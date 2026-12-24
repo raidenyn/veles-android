@@ -120,6 +120,12 @@ integrate real `OtpMessage` data before Gate B is accepted. The waiver covers OT
 OTPs in phone memory and sends nothing. Gate B stays `OPEN` in `docs/gate-b/matrix.json`, and its
 acceptance is still required before OTP-14 sends a real OTP.
 
+Amended on 2026-12-24 (owner decision, given in the OTP-14 task thread; not a GitHub approval): OTP-14 may
+send real OTPs before Gate B is accepted. The waiver covers OTP-14 only, in builds that can pair, which are
+debug builds today. Gate B stays `OPEN` in `docs/gate-b/matrix.json` and must be accepted before a release
+build can pair a computer. This replaces the condition on OTP-14 in the entry of 2026-12-23. OTP-15 needs
+its own decision.
+
 This RFC is the canonical product and technical specification for sharing OTP
 transaction data between Veles Android and locally connected external devices:
 a Veles Chrome extension today, and a LILYGO T-WATCH-S3 family (ESP32-S3)

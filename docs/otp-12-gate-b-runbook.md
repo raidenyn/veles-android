@@ -55,7 +55,7 @@ adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SEED -n "$R" --es lifetim
 # Schedule the push; the timing rule accepts only a 1200-second delay.
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SCHEDULE_PUSH -n "$R" --es delay 1200
 
-# Cancel a pending push, or disarm the fixture (which returns it to probe mode).
+# Cancel a pending push, or disarm the fixture (which returns pulls to the production handler).
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_CANCEL_PUSH -n "$R"
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_DISARM -n "$R"
 
@@ -72,6 +72,10 @@ adb shell am start -n "$APP"/me.nagaev.veles.debugpairing.PairingDebugScreen
 
 Development-channel connector console (Chrome DevTools on the connector page, or the extension
 service worker's console; absent from production bundles):
+
+`pull()` and `pullAll()` use the connector's own pull, and `pull()` needs exactly one event. Both hooks
+hide the code, merchant and amount of an event that is not synthetic. Chrome also pulls once by itself
+after each connection, so a run counts that pull too.
 
 ```js
 await velesDebug.exportIdentity();
@@ -442,8 +446,8 @@ between 150 and 450 seconds. 3. Push after five pulled records to observe the cl
 of one record. 4. Stop the sharing service from the foreground notification's `Stop` action and
 run a seed: with no sharing service running the controller is absent, so the seed is refused and
 logged with `reason=host`. 5. Restart the app process and enable the transport; the fixture is
-unarmed and in probe mode. A pull is then answered by the ordinary probe (`pull answered=probe`)
-instead of the five fixture records, and a `schedule_push` is refused with `reason=unarmed`
+unarmed. A pull is then answered by the production handler (`pull answered=buffer`) with the phone's
+real recent events, or none, instead of the five fixture records, and a `schedule_push` is refused with `reason=unarmed`
 because a schedule requires an armed fixture. 6. Seed again; the seed succeeds and arms the
 fixture, and a pull then returns the five new records.
 
@@ -451,10 +455,10 @@ fixture, and a pull then returns the five new records.
 velesDebug.pullAll()`; `adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SCHEDULE_PUSH -n
 "$R" --es delay 60`; the notification's `Stop` action; `adb shell am force-stop "$APP"` and the
 Home card's `Enable transport` to restart; `adb logcat -v time -s VelesProbe` (`seeded`,
-`disarmed`, `pull answered=probe`, `refused` lines).
+`disarmed`, `pull answered=buffer`, `refused` lines).
 
 **Record.** Both pull counts, the ids and remaining lifetimes, the expired-omitted count, the
-eviction observation, the no-service seed refusal (`reason=host`), the post-restart probe-answered
+eviction observation, the no-service seed refusal (`reason=host`), the post-restart buffer-answered
 pull and the `reason=unarmed` schedule refusal, the reseed and its pull counts, the controller
 timestamps, and the raw captures with the checksum catalog.
 

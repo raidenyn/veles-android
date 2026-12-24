@@ -36,7 +36,15 @@ A failure in the desktop path is logged by its class name and changes nothing on
 ### Desktop delivery buffer
 
 While sharing is enabled, `delivery/DesktopDeliveryCoordinator` keeps matched OTPs for a paired desktop.
-Nothing is sent yet: transfer to a desktop is a later task.
+A paired computer can pull them over the protected session; `delivery/OtpPullHandler` answers each pull
+in one of three ways:
+
+- **Events:** the live events, or none, when the policy allows the transfer.
+- **Blocked:** a `phone_policy_state` record with the policy and the phone state, and no event.
+- **Disabled:** the session is closed while sharing is disabled.
+
+A pull and an acknowledgement remove nothing, so a lost answer is repaired by the next pull. Release
+builds cannot pair a computer until Gate B is accepted.
 
 - **Limits:** at most five events, each for at most ten minutes, in memory only. A full buffer drops the
   oldest event, and the same message offered again is not added.
