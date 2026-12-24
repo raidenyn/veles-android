@@ -14,7 +14,7 @@
 ## 3. Proof and documentation
 
 - [x] 3.1 Instrumented pairing and removal test through the real window, coordinator and repository passes on an emulator (evidence: ConnectionsPairingRemovalTest 5/5 on OnePlus 6T API 35 under .otp16test at 0164045c)
-- [ ] 3.2 Docs, wrapper page and navigation entry are updated and the site check passes
+- [x] 3.2 Docs, wrapper page and navigation entry are updated and the site check passes (evidence: docs updated; check_site.py reports only the expected missing connections-screen spec until archive at afc1bb31)
 - [ ] 3.3 `releaseHookGuard`, detekt, lint, unit tests and the full instrumented suite pass
 - [ ] 3.4 Device run on two phones and with a computer running Chrome is recorded with screenshots under `docs/evidence/otp16-connections/`
 
