@@ -122,6 +122,12 @@ Re-check: holds (apply)
 - User documentation stays with OTP-22; developer docs that name the old card are updated here.
 - OTP-14 (#96) is planned at the same time and may also touch `SharingService`; whichever merges second
   resolves the overlap.
+- Apply: review added "Removing…" and pinned the result notice above the list; "Removing…" also shows during a reset,
+  which removes every pairing.
+- Apply: the connections screen instrumented tests ran on a phone under the isolated id `.otp16test`, because the
+  local API 37 emulator cannot run Espresso; CI runs them on API 33.
+- Apply: `docs/dev/specs/connections-screen.mdx` is added in the archive commit, since it imports the archived spec.
+- Apply: the computer run paired through the extension's debug panel, the only pairing UI the extension has today.
 
 ## Open Questions
 
