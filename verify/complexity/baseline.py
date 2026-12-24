@@ -1,6 +1,7 @@
 """The configuration, the shared record types and the baseline file."""
 import hashlib
 import json
+import re
 from typing import List, NamedTuple, Optional
 
 TOOL_ORDER = ("detekt", "biome", "complexipy", "rust-code-analysis")
@@ -76,7 +77,14 @@ def _row(number, line, limit):
     return Entry(columns[0], columns[1], int(columns[2]))
 
 
+def _written_limit(text, limit):
+    """The limit a baseline was written with, which its rows are checked against."""
+    match = re.search("^" + re.escape(SETUP_PREFIX) + r"limit=(\d+)\b", text, re.MULTILINE)
+    return int(match.group(1)) if match else limit
+
+
 def parse(text, limit=15) -> Baseline:
+    limit = _written_limit(text, limit)
     setup = None
     entries = []  # type: List[Entry]
     for number, line in enumerate(text.split("\n"), 1):

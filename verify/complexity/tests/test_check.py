@@ -71,6 +71,24 @@ class CheckTest(CliFixture):
         self.base({"a.py": code(f=1), "android/gradle/libs.versions.toml": 'detekt = "0.0.1"\n'}, [])
         self.check(2, "the Android build pins detekt 0.0.1")
 
+    def test_a_raised_limit_is_solved_by_update(self):
+        old = SETUP.replace("limit=15", "limit=10")
+        self.base({"a.py": code(f=12)}, [("a.py", "f", 12)], setup=old)
+        self.check(1, "setup line differs")
+        self.assertEqual(self.run_cli("update"), 0, self.output)
+        self.check(0)
+
+    def test_duplicated_row_fails_in_both_modes(self):
+        self.base({"a.py": code(f=20)}, [("a.py", "f", 20)])
+        self.write_baseline([("a.py", "f", 20), ("a.py", "f", 20)])
+        self.check(1, "out of date")
+
+    def test_full_run_says_that_the_baseline_is_the_first(self):
+        self.base({"a.py": code(f=1)})
+        self.write_baseline([])
+        self.assertEqual(self.run_cli("check", "--full"), 0, self.output)
+        self.assertOutput("no baseline at the merge base")
+
     def test_ceiling(self):
         self.base({"a.js": code(f=255)}, [("a.js", "f", 255)])
         self.write("a.js", code(f=255) + "// x\n")

@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 FOLDER = pathlib.Path(__file__).resolve().parent.parent
@@ -96,6 +97,19 @@ class InstallTest(Fixture):
             box.locate("t")
         path = box.install("t")
         self.assertEqual(pathlib.Path(path).read_bytes(), b"data")
+
+    def test_install_that_loses_a_race_uses_the_winner(self):
+        url = "https://h/t"
+        box = self.box({"linux-x86_64": self.entry(url, b"data")}, {url: b"data"})
+        folder = box._folder("t")
+
+        def lose(source, target):
+            folder.mkdir(parents=True)
+            (folder / toolbox.MARKER).write_text("", "utf-8")
+            raise OSError("Directory not empty")
+
+        with mock.patch.object(toolbox.os, "replace", lose):
+            self.assertEqual(box.install("t"), box.locate("t"))
 
     def test_missing_tool_names_the_command(self):
         box = self.box({"linux-x86_64": {"url": "u", "sha256": "0"}}, {})

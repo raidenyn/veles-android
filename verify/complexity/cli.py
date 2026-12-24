@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -86,9 +87,9 @@ def _entry_paths(document):
 
 def _differing(own, listed):
     """Paths whose entries are not the same in the own and the base's baseline."""
-    before = set(listed.entries) if listed else set()
-    after = set(own.entries) if own else set()
-    return {entry.path for entry in before ^ after}
+    before = Counter(listed.entries if listed else [])
+    after = Counter(own.entries if own else [])
+    return {entry.path for entry in (before - after) + (after - before)}
 
 
 def _tool_changed(changed):
@@ -213,6 +214,8 @@ def check(context, options):
     plan = plan_check(context, options.full, options.require_base, options.base)
     if plan.reason:
         context.out("complexity: full: {}".format(plan.reason))
+    if options.full and plan.base and plan.listed is None:
+        context.out("complexity: no baseline at the merge base")
     measured = _measure(context, plan)
     lines, only_update = messages(context, plan, measured)
     for line in lines:

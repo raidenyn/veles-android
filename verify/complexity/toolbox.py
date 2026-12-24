@@ -68,11 +68,19 @@ class Toolbox:
         try:
             self._fill(tool, temp)
             (temp / MARKER).write_text("", "utf-8")
-            shutil.rmtree(str(folder), ignore_errors=True)
-            os.replace(str(temp), str(folder))
+            self._place(tool, temp, folder)
         finally:
             shutil.rmtree(str(temp), ignore_errors=True)
         return str(self._target(tool, folder))
+
+    def _place(self, tool, temp, folder):
+        shutil.rmtree(str(folder), ignore_errors=True)
+        try:
+            os.replace(str(temp), str(folder))
+        except OSError as error:
+            # Another worktree installed the same pin first: its copy is complete.
+            if not (folder / MARKER).is_file():
+                raise InputError("cannot install {}: {}".format(tool, error))
 
     def _fill(self, tool, temp):
         pin = self._pin(tool)

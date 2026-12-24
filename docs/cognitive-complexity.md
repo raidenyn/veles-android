@@ -29,7 +29,7 @@ python3 -I verify/complexity/cli.py install
 
 The tools go to `$VELES_COMPLEXITY_CACHE`, else `~/.cache/veles-complexity`, shared by all worktrees. Each
 download is checked against its SHA-256. The check needs Java 21 and Python 3.8 or later. It runs on Linux
-and macOS: rust-code-analysis has a ready binary for Linux x86_64 only, other systems build it with `cargo`.
+and macOS on Apple silicon (complexipy has no build for Intel Macs): rust-code-analysis has a ready binary for Linux x86_64 only, other systems build it with `cargo`.
 complexipy has no build for Python 3.8 on Linux x86_64.
 
 ## Commands
@@ -66,6 +66,9 @@ does not parse, the time limit of 120 seconds or a usage error. A `2` is never a
 - **Move:** a listed function moves to another file, keeps its last name part and scores no more than before.
 
 A move and a rename of one function in one pull request are not accepted together; use two pull requests.
+If you lowered a function, ran `update` and then took the code back, `check` says that it got worse and
+`update` refuses. Restore `verify/complexity/baseline.tsv` from `master`, then run `update`.
+
 `update` refuses new complexity, a split that adds complexity and a score of 255. After a merge conflict in the
 file, or a merge of a `master` with another setup line, take `master`'s version, finish the merge and run
 `update`.
