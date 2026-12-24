@@ -67,6 +67,10 @@ class CheckTest(CliFixture):
         self.write("a.py", code(f=1) + "# exempt\n")
         self.check(1, r"a.py:1 exemption is not allowed")
 
+    def test_detekt_pin_is_checked_without_a_kotlin_change(self):
+        self.base({"a.py": code(f=1), "android/gradle/libs.versions.toml": 'detekt = "0.0.1"\n'}, [])
+        self.check(2, "the Android build pins detekt 0.0.1")
+
     def test_ceiling(self):
         self.base({"a.js": code(f=255)}, [("a.js", "f", 255)])
         self.write("a.js", code(f=255) + "// x\n")

@@ -100,8 +100,18 @@ def _rewrite(folder, files, binary, run):
     config = _config(folder, ".biome-accessors", "accessors.grit")
     diagnostics = _lint(folder, config, wanted, binary, run)
     _scores(diagnostics)
-    for path, spans in _spans(diagnostics).items():
+    found = _spans(diagnostics)
+    for path, spans in found.items():
         (folder / path).write_bytes(adjust(_read(folder, path), spans, path).encode("utf-8"))
+    if found:
+        _require_rewritten(_spans(_lint(folder, config, sorted(found), binary, run)))
+
+
+def _require_rewritten(left):
+    """An accessor Biome still reports would have no score."""
+    for path, spans in sorted(left.items()):
+        line = spans[0][0][0]
+        raise InputError("{}:{}: an accessor or static block could not be rewritten".format(path, line))
 
 
 def _config(folder, name, plugin=None):
@@ -190,7 +200,7 @@ def _callee(text):
 def _call_name(lines, call, callee):
     (line, column), end = call[0], call[1]
     text = "\n".join(lines[line - 1 : end[0]])[column - 1 :]
-    title = re.match(r"""\s*(?:<[^()]*>)?\s*\(\s*(['"`])(.*?)\1""", text[len(callee) :], re.S)
+    title = re.match(r"""\s*(?:<[^()]*>)?\s*\(\s*(['"`])((?:\\.|(?!\1).)*)\1""", text[len(callee) :], re.S)
     if title:
         return '{}("{}")'.format(_callee(callee), " ".join(title.group(2).split()))
     return "{}(callback)".format(_callee(callee))

@@ -4,6 +4,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement;
@@ -24,6 +26,8 @@ public class KotlinScores {
             score(relative, file);
         }
     }
+
+    private static final Pattern LITERAL = Pattern.compile("\"([^\"]*)\"");
 
     private static void scan(String relative, KtFile file) {
         file.accept(new KtTreeVisitorVoid() {
@@ -49,11 +53,14 @@ public class KotlinScores {
         if (!type.equals("Suppress") && !type.equals("SuppressWarnings")) {
             return false;
         }
-        return entry.getValueArguments().stream().anyMatch(argument -> {
-            String value = String.valueOf(argument.getArgumentExpression().getText()).replace("\"", "");
-            String rule = value.replaceFirst("^detekt[:.]", "");
-            return rule.equals("CognitiveComplexMethod") || rule.equals("complexity") || rule.equals("all");
-        });
+        Matcher literal = LITERAL.matcher(entry.getText());
+        while (literal.find()) {
+            String rule = literal.group(1).replaceFirst("^detekt[:.]", "").replaceFirst("^complexity[:.]", "");
+            if (rule.equals("CognitiveComplexMethod") || rule.equals("complexity") || rule.equals("all")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Named functions that are not inside another function; an inner one counts in the outer. */

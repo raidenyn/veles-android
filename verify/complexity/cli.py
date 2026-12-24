@@ -113,6 +113,7 @@ def _full_reason(context, full, base, own, listed, changed):
 
 
 def plan_check(context, full, require_base, ref):
+    context.check_detekt()
     base = context.repo.merge_base(ref)
     if base is None and require_base:
         raise InputError("no merge base with {}".format(ref))
@@ -148,8 +149,6 @@ def _measure(context, plan):
     if not head and not base:
         return measure.Measured([], [], [])
     named = _entry_paths(plan.own) | _entry_paths(plan.listed)
-    if any(context.config.language(p) == "kotlin" for p in head):
-        context.check_detekt()
     return context.run_tools(head, base, named)
 
 

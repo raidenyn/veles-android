@@ -92,9 +92,13 @@ class KotlinTest(ToolTest):
             'fun b() { @SuppressWarnings("all") val x = 1 }\n'
             '@Suppress("CyclomaticComplexMethod")\n'
             "fun c() {}\n"
+            '@Suppress(names = ["CognitiveComplexMethod"])\n'
+            "fun d() {}\n"
+            '@Suppress("detekt.complexity.CognitiveComplexMethod")\n'
+            "fun e() {}\n"
         )
         result = self.measure({"a.kt": source})
-        self.assertEqual([e.line for e in result.exemptions], [1, 2, 4])
+        self.assertEqual([e.line for e in result.exemptions], [1, 2, 4, 7, 9])
         self.assertIn(("a", 1), self.named(result))
 
     def test_parse_error(self):
