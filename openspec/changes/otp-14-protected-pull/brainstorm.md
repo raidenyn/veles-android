@@ -96,6 +96,7 @@ Source: criteria
 - Reversible: holds — additive code, no stored data, no removed or renamed requirement, no migration.
 - No staged review required: holds — the one Ask, Gate B, is answered; no owner instruction for staged review.
 Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
@@ -103,6 +104,9 @@ Batched review: 2 rounds, clean
 - Review mode: batch (criteria).
 - Re-check: holds
 - Batched review: 2 rounds, clean
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Executor: direct, run by superpowers:executing-plans.
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The history lives only in the connector page's memory. The `chrome.storage.session` copy the RFC describes is
   left to OTP-17, whose acceptance criteria need it.
