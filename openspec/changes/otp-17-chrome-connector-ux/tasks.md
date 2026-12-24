@@ -19,7 +19,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 ## 3. Page
 
-- [ ] 3.1 Build phone rows, code cards, search and pairing panel, bridge guidance and error texts in the view model; table tests prove each state, action, age and error case with its wording, and that no text holds a code (cards aside), an id or a handle
+- [x] 3.1 Build phone rows, code cards, search and pairing panel, bridge guidance and error texts in the view model; table tests prove each state, action, age and error case with its wording, and that no text holds a code (cards aside), an id or a handle (evidence: phones.test.ts, code-cards.test.ts, page-text.test.ts, view-model.test.ts at 3c26478)
 - [ ] 3.2 Move the page view to its own module and rebuild the page structure and styles: one column at 320 px, targets of 44 px, visible focus, forced colours; component tests prove keyed updates and text-only rendering, and a unit test computes the contrast of both colour schemes
 - [ ] 3.3 Add the interaction: focus rules, one status line for announcements, the removal and reset dialogs, the pairing input; component tests prove focus and selection after updates, one announcement without the code, that a declined dialog changes nothing, and that the input is empty after submit, cancel and end
 - [ ] 3.4 Wire the page into the production bootstrap; the full unit suite and the bundle guard pass, the development panel stays out of the production bundle, and the production bundle offers "Pair a phone"
