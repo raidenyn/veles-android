@@ -6,13 +6,12 @@ import me.nagaev.veles.sharing.SessionHost
 import me.nagaev.veles.trust.PeerRevocationCoordinator
 
 /**
- * Release build type of the session extension point. OTP-09 ships the stub so that no
- * application record has a handler: every authorized application record fails closed with
- * `app_error` `protocol_violation` until OTP-10 adds the production handler.
+ * Release build type of the session extension point: production delivery answers, and there are no
+ * debug tools. A record with no handler still fails closed with `app_error` `protocol_violation`.
  */
 object BuildSessionExtensions {
     @Suppress("UnusedParameter")
-    fun applicationHandler(context: Context): ApplicationHandler? = null
+    fun applicationHandler(context: Context, delivery: ApplicationHandler): ApplicationHandler = delivery
 
     @Suppress("UnusedParameter")
     fun attach(host: SessionHost) = Unit

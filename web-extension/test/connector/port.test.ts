@@ -775,7 +775,8 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
         await context.mock.emit(sentEvent({ request_id: posted.request_id as string }));
         expect((await after).ok).toBe(true);
         expect(context.mock.posted).toHaveLength(1 + total + 1);
-    });
+        // 4096 real round trips: seconds of work, more than the default limit on a busy machine.
+    }, 30_000);
 
     it('refuses at the safe-integer id ceiling without closing a healthy port', async () => {
         const context = setup({ requestIdStart: Number.MAX_SAFE_INTEGER - 1 });

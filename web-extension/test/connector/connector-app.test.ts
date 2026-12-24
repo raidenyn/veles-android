@@ -26,6 +26,7 @@ import {
     type PostedSend,
     ackSend,
     answerHandshake,
+    answerPull,
     createTestController,
     createTestTrust,
     deferred,
@@ -101,6 +102,20 @@ async function setup(options: { extraPeers?: number } = {}) {
 }
 
 type AppContext = Awaited<ReturnType<typeof setup>>;
+
+/** A handshake followed by the phone's empty answer to the opening pull. */
+async function connectSession(
+    context: AppContext,
+    options: { phone: TestPhone; connectionHandle?: string },
+): Promise<PhoneSide> {
+    const side = await answerHandshake(context, options);
+    await answerPull(context, side, {
+        ...(options.connectionHandle === undefined
+            ? {}
+            : { connectionHandle: options.connectionHandle }),
+    });
+    return side;
+}
 
 async function startReady(
     context: AppContext,
@@ -211,7 +226,7 @@ describe('connector app unsolicited host failures', () => {
                 connection_handle: HANDLE_CONNECTION,
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await connect;
         await flush();
         const before = context.currentPort().posted.length;
@@ -306,7 +321,7 @@ describe('connector app search and connection actions', () => {
                 platform_hint: 'winrt:provisional',
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await connect;
         await flush();
         expect(context.view.last.connections[0]).toMatchObject({
@@ -573,7 +588,7 @@ async function connectPhone(
             connection_handle: connectionHandle,
         }),
     );
-    const side = await answerHandshake(context, {
+    const side = await connectSession(context, {
         phone: options.phone ?? context.phone,
         connectionHandle,
     });
@@ -595,7 +610,7 @@ async function openRemovalHold(
     await emitRecord(
         port,
         connectionHandle,
-        await side.applicationFrame(RecordType.REMOVAL_REQUEST, 1n),
+        await side.applicationFrame(RecordType.REMOVAL_REQUEST, 2n),
     );
     const reply = await nextSendFor(port, connectionHandle);
     await ackSend(port, reply);
@@ -610,7 +625,7 @@ describe('connector app removal delivery hold', () => {
         const port = context.currentPort();
 
         const reply = await openRemovalHold(context, side);
-        expect((await side.openClientRecord(reply.bytes, 1n)).type).toBe(
+        expect((await side.openClientRecord(reply.bytes, 2n)).type).toBe(
             RecordType.REMOVAL_RESPONSE,
         );
         // `sent` is only local submission: the link stays held, with no disconnect request.
@@ -690,7 +705,7 @@ describe('connector app removal delivery hold', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await side.applicationFrame(RecordType.REMOVAL_REQUEST, 1n),
+            await side.applicationFrame(RecordType.REMOVAL_REQUEST, 2n),
         );
         await entered.promise;
 
@@ -833,7 +848,7 @@ describe('connector app automatic recovery regressions', () => {
                 connection_handle: HANDLE_CONNECTION,
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await connect;
         await flush();
 
@@ -916,7 +931,7 @@ describe('connector app automatic recovery regressions', () => {
                 platform_hint: 'winrt:phone-a',
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await flush();
 
         const search = context.app.handleAction({ type: 'search' });
@@ -937,7 +952,7 @@ describe('connector app automatic recovery regressions', () => {
                 connection_handle: HANDLE_CONNECTION_2,
             }),
         );
-        await answerHandshake(context, {
+        await connectSession(context, {
             phone: context.phone,
             connectionHandle: HANDLE_CONNECTION_2,
         });
@@ -1090,7 +1105,7 @@ describe('connector app automatic recovery regressions', () => {
                 platform_hint: 'winrt:phone-a',
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await flush();
 
         // The user explicitly disconnects A. That intent must survive.
@@ -1128,7 +1143,7 @@ describe('connector app automatic recovery regressions', () => {
                 connection_handle: HANDLE_CONNECTION_2,
             }),
         );
-        await answerHandshake(context, {
+        await connectSession(context, {
             phone: phoneB.phone,
             connectionHandle: HANDLE_CONNECTION_2,
         });
@@ -1192,7 +1207,7 @@ describe('connector app automatic recovery regressions', () => {
                 connection_handle: HANDLE_CONNECTION_2,
             }),
         );
-        await answerHandshake(context, {
+        await connectSession(context, {
             phone: context.phone,
             connectionHandle: HANDLE_CONNECTION_2,
         });
@@ -1255,7 +1270,7 @@ describe('connector app automatic recovery regressions', () => {
                 connection_handle: HANDLE_CONNECTION_2,
             }),
         );
-        await answerHandshake(context, {
+        await connectSession(context, {
             phone: context.phone,
             connectionHandle: HANDLE_CONNECTION_2,
         });
@@ -1367,7 +1382,7 @@ describe('connector app automatic recovery regressions', () => {
                 platform_hint: 'winrt:phone-a',
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await flush();
         expect(context.view.last.reconnectStatusText).toBeNull();
         expect(context.view.last.connections).toHaveLength(1);
@@ -1428,7 +1443,7 @@ describe('connector app automatic recovery regressions', () => {
                 platform_hint: 'winrt:phone-a',
             }),
         );
-        await answerHandshake(context, { phone: context.phone });
+        await connectSession(context, { phone: context.phone });
         await flush();
 
         // A loss schedules peer:A but the port dies before its timer fires.
@@ -1458,7 +1473,7 @@ describe('connector app automatic recovery regressions', () => {
                 platform_hint: 'winrt:phone-a',
             }),
         );
-        await answerHandshake(context, {
+        await connectSession(context, {
             phone: context.phone,
             connectionHandle: HANDLE_CONNECTION_2,
         });

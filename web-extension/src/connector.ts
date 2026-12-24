@@ -19,6 +19,7 @@ import {
     synthesizeMissingHost,
     synthesizePortClosed,
     synthesizeProtocolViolation,
+    synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
 import {
@@ -48,8 +49,11 @@ import {
     type ConnectorPhase,
     type ConnectorViewModel,
     type FailureLike,
+    type PullSessionView,
     type ReadySummary,
 } from './connector/view-model';
+import { OtpHistory } from './delivery/history';
+import { PullClient, type PullOutcome } from './delivery/pull';
 import type { ClientEngineDeps } from './session/engine';
 import type { DevelopmentProbe } from './debug/probe';
 import { ActivationEngine, composeHandlers } from './pairing/activation';
@@ -57,6 +61,7 @@ import { initPairingCore } from './pairing/core';
 import { PairingLink } from './pairing/link';
 import { ProofRegistry } from './pairing/proofs';
 import { createRemovalHandler, type RemovalOperations } from './session/removal';
+import { SessionClass } from './session/wire';
 import { bytes } from './trust/model';
 import { normalizeLowS } from './session/ecdsa';
 import { IndexedDbIdentityStore } from './trust/identity';
@@ -169,6 +174,7 @@ export type ConnectorAction =
     | { type: 'stop_scan'; handle: string }
     | { type: 'connect'; deviceHandle: string; peerId?: string }
     | { type: 'disconnect'; connectionHandle: string }
+    | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
     | { type: 'shutdown' };
 
@@ -226,6 +232,9 @@ export interface ConnectorAppDeps {
     clearTimeout?: (handle: unknown) => void;
     setInterval?: (fn: () => void, ms: number) => unknown;
     clearInterval?: (handle: unknown) => void;
+    /** The clocks of the event history; by default `performance.now()` and `Date.now()`. */
+    monotonic?: () => number;
+    wall?: () => number;
 }
 
 interface TrackedConnection {
@@ -388,6 +397,34 @@ class InstallationIdentityCache {
     }
 }
 
+interface PullTimers {
+    setTimeout: (fn: () => void, ms: number) => unknown;
+    clearTimeout: (handle: unknown) => void;
+}
+
+function timersOrGlobal(deps: ConnectorAppDeps): PullTimers {
+    return {
+        setTimeout: deps.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms)),
+        clearTimeout:
+            deps.clearTimeout ??
+            ((handle) =>
+                globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>)),
+    };
+}
+
+function createHistory(
+    deps: ConnectorAppDeps,
+    timers: PullTimers,
+    onChange: () => void,
+): OtpHistory {
+    return new OtpHistory({
+        monotonic: deps.monotonic ?? (() => performance.now()),
+        wall: deps.wall ?? (() => Date.now()),
+        ...timers,
+        onChange,
+    });
+}
+
 export class ConnectorApp {
     private readonly controller: ConnectorControllerLike;
     private readonly view: ConnectorView;
@@ -398,6 +435,10 @@ export class ConnectorApp {
     /** The OTP-11 coordinator; null when this connector has no trust wiring. */
     private readonly coordinator: (RevocationCoordinator & RemovalOperations) | null;
     private readonly removal: ReturnType<typeof createRemovalHandler> | null;
+    /** Recent OTP events, in this page's memory only. */
+    private readonly history: OtpHistory;
+    /** Null when this connector has no trust wiring. */
+    private readonly pulls: PullClient | null;
     private readonly identities: InstallationIdentityCache | null;
     private readonly storeFailure: StoreFailureSink | null;
     private readonly reconnect: ReconnectPolicy;
@@ -464,6 +505,8 @@ export class ConnectorApp {
         };
         const session = deps.session;
         this.proofs = new ProofRegistry();
+        const pullTimers = timersOrGlobal(deps);
+        this.history = createHistory(deps, pullTimers, () => this.render());
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -477,6 +520,7 @@ export class ConnectorApp {
             this.sessions = null;
             this.coordinator = null;
             this.removal = null;
+            this.pulls = null;
             this.identities = null;
             this.storeFailure = null;
             this.trustSource = deps.trustSource ?? createChromeTrustHintSource();
@@ -529,9 +573,17 @@ export class ConnectorApp {
                     const removal = this.removal;
                     // The removal handler is part of production composition, not only debug
                     // builds (design D4): an authorized removal record must never fail closed.
-                    return removal === null
+                    const pulls = this.pulls;
+                    return removal === null || pulls === null
                         ? engine
-                        : { ...engine, handler: composeHandlers(engine.handler, removal) };
+                        : {
+                              ...engine,
+                              handler: composeHandlers(
+                                  engine.handler,
+                                  removal,
+                                  pulls.handlerFor(handle, peerId),
+                              ),
+                          };
                 },
                 () => deps.controller.portGeneration,
                 timers,
@@ -541,15 +593,17 @@ export class ConnectorApp {
                 // A responder's reply-then-close hold is intentional; mark the handle so its
                 // disappearance never schedules a reconnect.
                 (handle) => this.removalHoldHandles.add(handle),
+                (handle, reason) => this.pulls?.sessionClosed(handle, reason),
             );
             holder.verify = manager.verifier;
             this.repository = repository;
             this.sessions = manager;
+            this.pulls = this.createPullClient(manager, pullTimers);
             const coordinator = createRevocationCoordinator({
                 repo: repository,
                 sessions: manager,
                 onStatus: (status) => this.reportTrustStatus(status),
-                // The OTP-history cleanup extension point; OTP-13 registers the first consumer.
+                historyCleanup: (peerId) => this.history.removePhone(peerId),
             });
             this.coordinator = coordinator;
             // Late binding: the manager exists before the coordinator it hands to the handler.
@@ -559,6 +613,23 @@ export class ConnectorApp {
             sink.attach(() => this.failClosed());
             this.trustSource = deps.trustSource ?? createChromeTrustHintSource(repository);
         }
+    }
+
+    private createPullClient(manager: SessionManager, timers: PullTimers): PullClient {
+        return new PullClient({
+            history: this.history,
+            send: (handle, type, body) => manager.sendApplication(handle, type, body),
+            close: (handle) => manager.close(handle),
+            onChange: () => this.render(),
+            onFailed: (handle) => this.onPullFailed(handle),
+            ...timers,
+        });
+    }
+
+    private onPullFailed(handle: string): void {
+        // Marked before the failure shows, so this link's loss schedules no reconnect.
+        this.sessionFailedHandles.add(handle);
+        if (!this.disposed) this.applyFailure(synthesizePullFailed());
     }
 
     async start(): Promise<void> {
@@ -611,6 +682,10 @@ export class ConnectorApp {
                 return;
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
+                return;
+            case 'refresh_codes':
+                // The outcome is shown on the row; a failure has its own report.
+                await this.pullRecent(action.connectionHandle).catch(() => undefined);
                 return;
             case 'retry':
                 await this.restartHost(true);
@@ -787,7 +862,38 @@ export class ConnectorApp {
      * no full session of that peer; only a validated response deletes the local record.
      */
     removePeer(peerId: string): Promise<RemovalResult> {
-        return this.requireCoordinator().removeMutually(peerId);
+        const coordinator = this.requireCoordinator();
+        const full = this.sessions
+            ?.authenticatedSessions()
+            .find((each) => each.peerId === peerId && each.sessionClass === SessionClass.FULL);
+        const pulls = this.pulls;
+        // The phone answers in order, so an unanswered pull goes first.
+        const remove = (): Promise<RemovalResult> => {
+            const result = coordinator.removeMutually(peerId);
+            // The row's refresh button follows the pending removal, both ways.
+            const update = (): void => this.render();
+            void result.then(update, update);
+            update();
+            return result;
+        };
+        if (full === undefined || pulls?.state(full.handle)?.kind !== 'pulling') return remove();
+        return pulls.settled(full.handle).then(remove);
+    }
+
+    /**
+     * Asks one full session for its recent events again. Refused while that link waits for a
+     * removal answer.
+     */
+    pullRecent(handle: string): Promise<PullOutcome> {
+        if (this.pulls === null || this.sessions?.removalPending(handle) === true) {
+            return Promise.reject(new Error('pull: no full session'));
+        }
+        return this.pulls.pull(handle);
+    }
+
+    /** Drops the events whose lifetime passed while no timer could run. */
+    purgeHistory(): void {
+        this.history.purge();
     }
 
     /**
@@ -797,6 +903,7 @@ export class ConnectorApp {
      * deletes trust and never starts a reset.
      */
     failClosed(): void {
+        this.history.clear();
         this.abortPairingStartup();
         const coordinator = this.coordinator;
         if (coordinator === null) {
@@ -826,6 +933,7 @@ export class ConnectorApp {
      * stand while admission is refused.
      */
     async resetTrust(): Promise<void> {
+        this.history.clear();
         this.abortPairingStartup();
         const coordinator = this.coordinator;
         const identities = this.identities;
@@ -926,6 +1034,8 @@ export class ConnectorApp {
         this.reconnect.dispose();
         this.storeFailure?.detach();
         void this.teardownPairing();
+        this.pulls?.dispose();
+        this.history.dispose();
         for (const unsubscribe of this.unsubscribers) unsubscribe();
         this.unsubscribers.length = 0;
         this.view.dispose?.();
@@ -1392,6 +1502,8 @@ export class ConnectorApp {
         // ends. Close the core handle and keep the durable pending record so a
         // later recovery session can resume; the real tab teardown still deletes it.
         void this.abandonPairing();
+        // No event outlives the port that delivered it.
+        this.history.clear();
         // Every port death/replacement invalidates pending readiness and
         // recovery reads from the previous generation, including an ignored
         // user close used to restart the host.
@@ -1517,6 +1629,19 @@ export class ConnectorApp {
         this.render();
     }
 
+    private pullSessions(): ReadonlyMap<string, PullSessionView> {
+        const sessions = new Map<string, PullSessionView>();
+        for (const session of this.sessions?.authenticatedSessions() ?? []) {
+            if (session.sessionClass !== SessionClass.FULL) continue;
+            const pull = this.pulls?.state(session.handle);
+            sessions.set(session.handle, {
+                ...(pull === undefined ? {} : { pull }),
+                removalPending: this.sessions?.removalPending(session.handle) === true,
+            });
+        }
+        return sessions;
+    }
+
     private render(): void {
         if (this.disposed) return;
         this.view.render(
@@ -1533,6 +1658,8 @@ export class ConnectorApp {
                     inFlight: this.reconnect.inFlight,
                     suppressed: this.reconnect.suppressed,
                 },
+                pullSessions: this.pullSessions(),
+                codes: this.history.entries(),
             }),
         );
     }
@@ -1583,12 +1710,28 @@ interface ConnectorElements {
     scanStatus: HTMLElement;
     deviceList: HTMLElement;
     connectionList: HTMLElement;
+    recentCodes: HTMLElement;
     errorBanner: HTMLElement;
     reconnect: HTMLButtonElement;
     reconnectStatus: HTMLElement;
     shutdown: HTMLButtonElement;
     diagnostics: HTMLElement;
     diagnosticsList: HTMLElement;
+}
+
+/**
+ * Drops expired events when the page becomes visible: its timers may not have run while it was
+ * hidden or the computer slept. Returns the removal of the listener.
+ */
+export function purgeOnVisible(
+    document: Document,
+    app: Pick<ConnectorApp, 'purgeHistory'>,
+): () => void {
+    const listener = (): void => {
+        if (!document.hidden) app.purgeHistory();
+    };
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
 }
 
 export class DocumentConnectorView implements ConnectorView {
@@ -1609,6 +1752,9 @@ export class DocumentConnectorView implements ConnectorView {
         if (action === 'stop_scan') this.emit({ type: 'stop_scan', handle });
         if (action === 'connect') this.emit({ type: 'connect', deviceHandle: handle });
         if (action === 'disconnect') this.emit({ type: 'disconnect', connectionHandle: handle });
+        if (action === 'refresh_codes') {
+            this.emit({ type: 'refresh_codes', connectionHandle: handle });
+        }
     };
 
     constructor(private readonly document: Document) {
@@ -1621,6 +1767,7 @@ export class DocumentConnectorView implements ConnectorView {
             scanStatus: requireElement(document, 'scan-status'),
             deviceList: requireElement(document, 'device-list'),
             connectionList: requireElement(document, 'connection-list'),
+            recentCodes: requireElement(document, 'recent-codes'),
             errorBanner: requireElement(document, 'error-banner'),
             reconnect: requireElement(document, 'reconnect-button') as HTMLButtonElement,
             reconnectStatus: requireElement(document, 'reconnect-status'),
@@ -1669,6 +1816,7 @@ export class DocumentConnectorView implements ConnectorView {
         const focus = this.captureListFocus();
         this.renderDevices(view);
         this.renderConnections(view);
+        this.renderRecentCodes(view);
         this.renderDiagnostics(view);
         this.restoreListFocus(focus);
     }
@@ -1753,6 +1901,21 @@ export class DocumentConnectorView implements ConnectorView {
                 queued.textContent = `${connection.queuedOperations} queued operation${connection.queuedOperations === 1 ? '' : 's'}`;
                 item.append(queued);
             }
+            if (connection.pullText !== null) {
+                const pull = this.document.createElement('span');
+                pull.textContent = connection.pullText;
+                pull.dataset.role = 'pull';
+                item.append(pull);
+            }
+            const refresh = actionButton(
+                this.document,
+                'refresh_codes',
+                'Refresh codes',
+                connection.handle,
+            );
+            refresh.disabled = !connection.canRefresh;
+            refresh.setAttribute('aria-label', `Refresh codes from ${connection.label}`);
+            item.append(refresh);
             const button = actionButton(
                 this.document,
                 'disconnect',
@@ -1765,6 +1928,16 @@ export class DocumentConnectorView implements ConnectorView {
             return item;
         });
         this.elements.connectionList.replaceChildren(...rows);
+    }
+
+    private renderRecentCodes(view: ConnectorViewModel): void {
+        const texts = view.recentCodes.map((code) => code.text);
+        const rows = (texts.length === 0 ? ['No recent codes.'] : texts).map((text) => {
+            const item = this.document.createElement('li');
+            item.textContent = text;
+            return item;
+        });
+        this.elements.recentCodes.replaceChildren(...rows);
     }
 
     private renderDiagnostics(view: ConnectorViewModel): void {
@@ -1992,7 +2165,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
-        probe.install(app, app.sessions, controller);
+        probe.install(app, app.sessions);
     }
     if (__VELES_CHANNEL__ === 'development') {
         // The second compile-time-guarded dynamic import keeps the pairing panel in its own
@@ -2072,6 +2245,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
                 })
                 .catch(() => undefined);
     });
+    const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;
         ended = true;
@@ -2080,6 +2254,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         port?.disconnect();
         stopRecords();
         stopStatus();
+        stopPurge();
         probe?.dispose();
         app.dispose();
         productionApp = null;

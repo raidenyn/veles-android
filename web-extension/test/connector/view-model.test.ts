@@ -2,10 +2,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import type { ConnectorFailure } from '../../src/connector/errors';
+import { synthesizePullFailed, type ConnectorFailure } from '../../src/connector/errors';
 import type { WireEvent } from '../../src/connector/protocol';
 import type { ConnectorSnapshot } from '../../src/connector/state';
-import { buildViewModel, guidanceFor, type ReadySummary } from '../../src/connector/view-model';
+import {
+    buildViewModel,
+    formatAmount,
+    guidanceFor,
+    type PullSessionView,
+    type ReadySummary,
+} from '../../src/connector/view-model';
+import type { PullState } from '../../src/delivery/pull';
 
 const READY: ReadySummary = {
     apiVersion: 1,
@@ -339,5 +346,107 @@ describe('installGuidancePreservesTrustAndRetry', () => {
             expect(view.devices).toEqual([]);
             expect(view.connections).toEqual([]);
         }
+    });
+});
+
+describe('recent codes and pull results', () => {
+    const connected = snapshot({
+        connections: [
+            {
+                handle: 'h1',
+                status: 'connected',
+                queuedOperations: 0,
+                queuedBytes: 0,
+                generation: 1,
+                sendInFlight: false,
+            },
+        ],
+    });
+    const row = (session: PullSessionView | undefined, from = connected) =>
+        buildViewModel(from, {
+            phase: 'ready',
+            ready: READY,
+            ...(session === undefined ? {} : { pullSessions: new Map([['h1', session]]) }),
+        }).connections[0];
+
+    it.each<[PullState, string]>([
+        [{ kind: 'pulling' }, 'Requesting recent codes…'],
+        [{ kind: 'received', count: 1 }, 'Received 1 recent code.'],
+        [{ kind: 'received', count: 3 }, 'Received 3 recent codes.'],
+        [{ kind: 'empty' }, 'No recent codes on this phone.'],
+        [
+            { kind: 'blocked', policy: 0 },
+            'The phone does not share codes while locked. Unlock it, then refresh.',
+        ],
+        [
+            { kind: 'blocked', policy: 1 },
+            'The phone does not share codes while its display is off. Turn it on, then refresh.',
+        ],
+    ])('says what the last pull did: %j', (pull, text) => {
+        expect(row({ pull, removalPending: false })?.pullText).toBe(text);
+    });
+
+    it('offers refresh only for a connected full session that is idle', () => {
+        expect(row({ removalPending: false })?.canRefresh).toBe(true);
+        expect(row({ pull: { kind: 'empty' }, removalPending: false })?.canRefresh).toBe(true);
+        expect(row({ pull: { kind: 'pulling' }, removalPending: false })?.canRefresh).toBe(false);
+        expect(row({ removalPending: true })?.canRefresh).toBe(false);
+        expect(row(undefined)).toMatchObject({ canRefresh: false, pullText: null });
+        const leaving = snapshot({
+            connections: [
+                {
+                    handle: 'h1',
+                    status: 'disconnecting',
+                    queuedOperations: 0,
+                    queuedBytes: 0,
+                    generation: 1,
+                    sendInFlight: false,
+                },
+            ],
+        });
+        expect(row({ removalPending: false }, leaving)?.canRefresh).toBe(false);
+    });
+
+    it.each<[bigint, number, string]>([
+        [10050n, 2, '100.50'],
+        [5n, 2, '0.05'],
+        [7n, 0, '7'],
+        [18446744073709551615n, 8, '184467440737.09551615'],
+    ])('formats %s at scale %i exactly', (magnitude, scale, text) => {
+        expect(formatAmount(magnitude, scale)).toBe(text);
+    });
+
+    it('writes one line per event, without an empty merchant', () => {
+        const event = {
+            phoneInstallationId: 'aa',
+            eventId: '01',
+            receiptEpochSeconds: 0n,
+            remainingLifetime: 60,
+            code: '123456',
+            merchant: 'Test Shop',
+            amountMagnitude: 10050n,
+            amountScale: 2,
+            currency: 'THB',
+        };
+        const view = buildViewModel(snapshot(), {
+            codes: [event, { ...event, eventId: '02', merchant: '' }],
+        });
+        expect(view.recentCodes).toEqual([
+            { key: 'aa:01', text: '123456 · Test Shop · 100.50 THB' },
+            { key: 'aa:02', text: '123456 · 100.50 THB' },
+        ]);
+    });
+
+    it('explains a failed pull', () => {
+        const view = buildViewModel(snapshot(), {
+            phase: 'failed',
+            ready: READY,
+            failure: synthesizePullFailed(),
+        });
+        expect(view.error?.message).toBe(
+            'A phone gave no usable answer, so its connection was closed.',
+        );
+        expect(view.guidance?.message).toBe('Connect to the phone again to retry.');
+        expect(view.controls.search.enabled).toBe(true);
     });
 });

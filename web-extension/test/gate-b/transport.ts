@@ -25,6 +25,7 @@ const WATCHDOG_MS = 50_000;
 const SESSION_PREFIX_BYTES = 8;
 const CLASS_NAME_SESSION = 'me.nagaev.veles.session.loopback.PhoneLoopbackMainKt';
 const CLASS_NAME_GATE_B = 'me.nagaev.veles.session.GateBLoopbackMainKt';
+const CLASS_NAME_DELIVERY = 'me.nagaev.veles.session.loopback.DeliveryLoopbackMainKt';
 
 export const EVENT_AUTHENTICATED = 0x01;
 export const EVENT_CLOSED = 0x02;
@@ -191,7 +192,7 @@ export interface LoopbackProcess {
 
 export interface StartPhoneOptions {
     seed: string;
-    main: 'session' | 'gate-b';
+    main: 'session' | 'gate-b' | 'delivery';
     mode?: 'pairing';
 }
 
@@ -233,7 +234,11 @@ export function startPhone(options: StartPhoneOptions): LoopbackProcess {
     const hostJniDir = process.env.VELES_HOST_JNI_DIR ?? '';
     const jvmArguments = ['-cp', classpath];
     if (hostJniDir !== '') jvmArguments.push(`-Djava.library.path=${hostJniDir}`);
-    const className = options.main === 'gate-b' ? CLASS_NAME_GATE_B : CLASS_NAME_SESSION;
+    const className = {
+        session: CLASS_NAME_SESSION,
+        'gate-b': CLASS_NAME_GATE_B,
+        delivery: CLASS_NAME_DELIVERY,
+    }[options.main];
     const programArguments =
         options.mode === 'pairing' ? [options.seed, 'pairing'] : [options.seed];
     const child = spawn(java, [...jvmArguments, className, ...programArguments], {
@@ -527,6 +532,8 @@ export async function newClientEngine(
 
 export interface OpenSession {
     engine: ClientSessionEngine;
+    /** What the engine's owner must send once the session is open. */
+    unprompted: { type: number; body: Uint8Array }[];
     keys: ReconnectKeys;
     prefix: Uint8Array;
 }
@@ -586,6 +593,9 @@ export async function openSession(
     }
     return {
         engine,
+        unprompted: authenticated.flatMap((effect) =>
+            effect.kind === 'authenticated' ? (effect.unprompted ?? []) : [],
+        ),
         keys: await deriveSessionKeys(ephemeral, nonce, phoneHelloPayload, et),
         prefix,
     };

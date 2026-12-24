@@ -14,14 +14,10 @@ import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.PreAuthCodec
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.Role
-import me.nagaev.veles.session.SessionClass
-import me.nagaev.veles.session.SessionContext
-import me.nagaev.veles.session.SessionEffect
 import me.nagaev.veles.session.SignatureFrame
 import me.nagaev.veles.session.TestClient
 import me.nagaev.veles.session.TestIdentity
 import me.nagaev.veles.session.TestPeers
-import me.nagaev.veles.session.completeHandshake
 import me.nagaev.veles.session.openPhoneRecord
 import me.nagaev.veles.sharing.ConnectionGeneration
 import me.nagaev.veles.sharing.RecordAdmission
@@ -47,34 +43,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Debug-only synthetic probe (OTP-09 design D5). The handler answers `pull_request` with one
- * §8.1 event and accepts the matching `event_ack`; the adb command pushes one event per open
- * `full` session, and revocation stays impossible while a session is live. Nothing here reads
+ * Debug-only synthetic event source (OTP-09 design D5). The adb command pushes one §8.1 event per
+ * open `full` session, and revocation stays impossible while a session is live. Nothing here reads
  * real notifications.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class SyntheticProbeHandlerTest {
+class SyntheticEventSourceTest {
     private val installationId = ByteArray(16) { (it + 1).toByte() }
     private val epochMillis = 1_700_000_000_123L
     private val random: (Int) -> ByteArray = { size -> ByteArray(size) }
     private val clock = FakeClock()
     private val transport = RecordingTransport()
 
-    private fun handler(log: (String) -> Unit = {}) = SyntheticProbeHandler(
+    private fun source(log: (String) -> Unit = {}) = SyntheticEventSource(
         localInstallationId = installationId,
         clock = { epochMillis },
         random = random,
         log = log,
-    )
-
-    /** The fixed facts of one authenticated debug session; only the prefix matters here. */
-    private fun context(prefix: ByteArray = ByteArray(8) { (0x40 + it).toByte() }) = SessionContext(
-        sessionIdPrefix = prefix,
-        sessionClass = SessionClass.FULL,
-        peerId = TrustEncoding.hex(installationId),
-        et = null,
-        peerState = TestClient.PEER_STATE_ACTIVE,
-        recovery = null,
     )
 
     private fun TestScope.host(
@@ -96,7 +81,7 @@ class SyntheticProbeHandlerTest {
             elapsedMillis = { 0 },
             wallMillis = { 0 },
         ),
-        handler = handler(log),
+        handler = source(log),
         log = log,
         revocation = revocation,
     )
@@ -140,20 +125,8 @@ class SyntheticProbeHandlerTest {
     }
 
     @Test
-    fun pullReturnsOneSection81Event() = runTest {
-        // The engine gives every handler a session-scoped instance; the prefix is only for
-        // the log line and never enters the event body.
-        val session = handler().forSession(context(ByteArray(8) { (0x40 + it).toByte() }))
-        var type = -1
-        var body = ByteArray(0)
-        session.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { replyType, replyBody ->
-            type = replyType
-            body = replyBody
-        }
-
-        assertEquals(RecordType.PULL_EVENTS.wire, type)
-        val reader = EventReader(body)
-        assertEquals("exactly one synthetic event", 1, reader.u8())
+    fun nextBuildsOneSection81Event() {
+        val reader = EventReader(source().next(null).body)
         val event = reader.event()
         assertEquals("no trailing bytes", 0, reader.remaining())
         assertArrayEquals(installationId, event.phoneInstallationId)
@@ -187,162 +160,12 @@ class SyntheticProbeHandlerTest {
     }
 
     @Test
-    fun pullLogsMarkerEventAndSessionPrefix() = runTest {
+    fun nextLogsMarkerEventAndSessionPrefix() {
         val lines = mutableListOf<String>()
-        val session = handler { lines += it }.forSession(context(ByteArray(8) { (0x40 + it).toByte() }))
-        session.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, _ -> }
 
-        assertEquals(1, lines.size)
-        assertEquals(
-            "marker=VAAAAA event=${"00".repeat(16)} sid=4041424344454647",
-            lines.single(),
-        )
-    }
+        source { lines += it }.next(ByteArray(8) { (0x40 + it).toByte() })
 
-    @Test
-    fun encryptedPullResponseAcknowledgementAndSecondPull() = runTest {
-        val client = TestClient()
-        val lines = mutableListOf<String>()
-        var seed = 0
-        val sequenceRandom: (Int) -> ByteArray = { size ->
-            ByteArray(size) { ((seed + it) and 0xFF).toByte() }
-                .also { seed += 1 }
-        }
-        val handler = SyntheticProbeHandler(
-            localInstallationId = TestPeers.phoneInstallationId,
-            clock = { epochMillis },
-            random = sequenceRandom,
-            log = { lines += it },
-        )
-        val engine = TestPeers.engine(
-            TestIdentity.generate().signer,
-            TestPeers.lookup(TestPeers.record(client)),
-            clock,
-            handler,
-        )
-        engine.completeHandshake(client)
-        assertTrue(engine.isOpen)
-        val sessionPrefix = TrustEncoding.hex(client.keys.sessionId.copyOfRange(0, 8))
-
-        val first = engine.pull(client, requestSequence = 1uL, responseSequence = 1uL)
-        assertTrue("a pull response leaves the session open", engine.isOpen)
-        assertEquals("the pull is logged with this session's prefix", 1, lines.size)
-        assertTrue(lines[0].endsWith("sid=$sessionPrefix"))
-
-        val ack = engine.onInbound(
-            client.record(
-                RecordType.EVENT_ACK.wire,
-                2uL,
-                TestPeers.phoneInstallationId.copyOf() + first.eventId,
-            ),
-        )
-        assertTrue("Chrome's acknowledgement is handled, not unhandled", engine.isOpen)
-        assertFalse(
-            "the acknowledgement does not terminate the session",
-            ack.any { it is SessionEffect.Terminated || it is SessionEffect.Close },
-        )
-
-        val second = engine.pull(client, requestSequence = 3uL, responseSequence = 2uL)
-        assertTrue("a second pull after the acknowledgement succeeds", engine.isOpen)
-        assertNotEquals("every pull carries a fresh marker", first.code, second.code)
-        assertNotEquals(hex(first.eventId), hex(second.eventId))
-        assertEquals(2, lines.size)
-        assertTrue(lines[1].endsWith("sid=$sessionPrefix"))
-    }
-
-    @Test
-    fun unknownAcknowledgementIsASemanticNoOp() = runTest {
-        val client = TestClient()
-        val handler = SyntheticProbeHandler(
-            localInstallationId = TestPeers.phoneInstallationId,
-            clock = { epochMillis },
-            random = random,
-            log = {},
-        )
-        val engine = TestPeers.engine(
-            TestIdentity.generate().signer,
-            TestPeers.lookup(TestPeers.record(client)),
-            clock,
-            handler,
-        )
-        engine.completeHandshake(client)
-        engine.pull(client, requestSequence = 1uL, responseSequence = 1uL)
-
-        // OTP2-REC-032a: an authenticated, well-formed ack for an event this peer never
-        // received is a semantic no-op. It consumes its sequence slot and mutates nothing.
-        val effects = engine.onInbound(
-            client.record(
-                RecordType.EVENT_ACK.wire,
-                2uL,
-                TestPeers.phoneInstallationId.copyOf() + ByteArray(16) { 0x7F },
-            ),
-        )
-        assertTrue(
-            "an unknown synthetic event id is not an error",
-            effects.none { it is SessionEffect.Terminated || it is SessionEffect.Close },
-        )
-        assertTrue("the session stays open", engine.isOpen)
-
-        // The slot was consumed: the next record must use sequence 3.
-        assertTrue(
-            "the unknown ack advanced the inbound sequence",
-            engine.onInbound(client.record(RecordType.APP_HEARTBEAT.wire, 3uL)).isEmpty(),
-        )
-        assertTrue(engine.isOpen)
-    }
-
-    @Test
-    fun malformedAcknowledgementFailsClosed() = runTest {
-        val client = TestClient()
-        val handler = SyntheticProbeHandler(
-            localInstallationId = TestPeers.phoneInstallationId,
-            clock = { epochMillis },
-            random = random,
-            log = {},
-        )
-        val engine = TestPeers.engine(
-            TestIdentity.generate().signer,
-            TestPeers.lookup(TestPeers.record(client)),
-            clock,
-            handler,
-        )
-        engine.completeHandshake(client)
-
-        // 31 bytes is not the fixed §8.1 ack shape; only the shape is fatal, never an unknown id.
-        val effects = engine.onInbound(
-            client.uncheckedRecord(RecordType.EVENT_ACK.wire, 1uL, ByteArray(31) { 0x01 }),
-        )
-        assertFalse("a malformed ack is not a no-op", engine.isOpen)
-        assertTrue(effects.any { it is SessionEffect.Terminated })
-    }
-
-    @Test
-    fun nonEmptyPullBodyNeverGetsAnswered() = runTest {
-        val client = TestClient()
-        val lines = mutableListOf<String>()
-        val handler = SyntheticProbeHandler(
-            localInstallationId = TestPeers.phoneInstallationId,
-            clock = { epochMillis },
-            random = random,
-            log = { lines += it },
-        )
-        val engine = TestPeers.engine(
-            TestIdentity.generate().signer,
-            TestPeers.lookup(TestPeers.record(client)),
-            clock,
-            handler,
-        )
-        engine.completeHandshake(client)
-
-        // OTP2-REC-031: `pull_request` has an empty body. A nonempty one is not an application
-        // body at all, so the codec rejects it before the handler can answer.
-        val effects = engine.onInbound(
-            client.uncheckedRecord(RecordType.PULL_REQUEST.wire, 1uL, byteArrayOf(1)),
-        )
-        assertFalse(engine.isOpen)
-        assertTrue(effects.any { it is SessionEffect.Terminated })
-        assertTrue("no pull_events reply", effects.none { it is SessionEffect.Send })
-        assertTrue("no synthetic event was issued", lines.isEmpty())
+        assertEquals(listOf("marker=VAAAAA event=${"00".repeat(16)} sid=4041424344454647"), lines)
     }
 
     @Test
@@ -551,10 +374,10 @@ class SyntheticProbeHandlerTest {
     @Test
     fun realNotificationNotUsed() {
         val names = buildList {
-            SyntheticProbeHandler::class.java.declaredConstructors.forEach {
+            SyntheticEventSource::class.java.declaredConstructors.forEach {
                 addAll(it.parameterTypes.map(Class<*>::getName))
             }
-            SyntheticProbeHandler::class.java.declaredFields.forEach { add(it.type.name) }
+            SyntheticEventSource::class.java.declaredFields.forEach { add(it.type.name) }
         }
         assertTrue(names.isNotEmpty())
         assertFalse(
@@ -606,21 +429,6 @@ class SyntheticProbeHandlerTest {
         assertEquals(peerPublicKey, stored.publicKey)
         assertEquals(TrustState.ACTIVE, stored.state)
         assertNotEquals(localIdentity.installationId, stored.installationId)
-    }
-
-    /** Drives one encrypted pull_request and returns the single decoded pull_events event. */
-    private suspend fun PhoneSessionEngine.pull(
-        client: TestClient,
-        requestSequence: ULong,
-        responseSequence: ULong,
-    ): DecodedEvent {
-        val effects = onInbound(client.record(RecordType.PULL_REQUEST.wire, requestSequence))
-        val send = effects.single { it is SessionEffect.Send } as SessionEffect.Send
-        val opened = client.openPhoneRecord(send.bytes, responseSequence)
-        assertEquals(RecordType.PULL_EVENTS.wire, opened.type)
-        val reader = EventReader(opened.body)
-        assertEquals("exactly one synthetic event", 1, reader.u8())
-        return reader.event().also { assertEquals("no trailing bytes", 0, reader.remaining()) }
     }
 
     private fun engine(

@@ -75,6 +75,15 @@ describe('SerialQueue', () => {
 });
 
 describe('serialized connector sessions', () => {
+    it('restoring a patched crypto method keeps the counted one', () => {
+        // `flush` waits for the calls the harness counts; losing the counter brings the load race back.
+        const counted = crypto.subtle.verify;
+        const restore = patchSubtle('verify', takeSubtle('verify'));
+        restore();
+
+        expect(crypto.subtle.verify).toBe(counted);
+    });
+
     it('adjacent handshake frames processed in order while verify is pending', async () => {
         const fixture = await createManagerFixture();
         await connectForSession(fixture);

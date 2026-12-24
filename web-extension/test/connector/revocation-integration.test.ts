@@ -49,6 +49,7 @@ import {
     SessionClock,
     ackSend,
     answerHandshake,
+    answerPull,
     connectForSession,
     createTestController,
     deferred,
@@ -1454,7 +1455,8 @@ async function connectThroughApp(
             connection_handle: handle,
         }),
     );
-    await answerHandshake(fixture.controller, { phone, connectionHandle: handle });
+    const side = await answerHandshake(fixture.controller, { phone, connectionHandle: handle });
+    await answerPull(fixture.controller, side, { connectionHandle: handle });
     await action;
     await flush();
 }
