@@ -3,6 +3,7 @@ package me.nagaev.veles.sharing
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import me.nagaev.veles.R
+import me.nagaev.veles.trust.TrustStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,27 +59,36 @@ class SharingCardTextTest {
         }
     }
 
-    @Test fun availabilityLinesResolveToTheirExactText() {
-        val expected = mapOf(
-            R.string.sharing_disabled to "Disabled. This transport does not share OTPs yet.",
-            R.string.sharing_starting to "Starting Bluetooth service…",
-            R.string.sharing_advertising to "Available over Bluetooth. OTP sharing is not enabled.",
-            R.string.sharing_unsupported to "Bluetooth LE peripheral advertising is unavailable on this device.",
-            R.string.sharing_permission to "Nearby devices permission is required. Allow it in app settings if denied.",
-            R.string.sharing_bluetooth_off to "Turn on Bluetooth, then enable transport again.",
-            R.string.sharing_failed to "Bluetooth service stopped. Try enabling transport again.",
-            R.string.sharing_enabled_unavailable to
-                "Sharing is enabled, but the transport is not running. Enable transport to retry, or stop sharing.",
+    @Test fun linesResolveToTheirExactText() {
+        val expected = mapOf<Int, String>(
+            R.string.sharing_title to "Desktop Sharing",
+            R.string.sharing_disabled to "Off",
+            R.string.sharing_starting to "Starting…",
+            R.string.sharing_advertising to "On. Paired devices nearby can connect.",
+            R.string.sharing_unsupported to "This phone can't share over Bluetooth.",
+            R.string.sharing_permission to "The Nearby devices permission is missing.",
+            R.string.sharing_bluetooth_off to "Bluetooth is off.",
+            R.string.sharing_failed to "The Bluetooth service stopped.",
+            R.string.sharing_enabled_unavailable to "Turned on, but not running.",
+            R.string.sharing_stopped to
+                "Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.",
+            R.string.sharing_trust_unreadable to "Paired devices can't be read. Open to fix this.",
+            R.string.sharing_start to "Turn on",
+            R.string.sharing_stop to "Stop sharing",
         )
         expected.forEach { (id, text) -> assertEquals(text, context.getString(id)) }
     }
 
-    @Test fun stoppedLineResolvesToTheExactCopy() {
-        assertEquals(
-            "Sharing is on, but the Bluetooth service is not running. This can happen after an app update, " +
-                "a restart or the system stopping the app. Tap Enable transport to start it again, " +
-                "or Stop sharing to turn it off.",
-            context.getString(R.string.sharing_stopped),
-        )
+    @Test fun trustLineFollowsTheStateLines() {
+        listOf(false, true).forEach { enabled ->
+            SharingAvailability.entries.forEach {
+                val lines = sharingCardLines(enabled, it)
+                assertEquals(
+                    lines + R.string.sharing_trust_unreadable,
+                    sharingCardLines(enabled, it, TrustStatus.RE_PAIR_REQUIRED),
+                )
+                assertEquals(lines, sharingCardLines(enabled, it, TrustStatus.OK))
+            }
+        }
     }
 }

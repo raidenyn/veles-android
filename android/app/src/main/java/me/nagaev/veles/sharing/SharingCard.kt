@@ -28,6 +28,7 @@ internal fun SharingCard() {
     val context = LocalContext.current
     val state by SharingState.availability.collectAsState()
     val enabled by SharingState.enabled.collectAsState()
+    val trust by SharingState.trustStatus.collectAsState()
     LaunchedEffect(context) { SharingState.load(context) }
     val active = state == SharingAvailability.Starting || state == SharingAvailability.Advertising
     val start = {
@@ -50,7 +51,7 @@ internal fun SharingCard() {
     Card(Modifier.fillMaxWidth().padding(16.dp).testTag(TestTags.SHARING_CARD)) {
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.sharing_title))
-            sharingCardLines(enabled, state).forEach { Text(stringResource(it)) }
+            sharingCardLines(enabled, state, trust).forEach { Text(stringResource(it)) }
             Button(onClick = {
                 if (active) {
                     context.startService(Intent(context, SharingService::class.java).setAction(SharingService.STOP))

@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sharing_title">Device sharing transport</string>
-    <string name="sharing_enabled_unavailable">Sharing is enabled, but the transport is not running. Enable transport to retry, or stop sharing.</string>
-    <string name="sharing_stopped">Sharing is on, but the Bluetooth service is not running. This can happen after an app update, a restart or the system stopping the app. Tap Enable transport to start it again, or Stop sharing to turn it off.</string>
+    <string name="sharing_title">Desktop Sharing</string>
+    <string name="sharing_enabled_unavailable">Turned on, but not running.</string>
+    <string name="sharing_stopped">Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.</string>
     <string name="sharing_notification">Bluetooth sharing is running. Tap to manage.</string>
-    <string name="sharing_start">Enable transport</string>
+    <string name="sharing_start">Turn on</string>
     <string name="sharing_stop">Stop sharing</string>
-    <string name="sharing_disabled">Disabled. This transport does not share OTPs yet.</string>
-    <string name="sharing_starting">Starting Bluetooth service…</string>
-    <string name="sharing_advertising">Available over Bluetooth. OTP sharing is not enabled.</string>
-    <string name="sharing_unsupported">Bluetooth LE peripheral advertising is unavailable on this device.</string>
-    <string name="sharing_permission">Nearby devices permission is required. Allow it in app settings if denied.</string>
-    <string name="sharing_bluetooth_off">Turn on Bluetooth, then enable transport again.</string>
-    <string name="sharing_failed">Bluetooth service stopped. Try enabling transport again.</string>
+    <string name="sharing_disabled">Off</string>
+    <string name="sharing_starting">Starting…</string>
+    <string name="sharing_advertising">On. Paired devices nearby can connect.</string>
+    <string name="sharing_unsupported">This phone can\'t share over Bluetooth.</string>
+    <string name="sharing_permission">The Nearby devices permission is missing.</string>
+    <string name="sharing_bluetooth_off">Bluetooth is off.</string>
+    <string name="sharing_failed">The Bluetooth service stopped.</string>
+    <string name="sharing_trust_unreadable">Paired devices can\'t be read. Open to fix this.</string>
 </resources>
