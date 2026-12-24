@@ -1,5 +1,14 @@
 import { SessionReject } from '../session/reject';
 import { bytes, hex } from '../trust/model';
+import {
+    CURRENCY,
+    MAX_AMOUNT_SCALE,
+    MAX_CODE_BYTES,
+    MAX_EVENTS,
+    MAX_LIFETIME_SECONDS,
+    MAX_MERCHANT_BYTES,
+    hasControlCharacter,
+} from './event-bounds';
 
 /** One strictly decoded OTP event (OTP2-REC-030). */
 export interface OtpEventRecord {
@@ -27,12 +36,7 @@ export interface PolicyState {
 
 const INSTALLATION_ID_BYTES = 16;
 const EVENT_ID_BYTES = 16;
-const MAX_LIFETIME_SECONDS = 600;
-const MAX_CODE_BYTES = 16;
-const MAX_MERCHANT_BYTES = 64;
-const MAX_AMOUNT_SCALE = 8;
 const CURRENCY_BYTES = 3;
-const MAX_PULL_EVENTS = 5;
 const POLICY_UNLOCKED_ONLY = 0;
 const POLICY_DISPLAY_ON = 1;
 const POLICY_ALWAYS = 2;
@@ -91,16 +95,14 @@ function decodeText(value: Uint8Array, max: number, allowEmpty: boolean): string
     } catch {
         reject();
     }
-    if (Array.from(text).some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) {
-        reject();
-    }
+    if (hasControlCharacter(text)) reject();
     return text;
 }
 
 function decodeCurrency(value: Uint8Array): string {
     if (value.length !== CURRENCY_BYTES) reject();
     const text = String.fromCharCode(...value);
-    if (!/^[A-Z]{3}$/.test(text)) reject();
+    if (!CURRENCY.test(text)) reject();
     return text;
 }
 
@@ -145,7 +147,7 @@ export function decodeOtpEvent(body: Uint8Array, phoneId: string): OtpEventRecor
 export function decodePullEvents(body: Uint8Array, phoneId: string): OtpEventRecord[] {
     const cursor = new Cursor(body);
     const count = cursor.u8();
-    if (count > MAX_PULL_EVENTS) reject();
+    if (count > MAX_EVENTS) reject();
     const events: OtpEventRecord[] = [];
     const eventIds = new Set<string>();
     for (let index = 0; index < count; index += 1) {

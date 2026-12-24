@@ -1,8 +1,7 @@
+import { WALL_STEP_TOLERANCE_MS } from './history-store';
 import type { OtpEventRecord } from './records';
 
 const MAX_EVENTS = 5;
-/** A wall clock this far below the highest value seen means the time asleep cannot be bounded. */
-const WALL_STEP_TOLERANCE_MS = 2_000;
 /** A timer looks again at least this often: a sleeping computer may delay a long one. */
 const MAX_TIMER_STEP_MS = 30_000;
 
