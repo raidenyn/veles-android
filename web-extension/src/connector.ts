@@ -22,7 +22,7 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
-import { connectFailureScope } from './connector/failure-scope';
+import { connectFailureScope, isBluetoothFailure } from './connector/failure-scope';
 import {
     createChromeTrustHintSource,
     type PeerHint,
@@ -39,8 +39,8 @@ import {
     type ConnectAttempt,
     type ConnectOutcome,
 } from './connector/phone-connects';
-import { PhoneDirectory } from './connector/phone-directory';
-import { PhoneStates, type PhoneFacts } from './connector/phones';
+import { isActiveFamily, PhoneDirectory } from './connector/phone-directory';
+import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
 import {
@@ -63,6 +63,7 @@ import {
     type FailureLike,
     type PullSessionView,
     type ReadySummary,
+    type UserFailure,
 } from './connector/view-model';
 import { OtpHistory } from './delivery/history';
 import { PullClient, type PullOutcome } from './delivery/pull';
@@ -185,6 +186,8 @@ export type ConnectorAction =
     | { type: 'search' }
     | { type: 'stop_scan'; handle: string }
     | { type: 'connect'; deviceHandle: string; peerId?: string }
+    | { type: 'connect_phone'; peerId: string }
+    | { type: 'close_search' }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
@@ -476,6 +479,9 @@ export class ConnectorApp {
     /** Links whose connect has not finished: their loss is that connect's outcome. */
     private readonly openingHandles = new Set<string>();
     private readonly clockTimers: PullTimers;
+    private searchTarget: SearchTarget | null = null;
+    private searchByUser = false;
+    private userFailure: UserFailure | null = null;
     private rememberedTimer: unknown = null;
     private proofTimer: unknown = null;
     private readonly recoveryEpochs = new Map<string, number>();
@@ -537,6 +543,7 @@ export class ConnectorApp {
             clearTimeout: deps.clearTimeout,
             onAttempt: (attempt) => this.attemptRecovery(attempt),
             onChange: () => this.render(),
+            onExhausted: (key) => void this.onExhausted(key),
         });
         if (session === undefined) {
             this.repository = null;
@@ -678,11 +685,15 @@ export class ConnectorApp {
                 sessionFull: handle !== null && sessions.has(handle),
                 connecting: this.connects.inFlight(peerId),
                 reconnecting: cycle.scheduled || cycle.inFlight,
-                searching: false,
+                searching: this.isSearchedFor(peerId),
                 removing: handle !== null && this.sessions?.removalPending(handle) === true,
-                chooseConnect: false,
+                chooseConnect: this.phoneStates.chooseConnect.has(peerId),
             };
         });
+    }
+
+    private isSearchedFor(peerId: string): boolean {
+        return this.searchTarget?.kind === 'phone' && this.searchTarget.peerId === peerId;
     }
 
     private handleOf(peerId: string): string | null {
@@ -714,11 +725,30 @@ export class ConnectorApp {
     private async connectRemembered(): Promise<void> {
         const epoch = this.portGeneration;
         const token = this.session;
-        this.refreshPhones();
+        const stale = (): boolean =>
+            this.disposed || epoch !== this.portGeneration || token !== this.session;
         const peers = await this.savedAddresses();
-        if (this.disposed || epoch !== this.portGeneration || token !== this.session) return;
+        if (stale()) return;
         for (const peer of peers) this.scheduleRemembered(peer, epoch);
         this.render();
+        // Which phones have no address is known from the stored records.
+        await this.directory?.refresh().catch(() => undefined);
+        if (stale()) return;
+        for (const peerId of this.phonesWithoutAddress(peers)) this.offerSearch(peerId);
+        this.render();
+    }
+
+    private phonesWithoutAddress(saved: readonly PeerHint[]): string[] {
+        const addressed = new Set(saved.map((peer) => peer.peerId));
+        return (this.directory?.phones ?? [])
+            .filter((phone) => isActiveFamily(phone.state))
+            .map((phone) => phone.installationId)
+            .filter((peerId) => !addressed.has(peerId) && this.isFreeToConnect(peerId));
+    }
+
+    private isFreeToConnect(peerId: string): boolean {
+        if (this.phoneStates.heldBack.has(peerId) || this.handleOf(peerId) !== null) return false;
+        return !this.connects.inFlight(peerId);
     }
 
     private async savedAddresses(): Promise<readonly PeerHint[]> {
@@ -732,12 +762,12 @@ export class ConnectorApp {
 
     private scheduleRemembered(peer: PeerHint, epoch: number): void {
         const { peerId, hint } = peer;
-        if (this.phoneStates.heldBack.has(peerId) || this.handleOf(peerId) !== null) return;
-        if (this.connects.inFlight(peerId)) return;
+        if (!this.isFreeToConnect(peerId)) return;
         const key = `peer:${peerId}`;
         const target: ReconnectTarget = { kind: 'hint', peerId, hint };
         if (this.reconnect.schedule(key, target, { firstDelayMs: 0 })) {
             this.recoveryEpochs.set(key, epoch);
+            this.phoneStates.endCycle(peerId);
         }
     }
 
@@ -800,6 +830,8 @@ export class ConnectorApp {
 
     async handleAction(action: ConnectorAction): Promise<void> {
         if (this.disposed) return;
+        // The next action of the user replaces what the last one reported.
+        if (action.type !== 'refresh_codes') this.userFailure = null;
         switch (action.type) {
             case 'search':
                 await this.runScan();
@@ -808,7 +840,13 @@ export class ConnectorApp {
                 await this.runStopScan(action.handle);
                 return;
             case 'connect':
-                await this.runConnect(action.deviceHandle, action.peerId);
+                await this.runChoice(action.deviceHandle, action.peerId);
+                return;
+            case 'connect_phone':
+                await this.runConnectPhone(action.peerId);
+                return;
+            case 'close_search':
+                await this.closeSearch();
                 return;
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
@@ -1297,7 +1335,122 @@ export class ConnectorApp {
         target: Extract<ReconnectTarget, { kind: 'hint' }>,
     ): Promise<boolean> {
         const outcome = await this.connectAt(target.peerId, { platformHint: target.hint });
+        if (outcome.kind === 'failed') this.phoneStates.attempted(target.peerId, outcome.scope);
         return outcome.kind === 'connected';
+    }
+
+    /** A phone did not answer three times: its row says so and the search for it starts. */
+    private async onExhausted(key: string): Promise<void> {
+        if (!key.startsWith('peer:')) return;
+        const peerId = key.slice('peer:'.length);
+        if (this.phoneStates.endCycle(peerId)) await this.forgetAddress(peerId);
+        this.offerSearch(peerId);
+    }
+
+    private async forgetAddress(peerId: string): Promise<void> {
+        // The store reports its own failure.
+        await this.repository?.forgetHint(peerId).catch(() => undefined);
+    }
+
+    /** Starts the search for a phone, unless one is running or Bluetooth cannot be used. */
+    private offerSearch(peerId: string): void {
+        if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return;
+        if (this.isSearching() || isBluetoothFailure(this.failure)) {
+            this.phoneStates.chooseConnect.add(peerId);
+            this.render();
+            return;
+        }
+        void this.openSearch({ kind: 'phone', peerId }, false);
+    }
+
+    private isSearching(): boolean {
+        return this.searchTarget !== null || this.isPairing() || this.scanHandles().length > 0;
+    }
+
+    private isPairing(): boolean {
+        return this.pairingLink !== null && !this.pairingEnded;
+    }
+
+    /** The scans that run now; one without a handle yet counts as an empty string. */
+    private scanHandles(): string[] {
+        return this.controller
+            .snapshot()
+            .scans.filter((scan) => ['starting', 'started', 'stopping'].includes(scan.status))
+            .map((scan) => scan.handle ?? '');
+    }
+
+    /** A running scan is reused when the target changes. */
+    private async openSearch(target: SearchTarget, byUser: boolean): Promise<void> {
+        this.searchTarget = target;
+        this.searchByUser = byUser;
+        if (target.kind === 'phone') this.phoneStates.chooseConnect.delete(target.peerId);
+        this.render();
+        if (this.scanHandles().length > 0) return;
+        const token = this.session;
+        const result = await this.controller.startScan();
+        if (token !== this.session || this.disposed) return;
+        if (result.ok) {
+            if (byUser) this.proveHost();
+            this.markReady();
+            return;
+        }
+        this.searchTarget = null;
+        this.applyFailure(result.error);
+    }
+
+    /** Clears the target and stops the scan it used. */
+    private async closeSearch(): Promise<void> {
+        if (this.searchTarget === null) return;
+        this.searchTarget = null;
+        this.render();
+        for (const handle of this.scanHandles()) await this.runStopScan(handle);
+    }
+
+    /** Connect on a phone's row: one attempt at its saved address, then a search. */
+    private async runConnectPhone(peerId: string): Promise<void> {
+        if (!this.canRunBleAction() || this.isPairing()) return;
+        this.takeOver(peerId);
+        if (this.handleOf(peerId) !== null) return;
+        const token = this.session;
+        const peers = await this.savedAddresses();
+        if (token !== this.session || this.disposed) return;
+        const hint = peers.find((peer) => peer.peerId === peerId)?.hint;
+        if (hint === undefined && !this.connects.inFlight(peerId)) {
+            await this.openSearch({ kind: 'phone', peerId }, true);
+            return;
+        }
+        // A connect in flight is joined, so its target is not used.
+        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' });
+        if (outcome.kind !== 'failed') return;
+        if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
+        this.userFailure = { peerId, failure: outcome.failure, chosen: false };
+        if (outcome.scope === 'address') await this.forgetAddress(peerId);
+        await this.openSearch({ kind: 'phone', peerId }, true);
+    }
+
+    /** A choice of the user for this phone ends its cycle and lifts an earlier hold-back. */
+    private takeOver(peerId: string): void {
+        this.phoneStates.heldBack.delete(peerId);
+        this.phoneStates.chooseConnect.delete(peerId);
+        this.phoneStates.endCycle(peerId);
+        this.reconnect.discard(`peer:${peerId}`);
+        this.recoveryEpochs.delete(`peer:${peerId}`);
+    }
+
+    /** A device chosen in a search is the target phone; without a target it is as before. */
+    private async runChoice(deviceHandle: string, peerId?: string): Promise<void> {
+        const target = this.searchTarget;
+        if (peerId !== undefined || target?.kind !== 'phone') {
+            await this.runConnect(deviceHandle, peerId);
+            return;
+        }
+        if (!this.canRunBleAction()) return;
+        this.takeOver(target.peerId);
+        const outcome = await this.connectAt(target.peerId, { deviceHandle });
+        if (outcome.kind !== 'failed') return;
+        if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
+        this.userFailure = { peerId: target.peerId, failure: outcome.failure, chosen: true };
+        this.render();
     }
 
     private async recoverBySearch(
@@ -1390,8 +1543,10 @@ export class ConnectorApp {
         this.recoveryEpochs.delete(`peer:${peerId}`);
         this.proveHost();
         this.refreshPhones();
+        if (this.userFailure?.peerId === peerId) this.userFailure = null;
         // An earlier Bluetooth failure leaves the page.
         this.markReady();
+        if (this.isSearchedFor(peerId)) void this.closeSearch();
     }
 
     private async scheduleAutomaticRecovery(key: string, scope: RecoveryScope): Promise<void> {
@@ -1400,7 +1555,6 @@ export class ConnectorApp {
         const token = this.session;
         const target = await this.recoveryTarget(scope);
         if (
-            target === null ||
             this.disposed ||
             this.shuttingDown ||
             epoch !== this.portGeneration ||
@@ -1409,7 +1563,12 @@ export class ConnectorApp {
         ) {
             return;
         }
+        if (target === null) {
+            if (scope.kind === 'associated') this.offerSearch(scope.peer.peerId);
+            return;
+        }
         if (this.reconnect.schedule(key, target)) {
+            if (scope.kind === 'associated') this.phoneStates.endCycle(scope.peer.peerId);
             this.recoveryEpochs.set(key, epoch);
         }
         this.render();
@@ -1479,8 +1638,7 @@ export class ConnectorApp {
             this.applyFailure(synthesizeAuthenticationFailed());
             return;
         }
-        // A choice of the user for this phone lifts an earlier hold-back.
-        this.phoneStates.heldBack.delete(intended);
+        this.takeOver(intended);
         await this.connectAt(intended, { deviceHandle });
     }
 
@@ -1656,6 +1814,9 @@ export class ConnectorApp {
         this.cancelProof();
         this.connects.stop();
         this.openingHandles.clear();
+        this.searchTarget = null;
+        this.userFailure = null;
+        this.phoneStates.forgetPort();
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
@@ -1811,6 +1972,9 @@ export class ConnectorApp {
                     suppressed: this.reconnect.suppressed,
                 },
                 pullSessions: this.pullSessions(),
+                searchTarget: this.searchTarget,
+                searchByUser: this.searchByUser,
+                userFailure: this.userFailure,
                 codes: this.history.entries(),
             }),
         );

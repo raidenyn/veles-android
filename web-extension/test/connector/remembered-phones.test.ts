@@ -335,7 +335,7 @@ describe('remembered phones', () => {
     });
 
     it('says nothing about a host cycle that waits for proof', async () => {
-        const fixture = await opened({ extraPhones: 0, hint: undefined });
+        const fixture = await opened({ extraPhones: 0, hint: undefined, state: 'pending' });
         await die(fixture);
         await revive(fixture, 1_000);
 
@@ -343,7 +343,7 @@ describe('remembered phones', () => {
     });
 
     async function revived(): Promise<AppFixture> {
-        const fixture = await opened({ extraPhones: 0, hint: undefined });
+        const fixture = await opened({ extraPhones: 0, hint: undefined, state: 'pending' });
         await die(fixture);
         await revive(fixture, 1_000);
         return fixture;
@@ -438,7 +438,7 @@ describe('remembered phones', () => {
     });
 
     it('lists a found device for a connect of the user', async () => {
-        const fixture = await opened({ extraPhones: 0, hint: undefined });
+        const fixture = await opened({ extraPhones: 0, hint: undefined, state: 'pending' });
         const search = fixture.app.handleAction({ type: 'search' });
         await flush();
         const request = posted(fixture, 'start_scan')[0];

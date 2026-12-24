@@ -5,7 +5,7 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
-import type { PhoneFacts } from './phones';
+import type { PhoneFacts, SearchTarget } from './phones';
 import type { PullState } from '../delivery/pull';
 import type { OtpEventRecord } from '../delivery/records';
 import type { ConnectorFailure } from './errors';
@@ -50,6 +50,16 @@ export interface ViewModelContext {
     pullSessions?: ReadonlyMap<string, PullSessionView>;
     codes?: readonly OtpEventRecord[];
     phones?: readonly PhoneFacts[];
+    searchTarget?: SearchTarget | null;
+    searchByUser?: boolean;
+    /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
+    userFailure?: UserFailure | null;
+}
+
+export interface UserFailure {
+    peerId: string;
+    failure: FailureLike;
+    chosen: boolean;
 }
 
 export interface PullSessionView {

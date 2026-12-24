@@ -1093,6 +1093,10 @@ describe('connector app automatic recovery regressions', () => {
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
+        // B has no saved address: held back, it starts no search of its own at the start.
+        (
+            context.app as unknown as { phoneStates: { heldBack: Set<string> } }
+        ).phoneStates.heldBack.add(phoneB.peerId);
         await startReady(context);
 
         await establishRemembered(context);
@@ -1166,8 +1170,8 @@ describe('connector app automatic recovery regressions', () => {
                     (message as { platform_hint?: string }).platform_hint === 'winrt:phone-a',
             ),
         ).toBe(false);
-        // B has no saved address: it shows as not connected, and nothing searches for it yet.
-        expect(afterLoss).toEqual([]);
+        // B has no saved address: the search for it starts at once, and A stays untouched.
+        expect(afterLoss).toEqual([expect.objectContaining({ type: 'start_scan' })]);
     });
 
     it('connects and scans nothing after a host restart that follows an explicit user disconnect', async () => {

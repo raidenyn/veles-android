@@ -4,6 +4,7 @@ import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../sr
 import { ConnectorController } from '../../src/connector/controller';
 import { SessionManager } from '../../src/connector/sessions';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
+import { ActivationEngine } from '../../src/pairing/activation';
 import { normalizeLowS } from '../../src/session/ecdsa';
 import type { ApplicationHandler, ClientEngineDeps } from '../../src/session/engine';
 import {
@@ -278,7 +279,7 @@ export function sessionEngineDeps(
     trust: TestTrust,
     clock: { now(): number },
     localInstallationId: Uint8Array,
-    options: { handler?: ApplicationHandler } = {},
+    options: { handler?: ApplicationHandler; recoveryKeys?: boolean } = {},
 ): (handle: string, peerId: string) => ClientEngineDeps {
     return (_handle, peerId) => ({
         localInstallationId,
@@ -288,7 +289,14 @@ export function sessionEngineDeps(
             const peers = await trust.repository.peers();
             const peer = peers.find((candidate) => candidate.installationId === id);
             if (peer === undefined) return undefined;
-            return { publicKey: bytes(peer.publicKey, 65), state: peer.state };
+            return {
+                publicKey: bytes(peer.publicKey, 65),
+                state: peer.state,
+                // The public `ET` persisted with the record binds the recovery keys.
+                ...(options.recoveryKeys === true
+                    ? { et: bytes(peer.enrollmentTranscript, 32) }
+                    : {}),
+            };
         },
         upgradeMirror: (id, proof) => trust.repository.confirm(id, 'phone_active', proof),
         now: clock.now,
@@ -722,6 +730,8 @@ export interface AppFixtureOptions {
     extraHints?: string[];
     /** The live 0 ms timer, so that remembered phones connect by themselves. */
     automatic?: boolean;
+    /** Wires the production activation exchange, for a phone whose pairing did not finish. */
+    activation?: boolean;
 }
 
 export async function createAppFixture(options: AppFixtureOptions = {}): Promise<AppFixture> {
@@ -759,13 +769,15 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
                 trust.bindVerifier(verifier);
                 return trust.repository;
             },
-            createEngineDeps(handle, peer, localInstallationId) {
-                return sessionEngineDeps(
-                    trust,
-                    context.clock,
-                    localInstallationId,
-                    options.handler === undefined ? {} : { handler: options.handler },
-                )(handle, peer);
+            createEngineDeps(handle, peer, localInstallationId, repository, proofs) {
+                const handler =
+                    options.activation === true
+                        ? new ActivationEngine({ trust: repository, proofs })
+                        : options.handler;
+                return sessionEngineDeps(trust, context.clock, localInstallationId, {
+                    ...(handler === undefined ? {} : { handler }),
+                    recoveryKeys: options.activation === true,
+                })(handle, peer);
             },
         },
     });
