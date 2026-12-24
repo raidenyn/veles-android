@@ -143,6 +143,7 @@ Batched review: 2 rounds, clean
   earlier commits with identical product code and were not repeated after the test-only commits.
 - Head review, round 1: 1 high (release builds could pair and send real OTPs since #211; the owner widened the
   waiver, see "Questions to the owner"), 1 low (the verify record predated #211; corrected).
+- Head review, round 2: 0 critical, 0 high, 2 low, both fixed (stale pull request text and task 1.3).
 
 ## Open Questions
 
