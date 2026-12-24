@@ -6,7 +6,8 @@ with the remembered passes, so a node whose inputs are unchanged since it passed
 
 With `--push` it is the `task-end` command, whose pass opens the push gate: a checkout with uncommitted
 or untracked files is refused, because the gate accepts a later commit with the same content while some
-checks read only tracked files; otherwise the task gate runs without remembered passes.
+checks read only tracked files; otherwise it is the same task gate, remembered passes included. A pass
+recorded while a file was untracked does not match once that file is committed.
 
 Both run under a deadline that stops them cleanly before the gate's limit, and both wait for a run that
 holds `build/verify/lock`, for at most half of their budget, instead of failing.
@@ -63,14 +64,14 @@ def full_run(verify, ctx, budget):
 
 
 def push_run(verify, ctx, budget, refusal=checkout_refusal):
-    """The push check: the task gate on a clean checkout, without remembered passes."""
+    """The push check: the task gate with remembered passes, on a clean checkout only."""
 
     def attempt(deadline):
         reason = refusal(ctx.repo)
         if reason is not None:
             ctx.log(reason)
             return 2
-        return deadline, False
+        return deadline, True
 
     return _task_gate(verify, ctx, budget, attempt)
 

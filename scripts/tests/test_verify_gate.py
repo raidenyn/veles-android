@@ -192,10 +192,10 @@ class PushRun(unittest.TestCase):
         self.assertEqual(ctx.lines, [verify_gate.DIRTY])
         self.assertEqual(fake.calls, [])
 
-    def test_a_clean_checkout_runs_without_remembered_passes(self):
+    def test_a_clean_checkout_reads_remembered_passes(self):
         fake, ctx = FakeVerify([Outcome()]), Ctx()
         self.assertEqual(self.push(fake, ctx), 0)
-        self.assertEqual(fake.calls, [("task", None, False, 1100.0)])
+        self.assertEqual(fake.calls, [("task", None, True, 1100.0)])
 
     def test_a_tree_that_becomes_dirty_during_the_wait_is_refused(self):
         states = iter([None, verify_gate.DIRTY])
