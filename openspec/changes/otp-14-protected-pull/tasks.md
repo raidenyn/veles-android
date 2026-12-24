@@ -1,0 +1,31 @@
+## 1. Phone
+
+- [ ] 1.1 Encode event lists and policy reports; unit tests match the shared encoding fixtures byte for byte
+- [ ] 1.2 Add the production pull handler behind a factory interface of the transport; unit tests prove each answer, the acknowledgement rules, the redacted log lines and the exact boundary entries
+- [ ] 1.3 Make it the one responder in release and debug builds, with the armed fixture taking over; router, service and loopback tests pass, and a test keeps release pairing closed while Gate B is open
+
+## 2. Chrome
+
+- [ ] 2.1 Add the strict decoder for events and policy reports; the shared encoding fixtures and the extra bounds tests pass
+- [ ] 2.2 Add the in-memory history; tests with injected clocks prove merge, limit, expiry on both clocks, clearing and late answers
+- [ ] 2.3 Add the pull client; tests prove the opening pull, one outstanding pull, every row of design D6, the 10-second limit and interruption
+- [ ] 2.4 Wire both into the connector; app tests prove reconnect pulls, isolation of a failing phone, no reconnect loop, and clearing on revoke, removal, reset, store failure and port closure; the debug hooks use the same pull and hide real content, and the production bundle guard passes
+- [ ] 2.5 Show the pull result, the refresh button and the recent codes; view-model and page tests prove the texts, exact amounts and disappearance on expiry
+
+## 3. End to end
+
+- [ ] 3.1 Add a loopback of the real Kotlin coordinator, handler and engine with the real TypeScript engine, pull client and history; it passes in `sessionLoopbackCheck` with policy change, eviction, expiry, lost answer, lost acknowledgement, stale record, sharing off and unknown peer
+
+## 4. Documentation
+
+- [ ] 4.1 Update `docs/android.md` and the Gate B runbook, and record the Gate B waiver in the RFC; the docs checks pass
+
+Not a task here: the two capability pages under `docs/dev/specs/` and their `docs.json` entries are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
+
+## 5. Verification
+
+- [ ] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass
+- [ ] 5.2 Run the device scenarios with a real phone and Chrome on Windows, including the log and storage scan, and record the results for the pull request
+- [ ] 5.3 Run the short device scenario with Chrome on macOS and record the results for the pull request
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
