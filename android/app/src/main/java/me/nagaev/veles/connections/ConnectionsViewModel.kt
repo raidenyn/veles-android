@@ -32,7 +32,8 @@ private const val TICK_MILLIS = 1_000L
 internal class ConnectionsViewModel @Inject constructor(
     private val sharing: DesktopSharing,
     private val settings: SettingsRepository,
-) : ViewModel() {
+) : ViewModel(),
+    ConnectionsActions {
     private val mutable = MutableStateFlow(
         ConnectionsState(
             enabled = sharing.enabled.value,
@@ -93,27 +94,27 @@ internal class ConnectionsViewModel @Inject constructor(
 
     private fun PairingPhase.ticks() = this is PairingPhase.Open || this == PairingPhase.Finishing
 
-    fun setEnabled(value: Boolean) = if (value) sharing.start() else sharing.stop()
+    override fun setEnabled(value: Boolean) = if (value) sharing.start() else sharing.stop()
 
-    fun start() = sharing.start()
+    override fun start() = sharing.start()
 
     fun recheck() {
         sharing.recheck()
         if (mutable.value.trustError) viewModelScope.launch { reload() }
     }
 
-    fun pair() {
+    override fun pair() {
         if (!mutable.value.canPair) return
         sharing.startPairing()
         refreshPairing()
     }
 
-    fun cancelPairing() {
+    override fun cancelPairing() {
         sharing.cancelPairing()
         refreshPairing()
     }
 
-    fun dismissPairing() {
+    override fun dismissPairing() {
         sharing.dismissPairing()
         refreshPairing()
     }
@@ -121,12 +122,12 @@ internal class ConnectionsViewModel @Inject constructor(
     /** The code of the open window, for on-screen text only. */
     fun code(): String? = sharing.pairingCode()
 
-    fun showDetails(id: String?) = mutable.update { it.copy(detailsOf = id) }
+    override fun showDetails(id: String?) = mutable.update { it.copy(detailsOf = id) }
 
-    fun askRemove(peer: PeerSummary) = mutable.update { it.copy(confirm = Confirm.Remove(peer)) }
+    override fun askRemove(peer: PeerSummary) = mutable.update { it.copy(confirm = Confirm.Remove(peer)) }
 
     /** Reads once more first: a failure that has passed must not lead to a destructive reset. */
-    fun askReset() {
+    override fun askReset() {
         viewModelScope.launch {
             reload()
             mutable.update {
@@ -136,7 +137,7 @@ internal class ConnectionsViewModel @Inject constructor(
         }
     }
 
-    fun selectPolicy(policy: DeliveryPolicy) {
+    override fun selectPolicy(policy: DeliveryPolicy) {
         if (policy == mutable.value.policy) return
         if (policy == DeliveryPolicy.ALWAYS) {
             mutable.update { it.copy(confirm = Confirm.AlwaysPolicy) }
@@ -145,7 +146,7 @@ internal class ConnectionsViewModel @Inject constructor(
         }
     }
 
-    fun confirm() {
+    override fun confirm() {
         val confirmed = mutable.value.confirm ?: return
         if (mutable.value.busy) return
         mutable.update { it.copy(confirm = null) }
@@ -173,9 +174,9 @@ internal class ConnectionsViewModel @Inject constructor(
         }
     }
 
-    fun cancelConfirm() = mutable.update { it.copy(confirm = null) }
+    override fun cancelConfirm() = mutable.update { it.copy(confirm = null) }
 
-    fun dismissNotice() = mutable.update { it.copy(notice = null) }
+    override fun dismissNotice() = mutable.update { it.copy(notice = null) }
 
     override fun onCleared() {
         val phase = sharing.pairing()
