@@ -91,6 +91,19 @@ class ScriptTest(ToolTest):
                 result = self.measure({"head/a.ts": form % body})
                 self.assertEqual([s.score for s in result.scores], [2])
 
+    def test_accessor_nested_in_a_decorator_or_a_name(self):
+        body = "{ if (this) {} if (this) {} return 1 }"
+        forms = [
+            "class A { @dec({ get y() { return 1 } }) get x() %s }",
+            "class A { @dec(class { get y() { return 1 } }) get x() %s }",
+            "class A { @dec({ get y() { return 1 } }) set x(v) %s }",
+            "class A { get [({ get y() { return 'k' } }).y]() %s }",
+        ]
+        for form in forms:
+            with self.subTest(form=form):
+                result = self.measure({"head/a.ts": form % body})
+                self.assertEqual([s.score for s in result.scores], [2])
+
     def test_offsets_survive_a_byte_order_mark_and_wide_characters(self):
         body = "{ if (this) {} if (this) {} }"
         source = "class A { static " + body + " }\r\nconst s = '\U0001F600'; class B { static " + body + " }\r\n"

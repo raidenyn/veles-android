@@ -1,5 +1,4 @@
 """TypeScript/JavaScript scores from Biome, named through a GritQL plugin (design D4 to D6)."""
-import bisect
 import json
 import os
 import re
@@ -36,17 +35,27 @@ def _keyword(head, word):
     return found[-1].start() if found else None
 
 
+def _own_names(starts, spans):
+    """The name offset of every accessor: a name belongs to the innermost accessor around it."""
+    names = {}
+    nodes = [(_offset(starts, s), _offset(starts, e)) for s, e, kind in spans if kind in ("get", "set")]
+    for start, _, kind in spans:
+        if kind == "name":
+            name = _offset(starts, start)
+            names[max(begin for begin, end in nodes if begin <= name < end)] = name
+    return names
+
+
 def _edits(text, spans, path):
     """`(offset, length, replacement)` per accessor and static block of one file."""
     starts = [0] + [match.end() for match in re.finditer("\n", text)]
-    names = sorted(_offset(starts, start) for start, _, kind in spans if kind == "name")
+    names = _own_names(starts, spans)
     for start, _, kind in spans:
         begin = _offset(starts, start)
         if kind == "static":
             yield begin, len(kind), _STATIC_NAME + "()"
         elif kind != "name":
-            name = names[bisect.bisect_left(names, begin)]
-            found = _keyword(text[begin:name], kind)
+            found = _keyword(text[begin : names[begin]], kind) if begin in names else None
             if found is None:
                 raise InputError("{}:{}: no `{}` keyword found".format(path, start[0], kind))
             yield begin + found, len(kind), " " * len(kind)
