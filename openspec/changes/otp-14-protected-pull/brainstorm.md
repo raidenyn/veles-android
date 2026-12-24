@@ -119,6 +119,25 @@ Batched review: 2 rounds, clean
   already accepts them.
 - `velesDebug.pull()` and `pullAll()` now use the production pull. For events that are not synthetic they hide
   code, merchant and amount, so a real OTP does not reach the console or the debug readout.
+- Apply, whole-branch review: 3 rounds. Round 1: 0 critical, 0 high, 6 low. Round 2 (test harness change): 0, 1
+  high (fixed), 1 low. Round 3: clean.
+- Apply: removed `validateAck`; the router checks only the acknowledgement's size and the pull handler checks the
+  installation id (design D3).
+- Apply: a repeated event with lifetime 0 removes the stored event, so a repeat never extends a lifetime.
+- Apply: an unrequested or malformed answer is reported as a failure even with no pull outstanding, so the lost
+  link starts no reconnect loop.
+- Apply: the phone's session returns its unprompted records and the loopback test client sends them, as the real
+  session host does.
+- Apply: `npm run test:connector-browser` stops at the OTP-08 tab-discard step in Docker, identically on the base
+  commit 40fdfa60; its connector-page checks before that step pass. It is not part of CI or the verify inventory.
+- Apply: after the review, web-extension tests timed out on a loaded machine because the test helper did not
+  wait for Web Crypto. Fixed in the helper; two 4096-request tests got a 30 s limit.
+- Apply: the macOS run was done by an agent on the Mac over a T3 link, because SSH could not reach it.
+- Apply, deferred low findings: expired codes can stay up to 30 s after wake on a visible page; the code list is
+  rebuilt on every render, dropping a text selection; "Refresh codes" loses keyboard focus while disabled; the
+  pull failure text says "Connect" next to a "Reconnect" button that restarts the bridge; the plaintext event
+  body is not zeroed when the reply throws; one overlong comment line; the test harness does not say that a
+  deliberate crypto hold must go through `patchSubtle`.
 
 ## Open Questions
 
