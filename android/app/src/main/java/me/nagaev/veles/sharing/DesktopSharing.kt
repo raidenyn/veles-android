@@ -17,6 +17,7 @@ import me.nagaev.veles.trust.createAndroidTrustRepository
 internal enum class RemoveOutcome { REMOVED_BOTH, REMOVED_HERE, FAILED }
 
 /** The one way from the UI into the transport. None of it carries an OTP. */
+@Suppress("TooManyFunctions") // The one facade: every transport operation the UI has.
 internal interface DesktopSharing {
     val enabled: StateFlow<Boolean>
     val availability: StateFlow<SharingAvailability>
@@ -194,11 +195,11 @@ internal class AndroidDesktopSharing(
     private suspend fun <T> onOwner(combine: (previous: T, last: T) -> T, block: suspend (PeerOperations) -> T): T = scope.async {
         var used = SharingRuntime.live.value
         var result = block(used?.peers ?: offlineOwner)
-        while (true) {
-            val now = SharingRuntime.live.value ?: break
-            if (now === used) break
+        var now = SharingRuntime.live.value
+        while (now != null && now !== used) {
             used = now
             result = combine(result, block(now.peers))
+            now = SharingRuntime.live.value
         }
         result
     }.await()

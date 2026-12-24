@@ -35,7 +35,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private fun peer(id: String, connected: Boolean = false) = PeerSummary(id, "label $id", "a".repeat(64), 1, TrustState.ACTIVE, 0L, null, connected)
+private const val FINGERPRINT_LENGTH = 64
+
+private fun peer(id: String, connected: Boolean = false): PeerSummary {
+    val fingerprint = "a".repeat(FINGERPRINT_LENGTH)
+    return PeerSummary(id, "label $id", fingerprint, 1, TrustState.ACTIVE, 0L, null, connected)
+}
 
 internal class FakeDesktopSharing : DesktopSharing {
     override val enabled = MutableStateFlow(false)

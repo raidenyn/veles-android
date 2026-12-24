@@ -4,6 +4,7 @@ import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.trust.PeerSummary
 
 /** What the user can do on the screen; the view model is the implementation. */
+@Suppress("TooManyFunctions") // One function per user action of the screen.
 internal interface ConnectionsActions {
     fun setEnabled(value: Boolean)
     fun start()

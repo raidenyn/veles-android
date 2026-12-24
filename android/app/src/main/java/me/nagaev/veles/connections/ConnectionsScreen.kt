@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // One function per section of the screen.
+
 package me.nagaev.veles.connections
 
 import androidx.compose.foundation.clickable
