@@ -240,6 +240,17 @@ close it. Two consequences were measured with a Windows computer and are handled
   the link, the phone rejects the new hello on its old session, and the connect after it hangs. The first reconnect
   after a broken sequence therefore waits 5 seconds instead of 1.
 
+The branch review found the losses that no repeat reveals: the user refreshes before it, or the phone locks or the
+event expires first. The phone then ends its side and Chrome hears nothing. Two ends of a full session therefore count
+as a broken sequence too:
+
+- `idle`. A live phone sends a heartbeat every 60 seconds, so 180 seconds of silence mean that it ended its side. The
+  repair then takes up to about 4 minutes, which includes the time until Chrome next sends a record.
+- A pull without an answer on a session that has sent an acknowledgement. A session that has acknowledged
+  nothing keeps the failed pull, so a phone that answers no pull is not reconnected without end.
+
+This replaces `idle` in the last list of D12.
+
 ## Risks / Trade-offs
 
 - [The computer shows a pushed code longer than the phone allows, by the transfer time] → The contract counts from

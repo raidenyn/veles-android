@@ -123,6 +123,9 @@ Batched review: 3 rounds, clean
 - The adb test push stays outside the queue, so a debug phone can have it unanswered beside a real push.
 - Device runs: a repeated push makes Chrome end the session and reconnect, because the phone's end of a session does not
   drop the link. The first reconnect after a broken record sequence waits 5 seconds, not 1 (design D13).
+- Branch review: Chrome also reconnects when a full session ends as idle, and when a pull is unanswered on a session
+  that had acknowledged something. The second narrows the "No answer" scenario of `otp-protected-pull`. A lost record
+  that no repeat reveals can take up to about 4 minutes to repair (design D13).
 - The failed Windows prewarm result of OTP-08 stays as it is. This change does not resolve or waive it.
 
 ## Open Questions

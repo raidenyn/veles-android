@@ -19,7 +19,9 @@ session. An `event_ack` with another installation id MUST end the session.
 
 ### Requirement: Failures stay within one session
 A malformed or missing answer, or an `app_error` instead of an answer, MUST end only the session it belongs to.
-An answer is missing when none arrives within 10 seconds. Chrome MUST then show an error and MUST NOT reconnect to that phone automatically.
+An answer is missing when none arrives within 10 seconds. On a session that has sent no `event_ack`, Chrome MUST then
+show an error and MUST NOT reconnect to that phone automatically. After an `event_ack` the silence may follow a lost
+record, so the pull is interrupted, MUST NOT count as failed, and Chrome MUST reconnect automatically.
 When the link is lost during a pull, or a record that cannot be opened at its place in the sequence
 ends the session, the pull is interrupted and MUST NOT count as failed, and Chrome MUST reconnect automatically. Sessions and stored events
 of other phones MUST NOT change.
@@ -33,8 +35,12 @@ of other phones MUST NOT change.
 - **THEN** the session ends, an error is shown and no automatic reconnect starts
 
 #### Scenario: No answer
-- **WHEN** 10 seconds pass without an answer to a pull
+- **WHEN** 10 seconds pass without an answer to a pull on a session that acknowledged nothing
 - **THEN** the session ends, an error is shown and no automatic reconnect starts
+
+#### Scenario: No answer after an acknowledgement
+- **WHEN** an acknowledgement was lost and the user asks for a refresh before the phone repeats the push
+- **THEN** the session ends without the error for a failed pull, and Chrome reconnects and pulls
 
 #### Scenario: Link lost during a pull
 - **WHEN** the link drops while a pull is unanswered

@@ -58,7 +58,9 @@ holds back no other:
 - An `event_ack` settles the push. Without one within 10 seconds the phone sends it again, at most three
   times, and then drops it. The session stays open.
 - A lost push or acknowledgement breaks the record sequence: the side that receives the next record ends
-  the session. The computer reconnects, and its pull brings the event.
+  the session. The phone's end does not drop the Bluetooth link, so the computer also ends a session on a
+  repeated push, on a refresh that stays unanswered after an acknowledgement, and after 180 seconds of
+  silence. It then reconnects, and its pull brings the events that are still live.
 - A removal of the computer waits until no push of its session is unanswered.
 
 - **Limits:** at most five events, each for at most ten minutes, in memory only. A full buffer drops the

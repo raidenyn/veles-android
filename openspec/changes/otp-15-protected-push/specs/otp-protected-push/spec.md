@@ -100,7 +100,8 @@ and no result MUST survive the session, the sharing service or the process.
 ### Requirement: Loss is repaired by a new session and a pull
 Neither side MUST accept a gap, a repeat or a changed order in the record sequence. After a lost push or a lost
 acknowledgement Chrome MUST start its automatic reconnect without a user action, and the opening pull of the new session MUST return the events that are still live
-and allowed. Expired, evicted or blocked events MUST NOT be returned, and a revoked computer MUST NOT get any. Chrome MUST stop after three such
+and allowed. A phone that ended its session on such a loss sends nothing more and the link stays up, so Chrome MUST
+treat its silence as the same loss. Expired, evicted or blocked events MUST NOT be returned, and a revoked computer MUST NOT get any. Chrome MUST stop after three such
 reconnects to a phone in a row when none of the new sessions answered a pull.
 
 #### Scenario: Push lost after the local callback
@@ -110,6 +111,10 @@ reconnects to a phone in a row when none of the new sessions answered a pull.
 #### Scenario: Acknowledgement lost
 - **WHEN** Chrome accepted a push and its acknowledgement is lost
 - **THEN** Chrome acknowledges the repeated push, the session ends, Chrome reconnects and pulls, and the history holds the event once
+
+#### Scenario: Silent phone
+- **WHEN** the phone ended its session without repeating a push, so nothing reaches Chrome for 180 seconds
+- **THEN** Chrome ends the session, reconnects without a user action and pulls
 
 #### Scenario: Repeated, reordered or missing record
 - **WHEN** a protected record arrives twice, out of order, or after a missing one
