@@ -49,8 +49,8 @@ import me.nagaev.veles.session.PeerLookup
 import me.nagaev.veles.session.PeerRecord
 import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RemovalHandler
-import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.RemovalOperations
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.composeApplicationHandlers
 import me.nagaev.veles.trust.ActivationStep
 import me.nagaev.veles.trust.ActivationVerifier

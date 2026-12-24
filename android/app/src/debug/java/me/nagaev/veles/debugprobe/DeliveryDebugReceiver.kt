@@ -104,8 +104,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
     }
 
     /** Refused while the sharing service is not running. */
-    private fun dropNext(record: String?): String =
-        if (DebugProbeRuntime.faults?.arm(record) == true) "drop armed=$record" else "drop refused"
+    private fun dropNext(record: String?): String = if (DebugProbeRuntime.faults?.arm(record) == true) "drop armed=$record" else "drop refused"
 
     companion object {
         const val ACTION_DELIVERY_STATUS = "me.nagaev.veles.debug.DELIVERY_STATUS"

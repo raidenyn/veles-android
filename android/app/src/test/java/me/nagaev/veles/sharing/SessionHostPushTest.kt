@@ -87,11 +87,19 @@ class SessionHostPushTest {
         override suspend fun resetIdentity() = error("unused")
     }
 
-    private fun TestScope.host(factory: (ConnectionGeneration) -> PhoneSessionEngine): SessionHost =
-        SessionHost(backgroundScope, wire, factory, Trust(), { clock.now }, events = events)
+    private fun TestScope.host(factory: (ConnectionGeneration) -> PhoneSessionEngine): SessionHost {
+        val now = { clock.now }
+        return SessionHost(backgroundScope, wire, factory, Trust(), now, events = events)
+    }
 
-    private fun engine(client: TestClient, handler: ApplicationHandler? = null, state: LocalRecordState = LocalRecordState.ACTIVE) =
-        TestPeers.engine(phone.signer, TestPeers.lookup(TestPeers.record(client, state)), clock, handler)
+    private fun engine(
+        client: TestClient,
+        handler: ApplicationHandler? = null,
+        state: LocalRecordState = LocalRecordState.ACTIVE,
+    ): PhoneSessionEngine {
+        val lookup = TestPeers.lookup(TestPeers.record(client, state))
+        return TestPeers.engine(phone.signer, lookup, clock, handler)
+    }
 
     private fun TestScope.authenticate(host: SessionHost, gen: ConnectionGeneration, client: TestClient) {
         host.onConnected(gen)

@@ -2,13 +2,13 @@
 
 package me.nagaev.veles.delivery
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.CompletableDeferred
 import me.nagaev.veles.session.RecordSender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,8 +23,10 @@ class PushFanOutTest {
     private val log = mutableListOf<String>()
     private var installation = PUSH_INSTALLATION
 
-    private fun TestScope.fanOut() =
-        PushFanOut(source, { installation }, { true }, { testScheduler.currentTime }, backgroundScope, { log += it })
+    private fun TestScope.fanOut(): PushFanOut {
+        val clock = { testScheduler.currentTime }
+        return PushFanOut(source, { installation }, { true }, clock, backgroundScope, { log += it })
+    }
 
     private fun TestScope.open(fanOut: PushFanOut, id: String, sender: RecordSender) {
         fanOut.opened(id, sender)

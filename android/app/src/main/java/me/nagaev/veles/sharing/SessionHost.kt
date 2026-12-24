@@ -16,7 +16,6 @@ import me.nagaev.veles.pairing.Outgoing
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.RejectingPairingConnection
 import me.nagaev.veles.session.PhoneSessionEngine
-import me.nagaev.veles.session.RecordSender
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionEffect

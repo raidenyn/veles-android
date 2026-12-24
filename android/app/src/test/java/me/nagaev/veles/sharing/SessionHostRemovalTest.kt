@@ -14,9 +14,9 @@ import me.nagaev.veles.session.PreAuthCodec
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.RecordingRemovalOperations
 import me.nagaev.veles.session.RemovalHandler
-import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.RemovalOperations
 import me.nagaev.veles.session.Role
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.SignatureFrame
 import me.nagaev.veles.session.TestClient
 import me.nagaev.veles.session.TestIdentity

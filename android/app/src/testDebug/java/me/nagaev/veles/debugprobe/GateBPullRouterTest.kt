@@ -209,10 +209,15 @@ class GateBPullRouterTest {
     fun a_reset_identity_still_acknowledges() = runTest {
         val fixture = fixture()
         var current = installationId
-        val delivery = OtpPullHandler({ current }, { DeliveryDecision.Disabled }, object : PullObserver {
-            override fun acknowledged(sessionId: String, eventId: String) = Unit
-            override fun blocked(sessionId: String) = Unit
-        }, { lines += it })
+        val delivery = OtpPullHandler(
+            { current },
+            { DeliveryDecision.Disabled },
+            object : PullObserver {
+                override fun acknowledged(sessionId: String, eventId: String) = Unit
+                override fun blocked(sessionId: String) = Unit
+            },
+            { lines += it },
+        )
         val router = router(fixture, delivery)
         current = ByteArray(16) { 0x22 }
         val session = router.forSession(context(ByteArray(8)))

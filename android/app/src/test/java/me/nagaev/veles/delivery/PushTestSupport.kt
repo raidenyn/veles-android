@@ -13,8 +13,10 @@ internal val PUSH_A = pushId(0xaa)
 internal val PUSH_B = pushId(0xbb)
 internal val PUSH_C = pushId(0xcc)
 
-internal fun liveEvent(id: String, lifetime: Int = 599) =
-    LiveOtpEvent(OtpEvent(id, 7, OtpEventContent("918273", "Test Shop", 10050uL, 2, "THB")), lifetime)
+internal fun liveEvent(id: String, lifetime: Int = 599): LiveOtpEvent {
+    val content = OtpEventContent("918273", "Test Shop", 10050uL, 2, "THB")
+    return LiveOtpEvent(OtpEvent(id, 7, content), lifetime)
+}
 
 /** A source whose policy, state and events the test sets. */
 internal class FakeSource : PushSource {

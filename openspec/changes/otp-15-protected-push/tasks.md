@@ -19,7 +19,7 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 Update `docs/android.md` and the Gate B runbook, and record the owner's Gate B decision in the RFC; the docs checks pass
+- [x] 4.1 Update `docs/android.md` and the Gate B runbook, and record the owner's Gate B decision in the RFC; the docs checks pass (evidence: check_site.py, docs checks unittest, gate-b journey tests at 19fc9e6)
 
 Not a task here: the page `docs/dev/specs/otp-protected-push.mdx` and its `docs.json` entry are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
 

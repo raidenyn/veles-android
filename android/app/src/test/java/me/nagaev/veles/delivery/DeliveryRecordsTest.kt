@@ -61,9 +61,13 @@ class DeliveryRecordsTest {
         override fun epochSeconds(): Long = 1_000
     }
 
-    private fun TestScope.records(coordinator: DesktopDeliveryCoordinator, scope: CoroutineScope = backgroundScope): DeliveryRecords =
-        DeliveryModule.provideDeliveryRecords(coordinator, clock(), log)
-            .create({ TestPeers.phoneInstallationId }, scope) { true }
+    private fun TestScope.records(
+        coordinator: DesktopDeliveryCoordinator,
+        scope: CoroutineScope = backgroundScope,
+    ): DeliveryRecords {
+        val factory = DeliveryModule.provideDeliveryRecords(coordinator, clock(), log)
+        return factory.create({ TestPeers.phoneInstallationId }, scope) { true }
+    }
 
     @Test
     fun `offer to acknowledgement`() = runTest {

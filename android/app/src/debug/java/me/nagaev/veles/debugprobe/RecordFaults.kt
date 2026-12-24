@@ -53,8 +53,7 @@ internal class RecordFaults(private val log: (String) -> Unit) {
     }
 
     fun transport(next: SessionTransport): SessionTransport = object : SessionTransport by next {
-        override fun send(gen: ConnectionGeneration, bytes: ByteArray, token: Long?): Boolean =
-            drops(Fault.PUSH, bytes) || next.send(gen, bytes, token)
+        override fun send(gen: ConnectionGeneration, bytes: ByteArray, token: Long?): Boolean = drops(Fault.PUSH, bytes) || next.send(gen, bytes, token)
     }
 
     fun listener(next: ConnectionListener): ConnectionListener = object : ConnectionListener by next {

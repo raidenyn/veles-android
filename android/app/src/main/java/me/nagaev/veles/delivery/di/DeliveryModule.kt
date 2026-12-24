@@ -11,8 +11,8 @@ import me.nagaev.veles.delivery.DeliveringOtpMessageHandler
 import me.nagaev.veles.delivery.DeliveryClock
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
 import me.nagaev.veles.delivery.OtpPullHandler
-import me.nagaev.veles.delivery.PushFanOut
 import me.nagaev.veles.delivery.PhoneStateSource
+import me.nagaev.veles.delivery.PushFanOut
 import me.nagaev.veles.delivery.SystemDeliveryClock
 import me.nagaev.veles.otp.handlers.OtpMessageHandler
 import me.nagaev.veles.otp.handlers.UserNotifierOtpMessageHandler
@@ -63,4 +63,3 @@ object DeliveryModule {
     @Provides
     fun provideDeliveryClock(): DeliveryClock = SystemDeliveryClock
 }
-
