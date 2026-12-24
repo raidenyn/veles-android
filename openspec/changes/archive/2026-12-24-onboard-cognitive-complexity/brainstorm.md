@@ -266,6 +266,13 @@ Added while planning:
 Left to the implementer: file names and format details, the check's language, how each tool is installed and cached, how
 unnamed callbacks are named, and the wording of messages.
 
+Added at the head review:
+
+- Six low findings. Fixed: raising the limit ended in exit 2; a duplicated baseline row passed the incremental run; two
+  first installs at once could fail; `--full` did not say that the baseline is the first; two gaps in the docs page. Not
+  fixed: a change to `cli.py`, a `.grit`, a JSON or the Java file runs none of the check's tests in the local gate,
+  because the name map finds no `test_<stem>.py`; CI runs them all.
+
 ## Open Questions
 
 None.
