@@ -91,13 +91,43 @@ export class SessionClock {
 // The phone half uses the production codecs so a successful handshake proves
 // the real transcript, key schedule and confirmation checks.
 
+// Web Crypto resolves on the libuv thread pool, so how many turns a handshake or record open takes
+// depends on machine load. Count the calls in flight, so `flush` can wait for them.
+let pendingCrypto = 0;
+const subtle = globalThis.crypto.subtle;
+for (const name of [
+    'decrypt',
+    'deriveBits',
+    'deriveKey',
+    'digest',
+    'encrypt',
+    'exportKey',
+    'generateKey',
+    'importKey',
+    'sign',
+    'verify',
+] as const) {
+    const original = (subtle[name] as (...args: unknown[]) => Promise<unknown>).bind(subtle);
+    Object.defineProperty(subtle, name, {
+        configurable: true,
+        writable: true,
+        value: (...args: unknown[]) => {
+            pendingCrypto += 1;
+            return original(...args).finally(() => {
+                pendingCrypto -= 1;
+            });
+        },
+    });
+}
+
+/** Runs until `times` turns in a row pass with no Web Crypto call in flight. */
 export async function flush(times = 10): Promise<void> {
-    // Web Crypto resolves on the libuv thread pool, so a pure microtask flush
-    // cannot observe a completed handshake or record open. Interleave real
+    // A pure microtask flush cannot observe a completed handshake or record open. Interleave real
     // macrotasks (the injected connector clock is unaffected).
-    for (let index = 0; index < times; index += 1) {
+    for (let quiet = 0; quiet < times; ) {
         for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        quiet = pendingCrypto === 0 ? quiet + 1 : 0;
     }
 }
 

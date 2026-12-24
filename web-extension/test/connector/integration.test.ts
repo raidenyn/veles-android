@@ -922,7 +922,8 @@ describe('OTP-07 integration — request identity lifetime', () => {
         );
         expect((await survivor).ok).toBe(true);
         expect(context.controller.isOpen()).toBe(true);
-    });
+        // 4096 real round trips: seconds of work, more than the default limit on a busy machine.
+    }, 30_000);
 });
 
 describe('OTP-07 integration — independent outgoing envelope oracle', () => {
