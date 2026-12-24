@@ -39,12 +39,13 @@ class PeerRevocationCoordinator(
     private val scope: CoroutineScope,
     private val onStatus: (TrustStatus) -> Unit = {},
     private val historyCleanup: (String) -> Unit = {},
-) : RemovalOperations {
+) : RemovalOperations,
+    PeerOperations {
     /**
      * The peers as the repository holds them right now, with a `connected` flag from the live
      * session registry. Nothing is cached between calls (design D5).
      */
-    suspend fun peers(): List<PeerSummary> = trust.peers().map { peer ->
+    override suspend fun peers(): List<PeerSummary> = trust.peers().map { peer ->
         PeerSummary(
             installationId = peer.installationId,
             label = peer.label,
@@ -66,7 +67,7 @@ class PeerRevocationCoordinator(
      * composition root routes that to [failClosed]. The failure is still rethrown to the caller
      * after the matching sessions have been terminated and the fence released.
      */
-    suspend fun revoke(peerId: String) {
+    override suspend fun revoke(peerId: String) {
         trust.beginRevocation(peerId)
         withContext(NonCancellable) {
             try {
@@ -91,7 +92,7 @@ class PeerRevocationCoordinator(
      * only by the validated response's handler, so the user keeps local [revoke] as a separate
      * choice when the response is lost.
      */
-    suspend fun removeMutually(peerId: String): RemovalResult = sessions.requestRemoval(peerId)
+    override suspend fun removeMutually(peerId: String): RemovalResult = sessions.requestRemoval(peerId)
 
     /**
      * The fail-closed action of design D6: terminate every session and every enrollment
@@ -133,7 +134,8 @@ class PeerRevocationCoordinator(
      * is a `finally`, so a cancellation after the request owns admission still gives the hold
      * back. A request cancelled before its body reaches the store publishes no outcome at all.
      *
-     * A completed reset is also the one recovery from the latched [TrustStatus.RE_PAIR_REQUIRED]:
+     * A completed reset recovers from the latched [TrustStatus.RE_PAIR_REQUIRED] (as a later
+     * successful read by the desktop sharing facade does, unless a reset failed):
      * once the deletions have run and the repository has refreshed the identity cache (its
      * `resetIdentity` does both), nothing is left to re-pair, so `OK` is published. A failing
      * reset throws before this line, so the body publishes [TrustStatus.RE_PAIR_REQUIRED] itself:
@@ -141,7 +143,7 @@ class PeerRevocationCoordinator(
      * A failure of the refresh that follows those deletions may already publish the same status
      * once through the repository's own store-failure reporting at its choke point.
      */
-    suspend fun reset() {
+    override suspend fun reset() {
         // `null` until this request's body starts discarding the store: a request that never got
         // that far publishes no outcome, so it cannot latch a refusal for a store it never touched.
         var completed: Boolean? = null

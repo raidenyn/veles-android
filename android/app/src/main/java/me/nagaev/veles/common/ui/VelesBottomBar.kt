@@ -26,6 +26,7 @@ object Routes {
     const val PERMISSIONS = "permissions"
     const val BANK_CONFIGS = "bank-configs"
     const val TEST = "test"
+    const val CONNECTIONS = "connections"
     const val BANK_CONFIG_EDIT = "bank-config-edit?id={id}"
 }
 

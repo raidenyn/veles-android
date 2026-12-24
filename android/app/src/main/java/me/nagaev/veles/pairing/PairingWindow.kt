@@ -6,6 +6,12 @@ import java.security.SecureRandom
 /** The result of [PairingWindow.open]: the wire id and the in-memory code to show. */
 data class Opened(val pairingId: ByteArray, val code: PairingCode)
 
+/** How the latest window ended; [atMillis] is the deadline for an expiry. */
+data class WindowEnd(val expired: Boolean, val atMillis: Long)
+
+/** One consistent read of the window: [end] is null while it is open and before the first one. */
+data class WindowSnapshot(val generation: Int, val remainingMillis: Long?, val end: WindowEnd?)
+
 /**
  * The phone's single pairing window.
  *
@@ -23,6 +29,8 @@ class PairingWindow(
     private var openedAt = 0L
     private var id: ByteArray? = null
     private var code: PairingCode? = null
+    private var generation = 0
+    private var end: WindowEnd? = null
 
     /** True while a window is open; a window at or past 300 s is closed first. */
     fun isOpen(): Boolean = synchronized(lock) {
@@ -52,6 +60,8 @@ class PairingWindow(
         id = pairingId
         code = pairingCode
         openedAt = now
+        generation += 1
+        end = null
         Opened(pairingId.copyOf(), pairingCode)
     }
 
@@ -67,12 +77,24 @@ class PairingWindow(
 
     /** Closes the window early and erases the code. Cancelling a closed window is a no-op. */
     fun cancel() = synchronized(lock) {
+        val now = clock()
+        expireIfNeeded(now)
+        if (code != null) end = WindowEnd(expired = false, atMillis = now)
         clear()
+    }
+
+    /** The state of the latest window; a window at or past 300 s is closed first. */
+    fun snapshot(): WindowSnapshot = synchronized(lock) {
+        val now = clock()
+        expireIfNeeded(now)
+        WindowSnapshot(generation, if (code != null) WINDOW_MILLIS - (now - openedAt) else null, end)
     }
 
     private fun expireIfNeeded(now: Long) {
         if (code == null) return
-        if (now - openedAt >= WINDOW_MILLIS) clear()
+        if (now - openedAt < WINDOW_MILLIS) return
+        end = WindowEnd(expired = true, atMillis = openedAt + WINDOW_MILLIS)
+        clear()
     }
 
     private fun clear() {

@@ -38,8 +38,8 @@ separate adjudication records a verdict, which is outside this tooling.
 
 `<applicationId>` is `me.nagaev.veles.debug` for a plain debug build (`me.nagaev.veles.otp23`
 for the OTP-23 fixture build). The sharing service is not exported: enable and stop it from the
-Home screen's "Device sharing transport" card (`Enable transport` / `Stop`) or the foreground
-notification's `Stop` action, never with `am startservice`.
+Connections screen's `Share with paired devices` switch (opened from the Home "Desktop Sharing"
+card) or the foreground notification's `Stop sharing` action, never with `am startservice`.
 
 ```bash
 APP=me.nagaev.veles.debug
@@ -439,7 +439,7 @@ with its classification, never rounded.
 confirm five records with the same ids. 2. Wait 150 seconds (controller clock, no sleeping in a
 test) and pull again; exactly three records remain, with the same ids and remaining lifetimes
 between 150 and 450 seconds. 3. Push after five pulled records to observe the client's eviction
-of one record. 4. Stop the sharing service from the foreground notification's `Stop` action and
+of one record. 4. Stop the sharing service from the foreground notification's `Stop sharing` action and
 run a seed: with no sharing service running the controller is absent, so the seed is refused and
 logged with `reason=host`. 5. Restart the app process and enable the transport; the fixture is
 unarmed and in probe mode. A pull is then answered by the ordinary probe (`pull answered=probe`)
@@ -449,8 +449,8 @@ fixture, and a pull then returns the five new records.
 
 **Commands.** The seed broadcast with `--es lifetimes 60,120,300,600,600`; `await
 velesDebug.pullAll()`; `adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SCHEDULE_PUSH -n
-"$R" --es delay 60`; the notification's `Stop` action; `adb shell am force-stop "$APP"` and the
-Home card's `Enable transport` to restart; `adb logcat -v time -s VelesProbe` (`seeded`,
+"$R" --es delay 60`; the notification's `Stop sharing` action; `adb shell am force-stop "$APP"` and the
+Connections screen's `Share with paired devices` switch to restart; `adb logcat -v time -s VelesProbe` (`seeded`,
 `disarmed`, `pull answered=probe`, `refused` lines).
 
 **Record.** Both pull counts, the ids and remaining lifetimes, the expired-omitted count, the

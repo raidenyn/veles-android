@@ -43,6 +43,7 @@ fun PermissionsScreen(
     state: PermissionsState,
     actions: PermissionsActions,
     modifier: Modifier = Modifier,
+    onOpenConnections: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier
@@ -111,7 +112,7 @@ fun PermissionsScreen(
                 revokePermission = actions.revokePermission,
             )
         }
-        item { SharingCard() }
+        item { SharingCard(onOpen = onOpenConnections) }
     }
 }
 

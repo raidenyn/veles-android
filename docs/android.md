@@ -124,6 +124,8 @@ entirely in-app:
 | `otp/` | `NotificationListener` service, `CopyDataReceiver` |
 | `otp/handlers/` | `MessageHandler` / `OtpMessageHandler` interfaces, `RegexMessageHandler`, `CompositeMessageHandler`, `UserNotifierOtpMessageHandler` |
 | `otp/config/` | `BankHandlerConfig` (Room entity), `BankHandlerConfigDao`, `BankHandlerDatabase` (with seed), `BankHandlerRepository` |
+| `connections/` | `ConnectionsRoute`, `ConnectionsScreen`, `ConnectionsViewModel`, `ConnectionsState` |
+| `sharing/` | `SharingService`, `SharingState`, the Home `SharingCard`, and the `DesktopSharing` facade over the running service |
 | `delivery/` | `DesktopDeliveryCoordinator`, `OtpEventBuffer`, `DeliveryPolicy`, `PhoneStateSource`, `DeliveringOtpMessageHandler` |
 | `pairing/` | OTP-10 SPAKE2 pairing window, admission, `PairingExecution`, enrollment session and activation |
 | `permissions/` | `PermissionsActivity` launcher |
@@ -138,9 +140,22 @@ entirely in-app:
 `VelesPermissionsApp` wraps a Compose `NavHost` in a `Scaffold` with a persistent bottom `NavigationBar`
 (`VelesBottomBar` in `common/ui/`) with three destinations: `permissions` (Home, start), `bank-configs`
 (Templates), and `test` (Test). `bank-config-edit?id={id}` is a full-screen route that hides the bottom
-bar. The theme is a static emerald/gold brand palette (`Colors.kt`/`Theme.kt`) derived from the launcher
+bar, and so is `connections`, opened by the Home Desktop Sharing card and by the sharing notification
+(`PermissionsActivity.ACTION_OPEN_CONNECTIONS`). The theme is a static emerald/gold brand palette (`Colors.kt`/`Theme.kt`) derived from the launcher
 icon; Material You dynamic color is intentionally not used. The gold "success" accent is mapped onto
 `colorScheme.tertiary`.
+
+### Connections
+
+The Connections screen turns sharing on and off, pairs and removes devices, resets unreadable trust and
+sets the delivery policy. The Home card only summarises the state and opens it.
+
+The screen reaches the transport only through `sharing/DesktopSharing`; `TransportBoundaryTest` lists what
+it may import. The facade uses the running service when there is one (`SharingRuntime.live`), and
+otherwise an offline coordinator, so devices can be listed and removed while sharing is off.
+`SharingRuntime.changes` is a counter: whoever changes something the screen shows bumps it, and the screen
+reads again. Reads never bump it. A pairing code is read only for on-screen text, and the window is secured
+against screenshots while it shows.
 
 ### Testing Approach
 
