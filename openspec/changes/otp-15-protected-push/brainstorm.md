@@ -125,7 +125,8 @@ Batched review: 3 rounds, clean
   drop the link. The first reconnect after a broken record sequence waits 5 seconds, not 1 (design D13).
 - Branch review: Chrome also reconnects when a full session ends as idle, and when a pull is unanswered on a session
   that had acknowledged something. The second narrows the "No answer" scenario of `otp-protected-pull`. A lost record
-  that no repeat reveals can take up to about 4 minutes to repair (design D13).
+  that no repeat reveals can take up to about 5 and a half minutes to repair, and a sleeping phone can be reconnected
+  although nothing was lost (design D13).
 - The failed Windows prewarm result of OTP-08 stays as it is. This change does not resolve or waive it.
 
 ## Open Questions

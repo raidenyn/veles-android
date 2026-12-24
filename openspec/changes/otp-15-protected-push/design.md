@@ -245,7 +245,9 @@ event expires first. The phone then ends its side and Chrome hears nothing. Two 
 as a broken sequence too:
 
 - `idle`. A live phone sends a heartbeat every 60 seconds, so 180 seconds of silence mean that it ended its side. The
-  repair then takes up to about 4 minutes, which includes the time until Chrome next sends a record.
+  repair then takes up to about 5 and a half minutes, which includes the time until Chrome next sends a record. A
+  phone that sleeps through its heartbeat timer can also reach this limit. Chrome then reconnects, about every 3
+  minutes at most, although nothing was lost; an answered pull clears the count. This is accepted.
 - A pull without an answer on a session that has sent an acknowledgement. A session that has acknowledged
   nothing keeps the failed pull, so a phone that answers no pull is not reconnected without end.
 
