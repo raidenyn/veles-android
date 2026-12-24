@@ -1,6 +1,10 @@
+import sys
+import pathlib
 import unittest
 
-from fixtures import BASELINE, SETUP, CliFixture, code
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from fixtures import BASELINE, SETUP, CliFixture, code  # noqa: E402
 
 OLD_SETUP = SETUP.replace("detekt=", "detekt=0.")
 

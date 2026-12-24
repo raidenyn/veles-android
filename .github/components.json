@@ -55,6 +55,9 @@
     "scripts/AGENTS.md": [
       "docs"
     ],
+    "verify/complexity/baseline.tsv": [
+      "complexity"
+    ],
     "scripts/verify-commands.json": [
       "tooling",
       "docs"
@@ -306,6 +309,7 @@
         "verify/normalize-sbom-paths.mjs",
         "verify/verify-sboms.mjs",
         "verify/verify-supply-chain.sh",
+        "verify/complexity/",
         "licenses.toml",
         ".license-policy.json",
         "native-bridge/feasibility/Cargo.lock",
@@ -395,6 +399,48 @@
       "jobs": [
         "agent-files",
         "unit-tests"
+      ]
+    },
+    "complexity": {
+      "release": false,
+      "paths": [
+        "android/",
+        "web-extension/",
+        "rust/",
+        "protocol/",
+        "scripts/",
+        ".githooks/",
+        "verify/complexity/",
+        "verify/test/",
+        "verify/lib/",
+        "verify/check-cargo-build-scripts.mjs",
+        "verify/check-npm-install-scripts.mjs",
+        "verify/check-npm-licenses.mjs",
+        "verify/check-remote-code.mjs",
+        "verify/check-vendored-patches.mjs",
+        "verify/normalize-sbom-paths.mjs",
+        "verify/verify-sboms.mjs",
+        "native-bridge/.gitignore",
+        "native-bridge/.npmrc",
+        "native-bridge/.prettierignore",
+        "native-bridge/.prettierrc",
+        "native-bridge/eslint.config.js",
+        "native-bridge/index.html",
+        "native-bridge/package-lock.json",
+        "native-bridge/package.json",
+        "native-bridge/tsconfig.json",
+        "native-bridge/scripts/",
+        "native-bridge/src/",
+        "native-bridge/src-tauri/",
+        "native-bridge/test/",
+        "native-bridge/host/",
+        "native-bridge/installer/",
+        "build.gradle.kts",
+        "settings.gradle.kts",
+        "gradle.properties"
+      ],
+      "jobs": [
+        "check"
       ]
     }
   },

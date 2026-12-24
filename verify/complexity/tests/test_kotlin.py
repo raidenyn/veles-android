@@ -1,10 +1,13 @@
+import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree
 
-from real import FOLDER, ToolTest, toolbox
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from real import FOLDER, ToolTest, toolbox  # noqa: E402
 
 import kotlin  # noqa: E402
 from baseline import InputError  # noqa: E402

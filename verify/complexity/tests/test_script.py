@@ -1,7 +1,11 @@
+import sys
+import pathlib
 import json
 import unittest
 
-from real import ToolTest, run
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from real import ToolTest, run  # noqa: E402
 
 import script  # noqa: E402
 from baseline import InputError  # noqa: E402

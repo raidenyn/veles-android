@@ -1,6 +1,10 @@
+import sys
+import pathlib
 import unittest
 
-from fixtures import CliFixture, code
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from fixtures import CliFixture, code  # noqa: E402
 
 
 class ShowTest(CliFixture):

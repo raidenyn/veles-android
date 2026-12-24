@@ -886,6 +886,40 @@
           }
         }
       ]
+    },
+    "complexity": {
+      "commands": [
+        {
+          "id": "complexity.check",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["python3", "-I", "verify/complexity/cli.py", "check"],
+          "requires": ["python", "java-home"],
+          "reuse": false,
+          "env_exit": [
+            {
+              "code": 2,
+              "fix": "The complexity check could not measure (see its output). For a missing tool run `python3 -I verify/complexity/cli.py install`; see docs/cognitive-complexity.md."
+            }
+          ],
+          "ci": "complexity / check"
+        },
+        {
+          "id": "complexity.tests",
+          "kind": "test",
+          "cwd": ".",
+          "run": ["python3", "-m", "unittest", "discover", "-s", "verify/complexity/tests", "-v"],
+          "requires": ["python", "java-home"],
+          "reuse": false,
+          "ci": "complexity / check",
+          "related": {
+            "strategy": "name-map",
+            "sources": "verify/complexity/*.py",
+            "tests": "verify/complexity/tests/test_<stem>.py",
+            "run": ["python3", "-m", "unittest", "{targets}"]
+          }
+        }
+      ]
     }
-  }
+}
 }

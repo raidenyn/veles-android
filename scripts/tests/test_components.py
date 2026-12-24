@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -282,8 +283,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(owner_nodes("build.gradle.kts", CMAP), NODES - {"android", "docs"})
         self.assertIsNone(owner_nodes("gradle/wrapper/gradle-wrapper.properties", CMAP))
         self.assertIsNone(owner_nodes("newdir/x", CMAP))
-        self.assertEqual(owner_nodes("native-bridge/host/src/lib.rs", CMAP), {"native-host", "protocol", "supply-chain"})
-        self.assertEqual(owner_nodes("scripts/components.py", CMAP), {"tooling"})
+        self.assertEqual(owner_nodes("native-bridge/host/src/lib.rs", CMAP), {"native-host", "protocol", "supply-chain", "complexity"})
+        self.assertEqual(owner_nodes("scripts/components.py", CMAP), {"tooling", "complexity"})
 
     def test_components_json_edit_selects_tooling_and_docs(self):
         path = ".github/components.json"
@@ -307,11 +308,11 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(unaccounted([".editorconfig"], CMAP), [])
         # Android has its own android/.editorconfig, covered by the android/ path.
         self.assertNotIn(".editorconfig", CMAP["nodes"]["android"]["ci-paths"])
-        self.assertEqual(owner_nodes("android/.editorconfig", CMAP), {"android", "protocol"})
+        self.assertEqual(owner_nodes("android/.editorconfig", CMAP), {"android", "protocol", "complexity"})
 
     def test_android_detekt_selects_android_and_protocol(self):
         a = affected(["android/config/detekt/detekt.yml"], CMAP)
-        self.assertEqual({n for n, v in a.items() if v}, {"android", "protocol"})
+        self.assertEqual({n for n, v in a.items() if v}, {"android", "protocol", "complexity"})
         self.assertEqual(unaccounted(["android/config/detekt/detekt.yml"], CMAP), [])
 
     def test_migration_pr_deleted_app_files_are_accounted(self):
@@ -393,14 +394,15 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(listing)
         for path in listing:
             with self.subTest(path=path):
-                self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling"})
+                self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling", "complexity"})
                 self.assertEqual(unaccounted([path], CMAP), [])
 
     def test_verify_files_select_supply_chain(self):
         listing = [
             path
             for path in tracked("verify")
-            if not path.startswith("verify/test/") and path != "verify/AGENTS.md"
+            if not path.startswith("verify/test/")
+            and path not in ("verify/AGENTS.md", "verify/complexity/baseline.tsv")
         ]
         self.assertTrue(listing)
         for path in listing:
@@ -412,11 +414,38 @@ class SelectionTest(unittest.TestCase):
     def test_new_verify_file_is_unaccounted(self):
         self.assertEqual(unaccounted(["verify/new-check.mjs"], CMAP), ["verify/new-check.mjs"])
 
+    def test_complexity_baseline_selects_only_complexity(self):
+        path = "verify/complexity/baseline.tsv"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"complexity"})
+        self.assertEqual(unaccounted([path], CMAP), [])
+
+    def test_complexity_code_selects_complexity_and_supply_chain(self):
+        path = "verify/complexity/cli.py"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"complexity", "supply-chain"})
+
+    def test_every_measured_file_selects_complexity(self):
+        config = json.loads(pathlib.Path(REPO, "verify/complexity/config.json").read_text())
+        extensions = tuple(e for found in config["extensions"].values() for e in found)
+        measured = [
+            path
+            for path in tracked(".")
+            if path.endswith(extensions) and not path.startswith(tuple(config["excludes"]))
+        ]
+        self.assertTrue(measured)
+        for path in measured:
+            with self.subTest(path=path):
+                selected = affected([path], CMAP)
+                self.assertTrue(selected["complexity"], path)
+
+    def test_feasibility_sources_select_nothing(self):
+        path = "native-bridge/feasibility/src/main.rs"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, set())
+
     def test_installer_boundary_suite_selects_tooling(self):
         path = "native-bridge/installer/scripts/test_build_contract.py"
         self.assertEqual(
             {n for n, v in affected([path], CMAP).items() if v},
-            {"installer", "protocol", "supply-chain", "tooling"},
+            {"installer", "protocol", "supply-chain", "tooling", "complexity"},
         )
         self.assertEqual(unaccounted([path], CMAP), [])
 
