@@ -69,7 +69,7 @@ Batched review: 3 rounds, clean
   one low, all fixed. Round 2: one high finding rejected, because `tooling.verify-tests` and `native-host.build-contract` are
   branch-only, so no remembered pass covers them; one low finding fixed by narrowing the requirement.
 - Whole-branch review, round 1: no critical or high finding; two low ones (`verify/cargo-tools.toml` and two files checked only for
-  existence were not declared as inputs), both fixed.
+  existence were not declared as inputs), both fixed. Round 2, over the fix: clean.
 
 ## Open Questions
 
