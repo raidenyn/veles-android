@@ -374,6 +374,7 @@ describe('recent codes and pull results', () => {
         [{ kind: 'received', count: 1 }, 'Received 1 recent code.'],
         [{ kind: 'received', count: 3 }, 'Received 3 recent codes.'],
         [{ kind: 'empty' }, 'No recent codes on this phone.'],
+        [{ kind: 'pushed' }, 'Received a new code.'],
         [
             { kind: 'blocked', policy: 0 },
             'The phone does not share codes while locked. Unlock it, then refresh.',

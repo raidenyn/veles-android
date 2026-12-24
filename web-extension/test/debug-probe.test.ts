@@ -856,6 +856,23 @@ describe('development probe multi-event pull', () => {
         }
     });
 
+    it('observes a pushed synthetic event after the one acknowledgement', async () => {
+        const fixture = await createProbeFixture();
+        const { side, port } = await openProbedFullSession(fixture);
+        const sendsBefore = postedSends(port, HANDLE_CONNECTION).length;
+
+        await emitRecord(
+            port,
+            HANDLE_CONNECTION,
+            await side.applicationFrame(RecordType.PUSH_EVENT, 2n, syntheticEvent(fixture, 1)),
+        );
+        await ackSend(port, await nextSend(port));
+        await flush();
+
+        expect(postedSends(port, HANDLE_CONNECTION)).toHaveLength(sendsBefore + 1);
+        expect(readoutText(fixture)).toContain('VAB1C');
+    });
+
     it('returns a real event without its content', async () => {
         const fixture = await createProbeFixture();
         const { side, port } = await openProbedFullSession(fixture);

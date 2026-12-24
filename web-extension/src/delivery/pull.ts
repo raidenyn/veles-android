@@ -3,6 +3,7 @@ import { SessionReject } from '../session/reject';
 import { RecordType, SessionClass } from '../session/wire';
 import type { OtpHistory, PullAnchor } from './history';
 import {
+    decodeOtpEvent,
     decodePolicyState,
     decodePullEvents,
     encodeEventAck,
@@ -16,6 +17,7 @@ export type PullState =
     | { kind: 'pulling' }
     | { kind: 'received'; count: number }
     | { kind: 'empty' }
+    | { kind: 'pushed' }
     | { kind: 'blocked'; policy: 0 | 1 };
 
 export type PullOutcome =
@@ -67,14 +69,17 @@ interface Pending {
 
 interface Session {
     phoneId: string;
+    /** Taken when the session opened: a push restores nothing that was removed since. */
+    opened: PullAnchor;
     pending: Pending | null;
     state: PullState | undefined;
     failed: boolean;
 }
 
 /**
- * The one owner of pulls: a full session asks once when it opens, the user may ask again, at most
- * one request per session is unanswered, and every answer is checked whole before it is used.
+ * The one owner of a session's delivery: a full session asks once when it opens, the user may ask
+ * again, at most one request per session is unanswered, the phone may push an event at any time,
+ * and every record is checked whole before it is used.
  */
 export class PullClient {
     private readonly sessions = new Map<string, Session>();
@@ -83,7 +88,9 @@ export class PullClient {
 
     handlerFor(handle: string, phoneId: string): ApplicationHandler {
         const handles = (type: number) =>
-            type === RecordType.PULL_EVENTS || type === RecordType.PHONE_POLICY_STATE;
+            type === RecordType.PULL_EVENTS ||
+            type === RecordType.PUSH_EVENT ||
+            type === RecordType.PHONE_POLICY_STATE;
         return {
             handles,
             // The engine always asks for the session instance.
@@ -99,7 +106,13 @@ export class PullClient {
                     },
                     unprompted: () => {
                         if (!full) return [];
-                        session = { phoneId, pending: null, state: undefined, failed: false };
+                        session = {
+                            phoneId,
+                            opened: this.deps.history.begin(phoneId),
+                            pending: null,
+                            state: undefined,
+                            failed: false,
+                        };
                         this.sessions.set(handle, session);
                         this.start(handle, session);
                         return [{ type: RecordType.PULL_REQUEST, body: new Uint8Array(0) }];
@@ -229,6 +242,10 @@ export class PullClient {
             this.policyAnswer(handle, session, body);
             return;
         }
+        if (type === RecordType.PUSH_EVENT) {
+            await this.pushed(handle, session, body, reply);
+            return;
+        }
         let events: OtpEventRecord[];
         try {
             events = decodePullEvents(body, session.phoneId);
@@ -253,6 +270,28 @@ export class PullClient {
         for (const event of events) {
             await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
         }
+    }
+
+    /** Stored before it is acknowledged, also when it is already known or expired. */
+    private async pushed(
+        handle: string,
+        session: Session,
+        body: Uint8Array,
+        reply: (type: number, body: Uint8Array) => Promise<void>,
+    ): Promise<void> {
+        const anchor = this.deps.history.arrived(session.opened);
+        let event: OtpEventRecord;
+        try {
+            event = decodeOtpEvent(body, session.phoneId);
+        } catch {
+            this.refuse(handle, session);
+        }
+        if (!this.deps.history.merge(anchor, [event])) return;
+        if (session.pending === null && event.remainingLifetime > 0) {
+            session.state = { kind: 'pushed' };
+            this.deps.onChange();
+        }
+        await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
     }
 
     private policyAnswer(handle: string, session: Session, body: Uint8Array): void {

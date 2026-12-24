@@ -176,6 +176,8 @@ function pullText(pull: PullState | undefined): string | null {
             return `Received ${pull.count} recent code${pull.count === 1 ? '' : 's'}.`;
         case 'empty':
             return 'No recent codes on this phone.';
+        case 'pushed':
+            return 'Received a new code.';
         case 'blocked':
             return pull.policy === 0
                 ? 'The phone does not share codes while locked. Unlock it, then refresh.'
