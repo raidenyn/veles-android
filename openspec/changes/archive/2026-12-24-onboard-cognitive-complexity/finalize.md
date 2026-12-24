@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/210-add-a-cognitive-complexity-limit-with-a`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/229`
+- **Archive**: `openspec/changes/archive/2026-12-24-onboard-cognitive-complexity/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-210-add-a-cognitiv-81e0cfb703826abe`
