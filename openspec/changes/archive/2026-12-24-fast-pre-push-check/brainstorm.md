@@ -70,6 +70,8 @@ Batched review: 3 rounds, clean
   branch-only, so no remembered pass covers them; one low finding fixed by narrowing the requirement.
 - Whole-branch review, round 1: no critical or high finding; two low ones (`verify/cargo-tools.toml` and two files checked only for
   existence were not declared as inputs), both fixed. Round 2, over the fix: clean.
+- Head review, round 1: no critical or high finding; one low one (the root Gradle commands did not declare `verify/cargo-tools.toml`),
+  fixed, with a test over the real table.
 
 ## Open Questions
 

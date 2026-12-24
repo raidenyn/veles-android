@@ -25,6 +25,7 @@ Gradle caches; the CI jobs.
   `tooling.scripts-test` the raw-log script, both pairing-code scripts, `web-extension/package.json`,
   `gate-b-journeys.json`, and `RegexMessageHandler.kt` with its test; for `docs.gate-b-matrix` and `docs.tests` `protocol/conformance/gate-b-journeys.json`. For
   `tooling.root-aliases`, a Gradle dry run, the Gradle files of `android/` and `rust/` and `verify/cargo-tools.toml`, which the root build reads.
+  Every `./gradlew` command and producer that runs from the repository root declares `verify/cargo-tools.toml` too, because the root build reads it while it is configured.
   Commands that only the branch gate runs (`tooling.verify-tests`, `native-host.build-contract` and the other `test` entries without
   `related`) need no declaration: no gate that records or reads a pass plans them, so no pass covers them, before this change or after.
 - A run by hand still reads no record, so it stays the way to force a full task gate.
