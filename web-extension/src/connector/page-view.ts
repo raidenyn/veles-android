@@ -1,8 +1,12 @@
 // The connector page in the DOM. Every text is written as text; no list is rebuilt.
 
 import type { ConnectorAction, ConnectorView } from '../connector';
+import { Announcer } from './announcer';
 import type { CodeCard } from './code-cards';
+import { Dialogs } from './dialogs';
+import { focusInList, restoreListFocus } from './focus';
 import { setText, updateKeyedList } from './keyed-list';
+import { PanelFocus } from './panel-focus';
 import type { FoundDevice } from './panels';
 import type { PhoneRow, RowAction } from './phones';
 import type { ConnectorViewModel, ControlState } from './view-model';
@@ -40,8 +44,10 @@ const IDS = {
     resetPanel: 'reset-panel',
     resetText: 'reset-text',
     reset: 'reset-button',
+    codesHeading: 'codes-heading',
     codeList: 'code-list',
     codesEmpty: 'codes-empty',
+    phonesHeading: 'phones-heading',
     phoneList: 'phone-list',
     phonesEmpty: 'phones-empty',
     pair: 'pair-button',
@@ -56,6 +62,7 @@ const IDS = {
     pairingHeading: 'pairing-heading',
     pairingText: 'pairing-text',
     pairingForm: 'pairing-form',
+    pairingInput: 'pairing-input',
     pairingRetry: 'pairing-retry',
     pairingClose: 'pairing-close',
     reconnect: 'reconnect-button',
@@ -63,6 +70,14 @@ const IDS = {
     shutdown: 'shutdown-button',
     diagnostics: 'diagnostics',
     diagnosticsList: 'diagnostics-list',
+    announcer: 'announcer',
+    removeDialog: 'remove-dialog',
+    removeText: 'remove-text',
+    removeConfirm: 'remove-confirm',
+    removeCancel: 'remove-cancel',
+    resetDialog: 'reset-dialog',
+    resetConfirm: 'reset-confirm',
+    resetCancel: 'reset-cancel',
 } as const;
 
 type Elements = Record<keyof typeof IDS, HTMLElement>;
@@ -78,6 +93,10 @@ const FIXED_ACTIONS: readonly (readonly [keyof typeof IDS, string])[] = [
     ['pairingClose', 'close_pairing'],
     ['reconnect', 'retry'],
     ['shutdown', 'shutdown'],
+    ['removeConfirm', 'confirm_remove'],
+    ['removeCancel', 'cancel_remove'],
+    ['resetConfirm', 'confirm_reset'],
+    ['resetCancel', 'cancel_reset'],
 ];
 
 export function requireElement(document: Document, id: string): HTMLElement {
@@ -201,14 +220,25 @@ function updateDevice(item: HTMLElement, device: FoundDevice): void {
 export class DocumentConnectorView implements ConnectorView {
     private readonly elements: Elements;
     private actionListener: ((action: ConnectorAction) => void) | null = null;
+    private codeListener: ((code: string) => void) | null = null;
+    private readonly announcer = new Announcer();
+    private readonly dialogs: Dialogs;
+    private readonly panelFocus: PanelFocus;
 
     private readonly clickHandler = (event: Event): void => {
         const target = event.target;
         if (!(target instanceof Element)) return;
         const button = target.closest('button[data-action]');
         if (!(button instanceof HTMLButtonElement)) return;
-        const action = ACTIONS.get(button.dataset.action ?? '');
-        if (action !== undefined) this.actionListener?.(action(button.dataset.handle ?? ''));
+        this.press(button);
+    };
+
+    private readonly submitHandler = (event: Event): void => {
+        if ((event.target as unknown) !== this.elements.pairingForm) return;
+        event.preventDefault();
+        const code = this.input.value;
+        this.input.value = '';
+        this.codeListener?.(code);
     };
 
     constructor(private readonly document: Document) {
@@ -216,7 +246,30 @@ export class DocumentConnectorView implements ConnectorView {
             Object.entries(IDS).map(([name, id]) => [name, requireElement(document, id)]),
         ) as Elements;
         for (const [name, action] of FIXED_ACTIONS) this.elements[name].dataset.action = action;
+        this.dialogs = new Dialogs(this.elements);
+        this.panelFocus = new PanelFocus(document, this.elements);
         document.addEventListener('click', this.clickHandler);
+        document.addEventListener('submit', this.submitHandler);
+    }
+
+    private get input(): HTMLInputElement {
+        return this.elements.pairingInput as HTMLInputElement;
+    }
+
+    private press(button: HTMLButtonElement): void {
+        const name = button.dataset.action ?? '';
+        const arg = button.dataset.handle ?? '';
+        if (name === 'close_pairing') this.input.value = '';
+        this.panelFocus.press(button);
+        const action = ACTIONS.get(name)?.(arg) ?? this.dialogs.press(name, arg);
+        if (action !== null) this.actionListener?.(action);
+    }
+
+    onPairingCode(listener: (code: string) => void): () => void {
+        this.codeListener = listener;
+        return () => {
+            if (this.codeListener === listener) this.codeListener = null;
+        };
     }
 
     onAction(listener: (action: ConnectorAction) => void): () => void {
@@ -227,6 +280,20 @@ export class DocumentConnectorView implements ConnectorView {
     }
 
     render(view: ConnectorViewModel): void {
+        const { codeList, codesHeading, phoneList, phonesHeading } = this.elements;
+        const focused = focusInList(this.document.activeElement, [
+            { list: codeList, heading: codesHeading },
+            { list: phoneList, heading: phonesHeading },
+        ]);
+        this.renderParts(view);
+        restoreListFocus(this.document, focused);
+        this.panelFocus.apply(view);
+        this.dialogs.render(view);
+        const announcement = this.announcer.next(view);
+        if (announcement !== null) setText(this.elements.announcer, announcement);
+    }
+
+    private renderParts(view: ConnectorViewModel): void {
         this.renderHeader(view);
         this.renderMessages(view);
         this.renderCodes(view);
@@ -239,7 +306,10 @@ export class DocumentConnectorView implements ConnectorView {
 
     dispose(): void {
         this.document.removeEventListener('click', this.clickHandler);
+        this.document.removeEventListener('submit', this.submitHandler);
+        this.input.value = '';
         this.actionListener = null;
+        this.codeListener = null;
     }
 
     private renderHeader(view: ConnectorViewModel): void {
@@ -317,9 +387,19 @@ export class DocumentConnectorView implements ConnectorView {
         setText(pairingHeading, view.search.title);
         setText(pairingText, view.search.text);
         pairingForm.hidden = step !== 'code';
+        this.markInput(view.pairing.step === 'code' && view.pairing.invalid);
+        if (step !== 'code') this.input.value = '';
         this.elements.pairingRetry.hidden = step !== 'failed';
         const done = step === 'paired' || step === 'failed';
         setText(this.elements.pairingClose, done ? 'Close' : 'Cancel');
+    }
+
+    private markInput(invalid: boolean): void {
+        const marks = { 'aria-invalid': 'true', 'aria-describedby': IDS.pairingText };
+        for (const [name, value] of Object.entries(marks)) {
+            if (invalid) this.input.setAttribute(name, value);
+            else this.input.removeAttribute(name);
+        }
     }
 
     private renderBridge(view: ConnectorViewModel): void {

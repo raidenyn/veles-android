@@ -15,6 +15,8 @@ export interface FoundDevice {
 export interface SearchPanel {
     open: boolean;
     byUser: boolean;
+    /** The name of the phone that is searched for; null while pairing or closed. */
+    phone: string | null;
     title: string;
     text: string;
     devices: FoundDevice[];
@@ -28,7 +30,14 @@ export interface ResetPanel {
 const NOTHING_FOUND =
     'No phone found yet. Open Veles on the phone, turn sharing on and keep the phone near.';
 
-const CLOSED: SearchPanel = { open: false, byUser: false, title: '', text: '', devices: [] };
+const CLOSED: SearchPanel = {
+    open: false,
+    byUser: false,
+    phone: null,
+    title: '',
+    text: '',
+    devices: [],
+};
 
 export interface PanelContext {
     pairing: PairingView;
@@ -59,6 +68,7 @@ function pairingPanel(byUser: boolean, context: PanelContext): SearchPanel {
     return {
         open: true,
         byUser,
+        phone: null,
         title: 'Pair a phone',
         text: pairingText(context.pairing, context.devices.length),
         devices: choosing ? context.devices : [],
@@ -79,6 +89,7 @@ export function searchPanel(
     return {
         open: true,
         byUser,
+        phone: name,
         title: `Find ${name}`,
         text: context.devices.length === 0 ? NOTHING_FOUND : `Choose ${name} from the list.`,
         devices: context.devices,

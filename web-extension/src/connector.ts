@@ -208,6 +208,7 @@ export type ConnectorAction =
 export interface ConnectorView {
     render(viewModel: ConnectorViewModel): void;
     onAction(listener: (action: ConnectorAction) => void): () => void;
+    onPairingCode?(listener: (code: string) => void): () => void;
     dispose?(): void;
 }
 

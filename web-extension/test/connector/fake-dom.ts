@@ -13,6 +13,8 @@ export class FakeElement {
     className = '';
     value = '';
     id = '';
+    /** A `<dialog>` that is shown. */
+    open = false;
     /** How often the text was written. */
     textWrites = 0;
     private text = '';
@@ -45,6 +47,9 @@ export class FakeElement {
 
     remove(): void {
         if (this.parent === null) return;
+        // As in a browser, a node that leaves the tree loses the focus, also when it moves.
+        const active = this.owner?.activeElement;
+        if (active && this.owner && this.contains(active)) this.owner.activeElement = null;
         this.parent.children = this.parent.children.filter((child) => child !== this);
         this.parent = null;
     }
@@ -66,6 +71,15 @@ export class FakeElement {
         this.attributes.delete(name);
     }
 
+    get parentElement(): FakeElement | null {
+        return this.parent;
+    }
+
+    /** In the page: under an element that the document holds by its id. */
+    get isConnected(): boolean {
+        return this.parent?.isConnected ?? this.owner?.elements.get(this.id) === this;
+    }
+
     /** Only the selector the page uses: the element that carries an action. */
     closest(): FakeElement | null {
         if (this.dataset.action !== undefined) return this;
@@ -76,8 +90,21 @@ export class FakeElement {
         return this.all().find((element) => element.tagName === tagName) ?? null;
     }
 
+    contains(node: FakeElement): boolean {
+        return this.all().includes(node);
+    }
+
     focus(): void {
+        if (this.disabled || !this.shown) return;
         if (this.owner !== undefined) this.owner.activeElement = this;
+    }
+
+    showModal(): void {
+        this.open = true;
+    }
+
+    close(): void {
+        this.open = false;
     }
 
     all(): FakeElement[] {
@@ -117,8 +144,14 @@ export class FakeDocument {
         this.listeners.delete(name);
     }
 
+    /** A pointer or key press: a button takes the focus before its listeners run. */
     click(target: FakeElement): void {
+        target.focus();
         this.listeners.get('click')?.({ target });
+    }
+
+    submit(form: FakeElement): void {
+        this.listeners.get('submit')?.({ target: form, preventDefault: () => undefined });
     }
 
     /** The texts that are written under an element. */
