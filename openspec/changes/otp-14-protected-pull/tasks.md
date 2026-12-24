@@ -25,7 +25,7 @@ Not a task here: the two capability pages under `docs/dev/specs/` and their `doc
 ## 5. Verification
 
 - [x] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass (evidence: android unit, detekt, lint and release guard, web format, lint, types, tests, build and bundle, sessionLoopbackCheck 22/22 at ad37b017)
-- [ ] 5.2 Run the device scenarios with a real phone and Chrome on Windows, including the log and storage scan, and record the results for the pull request
+- [x] 5.2 Run the device scenarios with a real phone and Chrome on Windows, including the log and storage scan, and record the results for the pull request (evidence: scenarios 1 to 12 and the scan on NE2215, Android 15, with Chrome 159 on Windows 11 at 8c480531)
 - [ ] 5.3 Run the short device scenario with Chrome on macOS and record the results for the pull request
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
