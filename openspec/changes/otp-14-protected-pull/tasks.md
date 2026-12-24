@@ -24,7 +24,7 @@ Not a task here: the two capability pages under `docs/dev/specs/` and their `doc
 
 ## 5. Verification
 
-- [ ] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass
+- [x] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass (evidence: android unit, detekt, lint and release guard, web format, lint, types, tests, build and bundle, sessionLoopbackCheck 22/22 at ad37b017)
 - [ ] 5.2 Run the device scenarios with a real phone and Chrome on Windows, including the log and storage scan, and record the results for the pull request
 - [ ] 5.3 Run the short device scenario with Chrome on macOS and record the results for the pull request
 
