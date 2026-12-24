@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import me.nagaev.veles.delivery.PushQueue
 import me.nagaev.veles.pairing.ActivationEngine
 import me.nagaev.veles.pairing.ProofRegistry
 import me.nagaev.veles.sharing.PeerSessions
@@ -96,7 +97,7 @@ class ScenarioConformanceTest {
         }
         assertEquals(
             "execute scenarios (OTP-11 moved the mutual-removal and revoke scenarios in)",
-            23,
+            24,
             inventory.values.count { it == "execute" },
         )
         assertTrue(
@@ -743,7 +744,12 @@ private class ScenarioPeer {
     }
 }
 
-private class PhoneSession(val name: String) {
+private class PhoneSession(val name: String, clock: () -> Long) {
+    /** OTP2-REC-033: the production queue, on the scenario clock. */
+    val pushes = PushQueue(clock)
+    val pushIndexes: MutableMap<String, Int> = mutableMapOf()
+    var pushDropped = false
+
     val peer: ScenarioPeer = ScenarioPeer()
     val buffer: EventBuffer = EventBuffer()
     val handler: ScenarioHandler = ScenarioHandler(buffer)
@@ -897,7 +903,7 @@ private class PhoneScenario(
     }
 
     private fun session(peer: String): PhoneSession = run.sessions.getOrPut(peer) {
-        PhoneSession(peer).also { created ->
+        PhoneSession(peer, { clock.now }).also { created ->
             val persisted = fixture.persisted["$RECORD_PREFIX$peer"]
             if (persisted != null && persisted != "deleted" && persisted != "absent") {
                 val createdElapsed = fixture.persisted["created_monotonic_ms:$RECORD_PREFIX$peer"]?.toLongOrNull()
@@ -1019,6 +1025,7 @@ private class PhoneScenario(
             "process_load" -> processLoad(peer, step)
             "pending_expiry" -> pendingExpiry(peer)
             "revoke" -> revoke(peer)
+            "push_retransmit" -> pushRetransmit(peer)
             "pairing_confirm_a" -> pairingConfirm(peer)
             else -> throw AssertionError("unmapped scenario event '${step.event}' in ${fixture.id}")
         }
@@ -1255,7 +1262,7 @@ private class PhoneScenario(
         val engine = engine(peer)
         val body = when (type) {
             ScenarioHandler.TYPE_PULL_EVENTS -> pullEventsBody(peer, step.simulate["event_count"]?.toInt() ?: 0)
-            ScenarioHandler.TYPE_PUSH_EVENT -> pushEventBody(peer)
+            ScenarioHandler.TYPE_PUSH_EVENT -> newPushBody(peer)
             ScenarioHandler.TYPE_EVENT_ACK -> ackBody(peer, true)
             ScenarioHandler.TYPE_PHONE_POLICY_STATE -> policyBody(step.simulate["pull_response"] == "true")
             else -> ByteArray(0)
@@ -1465,8 +1472,27 @@ private class PhoneScenario(
         return body
     }
 
-    private fun pushEventBody(peer: PhoneSession): ByteArray {
-        val event = syntheticEvent(0)
+    /** A new event goes into the queue and counts as sent. */
+    private fun newPushBody(peer: PhoneSession): ByteArray {
+        val index = peer.pushIndexes.size
+        val id = syntheticEventId(index)
+        peer.pushIndexes[id] = index
+        peer.pushes.add(id)
+        peer.pushes.sent(id)
+        return pushEventBody(peer, index)
+    }
+
+    /** Gives up first, then repeats what is due with the same event id (OTP2-REC-033). */
+    private suspend fun pushRetransmit(peer: PhoneSession): List<SessionEffect> {
+        if (peer.pushes.giveUp() != null && peer.engine?.isOpen == true) peer.pushDropped = true
+        val id = peer.pushes.due() ?: return emptyList()
+        peer.pushes.sent(id)
+        val body = pushEventBody(peer, peer.pushIndexes.getValue(id))
+        return engine(peer).sendApplication(ScenarioHandler.TYPE_PUSH_EVENT, body)
+    }
+
+    private fun pushEventBody(peer: PhoneSession, index: Int): ByteArray {
+        val event = syntheticEvent(index)
         peer.buffer.known += ScenarioHandler.hex(event.copyOfRange(16, 32))
         peer.buffer.lastEventCount = 1
         return event
@@ -1588,6 +1614,8 @@ private object Effects {
         "event_ack_unknown_noop",
         "push_event_transferred",
         "push_settled",
+        "push_retransmitted",
+        "push_queue_dropped",
         "record_accepted",
         "reply_phone_hello",
         "compute_rbase",
@@ -1767,6 +1795,15 @@ private object Effects {
         "revocation_disconnect" -> run.sessions.values.any {
             it.revokedTrust && it.engine?.isOpen == false && it.engine?.keysErasedForTest == true
         }
+        else -> pushObservation(name, run)
+    }
+
+    /** OTP2-REC-033: the retransmission and drop observations. */
+    private fun pushObservation(name: String, run: ScenarioRun): Boolean? = when (name) {
+        "push_retransmitted" -> run.steps.any {
+            it.event == "push_retransmit" && it.sentTypes.contains(ScenarioHandler.TYPE_PUSH_EVENT)
+        }
+        "push_queue_dropped" -> run.sessions.values.any { it.pushDropped }
         else -> null
     }
 
