@@ -1,10 +1,5 @@
 package me.nagaev.veles.debugprobe
 
-import me.nagaev.veles.session.ApplicationHandler
-import me.nagaev.veles.session.RecordType
-import me.nagaev.veles.session.SessionContext
-import me.nagaev.veles.session.SessionReject
-
 internal const val PROBE_TAG = "VelesProbe"
 internal const val SYNTHETIC_MERCHANT = "Veles synthetic"
 internal const val SYNTHETIC_CURRENCY = "XTS"
@@ -14,7 +9,6 @@ internal const val SYNTHETIC_REMAINING_LIFETIME = 600L
 
 private const val INSTALLATION_ID_BYTES = 16
 private const val EVENT_ID_BYTES = 16
-private const val EVENT_ACK_BYTES = INSTALLATION_ID_BYTES + EVENT_ID_BYTES
 private const val MARKER_BODY_BYTES = 5
 private const val CODE_PREFIX = 'V'
 private const val MARKER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -22,7 +16,6 @@ private const val MAX_CODE_BYTES = 16
 private const val U8_MASK = 0xFF
 private const val BITS_PER_BYTE = 8
 private const val BYTE_MASK = 0xFFL
-private const val LEDGER_MAX_EVENTS = 256
 private const val SESSION_PREFIX_BYTES = 8
 
 /** The encoder's entropy block: the 16-byte event id followed by the 5 marker bytes. */
@@ -41,124 +34,27 @@ internal fun interface ProbeEventSource {
 }
 
 /**
- * §8.1/event_ack shape and installation-id check, shared by the probe and the Gate B pull
- * router so neither can weaken the other: the body is exactly
- * `phone_installation_id || event_id`, and a wrong shape or a foreign installation id fails
- * closed with [SessionReject]. Returns the 16-byte event id. An unknown event id is not an
- * error here; the owner treats it as the OTP2-REC-032a no-op.
+ * Debug-only source of synthetic push events (OTP-09 design D5). It answers no record: pulls and
+ * acknowledgements belong to the production handler or the Gate B fixture. It reads no
+ * notification listener, no `OtpMessage` and no clipboard.
  */
-internal fun validateAck(body: ByteArray, installationId: ByteArray): ByteArray {
-    if (body.size != EVENT_ACK_BYTES) throw SessionReject()
-    if (!body.copyOfRange(0, INSTALLATION_ID_BYTES).contentEquals(installationId)) {
-        throw SessionReject()
-    }
-    return body.copyOfRange(INSTALLATION_ID_BYTES, EVENT_ACK_BYTES)
-}
-
-/**
- * Bounded memory of synthetic events this debug process issued. An acknowledgement for an
- * issued event settles exactly one event and duplicates are idempotent; an unknown event id is
- * the OTP2-REC-032a semantic no-op (the caller ignores the result).
- */
-internal class SyntheticEventLedger {
-    private val issued = LinkedHashSet<String>()
-    private val delivered = LinkedHashSet<String>()
-
-    @Synchronized
-    fun issue(eventId: ByteArray) {
-        val key = hex(eventId)
-        if (issued.size >= LEDGER_MAX_EVENTS) issued.remove(issued.first())
-        issued += key
-    }
-
-    @Synchronized
-    fun acknowledge(eventId: ByteArray): Boolean {
-        val key = hex(eventId)
-        if (issued.remove(key)) {
-            if (delivered.size >= LEDGER_MAX_EVENTS) delivered.remove(delivered.first())
-            delivered += key
-            return true
-        }
-        return delivered.contains(key)
-    }
-}
-
-/**
- * Debug application handler: answers `pull_request` with `pull_events` carrying exactly one
- * synthetic §8.1 event, and accepts the matching `event_ack`. It reads no notification
- * listener, no `OtpMessage` and no clipboard.
- *
- * A handler instance is created per authenticated session through [forSession]: its log lines
- * carry that session's own id prefix, and its issued events are settled by that session's
- * acknowledgements. [SyntheticEventLedger] is shared across the instances so a pushed event is
- * settled by the acknowledgement of the session that received it.
- */
-internal class SyntheticProbeHandler private constructor(
+internal class SyntheticEventSource(
     private val localInstallationId: ByteArray,
     private val clock: () -> Long,
     private val random: (Int) -> ByteArray,
     private val log: (String) -> Unit,
-    private val ledger: SyntheticEventLedger,
-    private val sessionIdPrefix: ByteArray?,
-) : ApplicationHandler,
-    ProbeEventSource {
-    constructor(
-        localInstallationId: ByteArray,
-        clock: () -> Long,
-        random: (Int) -> ByteArray,
-        log: (String) -> Unit,
-        ledger: SyntheticEventLedger = SyntheticEventLedger(),
-    ) : this(localInstallationId, clock, random, log, ledger, null)
-
-    override fun forSession(context: SessionContext): ApplicationHandler = SyntheticProbeHandler(
-        localInstallationId = localInstallationId,
-        clock = clock,
-        random = random,
-        log = log,
-        ledger = ledger,
-        sessionIdPrefix = context.sessionIdPrefix.copyOf(),
-    )
-
-    override fun handles(type: Int): Boolean = type == RecordType.PULL_REQUEST.wire || type == RecordType.EVENT_ACK.wire
-
-    override suspend fun handle(
-        type: Int,
-        body: ByteArray,
-        reply: suspend (type: Int, body: ByteArray) -> Unit,
-    ) {
-        when (type) {
-            // The handler owns the event; the copy is sealed into `pull_events` by the engine.
-            RecordType.PULL_REQUEST.wire -> {
-                // OTP2-REC-031: `pull_request` has an empty body; the codec already enforces it
-                // and the handler refuses to answer anything else.
-                if (body.isNotEmpty()) throw SessionReject()
-                reply(RecordType.PULL_EVENTS.wire, byteArrayOf(1) + next(sessionIdPrefix).body)
-            }
-            RecordType.EVENT_ACK.wire -> acknowledge(body)
-        }
-    }
-
+) : ProbeEventSource {
     override fun next(sessionIdPrefix: ByteArray?): SyntheticEvent {
         val event = createSyntheticEvent(
             localInstallationId = localInstallationId,
             receiptEpochSeconds = clock() / MILLIS_PER_SECOND,
             random = random,
         )
-        ledger.issue(event.eventId)
         log(
             "marker=${event.code} event=${hex(event.eventId)} " +
                 "sid=${hex(sessionIdPrefix ?: ByteArray(SESSION_PREFIX_BYTES))}",
         )
         return event
-    }
-
-    /**
-     * §8.1/event_ack: `phone_installation_id || event_id`. The shape and the installation id are
-     * validated; an unknown or already-settled event id is the OTP2-REC-032a semantic no-op
-     * (authenticated, well-formed, settles nothing, mutates nothing, not an error).
-     */
-    private fun acknowledge(body: ByteArray) {
-        ledger.acknowledge(validateAck(body, localInstallationId))
     }
 
     private companion object {

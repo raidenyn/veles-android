@@ -28,8 +28,14 @@ class OtpPullHandlerTest {
     private val log = mutableListOf<String>()
 
     private val shared = OtpPullHandler(
-        installationId = { idReads++; installationId },
-        recent = { recentCalls++; decision },
+        installationId = {
+            idReads++
+            installationId
+        },
+        recent = {
+            recentCalls++
+            decision
+        },
         log = { log += it },
     )
 

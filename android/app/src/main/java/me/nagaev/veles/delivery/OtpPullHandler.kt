@@ -27,8 +27,7 @@ internal class OtpPullHandler private constructor(
 
     override fun handles(type: Int): Boolean = type == RecordType.PULL_REQUEST.wire || type == RecordType.EVENT_ACK.wire
 
-    override fun forSession(context: SessionContext): ApplicationHandler =
-        OtpPullHandler(installationId, recent, log, installationId())
+    override fun forSession(context: SessionContext): ApplicationHandler = OtpPullHandler(installationId, recent, log, installationId())
 
     override suspend fun handle(
         type: Int,

@@ -33,11 +33,12 @@ object DeliveryModule {
 
     /** The transport's handler for a paired desktop's pull. */
     @Provides
-    fun provideDeliveryRecords(coordinator: DesktopDeliveryCoordinator, log: VelesLog): DeliveryRecordHandlerFactory =
-        object : DeliveryRecordHandlerFactory {
-            override fun create(installationId: () -> ByteArray) =
-                OtpPullHandler(installationId, coordinator::recentEvents) { log.d(TAG, it) }
+    fun provideDeliveryRecords(coordinator: DesktopDeliveryCoordinator, log: VelesLog): DeliveryRecordHandlerFactory {
+        val debug: (String) -> Unit = { log.d(TAG, it) }
+        return object : DeliveryRecordHandlerFactory {
+            override fun create(installationId: () -> ByteArray) = OtpPullHandler(installationId, coordinator::recentEvents, debug)
         }
+    }
 
     @Provides
     fun providePhoneStateSource(source: AndroidPhoneStateSource): PhoneStateSource = source

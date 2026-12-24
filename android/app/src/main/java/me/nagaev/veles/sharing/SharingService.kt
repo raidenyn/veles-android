@@ -16,6 +16,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ import me.nagaev.veles.pairing.ProofRegistry
 import me.nagaev.veles.pairing.VelesPairingCore
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.session.BuildSessionExtensions
+import me.nagaev.veles.session.DeliveryRecordsEntryPoint
 import me.nagaev.veles.session.IdentitySigner
 import me.nagaev.veles.session.LocalRecordState
 import me.nagaev.veles.session.PeerLookup
@@ -181,10 +183,13 @@ internal class SharingService : Service() {
         val keyStore = AndroidIdentityKeyStore()
         val activation = ActivationEngine(trust, proofs)
         val removal = LateRemovalOperations()
+        val delivery = EntryPointAccessors.fromApplication(applicationContext, DeliveryRecordsEntryPoint::class.java)
+            .deliveryRecords()
+            .create(identities::currentOrEmpty)
         val handler = composeApplicationHandlers(
             RemovalHandler(removal),
             activation,
-            BuildSessionExtensions.applicationHandler(this),
+            BuildSessionExtensions.applicationHandler(this, delivery),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         sessionScope = scope
