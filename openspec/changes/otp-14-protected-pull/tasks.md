@@ -6,9 +6,9 @@
 
 ## 2. Chrome
 
-- [ ] 2.1 Add the strict decoder for events and policy reports; the shared encoding fixtures and the extra bounds tests pass
-- [ ] 2.2 Add the in-memory history; tests with injected clocks prove merge, limit, expiry on both clocks, clearing and late answers
-- [ ] 2.3 Add the pull client; tests prove the opening pull, one outstanding pull, every row of design D6, the 10-second limit and interruption
+- [x] 2.1 Add the strict decoder for events and policy reports; the shared encoding fixtures and the extra bounds tests pass (evidence: records.test.ts 31/31, typecheck and lint at f7f9322c)
+- [x] 2.2 Add the in-memory history; tests with injected clocks prove merge, limit, expiry on both clocks, clearing and late answers (evidence: history.test.ts 15/15, typecheck and lint at 259daf04)
+- [x] 2.3 Add the pull client; tests prove the opening pull, one outstanding pull, every row of design D6, the 10-second limit and interruption (evidence: pull.test.ts 39/39, typecheck and lint at 72a22b0a)
 - [ ] 2.4 Wire both into the connector; app tests prove reconnect pulls, isolation of a failing phone, no reconnect loop, and clearing on revoke, removal, reset, store failure and port closure; the debug hooks use the same pull and hide real content, and the production bundle guard passes
 - [ ] 2.5 Show the pull result, the refresh button and the recent codes; view-model and page tests prove the texts, exact amounts and disappearance on expiry
 

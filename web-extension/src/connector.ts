@@ -19,6 +19,7 @@ import {
     synthesizeMissingHost,
     synthesizePortClosed,
     synthesizeProtocolViolation,
+    synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
 import {
@@ -50,6 +51,8 @@ import {
     type FailureLike,
     type ReadySummary,
 } from './connector/view-model';
+import { OtpHistory } from './delivery/history';
+import { PullClient, type PullOutcome } from './delivery/pull';
 import type { ClientEngineDeps } from './session/engine';
 import type { DevelopmentProbe } from './debug/probe';
 import { ActivationEngine, composeHandlers } from './pairing/activation';
@@ -57,6 +60,7 @@ import { initPairingCore } from './pairing/core';
 import { PairingLink } from './pairing/link';
 import { ProofRegistry } from './pairing/proofs';
 import { createRemovalHandler, type RemovalOperations } from './session/removal';
+import { SessionClass } from './session/wire';
 import { bytes } from './trust/model';
 import { normalizeLowS } from './session/ecdsa';
 import { IndexedDbIdentityStore } from './trust/identity';
@@ -226,6 +230,9 @@ export interface ConnectorAppDeps {
     clearTimeout?: (handle: unknown) => void;
     setInterval?: (fn: () => void, ms: number) => unknown;
     clearInterval?: (handle: unknown) => void;
+    /** The clocks of the event history; by default `performance.now()` and `Date.now()`. */
+    monotonic?: () => number;
+    wall?: () => number;
 }
 
 interface TrackedConnection {
@@ -398,6 +405,10 @@ export class ConnectorApp {
     /** The OTP-11 coordinator; null when this connector has no trust wiring. */
     private readonly coordinator: (RevocationCoordinator & RemovalOperations) | null;
     private readonly removal: ReturnType<typeof createRemovalHandler> | null;
+    /** Recent OTP events, in this page's memory only. */
+    private readonly history: OtpHistory;
+    /** Null when this connector has no trust wiring. */
+    private readonly pulls: PullClient | null;
     private readonly identities: InstallationIdentityCache | null;
     private readonly storeFailure: StoreFailureSink | null;
     private readonly reconnect: ReconnectPolicy;
@@ -464,6 +475,19 @@ export class ConnectorApp {
         };
         const session = deps.session;
         this.proofs = new ProofRegistry();
+        const setTimer =
+            deps.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
+        const clearTimer =
+            deps.clearTimeout ??
+            ((handle: unknown) =>
+                globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>));
+        this.history = new OtpHistory({
+            monotonic: deps.monotonic ?? (() => performance.now()),
+            wall: deps.wall ?? (() => Date.now()),
+            setTimeout: setTimer,
+            clearTimeout: clearTimer,
+            onChange: () => this.render(),
+        });
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -477,6 +501,7 @@ export class ConnectorApp {
             this.sessions = null;
             this.coordinator = null;
             this.removal = null;
+            this.pulls = null;
             this.identities = null;
             this.storeFailure = null;
             this.trustSource = deps.trustSource ?? createChromeTrustHintSource();
@@ -529,9 +554,17 @@ export class ConnectorApp {
                     const removal = this.removal;
                     // The removal handler is part of production composition, not only debug
                     // builds (design D4): an authorized removal record must never fail closed.
-                    return removal === null
+                    const pulls = this.pulls;
+                    return removal === null || pulls === null
                         ? engine
-                        : { ...engine, handler: composeHandlers(engine.handler, removal) };
+                        : {
+                              ...engine,
+                              handler: composeHandlers(
+                                  engine.handler,
+                                  removal,
+                                  pulls.handlerFor(handle, peerId),
+                              ),
+                          };
                 },
                 () => deps.controller.portGeneration,
                 timers,
@@ -541,15 +574,29 @@ export class ConnectorApp {
                 // A responder's reply-then-close hold is intentional; mark the handle so its
                 // disappearance never schedules a reconnect.
                 (handle) => this.removalHoldHandles.add(handle),
+                (handle, reason) => this.pulls?.sessionClosed(handle, reason),
             );
             holder.verify = manager.verifier;
             this.repository = repository;
             this.sessions = manager;
+            this.pulls = new PullClient({
+                history: this.history,
+                send: (handle, type, body) => manager.sendApplication(handle, type, body),
+                close: (handle) => manager.close(handle),
+                onChange: () => this.render(),
+                onFailed: (handle) => {
+                    // Marked before the failure shows, so this link's loss schedules no reconnect.
+                    this.sessionFailedHandles.add(handle);
+                    if (!this.disposed) this.applyFailure(synthesizePullFailed());
+                },
+                setTimeout: setTimer,
+                clearTimeout: clearTimer,
+            });
             const coordinator = createRevocationCoordinator({
                 repo: repository,
                 sessions: manager,
                 onStatus: (status) => this.reportTrustStatus(status),
-                // The OTP-history cleanup extension point; OTP-13 registers the first consumer.
+                historyCleanup: (peerId) => this.history.removePhone(peerId),
             });
             this.coordinator = coordinator;
             // Late binding: the manager exists before the coordinator it hands to the handler.
@@ -787,7 +834,32 @@ export class ConnectorApp {
      * no full session of that peer; only a validated response deletes the local record.
      */
     removePeer(peerId: string): Promise<RemovalResult> {
-        return this.requireCoordinator().removeMutually(peerId);
+        const coordinator = this.requireCoordinator();
+        const full = this.sessions
+            ?.authenticatedSessions()
+            .find((each) => each.peerId === peerId && each.sessionClass === SessionClass.FULL);
+        const pulls = this.pulls;
+        // The phone answers in order, so an unanswered pull goes first.
+        if (full === undefined || pulls?.state(full.handle)?.kind !== 'pulling') {
+            return coordinator.removeMutually(peerId);
+        }
+        return pulls.settled(full.handle).then(() => coordinator.removeMutually(peerId));
+    }
+
+    /**
+     * Asks one full session for its recent events again. Refused while that link waits for a
+     * removal answer.
+     */
+    pullRecent(handle: string): Promise<PullOutcome> {
+        if (this.pulls === null || this.sessions?.removalPending(handle) === true) {
+            return Promise.reject(new Error('pull: no full session'));
+        }
+        return this.pulls.pull(handle);
+    }
+
+    /** Drops the events whose lifetime passed while no timer could run. */
+    purgeHistory(): void {
+        this.history.purge();
     }
 
     /**
@@ -797,6 +869,7 @@ export class ConnectorApp {
      * deletes trust and never starts a reset.
      */
     failClosed(): void {
+        this.history.clear();
         this.abortPairingStartup();
         const coordinator = this.coordinator;
         if (coordinator === null) {
@@ -826,6 +899,7 @@ export class ConnectorApp {
      * stand while admission is refused.
      */
     async resetTrust(): Promise<void> {
+        this.history.clear();
         this.abortPairingStartup();
         const coordinator = this.coordinator;
         const identities = this.identities;
@@ -926,6 +1000,8 @@ export class ConnectorApp {
         this.reconnect.dispose();
         this.storeFailure?.detach();
         void this.teardownPairing();
+        this.pulls?.dispose();
+        this.history.dispose();
         for (const unsubscribe of this.unsubscribers) unsubscribe();
         this.unsubscribers.length = 0;
         this.view.dispose?.();
@@ -1392,6 +1468,8 @@ export class ConnectorApp {
         // ends. Close the core handle and keep the durable pending record so a
         // later recovery session can resume; the real tab teardown still deletes it.
         void this.abandonPairing();
+        // No event outlives the port that delivered it.
+        this.history.clear();
         // Every port death/replacement invalidates pending readiness and
         // recovery reads from the previous generation, including an ignored
         // user close used to restart the host.
@@ -1992,7 +2070,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
-        probe.install(app, app.sessions, controller);
+        probe.install(app, app.sessions);
     }
     if (__VELES_CHANNEL__ === 'development') {
         // The second compile-time-guarded dynamic import keeps the pairing panel in its own

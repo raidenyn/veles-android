@@ -1024,10 +1024,12 @@ describe('OTP-09 integration — serialized authenticated sessions', () => {
         expect((await second.trust.peers())[0]?.state).toBe('active');
         expect(deliveries).toEqual([]);
 
+        // The client's opening pull is on the wire first; the record below answers it.
+        await ackSend(second.currentPort(), await nextSend(second.currentPort()));
         await emitRecord(
             second.currentPort(),
             HANDLE_CONNECTION_2,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.of(1)),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.of(0)),
         );
         await flush();
         expect(deliveries).toEqual([RecordType.PULL_EVENTS]);

@@ -13,7 +13,8 @@ export type ConnectorFailureCode =
     | 'missing_host'
     | 'port_closed'
     | 'protocol_violation'
-    | 'authentication_failed';
+    | 'authentication_failed'
+    | 'pull_failed';
 
 export interface ConnectorFailure {
     type: 'error';
@@ -118,6 +119,17 @@ export function synthesizeUnknownHandle(stage = 'connection_handle'): ConnectorF
         code: 'unknown_handle',
         recoverability: 'fatal',
         stage,
+        synthesized: true,
+    };
+}
+
+/** A phone gave no usable answer to a pull; its session is closed and is not reopened. */
+export function synthesizePullFailed(): ConnectorFailure {
+    return {
+        type: 'error',
+        code: 'pull_failed',
+        recoverability: 'retryable',
+        stage: 'pull',
         synthesized: true,
     };
 }

@@ -593,6 +593,43 @@ export async function answerHandshake(
     return side;
 }
 
+export interface PullAnswer {
+    connectionHandle?: string;
+    /** The answer record; by default `pull_events` with no event. */
+    type?: number;
+    body?: Uint8Array;
+    /** The phone's application sequence of the answer. */
+    sequence?: bigint;
+    /** The client's application sequence of the request. */
+    clientSequence?: bigint;
+}
+
+/** Acknowledges the posted `pull_request` and emits the phone's answer to it. */
+export async function answerPull(
+    context: TestController,
+    side: PhoneSide,
+    answer: PullAnswer = {},
+): Promise<PostedSend> {
+    const port = context.currentPort();
+    const request = await nextSend(port);
+    const opened = await side.openClientRecord(request.bytes, answer.clientSequence ?? 1n);
+    if (opened.type !== RecordType.PULL_REQUEST) {
+        throw new Error(`expected a pull request, got record type ${opened.type}`);
+    }
+    await ackSend(port, request);
+    await emitRecord(
+        port,
+        answer.connectionHandle ?? HANDLE_CONNECTION,
+        await side.applicationFrame(
+            answer.type ?? RecordType.PULL_EVENTS,
+            answer.sequence ?? 1n,
+            answer.body ?? Uint8Array.of(0),
+        ),
+    );
+    await flush();
+    return request;
+}
+
 export class TestView implements ConnectorView {
     readonly models: ConnectorViewModel[] = [];
     private listener: ((action: ConnectorAction) => void) | null = null;
@@ -663,6 +700,8 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         view,
         setTimeout: context.clock.setTimeout,
         clearTimeout: context.clock.clearTimeout,
+        monotonic: context.clock.now,
+        wall: context.clock.now,
         session: {
             createRepository(verifier) {
                 trust.bindVerifier(verifier);

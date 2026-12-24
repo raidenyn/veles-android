@@ -193,6 +193,8 @@ export class SessionManager {
          * mark the handle as intentionally held. Start-only: finishing a hold never calls back.
          */
         private readonly onRemovalHold?: (handle: string) => void,
+        /** Every session end with its reason, also of a session that never had a session id. */
+        private readonly onSessionEnded?: (handle: string, reason: string) => void,
     ) {
         this.repository = repository;
         this.timers = {
@@ -339,6 +341,11 @@ export class SessionManager {
             if (!(error instanceof QueueOverflow)) this.terminate(session, 'dependency', true);
         });
         return result;
+    }
+
+    /** True while this link's session waits for the answer to a `removal_request`. */
+    removalPending(handle: string): boolean {
+        return (this.byHandle.get(handle)?.removal ?? null) !== null;
     }
 
     /**
@@ -624,6 +631,7 @@ export class SessionManager {
         if (prefix !== null) this.onSessionClosed?.(hex(prefix));
         session.engine.teardown();
         if (this.byHandle.get(session.handle) === session) this.byHandle.delete(session.handle);
+        this.onSessionEnded?.(session.handle, reason);
         session.resolveClosed();
         this.controller.state.diagnostics.push({
             direction: 'local',
