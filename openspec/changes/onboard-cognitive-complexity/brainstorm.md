@@ -252,6 +252,8 @@ Added while planning:
   Windows is not supported by the local check, like the rest of the verifier.
 - The pay-down issues are created just before the pull request is opened, and are blocked by this issue. The way of
   working for conductor runs allows no GitHub write after the merge.
+- **An assumption was wrong, with a fix inside the scope:** Biome scores no getter, setter or static block, so the
+  check rewrites them to methods in its temporary copy.
 - One CI job, `complexity / check`, runs the check's own tests and the full check, so the tools are downloaded once.
 
 Left to the implementer: file names and format details, the check's language, how each tool is installed and cached, how

@@ -95,6 +95,10 @@ pattern directly before `=>`, `if` or `|`. The dump is about 1 MB per file, so f
 and read as a stream. The dump does not name its file; when it shows a problem, the files of that process are dumped one
 by one to name it.
 
+Biome scores no `get`/`set` accessor and no static initialization block. In the staged copy `get` and `set` in front of
+an accessor are blanked and `static {` becomes a method `_sb_() {` of the same length, so all of them are scored as
+methods; a static block keeps the name `static`.
+
 ### D6 Names in TypeScript/JavaScript
 
 `names.grit` makes Biome report the span and text of classes, namespaces, functions, methods, accessors, constructors,
