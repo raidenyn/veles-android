@@ -76,8 +76,11 @@ component map. Each command MUST have an id, a kind (`check`, `test`, `device` o
 inside the repository, an argv list run without a shell, its requirements,
 and either its declared `inputs` or `"reuse": false`; `platform` commands MUST name their platforms and CI job.
 A command that executes any test MUST be a `test`, except that a test needing a device or emulator MUST be a
-`device` command and a step that runs only on macOS or Windows MUST be a `platform` command. Shared producers of generated outputs and named requirements
-MUST be declared once and referenced by id. A command or producer MUST NOT carry a `doc` field and a node MUST NOT carry
+`device` command and a step that runs only on macOS or Windows MUST be a `platform` command. A slow check that CI runs MAY be a `test`
+without `related`, which leaves it to the branch gate and CI: Android lint, the release hook guard and the
+supply-chain check are such commands. Shared producers of generated outputs and named requirements
+MUST be declared once and referenced by id. A command of the task gate whose result is known to depend on a file that the
+component map does not give to its node MUST declare that file in its `inputs`; an undeclared one is a documented known limit. A command or producer MUST NOT carry a `doc` field and a node MUST NOT carry
 an `excluded` list: the table is the single source of the commands it runs, and the verifier MUST reject either key as
 a table error naming it. The verifier MUST refuse to run with an invalid table, naming the
 problem. The initial table MUST cover, in the branch gate, every Linux-runnable test that CI runs for a node,
@@ -88,6 +91,10 @@ build-contract suite; every CI step the gates leave out MUST be listed in
 #### Scenario: Mixed Gradle task is a test
 - **WHEN** the table classifies `./gradlew bridgeTest`, which depends on Rust format and lint tasks
 - **THEN** it is a `test`, and `bridgeInstall bridgeFormat bridgeLint bridgeTypecheck` are `check` entries split from the same documented line
+
+#### Scenario: Slow check left to CI
+- **WHEN** the `android` node is selected in the task gate
+- **THEN** `lintDebug` and `:app:releaseHookGuard` do not run and the node lists `NOT RUN (branch gate only: ...)` for each, while `verify.py --branch` runs both
 
 #### Scenario: Extension branch inventory
 - **WHEN** `verify.py --branch --list` runs with `web-extension` selected
@@ -146,8 +153,8 @@ timed out, else `NOT RUN` when any was unexpectedly not run, and its details MUS
 - **THEN** the extension is `FAIL` naming `rust.wasm`, its format and lint checks still ran, and typecheck and the tests that need the package did not run
 
 #### Scenario: Mixed failure and skip
-- **WHEN** the `android` node's Gradle lint check is `NOT RUN` because no JDK 21 is found, and its raw-`Log` guard check, which needs no JDK, then fails
-- **THEN** the node is `FAIL`, its details still list the lint check as `NOT RUN` with its fix, and the command exits 1
+- **WHEN** the `android` node's detekt check is `NOT RUN` because no JDK 21 is found, and its raw-`Log` guard check, which needs no JDK, then fails
+- **THEN** the node is `FAIL`, its details still list the detekt check as `NOT RUN` with its fix, and the command exits 1
 
 #### Scenario: Rebuilt between consumers
 - **WHEN** the unit suite rebuilds `web-extension/dist/` and the bundle suite runs next in `--branch`
@@ -236,7 +243,7 @@ shell fenced blocks are read; a block's working directory is the repository root
 `<dir>`" sentence of its section names another, and a `cd` line changes it for the following lines.
 
 #### Scenario: Doc repeats a check
-- **WHEN** `android/AGENTS.md` documents `./gradlew spotlessCheck detekt lintDebug` under "Run from `android/`" and each task is a `check` entry run from `android/`
+- **WHEN** `android/AGENTS.md` documents `./gradlew spotlessCheck detekt lintDebug` under "Run from `android/`" and each task is a `check` or `test` entry run from `android/`
 - **THEN** the agent-file check fails with "`./gradlew spotlessCheck detekt lintDebug` is run by verify.py (&lt;entry ids>); remove it from the doc"
 
 #### Scenario: Targeted line allowed
@@ -262,8 +269,8 @@ shell fenced blocks are read; a block's working directory is the repository root
 ### Requirement: The push check runs on a clean checkout
 `python3 -I scripts/verify_gate.py --push` SHALL be the command that the push proof stands on. It MUST refuse a checkout
 with a staged, modified or untracked file: exit 2 at once, start no check, and say to commit or remove the changes.
-Otherwise it MUST run the task gate for the diff against the merge base with `origin/master`, without reading remembered
-passes, and exit with that gate's result.
+Otherwise it MUST run the task gate for the diff against the merge base with `origin/master`, reusing remembered
+passes that still match, and exit with that gate's result.
 
 The refusal is needed because the verify gate records the content a command passed on and accepts a later commit with
 the same content, while some checks read only tracked files.
@@ -280,8 +287,12 @@ short, a contended run and an unexpected `NOT RUN` MUST fail.
 - **THEN** the push check exits 2 without starting a check, and after the commit the next `run task-end` runs it
 
 #### Scenario: Remembered pass is not enough
-- **WHEN** every affected node has a remembered pass and the push check runs
-- **THEN** the nodes' commands run
+- **WHEN** a node passed while a new file that selects it was untracked, the file is then committed, and the push check runs
+- **THEN** the node's commands run
+
+#### Scenario: Remembered pass is reused
+- **WHEN** an affected node has a remembered pass that still matches and the push check runs on a clean checkout
+- **THEN** the node's commands do not run and it is reported as `PASS (remembered)`
 
 #### Scenario: Skipped tests
 - **WHEN** every planned step passes and the plan also reports a test as `NOT RUN (branch gate only: ...)` or `tests: none related`
