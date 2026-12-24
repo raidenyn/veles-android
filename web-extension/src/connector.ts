@@ -680,7 +680,10 @@ export class ConnectorApp {
                 repo: repository,
                 sessions: manager,
                 onStatus: (status) => this.reportTrustStatus(status),
-                historyCleanup: (peerId) => this.history.removePhone(peerId),
+                historyCleanup: (peerId) => {
+                    this.history.removePhone(peerId);
+                    this.syncPhones();
+                },
             });
             this.coordinator = coordinator;
             this.directory = new PhoneDirectory(
@@ -754,6 +757,20 @@ export class ConnectorApp {
 
     private refreshPhones(): void {
         void this.directory?.refresh().catch(() => undefined);
+    }
+
+    /** Reads the list again after a change of the store, and closes a search for a gone phone. */
+    private syncPhones(): void {
+        void this.directory
+            ?.refresh()
+            .then(() => this.dropSearchForGonePhone())
+            .catch(() => undefined);
+    }
+
+    private async dropSearchForGonePhone(): Promise<void> {
+        const target = this.searchTarget;
+        if (target?.kind !== 'phone' || this.directory?.find(target.peerId) !== undefined) return;
+        await this.closeSearch();
     }
 
     private armRemembered(): void {
@@ -1169,6 +1186,7 @@ export class ConnectorApp {
         if (this.pairingFlow.view.step !== 'running') return;
         this.pairingFlow.fail();
         this.render();
+        this.syncPhones();
         void this.closeSearch();
     }
 
@@ -1200,9 +1218,15 @@ export class ConnectorApp {
     }
 
     private async closePairing(): Promise<void> {
-        if (this.pairingFlow.view.step === 'running') await this.cancelPairing();
+        if (this.pairingFlow.view.step === 'running') {
+            // A cancel after the activation completed leaves the phone paired.
+            const paired = this.pairingLink?.completedPeerId();
+            if (paired !== undefined) this.removedPeers.delete(paired);
+            await this.cancelPairing();
+        }
         this.pairingFlow.close();
         this.render();
+        this.syncPhones();
         await this.closeSearch();
     }
 
@@ -1217,6 +1241,7 @@ export class ConnectorApp {
     private endPairingWithPort(): void {
         this.pairingFlow.fail();
         if (this.pairingFlow.busy) this.pairingFlow.close();
+        this.syncPhones();
     }
 
     /** Starts a new enrollment generation, invalidating every pending startup. */
@@ -1666,7 +1691,7 @@ export class ConnectorApp {
 
     /** Closing the search that pairing uses closes the pairing with it. */
     private async closeUserSearch(): Promise<void> {
-        if (this.searchTarget?.kind === 'pair') await this.closePairing();
+        if (this.pairingFlow.open) await this.closePairing();
         else await this.closeSearch();
     }
 
@@ -1741,7 +1766,7 @@ export class ConnectorApp {
         if (token !== this.session || this.disposed) return;
         const hint = peers.find((peer) => peer.peerId === peerId)?.hint;
         if (hint === undefined && !this.connects.inFlight(peerId)) {
-            await this.openSearch({ kind: 'phone', peerId }, true);
+            await this.searchForPhone(peerId);
             return;
         }
         // A connect in flight is joined, so its target is not used.
@@ -1750,7 +1775,17 @@ export class ConnectorApp {
         if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
         this.userFailure = { peerId, failure: outcome.failure, chosen: false };
         if (outcome.scope === 'address') await this.forgetAddress(peerId);
-        await this.openSearch({ kind: 'phone', peerId }, true);
+        await this.searchForPhone(peerId);
+    }
+
+    /** The search that the user's Connect leads to. A pairing that began meanwhile keeps its own. */
+    private async searchForPhone(peerId: string): Promise<void> {
+        if (!this.isPairing()) {
+            await this.openSearch({ kind: 'phone', peerId }, true);
+            return;
+        }
+        this.phoneStates.chooseConnect.add(peerId);
+        this.render();
     }
 
     /** A choice of the user for this phone ends its cycle and lifts an earlier hold-back. */

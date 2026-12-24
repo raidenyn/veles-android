@@ -543,6 +543,106 @@ describe('pairing that the user or the port ends', () => {
     });
 });
 
+describe('a pairing that stays in step with the page', () => {
+    async function close(fixture: AppFixture): Promise<void> {
+        void fixture.app.handleAction({ type: 'close_search' });
+        await flush();
+    }
+
+    it('closes although the scan was refused', async () => {
+        const fixture = await started();
+        void fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await port(fixture).emit(
+            wireErrorEvent({
+                request_id: last(fixture, 'start_scan').request_id,
+                code: 'scan_failed',
+                recoverability: 'retryable',
+                stage: 'radio_off',
+            }),
+        );
+        await flush();
+        await close(fixture);
+        expect(view(fixture)).toEqual({ step: 'closed' });
+    });
+
+    it('is not replaced by the search of a connect that fails meanwhile', async () => {
+        const fixture = await started({ hint: 'winrt:phone-a' });
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        const connect = last(fixture, 'connect');
+        await open(fixture);
+        await port(fixture).emit(
+            wireErrorEvent({
+                request_id: connect.request_id,
+                code: 'connect_failed',
+                recoverability: 'retryable',
+                stage: 'gatt_connect',
+            }),
+        );
+        await flush();
+        expect(searchTarget(fixture)).toEqual({ kind: 'pair' });
+        await close(fixture);
+        expect(view(fixture)).toEqual({ step: 'closed' });
+    });
+
+    const states = (fixture: AppFixture) => fixture.view.last.phones.map((phone) => phone.state);
+
+    it('lists the unfinished phone of a pairing whose link was lost', async () => {
+        const fixture = await started();
+        const { peer } = await newPhone();
+        await submit(fixture);
+        await exchangeToIdentity(fixture, peer);
+        const identity = await nextSend(port(fixture));
+        await ackSend(port(fixture), identity);
+        await flush();
+        await port(fixture).emit(
+            disconnectedEvent({ request_id: undefined, connection_handle: PAIR_HANDLE }),
+        );
+        await release(fixture);
+        expect(step(fixture)).toBe('failed');
+        expect(states(fixture)).toContain('unfinished');
+    });
+
+    it('lists no phone that a cancel removed again', async () => {
+        const fixture = await started();
+        const { peer } = await newPhone();
+        await submit(fixture);
+        await exchangeToIdentity(fixture, peer);
+        const identity = await nextSend(port(fixture));
+        await ackSend(port(fixture), identity);
+        await flush();
+        await (
+            fixture.app as unknown as { directory: { refresh(): Promise<unknown> } }
+        ).directory.refresh();
+        expect(fixture.view.last.phones).toHaveLength(2);
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await release(fixture);
+        expect(fixture.view.last.phones).toHaveLength(1);
+    });
+
+    it('lists a phone that a cancel came too late for', async () => {
+        const fixture = await started();
+        const { device, peer } = await newPhone();
+        await submit(fixture);
+        await exchangeToIdentity(fixture, peer);
+        const identity = await nextSend(port(fixture));
+        await ackSend(port(fixture), identity);
+        await peer.acceptClientIdentity(identity.bytes);
+        await emitRecord(port(fixture), PAIR_HANDLE, await peer.prepareFrame());
+        await ackSend(port(fixture), await nextSend(port(fixture)));
+        await emitRecord(port(fixture), PAIR_HANDLE, await peer.completeFrame());
+        await ackSend(port(fixture), await nextSend(port(fixture)));
+        await flush();
+        expect(step(fixture)).toBe('running');
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await release(fixture);
+        expect(fixture.view.last.phones.map((phone) => phone.peerId)).toContain(
+            hexOf(device.installationId),
+        );
+    });
+});
+
 describe('the typed code', () => {
     const SECRET = '918273';
 

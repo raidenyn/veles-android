@@ -388,3 +388,21 @@ async function search(fixture: AppFixture, peerId: string): Promise<void> {
 function searched(fixture: AppFixture): unknown {
     return (fixture.app as unknown as { searchTarget: unknown }).searchTarget;
 }
+
+describe('a phone that removes this computer itself', () => {
+    it('leaves the list, and the search for it closes', async () => {
+        const fixture = await started();
+        const side = await connect(fixture);
+        await emitRecord(
+            port(fixture),
+            HANDLE_CONNECTION,
+            await side.applicationFrame(RecordType.REMOVAL_REQUEST, 2n),
+        );
+        await ackSend(port(fixture), await nextSend(port(fixture)));
+        await flush();
+        await tick(fixture, 10_000);
+        expect(await storedIds(fixture)).toEqual([]);
+        expect(phoneIds(fixture)).toEqual([]);
+        expect(fixture.view.last.phones).toEqual([]);
+    });
+});

@@ -175,6 +175,41 @@ describe('focus of the panels', () => {
         expect(document.activeElement).toBe(get('reconnect-button'));
     });
 
+    it('leaves the focus that the user took out of a panel', () => {
+        const { document, render, get } = page();
+        render({ pairing: { step: 'paired', label: 'P', fingerprint: 'F' } });
+        document.activeElement = null;
+        render({ pairing: { step: 'paired', label: 'P', fingerprint: 'F' } });
+        expect(document.activeElement).toBeNull();
+        render();
+        expect(document.activeElement).toBeNull();
+        expect(get('pairing-panel').hidden).toBe(true);
+    });
+
+    it('goes to the phones heading when a search that opened by itself closes on it', () => {
+        const { document, render, get } = page();
+        render({ phones: [phone({ searching: true })], ...SEARCH });
+        get('close-search-button').focus();
+        render({ phones: [phone()] });
+        expect(document.activeElement).toBe(get('phones-heading'));
+    });
+
+    it('announces what a copy and a pairing came to', () => {
+        const { render, get } = page();
+        render({ phones: [phone()], codes: [code('e1')] });
+        const copy = { key: 'peer-1:e1', result: 'failed' } as const;
+        render({ phones: [phone()], codes: [code('e1')], copy });
+        expect(get('announcer').textContent).toContain('Could not copy');
+        render({
+            pairing: { step: 'paired', label: 'Pixel', fingerprint: '3D9F' },
+            searchByUser: true,
+        });
+        expect(get('announcer').textContent).toContain('Pixel is paired');
+        render({ pairing: { step: 'failed' }, searchByUser: true });
+        expect(get('announcer').textContent).toContain('Pairing did not work');
+        expect(get('announcer').textContent).not.toContain('00A1B2');
+    });
+
     it('announces a new code', () => {
         const { render, get } = page();
         render({ phones: [phone()] });

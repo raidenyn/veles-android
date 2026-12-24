@@ -285,6 +285,7 @@ export class DocumentConnectorView implements ConnectorView {
             { list: codeList, heading: codesHeading },
             { list: phoneList, heading: phonesHeading },
         ]);
+        this.panelFocus.note();
         this.renderParts(view);
         restoreListFocus(this.document, focused);
         this.panelFocus.apply(view);

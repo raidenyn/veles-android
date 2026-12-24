@@ -24,6 +24,8 @@ export class PanelFocus {
     private pressed: HTMLElement | null = null;
     private opener: HTMLElement | null = null;
     private entered = false;
+    /** The focus was in a panel before the update; only then may an update move it. */
+    private held = false;
     private codeStep: string | null = null;
 
     constructor(
@@ -35,10 +37,17 @@ export class PanelFocus {
         this.pressed = button;
     }
 
+    /** Called before the page changes. */
+    note(): void {
+        const active = this.document.activeElement;
+        this.held = active !== null && this.inPanel(active);
+    }
+
     apply(view: ConnectorViewModel): void {
         const panel = openPanel(view);
         if (panel === 'closed') this.leave();
         else if (panel === 'user') this.stay(view);
+        else if (this.held && this.lost()) this.focusPanel(view);
     }
 
     private stay(view: ConnectorViewModel): void {
@@ -50,7 +59,7 @@ export class PanelFocus {
             this.entered = true;
             this.opener = this.pressed;
             this.focusPanel(view);
-        } else if (asks || this.lostInPanel()) {
+        } else if (asks || (this.held && this.lost())) {
             this.focusPanel(view);
         }
     }
@@ -67,22 +76,19 @@ export class PanelFocus {
         return searchPanel.contains(element) || pairingPanel.contains(element);
     }
 
-    /** The focused element of a panel is gone, hidden or disabled. */
-    private lostInPanel(): boolean {
+    /** The focused element is gone, or it is one of a panel that is hidden or disabled. */
+    private lost(): boolean {
         const active = this.document.activeElement as HTMLElement | null;
         if (active === null || active === this.document.body) return true;
         return this.inPanel(active) && !usable(active);
     }
 
     private leave(): void {
-        if (!this.entered) return;
-        this.entered = false;
-        this.codeStep = null;
-        const active = this.document.activeElement;
-        const outside = active !== null && active !== this.document.body && !this.inPanel(active);
         const { opener } = this;
         this.opener = null;
-        if (outside) return;
+        this.entered = false;
+        this.codeStep = null;
+        if (!this.held || !this.lost()) return;
         if (opener !== null && usable(opener)) opener.focus();
         else this.elements.phonesHeading.focus();
     }

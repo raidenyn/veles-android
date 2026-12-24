@@ -18,10 +18,17 @@ function newCodeTexts(cards: readonly CodeCard[]): string[] {
 export class Announcer {
     private seen: Set<string> | null = null;
     private searching: string | null = null;
+    private copy: string | null = null;
+    private panel: string | null = null;
     private last: string | null = null;
 
     next(view: ConnectorViewModel): string | null {
-        const texts = [...newCodeTexts(this.newCards(view)), ...this.openedSearch(view)];
+        const texts = [
+            ...newCodeTexts(this.newCards(view)),
+            ...this.openedSearch(view),
+            ...this.copyResult(view),
+            ...this.panelText(view),
+        ];
         if (texts.length === 0) return null;
         const text = texts.join('. ');
         this.last = text === this.last ? `${text}${AGAIN}` : text;
@@ -38,6 +45,23 @@ export class Announcer {
         const fresh = view.codeCards.filter((card) => !seen.has(card.key));
         for (const card of fresh) seen.add(card.key);
         return fresh;
+    }
+
+    private copyResult(view: ConnectorViewModel): string[] {
+        const card = view.codeCards.find((each) => each.copyResult != null);
+        const current = card === undefined ? null : `${card.key} ${card.copyResult}`;
+        const changed = current !== null && current !== this.copy;
+        this.copy = current;
+        return changed && card?.copyResult != null ? [card.copyResult] : [];
+    }
+
+    /** What a panel that the user opened says now: the steps of a search or a pairing. */
+    private panelText(view: ConnectorViewModel): string[] {
+        const { open, byUser, text } = view.search;
+        const current = open && byUser && text ? text : null;
+        const changed = current !== null && current !== this.panel;
+        this.panel = current;
+        return changed ? [current] : [];
     }
 
     /** The search that opened by itself since the last model. */
