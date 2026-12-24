@@ -1,71 +1,54 @@
 package me.nagaev.veles.sharing
 
-import android.Manifest
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import me.nagaev.veles.R
 import me.nagaev.veles.common.ui.TestTags
 
+/** Home's summary of sharing: the whole card opens Connections, where every action lives. */
 @Composable
-internal fun SharingCard() {
+internal fun SharingCard(onOpen: () -> Unit) {
     val context = LocalContext.current
     val state by SharingState.availability.collectAsState()
     val enabled by SharingState.enabled.collectAsState()
     val trust by SharingState.trustStatus.collectAsState()
     LaunchedEffect(context) { SharingState.load(context) }
-    val active = state == SharingAvailability.Starting || state == SharingAvailability.Advertising
-    val start = {
-        val unavailable = SharingState.prerequisite(context)
-        if (unavailable != null) {
-            SharingState.update(unavailable)
-        } else {
-            try {
-                // Visible action starts a normal service, which immediately promotes itself.
-                // A failed prerequisite can then stop safely without an outstanding fgRequired start.
-                context.startService(Intent(context, SharingService::class.java))
-            } catch (_: IllegalStateException) {
-                SharingState.update(SharingAvailability.Failed)
-            } catch (_: SecurityException) {
-                SharingState.update(SharingAvailability.PermissionRequired)
+    RecheckEffect { SharingState.recheck(context) }
+    Card(
+        Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .testTag(TestTags.SHARING_CARD)
+            .clip(CardDefaults.shape)
+            .clickable(onClickLabel = stringResource(R.string.connections_open), role = Role.Button, onClick = onOpen),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.sharing_title))
+                sharingCardLines(enabled, state, trust).forEach { Text(stringResource(it)) }
             }
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { start() }
-    Card(Modifier.fillMaxWidth().padding(16.dp).testTag(TestTags.SHARING_CARD)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.sharing_title))
-            sharingCardLines(enabled, state, trust).forEach { Text(stringResource(it)) }
-            Button(onClick = {
-                if (active) {
-                    context.startService(Intent(context, SharingService::class.java).setAction(SharingService.STOP))
-                } else {
-                    permission.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE))
-                }
-            }) {
-                Text(stringResource(if (active) R.string.sharing_stop else R.string.sharing_start))
-            }
-            if (enabled && !active) {
-                TextButton(onClick = { SharingState.setEnabled(context, false) }) {
-                    Text(stringResource(R.string.sharing_stop))
-                }
-            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

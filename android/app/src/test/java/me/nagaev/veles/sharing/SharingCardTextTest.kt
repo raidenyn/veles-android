@@ -73,7 +73,6 @@ class SharingCardTextTest {
             R.string.sharing_stopped to
                 "Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.",
             R.string.sharing_trust_unreadable to "Paired devices can't be read. Open to fix this.",
-            R.string.sharing_start to "Turn on",
             R.string.sharing_stop to "Stop sharing",
         )
         expected.forEach { (id, text) -> assertEquals(text, context.getString(id)) }

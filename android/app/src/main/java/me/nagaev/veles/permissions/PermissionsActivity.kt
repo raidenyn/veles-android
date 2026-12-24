@@ -9,9 +9,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import me.nagaev.veles.otp.NotificationListener
 import me.nagaev.veles.permissions.services.AccessNotificationPermissionProvider
 import me.nagaev.veles.permissions.services.ActivityProvider
@@ -58,17 +61,34 @@ class PermissionsActivity : ComponentActivity() {
         },
     )
 
+    private val openConnections = Channel<Unit>(Channel.CONFLATED)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // A recreated activity or a relaunch from Recents repeats the old intent: that is not a new request.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            requestConnections(intent)
+        }
 
         setContent {
             val permissionsState by viewModel.uiState.collectAsStateWithLifecycle()
             VelesPermissionsApp(
                 permissionsState = permissionsState,
                 permissionsActions = viewModel,
+                openConnections = remember { openConnections.receiveAsFlow() },
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestConnections(intent)
+    }
+
+    private fun requestConnections(intent: Intent) {
+        if (intent.action == ACTION_OPEN_CONNECTIONS) openConnections.trySend(Unit)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

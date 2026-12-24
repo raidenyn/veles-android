@@ -9,7 +9,6 @@
         <item quantity="one">%1$d device connected</item>
         <item quantity="other">%1$d devices connected</item>
     </plurals>
-    <string name="sharing_start">Turn on</string>
     <string name="sharing_stop">Stop sharing</string>
     <string name="sharing_disabled">Off</string>
     <string name="sharing_starting">Starting…</string>
@@ -24,6 +23,7 @@
     <string name="connections_remove_failed">The device couldn\'t be removed. Try again.</string>
     <string name="connections_reset_done">All pairings were removed. Pair your devices again.</string>
     <string name="connections_reset_error">The reset didn\'t finish. Try again.</string>
+    <string name="connections_open">Open Connections</string>
     <string name="connections_title">Connections</string>
     <string name="connections_intro">Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet.</string>
     <string name="connections_pair_title">Pair a device</string>
