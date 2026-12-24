@@ -26,8 +26,9 @@ Not a task here: the page `docs/dev/specs/otp-protected-push.mdx` and its `docs.
 ## 5. Verification
 
 - [x] 5.1 Run the affected-node checks, both release guards and `sessionLoopbackCheck`; all pass (evidence: verify-gate turn-end, sessionLoopbackCheck, protocolCheck, android tests/detekt/lintDebug, assembleRelease, releaseHookGuard, web checks at 4576876)
-- [ ] 5.2 Run the push scenarios with a real phone and Chrome on Windows, and record the results for the pull request
-- [ ] 5.3 Run the push scenarios with Chrome on macOS, and the two-computer scenarios with both, and record the results for the pull request
+- [x] 5.2 Run the push scenarios with a real phone and Chrome on Windows, and record the results for the pull request (evidence: NE2215 Android 15, Chrome 159.0.8154.113, Windows 10.0.26300.10251: every Task 13 scenario and the scan passed at 7cb4299)
+- [x] 5.3 Run the push scenarios with Chrome on macOS, and the two-computer scenarios with both, and record the results for the pull request (evidence: same phone, macOS Chrome 159.0.8154.113 with the signed test host: the Task 14 scenarios, two computers and the scan passed at 7c5ecaf)
 - [ ] 5.4 Run the loss scenarios on Windows and on macOS, and record injected fault, timeout, acknowledgement, recovery and cleanup for each, apart from the results of 5.2 and 5.3
+  - Run at b316030: all loss rows on Windows; dropped push, dropped acknowledgement and one computer of two without Bluetooth on macOS. Not run: macOS with the computer's or the phone's Bluetooth off.
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
