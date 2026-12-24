@@ -5,6 +5,8 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
+import type { PullState } from '../delivery/pull';
+import type { OtpEventRecord } from '../delivery/records';
 import type { ConnectorFailure } from './errors';
 import type { WireEvent } from './protocol';
 import type { ConnectionStatus, ConnectorSnapshot } from './state';
@@ -41,6 +43,15 @@ export interface ViewModelContext {
     reconnect?: ReconnectView | null;
     macPermissionDenied?: boolean;
     shuttingDown?: boolean;
+    /** The open full sessions, by connection handle. */
+    pullSessions?: ReadonlyMap<string, PullSessionView>;
+    codes?: readonly OtpEventRecord[];
+}
+
+export interface PullSessionView {
+    /** What the last pull of this session did; undefined before one and after a failed send. */
+    pull?: PullState;
+    removalPending: boolean;
 }
 
 export type GuidanceKind =
@@ -96,6 +107,13 @@ export interface ConnectionRow {
     queuedOperations: number;
     queuedBytes: number;
     canDisconnect: boolean;
+    pullText: string | null;
+    canRefresh: boolean;
+}
+
+export interface CodeRow {
+    key: string;
+    text: string;
 }
 
 export interface DiagnosticRow {
@@ -130,6 +148,7 @@ export interface ConnectorViewModel {
     controls: ConnectorControls;
     devices: DeviceRow[];
     connections: ConnectionRow[];
+    recentCodes: CodeRow[];
     diagnostics: DiagnosticRow[];
 }
 
@@ -145,6 +164,38 @@ function hintLabel(hint: string | undefined): string | null {
     if (hint === undefined || hint.length === 0) return null;
     const display = hint.length > HINT_DISPLAY_MAX ? `${hint.slice(0, HINT_DISPLAY_MAX)}…` : hint;
     return `Unverified hint: ${display}`;
+}
+
+function pullText(pull: PullState | undefined): string | null {
+    switch (pull?.kind) {
+        case undefined:
+            return null;
+        case 'pulling':
+            return 'Requesting recent codes…';
+        case 'received':
+            return `Received ${pull.count} recent code${pull.count === 1 ? '' : 's'}.`;
+        case 'empty':
+            return 'No recent codes on this phone.';
+        case 'blocked':
+            return pull.policy === 0
+                ? 'The phone does not share codes while locked. Unlock it, then refresh.'
+                : 'The phone does not share codes while its display is off. Turn it on, then refresh.';
+    }
+}
+
+/** The amount from its integer minor units and scale, without any floating-point number. */
+export function formatAmount(magnitude: bigint, scale: number): string {
+    const digits = magnitude.toString().padStart(scale + 1, '0');
+    if (scale === 0) return digits;
+    return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+function codeRow(event: OtpEventRecord): CodeRow {
+    const amount = `${formatAmount(event.amountMagnitude, event.amountScale)} ${event.currency}`;
+    return {
+        key: `${event.phoneInstallationId}:${event.eventId}`,
+        text: [event.code, event.merchant, amount].filter((part) => part !== '').join(' · '),
+    };
 }
 
 function macPermissionGuidance(): Guidance {
@@ -210,6 +261,18 @@ export function guidanceFor(
             title: 'Could not authenticate',
             message:
                 'The phone and this connector could not complete a verified reconnect session. No record was sent or replayed. Choose Connect again, or re-pair the phone if it keeps failing.',
+            actionLabel: 'Retry',
+            canRetry: true,
+            bleControlsEnabled: true,
+            noAutomaticReplay: true,
+        };
+    }
+
+    if (failure.code === 'pull_failed') {
+        return {
+            kind: 'retryable',
+            title: 'Could not get recent codes',
+            message: 'Connect to the phone again to retry.',
             actionLabel: 'Retry',
             canRetry: true,
             bleControlsEnabled: true,
@@ -310,6 +373,8 @@ function errorMessage(failure: FailureLike): string {
             return 'The bridge sent an unexpected or correlated-invalid message.';
         case 'authentication_failed':
             return 'Could not authenticate — re-pair required.';
+        case 'pull_failed':
+            return 'A phone gave no usable answer, so its connection was closed.';
         case 'internal':
             return failure.stage === 'port_closed'
                 ? 'The Native Messaging port closed.'
@@ -406,6 +471,7 @@ export function buildViewModel(
             connection.deviceHandle === undefined
                 ? undefined
                 : devicesByHandle.get(connection.deviceHandle);
+        const session = context.pullSessions?.get(connection.handle);
         return {
             handle: connection.handle,
             label: device?.label ?? 'Paired phone',
@@ -417,6 +483,12 @@ export function buildViewModel(
             queuedOperations: connection.queuedOperations,
             queuedBytes: connection.queuedBytes,
             canDisconnect: bleAllowed && connection.status !== 'disconnecting',
+            pullText: pullText(session?.pull),
+            canRefresh:
+                session !== undefined &&
+                connection.status === 'connected' &&
+                session.pull?.kind !== 'pulling' &&
+                !session.removalPending,
         };
     });
 
@@ -522,6 +594,7 @@ export function buildViewModel(
         },
         devices,
         connections,
+        recentCodes: (context.codes ?? []).map(codeRow),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
             .map((entry) => ({ at: entry.at, text: diagnosticText(entry) })),

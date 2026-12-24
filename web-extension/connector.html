@@ -159,6 +159,9 @@
             li > button {
                 margin-left: auto;
             }
+            li > button + button {
+                margin-left: 0;
+            }
             details {
                 background: var(--veles-surface);
                 border: 1px solid var(--veles-border);
@@ -225,6 +228,11 @@
             <section aria-labelledby="connections-heading">
                 <h2 id="connections-heading">Connections</h2>
                 <ul id="connection-list" aria-label="Phone connections" aria-live="polite"></ul>
+            </section>
+
+            <section aria-labelledby="codes-heading">
+                <h2 id="codes-heading">Recent codes</h2>
+                <ul id="recent-codes" aria-label="Recent codes" aria-live="polite"></ul>
             </section>
 
             <div id="error-banner" role="alert" hidden></div>

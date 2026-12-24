@@ -49,6 +49,7 @@ import {
     type ConnectorPhase,
     type ConnectorViewModel,
     type FailureLike,
+    type PullSessionView,
     type ReadySummary,
 } from './connector/view-model';
 import { OtpHistory } from './delivery/history';
@@ -173,6 +174,7 @@ export type ConnectorAction =
     | { type: 'stop_scan'; handle: string }
     | { type: 'connect'; deviceHandle: string; peerId?: string }
     | { type: 'disconnect'; connectionHandle: string }
+    | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
     | { type: 'shutdown' };
 
@@ -659,6 +661,10 @@ export class ConnectorApp {
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
                 return;
+            case 'refresh_codes':
+                // The outcome is shown on the row; a failure has its own report.
+                await this.pullRecent(action.connectionHandle).catch(() => undefined);
+                return;
             case 'retry':
                 await this.restartHost(true);
                 return;
@@ -840,10 +846,16 @@ export class ConnectorApp {
             .find((each) => each.peerId === peerId && each.sessionClass === SessionClass.FULL);
         const pulls = this.pulls;
         // The phone answers in order, so an unanswered pull goes first.
-        if (full === undefined || pulls?.state(full.handle)?.kind !== 'pulling') {
-            return coordinator.removeMutually(peerId);
-        }
-        return pulls.settled(full.handle).then(() => coordinator.removeMutually(peerId));
+        const remove = (): Promise<RemovalResult> => {
+            const result = coordinator.removeMutually(peerId);
+            // The row's refresh button follows the pending removal, both ways.
+            const update = (): void => this.render();
+            void result.then(update, update);
+            update();
+            return result;
+        };
+        if (full === undefined || pulls?.state(full.handle)?.kind !== 'pulling') return remove();
+        return pulls.settled(full.handle).then(remove);
     }
 
     /**
@@ -1595,6 +1607,19 @@ export class ConnectorApp {
         this.render();
     }
 
+    private pullSessions(): ReadonlyMap<string, PullSessionView> {
+        const sessions = new Map<string, PullSessionView>();
+        for (const session of this.sessions?.authenticatedSessions() ?? []) {
+            if (session.sessionClass !== SessionClass.FULL) continue;
+            const pull = this.pulls?.state(session.handle);
+            sessions.set(session.handle, {
+                ...(pull === undefined ? {} : { pull }),
+                removalPending: this.sessions?.removalPending(session.handle) === true,
+            });
+        }
+        return sessions;
+    }
+
     private render(): void {
         if (this.disposed) return;
         this.view.render(
@@ -1611,6 +1636,8 @@ export class ConnectorApp {
                     inFlight: this.reconnect.inFlight,
                     suppressed: this.reconnect.suppressed,
                 },
+                pullSessions: this.pullSessions(),
+                codes: this.history.entries(),
             }),
         );
     }
@@ -1661,12 +1688,28 @@ interface ConnectorElements {
     scanStatus: HTMLElement;
     deviceList: HTMLElement;
     connectionList: HTMLElement;
+    recentCodes: HTMLElement;
     errorBanner: HTMLElement;
     reconnect: HTMLButtonElement;
     reconnectStatus: HTMLElement;
     shutdown: HTMLButtonElement;
     diagnostics: HTMLElement;
     diagnosticsList: HTMLElement;
+}
+
+/**
+ * Drops expired events when the page becomes visible: its timers may not have run while it was
+ * hidden or the computer slept. Returns the removal of the listener.
+ */
+export function purgeOnVisible(
+    document: Document,
+    app: Pick<ConnectorApp, 'purgeHistory'>,
+): () => void {
+    const listener = (): void => {
+        if (!document.hidden) app.purgeHistory();
+    };
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
 }
 
 export class DocumentConnectorView implements ConnectorView {
@@ -1687,6 +1730,9 @@ export class DocumentConnectorView implements ConnectorView {
         if (action === 'stop_scan') this.emit({ type: 'stop_scan', handle });
         if (action === 'connect') this.emit({ type: 'connect', deviceHandle: handle });
         if (action === 'disconnect') this.emit({ type: 'disconnect', connectionHandle: handle });
+        if (action === 'refresh_codes') {
+            this.emit({ type: 'refresh_codes', connectionHandle: handle });
+        }
     };
 
     constructor(private readonly document: Document) {
@@ -1699,6 +1745,7 @@ export class DocumentConnectorView implements ConnectorView {
             scanStatus: requireElement(document, 'scan-status'),
             deviceList: requireElement(document, 'device-list'),
             connectionList: requireElement(document, 'connection-list'),
+            recentCodes: requireElement(document, 'recent-codes'),
             errorBanner: requireElement(document, 'error-banner'),
             reconnect: requireElement(document, 'reconnect-button') as HTMLButtonElement,
             reconnectStatus: requireElement(document, 'reconnect-status'),
@@ -1747,6 +1794,7 @@ export class DocumentConnectorView implements ConnectorView {
         const focus = this.captureListFocus();
         this.renderDevices(view);
         this.renderConnections(view);
+        this.renderRecentCodes(view);
         this.renderDiagnostics(view);
         this.restoreListFocus(focus);
     }
@@ -1831,6 +1879,21 @@ export class DocumentConnectorView implements ConnectorView {
                 queued.textContent = `${connection.queuedOperations} queued operation${connection.queuedOperations === 1 ? '' : 's'}`;
                 item.append(queued);
             }
+            if (connection.pullText !== null) {
+                const pull = this.document.createElement('span');
+                pull.textContent = connection.pullText;
+                pull.dataset.role = 'pull';
+                item.append(pull);
+            }
+            const refresh = actionButton(
+                this.document,
+                'refresh_codes',
+                'Refresh codes',
+                connection.handle,
+            );
+            refresh.disabled = !connection.canRefresh;
+            refresh.setAttribute('aria-label', `Refresh codes from ${connection.label}`);
+            item.append(refresh);
             const button = actionButton(
                 this.document,
                 'disconnect',
@@ -1843,6 +1906,16 @@ export class DocumentConnectorView implements ConnectorView {
             return item;
         });
         this.elements.connectionList.replaceChildren(...rows);
+    }
+
+    private renderRecentCodes(view: ConnectorViewModel): void {
+        const texts = view.recentCodes.map((code) => code.text);
+        const rows = (texts.length === 0 ? ['No recent codes.'] : texts).map((text) => {
+            const item = this.document.createElement('li');
+            item.textContent = text;
+            return item;
+        });
+        this.elements.recentCodes.replaceChildren(...rows);
     }
 
     private renderDiagnostics(view: ConnectorViewModel): void {
@@ -2150,6 +2223,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
                 })
                 .catch(() => undefined);
     });
+    const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;
         ended = true;
@@ -2158,6 +2232,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         port?.disconnect();
         stopRecords();
         stopStatus();
+        stopPurge();
         probe?.dispose();
         app.dispose();
         productionApp = null;

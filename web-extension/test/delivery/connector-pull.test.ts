@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { DocumentConnectorView, purgeOnVisible } from '../../src/connector';
 
 import type { OtpHistory } from '../../src/delivery/history';
 import type { ApplicationHandler } from '../../src/session/engine';
@@ -40,7 +42,7 @@ function ascii(text: string): number[] {
     return [...new TextEncoder().encode(text)];
 }
 
-function eventBytes(phoneId: string, n: number): number[] {
+function eventBytes(phoneId: string, n: number, merchant = MERCHANT): number[] {
     return [
         ...hexBytes(phoneId),
         ...new Array<number>(15).fill(0),
@@ -54,16 +56,19 @@ function eventBytes(phoneId: string, n: number): number[] {
         CODE.length,
         ...ascii(CODE),
         0,
-        MERCHANT.length,
-        ...ascii(MERCHANT),
+        merchant.length,
+        ...ascii(merchant),
         ...new Array<number>(8).fill(0),
         0,
         ...ascii('THB'),
     ];
 }
 
-function events(phoneId: string, ...numbers: number[]): Uint8Array {
-    return Uint8Array.from([numbers.length, ...numbers.flatMap((n) => eventBytes(phoneId, n))]);
+/** A `pull_events` body with the events numbered [numbers]; a string renames the merchant. */
+function events(phoneId: string, ...numbers: (number | string)[]): Uint8Array {
+    const merchant = numbers.find((each) => typeof each === 'string') ?? MERCHANT;
+    const ids = numbers.filter((each) => typeof each === 'number');
+    return Uint8Array.from([ids.length, ...ids.flatMap((n) => eventBytes(phoneId, n, merchant))]);
 }
 
 function history(fixture: AppFixture): OtpHistory {
@@ -162,6 +167,157 @@ async function expectNoRecovery(fixture: AppFixture, from: number): Promise<void
     expect(postedSince(fixture, from)).not.toContain('connect');
     expect(postedSince(fixture, from)).not.toContain('start_scan');
 }
+
+/** The few DOM members the connector's view touches, with no HTML parser at all. */
+class FakeElement {
+    readonly dataset: Record<string, string> = {};
+    children: FakeElement[] = [];
+    textContent = '';
+    hidden = false;
+    disabled = false;
+
+    constructor(readonly tagName: string) {}
+
+    append(...nodes: FakeElement[]): void {
+        this.children.push(...nodes);
+    }
+
+    replaceChildren(...nodes: FakeElement[]): void {
+        this.children = nodes;
+    }
+
+    setAttribute(name: string, value: string): void {
+        this.dataset[name] = value;
+    }
+
+    closest(): FakeElement {
+        return this;
+    }
+
+    querySelectorAll(): FakeElement[] {
+        return [];
+    }
+
+    focus(): void {
+        this.dataset.focused = 'true';
+    }
+
+    querySelector(): null {
+        return null;
+    }
+
+    all(): FakeElement[] {
+        return [this, ...this.children.flatMap((child) => child.all())];
+    }
+}
+
+class FakeDocument {
+    readonly created: string[] = [];
+    readonly elements = new Map<string, FakeElement>();
+    readonly listeners = new Map<string, (event: unknown) => void>();
+    activeElement: FakeElement | null = null;
+    hidden = false;
+
+    getElementById(id: string): FakeElement {
+        const element = this.elements.get(id) ?? new FakeElement('div');
+        this.elements.set(id, element);
+        return element;
+    }
+
+    createElement(tagName: string): FakeElement {
+        this.created.push(tagName);
+        return new FakeElement(tagName);
+    }
+
+    addEventListener(name: string, listener: (event: unknown) => void): void {
+        this.listeners.set(name, listener);
+    }
+
+    removeEventListener(name: string): void {
+        this.listeners.delete(name);
+    }
+
+    texts(id: string): string[] {
+        return this.getElementById(id)
+            .all()
+            .map((element) => element.textContent)
+            .filter((text) => text !== '');
+    }
+}
+
+function page(): { document: FakeDocument; view: DocumentConnectorView } {
+    vi.stubGlobal('Element', FakeElement);
+    vi.stubGlobal('HTMLButtonElement', FakeElement);
+    const document = new FakeDocument();
+    return { document, view: new DocumentConnectorView(document as unknown as Document) };
+}
+
+describe('connector page', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    async function pulled(merchant = MERCHANT) {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1, merchant) });
+        await takeAck(fixture, side, 2n);
+        return { fixture, side };
+    }
+
+    it('shows a merchant as text, never as markup', async () => {
+        const { fixture } = await pulled('<b>x</b>');
+        const { document, view } = page();
+
+        view.render(fixture.view.last);
+
+        expect(document.texts('recent-codes')).toEqual([`${CODE} · <b>x</b> · 0 THB`]);
+        expect(document.created).not.toContain('b');
+        expect(document.texts('connection-list')).toContain('Received 1 recent code.');
+    });
+
+    it('asks once when Refresh codes is pressed', async () => {
+        const { fixture, side } = await pulled();
+        const { document, view } = page();
+        view.onAction((action) => void fixture.app.handleAction(action));
+        view.render(fixture.view.last);
+        const button = document
+            .getElementById('connection-list')
+            .all()
+            .find((element) => element.textContent === 'Refresh codes');
+        const before = fixture.currentPort().posted.length;
+
+        document.listeners.get('click')?.({ target: button });
+        await flush();
+
+        expect(postedSince(fixture, before)).toEqual(['send']);
+        await answerPull(fixture, side, { clientSequence: 3n, sequence: 2n });
+        expect(fixture.view.last.connections[0]?.pullText).toBe('No recent codes on this phone.');
+    });
+
+    it('empties the list when the lifetime passes', async () => {
+        const { fixture } = await pulled();
+        const { document, view } = page();
+
+        fixture.clock.advance(LIFETIME_SECONDS * 1_000);
+        view.render(fixture.view.last);
+
+        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+    });
+
+    it('empties the list when the page becomes visible after a delayed timer', async () => {
+        const { fixture } = await pulled();
+        const { document, view } = page();
+        const stop = purgeOnVisible(document as unknown as Document, fixture.app);
+        // Time passes with no timer running, as on a sleeping computer.
+        fixture.clock.value += LIFETIME_SECONDS * 1_000;
+
+        document.listeners.get('visibilitychange')?.({});
+        view.render(fixture.view.last);
+
+        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+        stop();
+        expect(document.listeners.has('visibilitychange')).toBe(false);
+    });
+});
 
 describe('connector pull', () => {
     it('connect pulls', async () => {

@@ -373,7 +373,7 @@ try {
 
     // Disconnect routing is checked in the real DOM too: row C must post C's
     // handle and leave A/B connected.
-    await page.click('#connection-list li:nth-child(3) button');
+    await page.click('#connection-list li:nth-child(3) button[data-action="disconnect"]');
     const disconnectRequest = await nextPostOfType(page, 'disconnect');
     assert.equal(disconnectRequest.type, 'disconnect');
     assert.equal(disconnectRequest.connection_handle, CONNECTION_C);
