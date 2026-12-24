@@ -279,6 +279,16 @@ class StrategyTest(FixturePlanTest):
                           "--tests=me.nagaev.veles.otp.handlers.RegexMessageHandlerTest"])
         self.assertEqual(narrowed[0].step.cwd, "android")
 
+    def test_complexity_runs_at_the_task_gate(self):
+        table = real_table()
+        context = make_context(repo=REPO, fs=Fs())
+        files = ["android/app/src/main/java/x/Foo.kt", "verify/complexity/ratchet.py"]
+        result = plan(table, selection(files, ["complexity"]), "task", context, context.runner.run)
+        steps = {entry.step.id: entry.argv for entry in result.nodes["complexity"].steps}
+        self.assertEqual(steps["complexity.check"], ["python3", "-I", "verify/complexity/cli.py", "check"])
+        self.assertEqual(steps["complexity.tests"],
+                         ["python3", "-m", "unittest", "verify/complexity/tests/test_ratchet.py"])
+
     def test_crate_uses_gradle_task(self):
         # D4 crate: the changed path's crate maps to its documented Gradle test task.
         table = real_table()

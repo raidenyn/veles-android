@@ -1,0 +1,135 @@
+{
+  "detekt": {
+    "version": "1.23.7",
+    "platforms": {
+      "any": {
+        "url": "https://repo1.maven.org/maven2/io/gitlab/arturbosch/detekt/detekt-cli/1.23.7/detekt-cli-1.23.7-all.jar",
+        "sha256": "84beded283012cb2b38bcaef4996452fcd6069d2e9ca74b50eaa79e0ad21897e"
+      }
+    }
+  },
+  "biome": {
+    "version": "2.6.12",
+    "platforms": {
+      "linux-x86_64": {
+        "url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.12/biome-linux-x64",
+        "sha256": "d28f1c467655b1e1dd0a90e3459d6f954c50a9e9f463838042fd82ddb2dee400"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.12/biome-linux-arm64",
+        "sha256": "2fa8e850408874cdc01302f49d5951273be076521e4d5e0872ac8d455bf9c703"
+      },
+      "macos-arm64": {
+        "url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.12/biome-darwin-arm64",
+        "sha256": "5cbf5433d99a00f836d6082067acd1d39a973a12fb726617e4e28756ad0d93ff"
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.12/biome-darwin-x64",
+        "sha256": "1212a6891e8437f231862df52036447e2e91315cfa2adc8e6f8905205bdd7c5d"
+      }
+    }
+  },
+  "complexipy": {
+    "version": "9.0.0",
+    "platforms": {
+      "cp310-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/a8/36/f48d7589c6c259804bbafcbcfba79fe74f73b1e6489f9ffea02edf61fbe4/complexipy-9.0.0-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "c7d927c855db1ca0cbc67830c2731bd99b23e46e77d154a30f286855a92417ed"
+      },
+      "cp310-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/e3/91/9664d0239f862bd2e0f7424cae0ec832e2535ff10d59a07812991ffdc6f7/complexipy-9.0.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "6a4297747488c46c3cda56cbbb816424c1773596c664d96b6de97664e656d43b"
+      },
+      "cp310-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/3b/ab/0e245016005b6d3c1ab0f025b191429787e7c4f6139b694387e66a2c1650/complexipy-9.0.0-cp310-cp310-macosx_11_0_arm64.whl",
+        "sha256": "e837b5466155fcc6982c3c2d93aaaef21fe95e01990848b233fcb4fe84d272bf"
+      },
+      "cp311-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/54/7a/e8f732fed95432bc49ba8b37f7ac9a85d115b9c1f9ba6dad8e3b51885895/complexipy-9.0.0-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "04f22ee087c2a9af1dc39c15970cacd2fc9f01b369898ba9d498e97af24afdcc"
+      },
+      "cp311-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/12/74/98303b6f0ca14cc7a4caa367f279373e1158ac9c997065e9af056188e4da/complexipy-9.0.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "faa4dbe0d7120ce054c7429a1650abd65654106ed1143b9a2b4575feb2ba2b75"
+      },
+      "cp311-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/5e/7b/0492721846b03806a1e699dec116e4e59b5961ebf14699e2b6e0cbd8c68e/complexipy-9.0.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "3746cad049349cf36a03bf3bbe1d7578840f6803b09383f8b8b8d4b06a2034dd"
+      },
+      "cp312-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/ef/50/e4dbc53945f303683b4b8a45a254c83f691595b72ea781bcd7d7c6c836ee/complexipy-9.0.0-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "daf78aca866d5a5bb696e3ea754b85f0f129a9780e150753afe61c3879337f68"
+      },
+      "cp312-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/cc/3c/cdaab93605f204d07219ba14380868dbf0a3e7367ba45eb94451661b18a3/complexipy-9.0.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "7da3c0c9241d1e929b29ff9943946a5ecdfbcdd4f794d0b3a4539e5f4e69c503"
+      },
+      "cp312-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/91/85/06cc5c6eabf8f5774944dbdf2162f784592acfcbcf42f398e75d0a8f596f/complexipy-9.0.0-cp312-cp312-macosx_11_0_arm64.whl",
+        "sha256": "0cf95655b1c805c1e39cc564fc53b92b5d0bccbec1f44c15a89abc88c471b21b"
+      },
+      "cp313-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/f2/bb/9111708f28abb800e3b83e03a404e3af38594d0b525c4ee1981616f7c1e4/complexipy-9.0.0-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "773765e5e68617e08454f1c4a2918fe4fca411cccbc5260288d0d8369d90b8cd"
+      },
+      "cp313-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/08/b7/445ee55a03101a6cce364d232e138d231a08469ccda9d652250e4883b1ad/complexipy-9.0.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "8f1c7685bd26bd7488459fd030f7f2cda333751b7161be9698a84529b67d9f1f"
+      },
+      "cp313-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/78/2a/24667374b95abce232fad233b1cac8486974a7093a0015e4fa3942ef6df0/complexipy-9.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "4ab82780362e667aaf8bf56515e281c9ebad35839d3b5305ad5ea2cc80693bae"
+      },
+      "cp314-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/67/40/056a863ee15365e2ff48c69ff1144d905fcdf42752b9b5b601c877e92f9e/complexipy-9.0.0-cp314-cp314-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "7b2e0ea0a57acd531bcec0313945eb46274c64558f5546f07cadf1033de21264"
+      },
+      "cp314-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/62/73/2ae82fb29fda3132f85aecf2720423276eac8b4b58526d77e31496828ede/complexipy-9.0.0-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "b634845633e560f8d9cc7cab0680f0c3b8dc959e18d563ef228284d4206a2811"
+      },
+      "cp314-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/9d/2b/cc5e36225479e271145b85c42123c67d74cb7c6677764b6dae35ec93883e/complexipy-9.0.0-cp314-cp314-macosx_11_0_arm64.whl",
+        "sha256": "334fa157415fdbb8334fc21c120b326391ed30e344353177bf48bde983f0a7c1"
+      },
+      "cp38-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/f4/da/b3c01c9c7404ef84289b99927b711a6defeeabe3bc88ac87dfab902aa068/complexipy-9.0.0-cp38-cp38-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "7f311d1b5af306b4f950be251a634f797141610dbe1f9f6a7c62e9d8f10b366a"
+      },
+      "cp38-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/b1/62/eed581f284bd5223983c139728fe579d82b9fc9a34ebb8b6061e47fe1b82/complexipy-9.0.0-cp38-cp38-macosx_11_0_arm64.whl",
+        "sha256": "cfdee4c533c280762c3067f070aaef3cb73152de79cc39ca0b6c807d36ea4e7a"
+      },
+      "cp39-linux-arm64": {
+        "url": "https://files.pythonhosted.org/packages/4b/77/f4e21ffba40cc4ac872b42d9d881c872b625cdc6923b6c5aaf063df905ed/complexipy-9.0.0-cp39-cp39-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "50f27ac6ac464a017cf0dccc4f06bdc9d7e71c77900dab073dd871f4d1c83745"
+      },
+      "cp39-linux-x86_64": {
+        "url": "https://files.pythonhosted.org/packages/a6/c8/8a2e4ce6b171bc6a63c5aa05939e4d6b45d4911e215e4f636665fb8b1c4e/complexipy-9.0.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "5eb2ac84b7cec35eede00d3ef41f2623aff6212b8c09d1fc03d82ffaf30b5029"
+      },
+      "cp39-macos-arm64": {
+        "url": "https://files.pythonhosted.org/packages/92/66/3ba1a8bb8dc9895004e985d39acf7692bcd6127f3ccc9049f3fd32bd093c/complexipy-9.0.0-cp39-cp39-macosx_11_0_arm64.whl",
+        "sha256": "bd5170c1975adb79f56aea54ae993baaedfd626d1c4a41e3c25c426e529c869a"
+      }
+    }
+  },
+  "rust-code-analysis": {
+    "version": "0.0.25",
+    "platforms": {
+      "linux-x86_64": {
+        "url": "https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz",
+        "sha256": "9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894"
+      },
+      "linux-arm64": {
+        "cargo": true
+      },
+      "macos-arm64": {
+        "cargo": true
+      },
+      "macos-x86_64": {
+        "cargo": true
+      }
+    }
+  }
+}

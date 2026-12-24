@@ -1,0 +1,10 @@
+engine biome(1.0)
+language js(typescript,jsx)
+
+or {
+  JsGetterClassMember(name=$m) as $n where { register_diagnostic(span=$m, message="name", severity="info"), register_diagnostic(span=$n, message="get", severity="info") },
+  JsGetterObjectMember(name=$m) as $n where { register_diagnostic(span=$m, message="name", severity="info"), register_diagnostic(span=$n, message="get", severity="info") },
+  JsSetterClassMember(name=$m) as $n where { register_diagnostic(span=$m, message="name", severity="info"), register_diagnostic(span=$n, message="set", severity="info") },
+  JsSetterObjectMember(name=$m) as $n where { register_diagnostic(span=$m, message="name", severity="info"), register_diagnostic(span=$n, message="set", severity="info") },
+  JsStaticInitializationBlockClassMember() as $n where { register_diagnostic(span=$n, message="static", severity="info") }
+}

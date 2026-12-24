@@ -34,6 +34,7 @@ ci.yml
 ├── supply-chain       build-supply-chain.yml    build (SBOM, licence, audit and remote-code policy)
 ├── tooling            check-tooling.yml         unit-tests
 ├── docs               check-docs.yml            agent-files | unit-tests
+├── complexity         check-complexity.yml      check
 ├── commit-guard       push to master only
 └── ci-ok              always()
 ```
@@ -68,6 +69,7 @@ What each check runs:
 | `tooling / unit-tests` | `node --test verify/test/workflow-contracts.test.mjs`, `check` of every agent harness tool in `.agents/harness/lock.json`, `node --test scripts/hooked-rules.test.mjs` (the hook-delivered rules against the real hook), `./gradlew scriptsTest` |
 | `docs / agent-files` | `python3 docs/checks/check_offline.py --root .`, `python3 docs/checks/check_agent_files.py --root .`, `node .agents/harness/instruction-files/cli.mjs lint`, `node .agents/harness/rule-engine/cli.mjs check` and `pointers --check`, `python3 docs/checks/check_site.py --root .` |
 | `docs / unit-tests` | `python3 -m unittest discover -s docs/checks -p 'test_*.py'` |
+| `complexity / check` | `python3 -I verify/complexity/cli.py install`, the check's tests in `verify/complexity/tests`, then `cli.py check --full --require-base` on the full history ([cognitive complexity](cognitive-complexity.md)) |
 
 The extension jobs import the generated WASM package, so each one activates the pinned
 Rust toolchain, restores `build/rust-tools` and runs `./gradlew rustWasm` before `npm ci`
@@ -147,7 +149,7 @@ tooling all-workflow release boundary and `assertDocsCheckWorkflow` own it, the 
 it by name, and the remote-code scanner does not scan it; `.github/CODEOWNERS` selects `docs`; every
 nested node `AGENTS.md` selects `docs`, so a guidance edit normally selects only `docs`. The exception
 is `native-bridge/host/AGENTS.md`, which also selects `native-host` because the host build-contract suite
-reads that file. `docs/AGENTS.md` and `native-bridge/AGENTS.md` need no override because `docs` owns them
+reads that file. `verify/complexity/baseline.tsv` selects only `complexity`. `docs/AGENTS.md` and `native-bridge/AGENTS.md` need no override because `docs` owns them
 through its `paths`.
 
 `basename-owners` maps `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md` to `docs`, so a new nested guidance
@@ -155,7 +157,7 @@ file or a `/init` output selects the docs check on its pull request even when no
 
 `docs/checks/` is guarded by the docs node's offline guard, not the remote-code scan: the guard allows
 only standard-library imports and `git` subprocesses. `supply-chain` lists `verify/lib/` and every
-tracked top-level `verify/` file except `AGENTS.md` in its `paths`, while `verify/test/` belongs to
+tracked top-level `verify/` file except `AGENTS.md`, and `verify/complexity/`, in its `paths`, while `verify/test/` belongs to
 `tooling` alone; other nodes read some of those files through their own `paths` or `ci-paths`. The file
 lists are exact, so a new top-level `verify/` file is unaccounted until the map names it.
 
