@@ -1,15 +1,23 @@
 package me.nagaev.permissions.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import io.mockk.mockk
 import io.mockk.verify
@@ -262,6 +270,25 @@ class VelesPermissionsAppTests {
         composeTestRule.onNodeWithTag(TestTags.BOTTOM_NAV_ITEM("permissions")).assertExists()
         composeTestRule.onNodeWithTag(TestTags.BOTTOM_NAV_ITEM("bank-configs")).assertExists()
         composeTestRule.onNodeWithTag(TestTags.BOTTOM_NAV_ITEM("test")).assertExists()
+    }
+
+    @Test
+    fun sharingCardHasOneActionAndNoButtons() {
+        composeTestRule.setContent {
+            VelesPermissionsApp(
+                permissionsState = permissionsState,
+                permissionsActions = permissionsActions,
+            )
+        }
+
+        composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(TestTags.SHARING_CARD))
+        composeTestRule.onNodeWithTag(TestTags.SHARING_CARD).assert(
+            SemanticsMatcher("click label is Open Connections") {
+                it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open Connections"
+            },
+        )
+        composeTestRule.onNodeWithText("Turn on").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Stop sharing").assertDoesNotExist()
     }
 
     @Test

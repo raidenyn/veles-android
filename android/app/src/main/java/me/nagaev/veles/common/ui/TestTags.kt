@@ -1,5 +1,6 @@
 package me.nagaev.veles.common.ui
 
+import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.permissions.services.PermissionType
 
 object TestTags {
@@ -38,4 +39,22 @@ object TestTags {
     const val BOTTOM_NAV_BAR = "bottom_nav_bar"
     val BOTTOM_NAV_ITEM = { route: String -> "bottom_nav_item_$route" }
     const val BANK_CONFIG_ADD_FAB = "bank_config_add_fab"
+    const val CONNECTIONS_SCREEN = "connections_screen"
+    const val CONNECTIONS_BACK = "connections_back"
+    const val CONNECTIONS_SWITCH = "connections_switch"
+    const val CONNECTIONS_STATUS = "connections_status"
+    const val CONNECTIONS_FIX = "connections_fix"
+    const val CONNECTIONS_PAIR = "connections_pair"
+    const val CONNECTIONS_CODE = "connections_code"
+    const val CONNECTIONS_COUNTDOWN = "connections_countdown"
+    const val CONNECTIONS_PAIR_CANCEL = "connections_pair_cancel"
+    const val CONNECTIONS_PAIR_RESULT = "connections_pair_result"
+    const val CONNECTIONS_DETAILS = "connections_details"
+    const val CONNECTIONS_REMOVE = "connections_remove"
+    const val CONNECTIONS_CONFIRM = "connections_confirm"
+    const val CONNECTIONS_CONFIRM_CANCEL = "connections_confirm_cancel"
+    const val CONNECTIONS_RESET = "connections_reset"
+    const val CONNECTIONS_NOTICE = "connections_notice"
+    val CONNECTIONS_DEVICE = { id: String -> "connections_device_$id" }
+    val CONNECTIONS_POLICY = { policy: DeliveryPolicy -> "connections_policy_$policy" }
 }

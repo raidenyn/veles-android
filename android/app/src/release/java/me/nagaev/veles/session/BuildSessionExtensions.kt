@@ -25,11 +25,14 @@ object BuildSessionExtensions {
 
     internal fun detachRevocation() = Unit
 
-    /** Release builds can never open (or cancel) a pairing window (design D5). */
+    /**
+     * The debug pairing hooks are absent from release builds (design D5); a release build opens a
+     * pairing window only from the Connections screen.
+     */
     @Suppress("UnusedParameter")
     internal fun attachPairing(pairing: PairingEndpoint, onCancel: () -> Unit) = Unit
 
-    /** Release builds have no fingerprint surface. */
+    /** The debug fingerprint hook is absent; the Connections screen reads the pairing phase. */
     @Suppress("UnusedParameter")
     internal fun publishPairFingerprint(value: String) = Unit
 

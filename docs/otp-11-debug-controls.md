@@ -34,9 +34,9 @@ commit. The observed-values section records what those screens showed.
 
    Build and host registration detail for a physical setup is in `docs/otp-10-physical-runs.md`.
 
-3. On the phone, open the app's Home screen and start Bluetooth sharing from the "Device sharing
-   transport" card: press `Enable transport` and grant the Bluetooth permissions, then wait until
-   the card reports it is available over Bluetooth. Every peer control on the debug screen needs
+3. On the phone, open the app, tap the "Desktop Sharing" card on Home, turn on `Share with paired
+   devices` and grant the Bluetooth permissions, then wait until the status reads "On. Paired
+   devices nearby can connect." Every peer control on the debug screen needs
    the running sharing service.
 
 4. Open the Android debug pairing screen (it is not launcher-visible):

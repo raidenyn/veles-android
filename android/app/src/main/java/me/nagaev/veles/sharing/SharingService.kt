@@ -2,6 +2,7 @@
 
 package me.nagaev.veles.sharing
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,11 +16,14 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -46,10 +50,12 @@ import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RemovalHandler
 import me.nagaev.veles.session.RemovalOperations
 import me.nagaev.veles.session.composeApplicationHandlers
+import me.nagaev.veles.trust.ActivationStep
 import me.nagaev.veles.trust.ActivationVerifier
 import me.nagaev.veles.trust.AndroidIdentityKeyStore
 import me.nagaev.veles.trust.InstallationTrustRepository
 import me.nagaev.veles.trust.PeerRevocationCoordinator
+import me.nagaev.veles.trust.PendingPeer
 import me.nagaev.veles.trust.TrustEncoding
 import me.nagaev.veles.trust.TrustException
 import me.nagaev.veles.trust.TrustState
@@ -63,6 +69,11 @@ internal class SharingService : Service() {
     private var pairing: PairingEndpoint? = null
     private var sessionScope: CoroutineScope? = null
     private var registered = false
+    private var countJob: Job? = null
+
+    /** The number of distinct authenticated peers the notification shows. */
+    @VisibleForTesting
+    internal var connected = 0
 
     /** The user's Stop arrived while the adapter was turning off; `STATE_OFF` finishes it. */
     private var stopRequested = false
@@ -111,20 +122,11 @@ internal class SharingService : Service() {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, getString(R.string.sharing_title), NotificationManager.IMPORTANCE_LOW),
             )
-            val open = PendingIntent.getActivity(this, 0, Intent(this, PermissionsActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            val stop = PendingIntent.getService(
-                this,
-                1,
-                Intent(this, SharingService::class.java).setAction(STOP),
-                PendingIntent.FLAG_IMMUTABLE,
+            startForeground(
+                NOTIFICATION_ID,
+                sharingNotification(this, connected),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
-            val notification = NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(getString(R.string.sharing_title))
-                .setContentText(getString(R.string.sharing_notification))
-                .setContentIntent(open).setOngoing(true)
-                .addAction(0, getString(R.string.sharing_stop), stop).build()
-            startForeground(204, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             SharingState.setEnabled(this, true)
             if (gatt == null) {
                 SharingState.update(SharingAvailability.Starting)
@@ -178,8 +180,10 @@ internal class SharingService : Service() {
             ActivationVerifier { peer, step, proof -> proofs.consume(peer, step, proof) },
             onStoreFailure = storeFailures::invoke,
         )
+        // Read before the warm-up, so a reset on another owner in between is seen after the attach.
+        val resetsBefore = SharingRuntime.resets
         val identities = LocalIdentity(repository).also { it.warm() }
-        val trust = ResettingTrust(repository, identities)
+        val trust = ResettingTrust(repository, identities, SharingRuntime::changed)
         val keyStore = AndroidIdentityKeyStore()
         val activation = ActivationEngine(trust, proofs)
         val removal = LateRemovalOperations()
@@ -216,7 +220,10 @@ internal class SharingService : Service() {
             trust,
             SystemClock::elapsedRealtime,
             pairingFactory = { gen -> pairing.connection(gen.serial) },
-            onSessionClosed = { sessionId -> proofs.revoke(sessionId) },
+            onSessionClosed = { sessionId ->
+                proofs.revoke(sessionId)
+                SharingRuntime.changed()
+            },
         )
         val coordinator = PeerRevocationCoordinator(
             trust,
@@ -234,7 +241,26 @@ internal class SharingService : Service() {
         BuildSessionExtensions.attachPairing(pairing) {
             scope.launch { host.cancelPairings() }
         }
+        SharingRuntime.attach(
+            SharingRuntime.Live(coordinator, pairing.control) { scope.launch { host.cancelPairings() } },
+        )
+        showConnectedCount(host)
+        identities.refreshAfterReset(resetsBefore)
         return host
+    }
+
+    /** Posts the notification again when the number of authenticated peers changes. */
+    private fun showConnectedCount(host: SessionHost) {
+        countJob = MainScope().launch {
+            SharingRuntime.changes.collect {
+                val count = host.authenticatedSessions().map { it.peerId }.distinct().size
+                if (count != connected) {
+                    connected = count
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, sharingNotification(this@SharingService, count))
+                }
+            }
+        }
     }
 
     /**
@@ -270,6 +296,12 @@ internal class SharingService : Service() {
      */
     private fun shutdownSessions() {
         BuildSessionExtensions.detach()
+        SharingRuntime.detach()
+        // Cancelled here, on the main thread and before `stopForeground`, so no late update brings
+        // a removed notification back.
+        countJob?.cancel()
+        countJob = null
+        connected = 0
         // The host closes every live pairing execution; the window then erases the code.
         host?.let { runBlocking { it.shutdown() } }
         host = null
@@ -298,7 +330,8 @@ internal class SharingService : Service() {
 
     companion object {
         const val STOP = "me.nagaev.veles.sharing.STOP"
-        private const val CHANNEL = "VelesSharing"
+        internal const val CHANNEL = "VelesSharing"
+        private const val NOTIFICATION_ID = 204
         private const val NONCE_BYTES = 16
 
         /** The engine reads trust records; it never writes them (the host owns `lastSeen`). */
@@ -328,6 +361,35 @@ internal class SharingService : Service() {
 
         override fun close(gen: ConnectionGeneration) = server.close(gen)
     }
+}
+
+/** The ongoing notification: it opens Connections and shows only how many devices are connected. */
+internal fun sharingNotification(context: Context, connected: Int): Notification {
+    val open = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, PermissionsActivity::class.java)
+            .setAction(PermissionsActivity.ACTION_OPEN_CONNECTIONS)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val stop = PendingIntent.getService(
+        context,
+        1,
+        Intent(context, SharingService::class.java).setAction(SharingService.STOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+    val text = if (connected == 0) {
+        context.getString(R.string.sharing_notification_none)
+    } else {
+        context.resources.getQuantityString(R.plurals.sharing_notification_connected, connected, connected)
+    }
+    return NotificationCompat.Builder(context, SharingService.CHANNEL)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(context.getString(R.string.sharing_notification_title))
+        .setContentText(text)
+        .setContentIntent(open).setOngoing(true)
+        .addAction(0, context.getString(R.string.sharing_stop), stop).build()
 }
 
 /**
@@ -427,6 +489,21 @@ internal class LocalIdentity(private val trust: InstallationTrustRepository) {
     }
 
     /**
+     * For a service that warmed up while a reset ran elsewhere: reads the identity again when a
+     * reset ended since [resetsBefore]. A failed read only leaves the cache cold.
+     */
+    fun refreshAfterReset(resetsBefore: Long) {
+        if (SharingRuntime.resets == resetsBefore) return
+        try {
+            runBlocking { refresh() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: TrustException) {
+            // Cold: the next generation loads again or is refused.
+        }
+    }
+
+    /**
      * Loads an identity for a generation and publishes it only under the epoch it started with. A
      * load superseded by a reset is discarded and retried, so the caller receives the reset's
      * identity and the deleted one is never served.
@@ -455,10 +532,32 @@ internal class LocalIdentity(private val trust: InstallationTrustRepository) {
 internal class ResettingTrust(
     private val delegate: InstallationTrustRepository,
     private val identities: LocalIdentity,
+    private val onChange: () -> Unit = {},
 ) : InstallationTrustRepository by delegate {
+    override suspend fun addPending(peer: PendingPeer) {
+        delegate.addPending(peer)
+        onChange()
+    }
+
+    override suspend fun confirm(peerId: String, step: ActivationStep, proof: ByteArray) {
+        delegate.confirm(peerId, step, proof)
+        onChange()
+    }
+
+    override suspend fun revoke(peerId: String) {
+        delegate.revoke(peerId)
+        onChange()
+    }
+
+    override suspend fun markAuthenticated(peerId: String) {
+        delegate.markAuthenticated(peerId)
+        onChange()
+    }
+
     override suspend fun resetIdentity() {
         delegate.resetIdentity()
         identities.refresh()
+        onChange()
     }
 }
 
@@ -497,6 +596,9 @@ internal class PairingEndpoint(
 
     internal val window = PairingWindow(clock)
 
+    /** The phases the UI shows for [window]. */
+    internal val control = PairingControl(window, clock)
+
     /** One connection's machine; [conn] is the process-unique generation serial. */
     fun connection(conn: Long): PairingConnection = PhonePairingMachine(
         window = window,
@@ -507,7 +609,11 @@ internal class PairingEndpoint(
         clock = clock,
         limits = limits,
         proofs = proofs,
-        onPairFingerprint = onPairFingerprint,
+        onPairFingerprint = { fingerprint ->
+            control.onFingerprint(fingerprint)
+            onPairFingerprint(fingerprint)
+            SharingRuntime.changed()
+        },
     )
 
     /** Erases the pairing code and the pairing id; live executions are closed by the host. */
