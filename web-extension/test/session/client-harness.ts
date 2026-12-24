@@ -65,9 +65,12 @@ export function patchSubtle(
     name: 'encrypt' | 'decrypt' | 'importKey' | 'verify',
     replacement: SubtleMethod,
 ): () => void {
+    // Restores what was there, which may itself be another harness's wrapper.
+    const previous = Object.getOwnPropertyDescriptor(crypto.subtle, name);
     Object.defineProperty(crypto.subtle, name, { value: replacement, configurable: true });
     return () => {
-        Reflect.deleteProperty(crypto.subtle, name);
+        if (previous === undefined) Reflect.deleteProperty(crypto.subtle, name);
+        else Object.defineProperty(crypto.subtle, name, previous);
     };
 }
 
