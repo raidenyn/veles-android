@@ -80,6 +80,8 @@ describe('connector page style', () => {
         const forced = CSS.slice(CSS.indexOf('@media (forced-colors: active)'));
         expect(forced).toContain('border: 1px solid CanvasText');
         expect(forced).toContain('outline: 3px solid Highlight');
+        // The first item of a list has no top border of its own, so forced colours name it.
+        expect(forced).toMatch(/li:first-child,[^{}]*\{\s*border: 1px solid CanvasText/);
     });
 
     it('keeps the code selectable in a large monospace font', () => {
