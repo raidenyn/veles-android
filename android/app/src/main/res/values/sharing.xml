@@ -3,7 +3,12 @@
     <string name="sharing_title">Desktop Sharing</string>
     <string name="sharing_enabled_unavailable">Turned on, but not running.</string>
     <string name="sharing_stopped">Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.</string>
-    <string name="sharing_notification">Bluetooth sharing is running. Tap to manage.</string>
+    <string name="sharing_notification_title">Desktop Sharing is on</string>
+    <string name="sharing_notification_none">No devices connected</string>
+    <plurals name="sharing_notification_connected">
+        <item quantity="one">%1$d device connected</item>
+        <item quantity="other">%1$d devices connected</item>
+    </plurals>
     <string name="sharing_start">Turn on</string>
     <string name="sharing_stop">Stop sharing</string>
     <string name="sharing_disabled">Off</string>

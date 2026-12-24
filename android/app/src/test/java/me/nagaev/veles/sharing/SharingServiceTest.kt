@@ -2,16 +2,20 @@ package me.nagaev.veles.sharing
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.trust.ActivationStep
 import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.InstallationTrustRepository
@@ -205,6 +209,146 @@ class SharingServiceTest {
         override suspend fun markAuthenticated(peerId: String) = Unit
 
         override suspend fun resetIdentity() = Unit
+    }
+
+    @Test fun runningServiceIsAttachedAndDetached() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        assertNotNull(SharingRuntime.live.value)
+
+        service.onGattState(SharingAvailability.Failed)
+
+        assertNull(SharingRuntime.live.value)
+    }
+
+    @Test fun serviceStopEndsAnOpenWindow() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        val control = SharingRuntime.live.value!!.pairing
+        assertTrue(control.start())
+        assertNotNull(control.code())
+
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        assertNull(control.code())
+    }
+
+    @Test fun resetDuringStartRefreshesTheIdentity() = runTest {
+        val trust = SequencedTrust()
+        val identities = LocalIdentity(trust)
+        val before = SharingRuntime.resets
+        identities.warm()
+
+        identities.refreshAfterReset(before)
+        assertEquals("01".repeat(16), TrustEncoding.hex(identities.current()))
+        assertEquals("nothing is read again without a reset", 1, trust.loads)
+
+        SharingRuntime.resetEnded()
+        identities.refreshAfterReset(before)
+        assertEquals("02".repeat(16), TrustEncoding.hex(identities.current()))
+    }
+
+    @Test fun aFailedRefreshAfterAResetLeavesTheCacheCold() = runTest {
+        val trust = SequencedTrust()
+        val identities = LocalIdentity(trust)
+        val before = SharingRuntime.resets
+        identities.warm()
+        SharingRuntime.resetEnded()
+        trust.failure = TrustStoreException()
+
+        identities.refreshAfterReset(before)
+
+        assertArrayEquals(ByteArray(0), identities.currentOrEmpty())
+    }
+
+    private class SequencedTrust(private val delegate: RecoveringTrust = RecoveringTrust()) : InstallationTrustRepository by delegate {
+        var loads = 0
+            private set
+        var failure: Exception? = null
+
+        override suspend fun identity(): InstallationIdentity {
+            failure?.let { throw it }
+            loads += 1
+            return InstallationIdentity("0$loads".repeat(16), "04".repeat(65))
+        }
+    }
+
+    @Test fun everyTrustWriteSignalsAChange() = runTest {
+        var failing = false
+        val writes = object : InstallationTrustRepository by RecoveringTrust() {
+            private fun write() {
+                if (failing) throw TrustStoreException()
+            }
+
+            override suspend fun addPending(peer: PendingPeer) = write()
+            override suspend fun confirm(peerId: String, step: ActivationStep, proof: ByteArray) = write()
+            override suspend fun revoke(peerId: String) = write()
+            override suspend fun markAuthenticated(peerId: String) = write()
+            override suspend fun resetIdentity() = write()
+        }
+        var changes = 0
+        val trust = ResettingTrust(writes, LocalIdentity(writes)) { changes += 1 }
+        val operations: List<suspend () -> Unit> = listOf(
+            { trust.addPending(PendingPeer("aa", "bb", "label", 1, "cc")) },
+            { trust.confirm("aa", ActivationStep.COMMIT, ByteArray(0)) },
+            { trust.revoke("aa") },
+            { trust.markAuthenticated("aa") },
+            { trust.resetIdentity() },
+        )
+
+        operations.forEachIndexed { index, operation ->
+            operation()
+            assertEquals(index + 1, changes)
+        }
+        trust.peers()
+        trust.identity()
+        assertEquals(operations.size, changes)
+
+        failing = true
+        operations.forEach { runCatching { it() } }
+        assertEquals(operations.size, changes)
+    }
+
+    @Test fun notificationOpensConnections() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val intent = shadowOf(sharingNotification(app, 0).contentIntent).savedIntent
+
+        assertEquals(PermissionsActivity.ACTION_OPEN_CONNECTIONS, intent.action)
+        assertEquals(PermissionsActivity::class.java.name, intent.component?.className)
+        val flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        assertEquals(flags, intent.flags and flags)
+    }
+
+    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+
+    @Test fun notificationTextHasOnlyTheCount() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        mapOf(0 to "No devices connected", 1 to "1 device connected", 3 to "3 devices connected").forEach { (count, text) ->
+            val notification = sharingNotification(app, count)
+            assertEquals(text, notification.text())
+            assertEquals("Desktop Sharing is on", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        }
+    }
+
+    @Test fun repeatedStartKeepsTheCount() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        service.connected = 1
+
+        service.onStartCommand(null, 0, 2)
+
+        assertEquals("1 device connected", shadowOf(service).lastForegroundNotification.text())
+    }
+
+    @Test fun noNotificationAfterStop() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        SharingRuntime.changed()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertNull(shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(204))
     }
 
     @Test fun enabledIntentSurvivesUnavailableRestorationWithoutClaimingAdvertising() {

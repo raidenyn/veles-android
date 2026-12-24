@@ -30,6 +30,11 @@ import me.nagaev.veles.permissions.viewmodal.PermissionsViewModel
 
 @AndroidEntryPoint
 class PermissionsActivity : ComponentActivity() {
+    companion object {
+        /** Sent by the sharing notification; another app can at most open the screen with it. */
+        const val ACTION_OPEN_CONNECTIONS = "me.nagaev.veles.action.OPEN_CONNECTIONS"
+    }
+
     private val viewModel: PermissionsViewModel by viewModels(
         extrasProducer = {
             defaultViewModelCreationExtras.withCreationCallback<PermissionsViewModel.Factory> { factory ->
