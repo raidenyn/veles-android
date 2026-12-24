@@ -10,6 +10,7 @@ import me.nagaev.veles.delivery.DeliveringOtpMessageHandler
 import me.nagaev.veles.delivery.DeliveryClock
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
 import me.nagaev.veles.delivery.OtpPullHandler
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.delivery.PhoneStateSource
 import me.nagaev.veles.delivery.SystemDeliveryClock
 import me.nagaev.veles.otp.handlers.OtpMessageHandler
@@ -36,7 +37,8 @@ object DeliveryModule {
     fun provideDeliveryRecords(coordinator: DesktopDeliveryCoordinator, log: VelesLog): DeliveryRecordHandlerFactory {
         val debug: (String) -> Unit = { log.d(TAG, it) }
         return object : DeliveryRecordHandlerFactory {
-            override fun create(installationId: () -> ByteArray) = OtpPullHandler(installationId, coordinator::recentEvents, debug)
+            override fun create(installationId: () -> ByteArray) =
+                OtpPullHandler(installationId, coordinator::recentEvents, IgnoredPulls, debug)
         }
     }
 
@@ -45,4 +47,11 @@ object DeliveryModule {
 
     @Provides
     fun provideDeliveryClock(): DeliveryClock = SystemDeliveryClock
+}
+
+/** Pushes are not wired yet, so nothing listens to the pull path. */
+private object IgnoredPulls : PullObserver {
+    override fun acknowledged(sessionId: String, eventId: String) = Unit
+
+    override fun blocked(sessionId: String) = Unit
 }

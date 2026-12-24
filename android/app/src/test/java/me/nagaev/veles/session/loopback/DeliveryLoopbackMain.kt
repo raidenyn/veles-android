@@ -14,6 +14,7 @@ import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
 import me.nagaev.veles.delivery.OtpPullHandler
 import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.otp.handlers.Money
 import me.nagaev.veles.otp.handlers.Otp
 import me.nagaev.veles.otp.handlers.OtpMessage
@@ -106,6 +107,11 @@ private class DeliveryLoopback(
     private val handler = OtpPullHandler(
         installationId = { phone.installationId.copyOf() },
         recent = coordinator::recentEvents,
+        observer = object : PullObserver {
+            override fun acknowledged(sessionId: String, eventId: String) = Unit
+
+            override fun blocked(sessionId: String) = Unit
+        },
         log = { System.err.println("delivery-log: $it") },
     )
 

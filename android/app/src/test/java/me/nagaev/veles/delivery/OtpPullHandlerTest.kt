@@ -26,6 +26,8 @@ class OtpPullHandlerTest {
     private var installationId = ID
     private var idReads = 0
     private val log = mutableListOf<String>()
+    private val acknowledged = mutableListOf<Pair<String, String>>()
+    private val blockedSessions = mutableListOf<String>()
 
     private val shared = OtpPullHandler(
         installationId = {
@@ -35,6 +37,15 @@ class OtpPullHandlerTest {
         recent = {
             recentCalls++
             decision
+        },
+        observer = object : PullObserver {
+            override fun acknowledged(sessionId: String, eventId: String) {
+                acknowledged += sessionId to eventId
+            }
+
+            override fun blocked(sessionId: String) {
+                blockedSessions += sessionId
+            }
         },
         log = { log += it },
     )
@@ -174,5 +185,30 @@ class OtpPullHandlerTest {
 
         assertEquals(listOf("pull eligible count=2", "pull blocked policy=unlocked_only", "pull disabled", "ack"), log)
         for (secret in listOf("918273", "Test Shop", EVENT_ID)) assertTrue(log.none { it.contains(secret) })
+    }
+
+    @Test
+    fun `an acknowledgement is reported with its session and event`() {
+        send(session(), RecordType.EVENT_ACK, ack())
+
+        assertEquals(listOf("0000000000000000" to EVENT_ID), acknowledged)
+    }
+
+    @Test
+    fun `a refused acknowledgement is not reported`() {
+        assertThrows(SessionReject::class.java) { send(session(), RecordType.EVENT_ACK, ack(ByteArray(16))) }
+
+        assertTrue(acknowledged.isEmpty())
+    }
+
+    @Test
+    fun `only a blocked pull reports blocked`() {
+        send(session(), RecordType.PULL_REQUEST)
+        assertTrue(blockedSessions.isEmpty())
+        decision = DeliveryDecision.Blocked(DeliveryPolicy.UNLOCKED_ONLY, lit)
+
+        send(session(), RecordType.PULL_REQUEST)
+
+        assertEquals(listOf("0000000000000000"), blockedSessions)
     }
 }
