@@ -718,6 +718,19 @@ class ForeignInputTest(FingerprintFixture):
         ("docs", "docs.tests"): ("protocol/conformance/gate-b-journeys.json",),
     }
 
+    def test_every_root_gradle_command_declares_the_verification_tool_pins(self):
+        with open(os.path.join(REPO, "scripts", "verify-commands.json"), encoding="utf-8") as fh:
+            table = json.load(fh)
+        entries = table["producers"] + [
+            entry for node in table["nodes"].values() for entry in node.get("commands", ())]
+        root_gradle = [entry for entry in entries
+                       if entry["run"][0] == "./gradlew" and entry["cwd"] == "."
+                       and entry.get("reuse") is not False]
+        self.assertTrue(root_gradle)
+        for entry in root_gradle:
+            with self.subTest(entry=entry["id"]):
+                self.assertIn({"path": "verify/cargo-tools.toml"}, entry["inputs"])
+
     def test_edit_of_a_foreign_file_invalidates(self):
         table = real_table()
         for (node, step_id), paths in self.READS.items():
