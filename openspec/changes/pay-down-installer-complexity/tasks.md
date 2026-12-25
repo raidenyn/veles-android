@@ -1,7 +1,7 @@
 ## 1. Split the shipped code
 
 - [x] 1.1 Split `cleanup.rs`, `cleanup/native.rs` and `inventory.rs`; each function scores 15 or less, the crate's tests pass and the four baseline entries are gone (evidence: bridgeInstaller format, lint, test, Windows and macOS clippy, complexity check --full at 5e38771)
-- [ ] 1.2 Split `platform.rs` and the files in `platform/`; each function scores 15 or less, clippy passes for the Windows and macOS targets and the twelve baseline entries are gone
+- [x] 1.2 Split `platform.rs` and the files in `platform/`; each function scores 15 or less, clippy passes for the Windows and macOS targets and the twelve baseline entries are gone (evidence: bridgeInstaller format, lint, test, Windows and macOS clippy, complexity check --full at 4c2ec91)
 - [ ] 1.3 Split `operations.rs` and `transaction.rs`; each function scores 15 or less, the crate's tests pass and the ten baseline entries are gone
 
 ## 2. Split the tests
