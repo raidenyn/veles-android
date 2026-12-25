@@ -30,11 +30,8 @@ export const VENDORED_BLUEST = {
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-// Complete reviewed file-and-hash manifest: every regular file in the vendored crate (except the named
-// provenance metadata) must be listed with its exact sha256, and no unlisted or missing file is allowed.
-// The listed hashes of the unpatched files were compared with the crates.io bluest-0.6.9 sources when the
-// manifest was generated (docs/reproducible-builds.md), so any edit, addition or deletion fails here.
-async function verifyTreeManifest(vendor, patchedRows) {
+// The reviewed manifest as path -> sha256.
+async function readTreeManifest(vendor) {
   const text = await readFile(join(vendor, VENDORED_BLUEST.manifest), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/${VENDORED_BLUEST.manifest} is missing`); });
   const expected = new Map();
   for (const line of text.split('\n').filter(Boolean)) {
@@ -42,6 +39,11 @@ async function verifyTreeManifest(vendor, patchedRows) {
     if (!match || expected.has(match[2]) || VENDORED_BLUEST.excluded.includes(match[2])) throw mismatch(`invalid or duplicate ${VENDORED_BLUEST.manifest} entry: ${line}`);
     expected.set(match[2], match[1]);
   }
+  return expected;
+}
+
+// Every regular file of the vendored crate, except the provenance metadata, as path -> sha256.
+async function hashVendoredTree(vendor) {
   const actual = new Map();
   for (const entry of await readdir(vendor, { recursive: true, withFileTypes: true })) {
     const relative = join(entry.parentPath, entry.name).slice(vendor.length + 1).split('\\').join('/');
@@ -50,6 +52,16 @@ async function verifyTreeManifest(vendor, patchedRows) {
     if (VENDORED_BLUEST.excluded.includes(relative)) continue;
     actual.set(relative, sha256(await readFile(join(vendor, relative))));
   }
+  return actual;
+}
+
+// Complete reviewed file-and-hash manifest: every regular file in the vendored crate (except the named
+// provenance metadata) must be listed with its exact sha256, and no unlisted or missing file is allowed.
+// The listed hashes of the unpatched files were compared with the crates.io bluest-0.6.9 sources when the
+// manifest was generated (docs/reproducible-builds.md), so any edit, addition or deletion fails here.
+async function verifyTreeManifest(vendor, patchedRows) {
+  const expected = await readTreeManifest(vendor);
+  const actual = await hashVendoredTree(vendor);
   for (const path of [...actual.keys()].sort()) {
     if (!expected.has(path)) throw mismatch(`unexpected vendored file ${path} is not in the reviewed ${VENDORED_BLUEST.manifest}`);
   }
@@ -63,17 +75,8 @@ async function verifyTreeManifest(vendor, patchedRows) {
   return expected.size;
 }
 
-export async function verifyVendoredPatches(repository) {
-  const vendor = join(repository, VENDORED_BLUEST.directory);
-  const notes = await readFile(join(vendor, 'VELES-PATCH.md'), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/VELES-PATCH.md is missing`); });
-  const rows = [...notes.matchAll(/`(src\/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`/g)].map(([, path, pristine, patched]) => ({ path, pristine, patched }));
-  if (rows.map((row) => row.path).sort().join() !== [...VENDORED_BLUEST.patchedFiles].sort().join()) {
-    throw mismatch(`VELES-PATCH.md must record exactly ${VENDORED_BLUEST.patchedFiles.join(', ')}`);
-  }
-  for (const row of rows) {
-    if (sha256(await readFile(join(vendor, row.path))) !== row.patched) throw mismatch(`${row.path} does not match its recorded patched hash`);
-  }
-
+// Reverse-applying the recorded diff to the patched files must reproduce the recorded pristine hashes.
+async function verifyReverseApply(vendor, rows) {
   const work = await mkdtemp(join(tmpdir(), 'veles-bluest-'));
   try {
     for (const row of rows) {
@@ -91,12 +94,19 @@ export async function verifyVendoredPatches(repository) {
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
 
+// The recorded upstream crates.io checksum must be the one the reviewed feasibility lockfile pins; returns it.
+async function verifyUpstreamChecksum(repository, notes) {
   const upstream = notes.match(/upstream crate sha256 `([0-9a-f]{64})`/)?.[1];
   const feasibilityLock = await readFile(join(repository, 'native-bridge', 'feasibility', 'Cargo.lock'), 'utf8');
   const locked = feasibilityLock.match(/name = "bluest"\nversion = "0\.6\.9"\nsource = "registry[^"]*"\nchecksum = "([0-9a-f]{64})"/)?.[1];
   if (!upstream || !locked || upstream !== locked) throw mismatch('VELES-PATCH.md upstream crate checksum does not match the reviewed lockfile checksum for bluest 0.6.9');
+  return upstream;
+}
 
+// Licence expression, version, licence texts and the absence of a build script.
+async function verifyCrateMetadata(vendor) {
   const manifest = await readFile(join(vendor, 'Cargo.toml'), 'utf8');
   if (!manifest.includes(`license = "${VENDORED_BLUEST.license}"`)) throw mismatch(`vendored bluest licence expression is not "${VENDORED_BLUEST.license}"`);
   if (!new RegExp(`^version = "${VENDORED_BLUEST.version.replaceAll('.', '\\.')}"$`, 'm').test(manifest)) throw mismatch(`vendored bluest is not version ${VENDORED_BLUEST.version}`);
@@ -105,15 +115,34 @@ export async function verifyVendoredPatches(repository) {
   }
   const hasBuildScript = (await readdir(vendor, { recursive: true })).some((entry) => entry === 'build.rs' || entry.endsWith('/build.rs'));
   if (hasBuildScript || /^build\s*=\s*(?!false\b)\S/m.test(manifest)) throw mismatch('vendored bluest must not carry a build script (build.rs / build = ...)');
+}
 
-  await verifyTreeManifest(vendor, rows);
-
+// The host must patch bluest from the vendored path and lock it as a source-less path package.
+async function verifyHostUsesVendoredCrate(repository) {
   const hostManifest = await readFile(join(repository, 'native-bridge', 'host', 'Cargo.toml'), 'utf8');
   if (!hostManifest.includes('bluest = { path = "vendor/bluest" }')) throw mismatch('native-bridge/host/Cargo.toml does not patch bluest from vendor/bluest');
   const hostLock = await readFile(join(repository, 'native-bridge', 'host', 'Cargo.lock'), 'utf8');
   const block = hostLock.split('[[package]]').find((entry) => /^\nname = "bluest"\nversion = "0\.6\.9"\n/.test(entry));
   if (!block) throw mismatch('native-bridge/host/Cargo.lock does not lock bluest 0.6.9');
   if (/^(?:source|checksum) = /m.test(block)) throw mismatch('native-bridge/host/Cargo.lock bluest must be the path-vendored package (it carries a registry/git source or checksum)');
+}
+
+export async function verifyVendoredPatches(repository) {
+  const vendor = join(repository, VENDORED_BLUEST.directory);
+  const notes = await readFile(join(vendor, 'VELES-PATCH.md'), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/VELES-PATCH.md is missing`); });
+  const rows = [...notes.matchAll(/`(src\/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`/g)].map(([, path, pristine, patched]) => ({ path, pristine, patched }));
+  if (rows.map((row) => row.path).sort().join() !== [...VENDORED_BLUEST.patchedFiles].sort().join()) {
+    throw mismatch(`VELES-PATCH.md must record exactly ${VENDORED_BLUEST.patchedFiles.join(', ')}`);
+  }
+  for (const row of rows) {
+    if (sha256(await readFile(join(vendor, row.path))) !== row.patched) throw mismatch(`${row.path} does not match its recorded patched hash`);
+  }
+
+  await verifyReverseApply(vendor, rows);
+  const upstream = await verifyUpstreamChecksum(repository, notes);
+  await verifyCrateMetadata(vendor);
+  await verifyTreeManifest(vendor, rows);
+  await verifyHostUsesVendoredCrate(repository);
 
   return `bluest ${VENDORED_BLUEST.version} vendored at ${VENDORED_BLUEST.directory}\nlicense ${VENDORED_BLUEST.license}\nupstream crate sha256 ${upstream}\n${rows.map((row) => `${row.path} pristine ${row.pristine} patched ${row.patched}`).join('\n')}\n`;
 }

@@ -58,6 +58,21 @@ function lifecycleCommand(pkg) {
   return scripts.preinstall ?? scripts.install ?? scripts.postinstall ?? (pkg.gypfile ? 'node-gyp rebuild' : null);
 }
 
+// The manifest of a locked package and a reader for its files: the installed copy, or for an optional
+// package that is not installed here, its locked tarball.
+async function readLifecyclePackage({ root, path, entry, policy }) {
+  const packagePath = join(root, path);
+  try {
+    const pkg = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf8'));
+    return { pkg, fileBytes: async (file) => readFile(join(packagePath, file)) };
+  } catch {
+    if (!entry.optional) throw failure(policy, `Cannot inspect lifecycle package ${path}@${entry.version}`);
+    const files = await optionalTarball(path.replace(/^node_modules\//, ''), entry.version, entry.integrity);
+    const pkg = JSON.parse((files.get('package/package.json') ?? files.get('package.json'))?.toString('utf8') ?? '');
+    return { pkg, fileBytes: async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0) };
+  }
+}
+
 export async function verifyNpmInstallScripts({ root, project, policy }) {
   const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
   const reviewed = policy.exceptions.filter((entry) => entry.project.split(',').includes(project));
@@ -65,18 +80,7 @@ export async function verifyNpmInstallScripts({ root, project, policy }) {
   const findings = [];
   for (const [path, entry] of Object.entries(lock.packages ?? {})) {
     if (!entry.hasInstallScript) continue;
-    const packagePath = join(root, path);
-    let pkg;
-    let fileBytes;
-    try {
-      pkg = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf8'));
-      fileBytes = async (file) => readFile(join(packagePath, file));
-    } catch {
-      if (!entry.optional) throw failure(policy, `Cannot inspect lifecycle package ${path}@${entry.version}`);
-      const files = await optionalTarball(path.replace(/^node_modules\//, ''), entry.version, entry.integrity);
-      pkg = JSON.parse((files.get('package/package.json') ?? files.get('package.json'))?.toString('utf8') ?? '');
-      fileBytes = async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0);
-    }
+    const { pkg, fileBytes } = await readLifecyclePackage({ root, path, entry, policy });
     // npm records `hasInstallScript` for native optional packages even when the
     // tarball relies on npm's implicit node-gyp lifecycle command.
     const command = lifecycleCommand(pkg) ?? 'node-gyp rebuild';

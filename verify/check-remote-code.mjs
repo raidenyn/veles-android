@@ -7,55 +7,82 @@ function failure(path, reason) {
   return error;
 }
 
-function codeWithoutStringsAndComments(text) {
+const QUOTES = new Set(['"', "'", '`']);
+
+// The index after the string that opens at `start`, at or beyond the end of the text when it never closes.
+function stringEnd(text, start) {
+  let index = start + 1;
+  while (index < text.length && text[index] !== text[start]) index += text[index] === '\\' ? 2 : 1;
+  return index + 1;
+}
+
+// The comment that starts at `start`, or null: `end` is the index after it (-1 when it never ends) and
+// `kept` is what stays of it, the newline that ends a line comment.
+function commentAt(text, start) {
+  const opening = text.slice(start, start + 2);
+  if (opening !== '//' && opening !== '/*') return null;
+  const [terminator, kept] = opening === '//' ? ['\n', '\n'] : ['*/', ''];
+  const close = text.indexOf(terminator, start + 2);
+  return { end: close < 0 ? -1 : close + terminator.length, kept };
+}
+
+// The text without its comments: `string` renders each string literal, `block` stands for a block
+// comment. An unterminated comment ends the text.
+function withoutComments(text, { string, block }) {
   let output = '';
-  let quote = null;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    const next = text[index + 1];
-    if (quote) {
-      if (character === '\\') index += 1;
-      else if (character === quote) quote = null;
-      output += ' ';
-    } else if (character === '"' || character === "'" || character === '`') {
-      quote = character; output += ' ';
-    } else if (character === '/' && next === '/') {
-      index = text.indexOf('\n', index); if (index < 0) break; output += '\n';
-    } else if (character === '/' && next === '*') {
-      index = text.indexOf('*/', index + 2); if (index < 0) break; index += 1; output += ' ';
-    } else output += character;
+  let index = 0;
+  while (index < text.length) {
+    const comment = commentAt(text, index);
+    if (comment?.end < 0) break;
+    let end = comment?.end ?? index + 1;
+    if (comment) output += comment.kept || block;
+    else if (QUOTES.has(text[index])) {
+      end = stringEnd(text, index);
+      output += string(text.slice(index, end));
+    } else output += text[index];
+    index = end;
   }
   return output;
 }
 
+// Each character of a string literal becomes one space, an escape sequence too.
+function codeWithoutStringsAndComments(text) {
+  return withoutComments(text, { string: (literal) => literal.replace(/\\[^]|[^]/g, ' '), block: ' ' });
+}
+
 function codeWithoutComments(text) {
-  let output = '';
-  let quote = null;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    const next = text[index + 1];
-    if (quote) {
-      if (character === '\\') {
-        output += character + (next ?? '');
-        index += 1;
-      } else {
-        output += character;
-        if (character === quote) quote = null;
-      }
-    } else if (character === '"' || character === "'" || character === '`') {
-      quote = character;
-      output += character;
-    } else if (character === '/' && next === '/') {
-      index = text.indexOf('\n', index);
-      if (index < 0) break;
-      output += '\n';
-    } else if (character === '/' && next === '*') {
-      index = text.indexOf('*/', index + 2);
-      if (index < 0) break;
-      index += 1;
-    } else output += character;
+  return withoutComments(text, { string: (literal) => literal, block: '' });
+}
+
+const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
+
+function executableText(path, text) {
+  if (path.endsWith('.json')) return text;
+  if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
+  return codeWithoutStringsAndComments(text);
+}
+
+// The command strings that JavaScript hands to a process executor, directly or through `sh -c`.
+function executedCommands(text) {
+  const source = codeWithoutComments(text);
+  const executedStrings = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])([\s\S]*?)\1/g)].map((match) => match[2]).join('\n');
+  const shellCommands = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh)\1\s*,\s*\[\s*(["'`])-c\2\s*,\s*(["'`])([\s\S]*?)\3/g)].map((match) => match[4]).join('\n');
+  return [executedStrings, shellCommands];
+}
+
+// Why the policy rejects the file, or null. The first matching rule names the reason.
+function forbiddenReason(path, text) {
+  const executable = executableText(path, text);
+  if (/\bnpx\b/.test(executable)) return 'npx is forbidden';
+  if ([executable, ...executedCommands(text)].some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
+  if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
+    return 'remote CSP script source is forbidden';
   }
-  return output;
+  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) return 'Tauri updater wiring is forbidden';
+  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
+    return 'floating executable download is forbidden';
+  }
+  return null;
 }
 
 export async function scanRemoteCode(root, paths) {
@@ -64,22 +91,8 @@ export async function scanRemoteCode(root, paths) {
     // Guidance prose is not executable: the scan scopes include folders that hold both
     // code and an AGENTS.md, so that one basename is skipped (a script with the same text still fails).
     if (basename(path) === 'AGENTS.md') continue;
-    const text = await readFile(join(root, path), 'utf8');
-    const executable = path.endsWith('.json') ? text : path.endsWith('.sh') ? text.replace(/#[^\n]*/g, '') : codeWithoutStringsAndComments(text);
-    const source = codeWithoutComments(text);
-    const executedStrings = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])([\s\S]*?)\1/g)].map((match) => match[2]).join('\n');
-    const shellCommands = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh)\1\s*,\s*\[\s*(["'`])-c\2\s*,\s*(["'`])([\s\S]*?)\3/g)].map((match) => match[4]).join('\n');
-    if (/\bnpx\b/.test(executable)) throw failure(path, 'npx is forbidden');
-    if (/(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(executable) || /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(executedStrings) || /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(shellCommands)) throw failure(path, 'shell-pipe download is forbidden');
-    if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
-      throw failure(path, 'remote CSP script source is forbidden');
-    }
-    if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) {
-      throw failure(path, 'Tauri updater wiring is forbidden');
-    }
-    if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
-      throw failure(path, 'floating executable download is forbidden');
-    }
+    const reason = forbiddenReason(path, await readFile(join(root, path), 'utf8'));
+    if (reason) throw failure(path, reason);
     findings.push(path);
   }
   return findings;
