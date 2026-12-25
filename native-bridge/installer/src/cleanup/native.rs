@@ -1365,6 +1365,41 @@ mod macos_impl {
                 exit_unavailable: false,
             }
         }
+
+        /// The verdict that needs no waiting, or `None` when an exit can be observed.
+        fn settled_state(&self) -> Option<ParentState> {
+            if self.exited {
+                // Observed at registration time (`NOTE_EXIT` or a kernel `ESRCH`
+                // for the peer): the parent is gone and can never mutate again.
+                return Some(ParentState::Exited);
+            }
+            if self.exit_unavailable || self.exit.is_none() {
+                // No exit registration exists, so no exit can ever be observed.
+                // The release byte alone is not exit evidence: fail closed.
+                return Some(ParentState::Unavailable);
+            }
+            None
+        }
+
+        /// The verdict of the exit registration, or `None` while the parent runs.
+        fn exit_state(&mut self) -> Option<ParentState> {
+            let exit = self.exit.as_mut()?;
+            match exit.observed() {
+                Ok(true) => {
+                    self.exited = true;
+                    Some(ParentState::Exited)
+                }
+                Ok(false) => None,
+                // The watch can no longer report an exit: no exit evidence
+                // remains, so the run fails closed instead of falling back
+                // to the release channel.
+                Err(_) => {
+                    self.exit = None;
+                    self.exit_unavailable = true;
+                    Some(ParentState::Unavailable)
+                }
+            }
+        }
     }
 
     impl CleanupChannel for MacosChannel {
@@ -1439,15 +1474,8 @@ mod macos_impl {
                 // that names a second release handle is not this platform's shape.
                 return ParentState::Unavailable;
             }
-            if self.exited {
-                // Observed at registration time (`NOTE_EXIT` or a kernel `ESRCH`
-                // for the peer): the parent is gone and can never mutate again.
-                return ParentState::Exited;
-            }
-            if self.exit_unavailable || self.exit.is_none() {
-                // No exit registration exists, so no exit can ever be observed.
-                // The release byte alone is not exit evidence: fail closed.
-                return ParentState::Unavailable;
+            if let Some(state) = self.settled_state() {
+                return state;
             }
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1476,22 +1504,8 @@ mod macos_impl {
                     return ParentState::Unavailable;
                 }
                 // A real exit event is the only exit evidence.
-                if let Some(exit) = self.exit.as_mut() {
-                    match exit.observed() {
-                        Ok(true) => {
-                            self.exited = true;
-                            return ParentState::Exited;
-                        }
-                        Ok(false) => {}
-                        // The watch can no longer report an exit: no exit evidence
-                        // remains, so the run fails closed instead of falling back
-                        // to the release channel.
-                        Err(_) => {
-                            self.exit = None;
-                            self.exit_unavailable = true;
-                            return ParentState::Unavailable;
-                        }
-                    }
+                if let Some(state) = self.exit_state() {
+                    return state;
                 }
                 if ready == 0 {
                     continue;

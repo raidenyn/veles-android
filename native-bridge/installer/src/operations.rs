@@ -59,8 +59,8 @@ use crate::paths::{
     maintenance_relative_is_executable,
 };
 use crate::platform::{
-    AuthenticatedPackage, AuthenticatedSource, InstallLock, OWNERSHIP_SCHEMA_VERSION, OwnedEntry,
-    OwnedKind, OwnershipRecord, PathKind, Platform, QUIESCENCE_TIMEOUT, Registration,
+    AuthenticatedPackage, AuthenticatedSource, InstallLock, OWNERSHIP_SCHEMA_VERSION, OwnedClaim,
+    OwnedEntry, OwnedKind, OwnershipRecord, PathKind, Platform, QUIESCENCE_TIMEOUT, Registration,
     ValidatedPath, package_carrier_name, read_no_follow, registration_is_owned,
     require_quiescent_within,
 };
@@ -71,8 +71,8 @@ use crate::removal::{
 };
 use crate::retained::{RETAINED_FILE_NAME, RetainedInstall};
 use crate::transaction::{
-    STATE_INSTALLED, activate_retained, bound_by_replaced_release, install, manifest_for, recover,
-    release_is_usable, verify_installed_host,
+    STATE_INSTALLED, activate_retained, bound_by_replaced_release, install, manifest_for,
+    payload_directories, recover, release_is_usable, verify_installed_host,
 };
 
 /// Nothing of this product is installed.
@@ -189,6 +189,28 @@ fn same_release(
     Ok(receipt.version == descriptor.version && receipt.payload_id == descriptor.payload_id)
 }
 
+/// The report of a layout that has no committed receipt.
+fn inspect_without_receipt(paths: &InstallPaths, live: Option<Registration>) -> InstallReport {
+    match live {
+        Some(live) if !registration_is_owned(paths, &live) => report(
+            Operation::Inspect,
+            STATE_FOREIGN,
+            None,
+            false,
+            Some(FailureCode::ForeignState),
+        ),
+        // An owned registration without a receipt is ambiguous state.
+        Some(_) => report(
+            Operation::Inspect,
+            STATE_RECOVERY_REQUIRED,
+            None,
+            false,
+            Some(FailureCode::RecoveryRequired),
+        ),
+        None => report(Operation::Inspect, STATE_ABSENT, None, false, None),
+    }
+}
+
 /// Read-only inspection of the installed state.
 ///
 /// It acquires no lock and mutates nothing: inspection must be safe on a machine
@@ -254,24 +276,7 @@ fn inspect(platform: &impl Platform, paths: &InstallPaths) -> InstallResult<Inst
 
     let live = platform.read_registration(paths)?;
     let Some(receipt) = receipt else {
-        return Ok(match live {
-            Some(live) if !registration_is_owned(paths, &live) => report(
-                Operation::Inspect,
-                STATE_FOREIGN,
-                None,
-                false,
-                Some(FailureCode::ForeignState),
-            ),
-            // An owned registration without a receipt is ambiguous state.
-            Some(_) => report(
-                Operation::Inspect,
-                STATE_RECOVERY_REQUIRED,
-                None,
-                false,
-                Some(FailureCode::RecoveryRequired),
-            ),
-            None => report(Operation::Inspect, STATE_ABSENT, None, false, None),
-        });
+        return Ok(inspect_without_receipt(paths, live));
     };
 
     let active = Some(receipt.payload_id);
@@ -556,23 +561,7 @@ impl<'a> RepairPlan<'a> {
             return Err(foreign_state());
         }
 
-        let mut directories = vec![version_relative.to_owned()];
-        for source in package.payload() {
-            let parts: Vec<&str> = source.relative().split('/').collect();
-            let mut prefix = version_relative.to_owned();
-            for part in &parts[..parts.len() - 1] {
-                prefix.push('/');
-                prefix.push_str(part);
-                if !directories.contains(&prefix) {
-                    directories.push(prefix.clone());
-                }
-            }
-        }
-        directories.sort_by(|left, right| {
-            path_depth(left)
-                .cmp(&path_depth(right))
-                .then_with(|| left.cmp(right))
-        });
+        let directories = payload_directories(package, version_relative);
         for directory in &directories {
             if !claimed(directory, OwnedKind::Directory, None) {
                 return Err(foreign_state());
@@ -613,27 +602,7 @@ impl<'a> RepairPlan<'a> {
                 source: RepairSource::Package(source),
             });
         }
-        // The persistent maintenance files both frontends invoke are owned claims
-        // of the receipt too. They are restored from the same-version package when
-        // it carries the claimed bytes, otherwise from the retained copy of the
-        // release that published them (a rollback never downgrades them).
-        for claim in &receipt.ownership.owned {
-            if claim.kind != OwnedKind::File
-                || !claim.path.starts_with(&format!("{MAINTENANCE_DIR}/"))
-            {
-                continue;
-            }
-            let sha256 = claim.sha256.ok_or_else(foreign_state)?;
-            let (source, size, executable) =
-                maintenance_repair_source(paths, package, receipt, &claim.path, sha256)?;
-            files.push(RepairedFile {
-                relative: claim.path.clone(),
-                sha256,
-                size,
-                executable,
-                source,
-            });
-        }
+        files.extend(claimed_maintenance_files(paths, package, receipt)?);
 
         Ok(Self {
             directories,
@@ -781,6 +750,78 @@ fn repair_source_bytes(
     Ok(bytes)
 }
 
+/// The persistent maintenance files a repair restores.
+///
+/// The files both frontends invoke are owned claims of the receipt too. They are
+/// restored from the same-version package when it carries the claimed bytes,
+/// otherwise from the retained copy of the release that published them (a rollback
+/// never downgrades them).
+fn claimed_maintenance_files<'a>(
+    paths: &InstallPaths,
+    package: &'a AuthenticatedPackage,
+    receipt: &Receipt,
+) -> InstallResult<Vec<RepairedFile<'a>>> {
+    let mut files = Vec::new();
+    for claim in &receipt.ownership.owned {
+        if claim.kind != OwnedKind::File || !claim.path.starts_with(&format!("{MAINTENANCE_DIR}/"))
+        {
+            continue;
+        }
+        let sha256 = claim.sha256.ok_or_else(foreign_state)?;
+        let (source, size, executable) =
+            maintenance_repair_source(paths, package, receipt, &claim.path, sha256)?;
+        files.push(RepairedFile {
+            relative: claim.path.clone(),
+            sha256,
+            size,
+            executable,
+            source,
+        });
+    }
+    Ok(files)
+}
+
+/// The first retained copy of a persistent maintenance file, named `tail` inside its
+/// version directory, that still holds the claimed bytes.
+fn retained_repair_source(
+    paths: &InstallPaths,
+    receipt: &Receipt,
+    relative: &str,
+    tail: &str,
+    sha256: Digest,
+) -> Option<(RepairSource<'static>, u64, bool)> {
+    let suffix = format!("/{tail}");
+    for claim in &receipt.ownership.owned {
+        if claim.kind != OwnedKind::File
+            || claim.sha256 != Some(sha256)
+            || !claim.path.starts_with(&format!("{VERSIONS_DIR}/"))
+            || !claim.path.ends_with(&suffix)
+        {
+            continue;
+        }
+        match read_no_follow(
+            &paths.root().join(&claim.path),
+            crate::model::MAX_INVENTORY_BYTES,
+        ) {
+            Ok(bytes) if Digest::of(&bytes) == sha256 => {
+                let size = bytes.len() as u64;
+                let executable = maintenance_relative_is_executable(paths.target(), relative);
+                return Some((
+                    RepairSource::Retained {
+                        relative: claim.path.clone(),
+                    },
+                    size,
+                    executable,
+                ));
+            }
+            // A retained copy that no longer verifies is not a repair source; a
+            // later copy, the package image or the signed download may still be.
+            _ => continue,
+        }
+    }
+    None
+}
+
 /// Where the exact claimed bytes of one persistent maintenance file live.
 ///
 /// Preference: the same-version package's authenticated payload, then a retained
@@ -818,34 +859,8 @@ fn maintenance_repair_source<'a>(
     } else {
         relative.to_owned()
     };
-    let suffix = format!("/{tail}");
-    for claim in &receipt.ownership.owned {
-        if claim.kind != OwnedKind::File
-            || claim.sha256 != Some(sha256)
-            || !claim.path.starts_with(&format!("{VERSIONS_DIR}/"))
-            || !claim.path.ends_with(&suffix)
-        {
-            continue;
-        }
-        match read_no_follow(
-            &paths.root().join(&claim.path),
-            crate::model::MAX_INVENTORY_BYTES,
-        ) {
-            Ok(bytes) if Digest::of(&bytes) == sha256 => {
-                let size = bytes.len() as u64;
-                let executable = maintenance_relative_is_executable(paths.target(), relative);
-                return Ok((
-                    RepairSource::Retained {
-                        relative: claim.path.clone(),
-                    },
-                    size,
-                    executable,
-                ));
-            }
-            // A retained copy that no longer verifies is not a repair source; a
-            // later copy, the package image or the signed download may still be.
-            _ => continue,
-        }
+    if let Some(retained) = retained_repair_source(paths, receipt, relative, &tail, sha256) {
+        return Ok(retained);
     }
     if engine {
         let package_relative = match paths.target() {
@@ -883,14 +898,12 @@ fn read_source(source: &AuthenticatedSource) -> InstallResult<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Uninstall this product's registration, payload and receipts.
-fn uninstall(
+/// The durable intent an uninstall resumes or starts from: the journal of an
+/// interrupted uninstall and the committed receipt.
+fn load_removal_intent(
     platform: &impl Platform,
     paths: &InstallPaths,
-    quiescence: Duration,
-) -> InstallResult<InstallReport> {
-    let lock = platform.lock(paths)?;
-
+) -> InstallResult<(Option<Journal>, Option<Receipt>)> {
     // A partial uninstall is resumable; every other pending transaction must be
     // reconciled first.
     let pending = match Journal::load(platform, paths)? {
@@ -916,6 +929,143 @@ fn uninstall(
     {
         return Err(recovery_required());
     }
+    Ok((pending, receipt))
+}
+
+/// The report of a completed uninstall; foreign content left in place is a warning.
+fn uninstalled(leftover: bool) -> InstallReport {
+    report_with_warnings(
+        Operation::Uninstall,
+        STATE_UNINSTALLED,
+        None,
+        false,
+        None,
+        if leftover {
+            vec![WarningCode::LeftoverFiles]
+        } else {
+            Vec::new()
+        },
+    )
+}
+
+/// Uninstall a layout that neither a receipt nor an interrupted uninstall claims.
+fn uninstall_without_receipt(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    lock: InstallLock,
+    quiescence: Duration,
+) -> InstallResult<InstallReport> {
+    match platform.read_registration(paths)? {
+        Some(live) if !registration_is_owned(paths, &live) => {
+            // Another product's registration is preserved and reported.
+            Err(foreign_state())
+        }
+        // An owned registration without a receipt is ambiguous state.
+        Some(_) => Err(recovery_required()),
+        None => {
+            // Nothing is installed, but a removal is only established
+            // after the terminal inspection: an owned host may still be
+            // executing a payload that no receipt can claim.
+            require_quiescent_within(platform, paths, quiescence).map_err(deferred)?;
+            let leftover = remove_private_layout(platform, paths, lock)?;
+            Ok(uninstalled(leftover))
+        }
+    }
+}
+
+/// The outside-root coordinator is staged before the first removal: it copies
+/// the signed cleanup helper and a launcher image outside the removable root,
+/// so an owned file the running engine cannot delete (a mapped maintenance
+/// image) can still be removed, and its removal observed. A release without a
+/// cleanup helper, or a host that cannot stage one, leaves this `None`; a
+/// removal that then fails is reported as pending, never as clean.
+fn stage_coordinator(
+    paths: &InstallPaths,
+    claims: &[OwnedClaim],
+    signer: &str,
+    transaction: &str,
+) -> InstallResult<Option<RemovalCoordinator>> {
+    let helper_sha256 = cleanup_helper_digest(paths, claims);
+    let coordinator = match cleanup_helper_source(paths, claims)? {
+        Some((source, sha256)) => RemovalCoordinator::stage(
+            paths,
+            &RemovalRequest {
+                helper_source: &source,
+                helper_sha256: sha256,
+                publisher: signer,
+                transaction,
+            },
+        )?,
+        None => None,
+    };
+    // A retry may find the installed helper already removed by the interrupted
+    // in-process pass while the outside-root stage from that run survives. The
+    // stage identity is durable (the transaction and the claimed helper digest),
+    // so reconcile and observe it before any success can be reported: a surviving
+    // stage is not clean. A stage that cannot be identified is preserved.
+    if coordinator.is_none()
+        && let Some(helper_sha256) = helper_sha256
+    {
+        discard_staging_residue(paths, transaction, helper_sha256).map_err(deferred_removal)?;
+    }
+    Ok(coordinator)
+}
+
+/// Finish the file removal through the staged coordinator: dispose of its residue, or
+/// let it remove the files the in-process pass could not.
+fn finish_file_removal(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    coordinator: Option<RemovalCoordinator>,
+    failed: &[OwnedEntry],
+) -> InstallResult<()> {
+    if failed.is_empty() {
+        // Every in-process removal succeeded. If a coordinator was staged, its
+        // outside-root residue is still ours: dispose of it through the observed
+        // path, never the best-effort destructor.
+        if let Some(coordinator) = coordinator.as_ref() {
+            coordinator.discard_observed().map_err(deferred_removal)?;
+        }
+    } else {
+        // An owned file the in-process removal could not delete: only the
+        // outside-root helper may finish it, and only its authenticated
+        // completion plus the observed absence of every entry is a clean result.
+        let coordinator =
+            coordinator.ok_or_else(|| InstallFailure::new(FailureCode::CleanupPending))?;
+        coordinator
+            .complete(platform, paths, failed)
+            .map_err(deferred_removal)?;
+    }
+    Ok(())
+}
+
+/// Prove that no owned file or link claim is left on disk.
+fn require_leaves_absent(paths: &InstallPaths, claims: &[OwnedClaim]) -> InstallResult<()> {
+    for claim in claims {
+        match claim.kind {
+            // An owned leaf (file or link) that is still there was not removed:
+            // keep the durable intent and report the deletion as pending.
+            OwnedKind::File | OwnedKind::Symlink => match OwnedEntry::from_claim(paths, claim) {
+                Ok(Some(_)) | Err(_) => {
+                    return Err(InstallFailure::new(FailureCode::CleanupPending));
+                }
+                Ok(None) => {}
+            },
+            OwnedKind::Directory => {}
+        }
+    }
+    Ok(())
+}
+
+/// Uninstall this product's registration, payload and receipts.
+fn uninstall(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    quiescence: Duration,
+) -> InstallResult<InstallReport> {
+    let lock = platform.lock(paths)?;
+
+    let (pending, receipt) = load_removal_intent(platform, paths)?;
     let (manifest_sha256, root, claims, signer, transaction) = match (&pending, &receipt) {
         (Some(journal), _) => (
             journal.manifest.sha256(),
@@ -932,33 +1082,7 @@ fn uninstall(
             receipt.transaction_id.clone(),
         ),
         (None, None) => {
-            return match platform.read_registration(paths)? {
-                Some(live) if !registration_is_owned(paths, &live) => {
-                    // Another product's registration is preserved and reported.
-                    Err(foreign_state())
-                }
-                // An owned registration without a receipt is ambiguous state.
-                Some(_) => Err(recovery_required()),
-                None => {
-                    // Nothing is installed, but a removal is only established
-                    // after the terminal inspection: an owned host may still be
-                    // executing a payload that no receipt can claim.
-                    require_quiescent_within(platform, paths, quiescence).map_err(deferred)?;
-                    let leftover = remove_private_layout(platform, paths, lock)?;
-                    Ok(report_with_warnings(
-                        Operation::Uninstall,
-                        STATE_UNINSTALLED,
-                        None,
-                        false,
-                        None,
-                        if leftover {
-                            vec![WarningCode::LeftoverFiles]
-                        } else {
-                            Vec::new()
-                        },
-                    ))
-                }
-            };
+            return uninstall_without_receipt(platform, paths, lock, quiescence);
         }
     };
 
@@ -1010,35 +1134,7 @@ fn uninstall(
         (None, None) => None,
     };
 
-    // The outside-root coordinator is staged before the first removal: it copies
-    // the signed cleanup helper and a launcher image outside the removable root,
-    // so an owned file the running engine cannot delete (a mapped maintenance
-    // image) can still be removed, and its removal observed. A release without a
-    // cleanup helper, or a host that cannot stage one, leaves this `None`; a
-    // removal that then fails is reported as pending, never as clean.
-    let helper_sha256 = cleanup_helper_digest(paths, &record.owned);
-    let coordinator = match cleanup_helper_source(paths, &record.owned)? {
-        Some((source, sha256)) => RemovalCoordinator::stage(
-            paths,
-            &RemovalRequest {
-                helper_source: &source,
-                helper_sha256: sha256,
-                publisher: &signer,
-                transaction: &transaction,
-            },
-        )?,
-        None => None,
-    };
-    // A retry may find the installed helper already removed by the interrupted
-    // in-process pass while the outside-root stage from that run survives. The
-    // stage identity is durable (the transaction and the claimed helper digest),
-    // so reconcile and observe it before any success can be reported: a surviving
-    // stage is not clean. A stage that cannot be identified is preserved.
-    if coordinator.is_none()
-        && let Some(helper_sha256) = helper_sha256
-    {
-        discard_staging_residue(paths, &transaction, helper_sha256).map_err(deferred_removal)?;
-    }
+    let coordinator = stage_coordinator(paths, &record.owned, &signer, &transaction)?;
 
     // Remove the registration first, only after ownership and quiescence were
     // validated.
@@ -1056,39 +1152,11 @@ fn uninstall(
         return Err(deferred(failure));
     }
     let failed = remove_owned_files(platform, &entries)?;
-    if failed.is_empty() {
-        // Every in-process removal succeeded. If a coordinator was staged, its
-        // outside-root residue is still ours: dispose of it through the observed
-        // path, never the best-effort destructor.
-        if let Some(coordinator) = coordinator.as_ref() {
-            coordinator.discard_observed().map_err(deferred_removal)?;
-        }
-    } else {
-        // An owned file the in-process removal could not delete: only the
-        // outside-root helper may finish it, and only its authenticated
-        // completion plus the observed absence of every entry is a clean result.
-        let coordinator =
-            coordinator.ok_or_else(|| InstallFailure::new(FailureCode::CleanupPending))?;
-        coordinator
-            .complete(platform, paths, &failed)
-            .map_err(deferred_removal)?;
-    }
+    finish_file_removal(platform, paths, coordinator, &failed)?;
 
     // Every owned *file* claim must be gone before any directory that contains
     // it may be removed.
-    for claim in &record.owned {
-        match claim.kind {
-            // An owned leaf (file or link) that is still there was not removed:
-            // keep the durable intent and report the deletion as pending.
-            OwnedKind::File | OwnedKind::Symlink => match OwnedEntry::from_claim(paths, claim) {
-                Ok(Some(_)) | Err(_) => {
-                    return Err(InstallFailure::new(FailureCode::CleanupPending));
-                }
-                Ok(None) => {}
-            },
-            OwnedKind::Directory => {}
-        }
-    }
+    require_leaves_absent(paths, &record.owned)?;
 
     // Only now are the validated owned directories retried, deepest-first. The
     // first pass ran before the helper for leaves that were still present; a
@@ -1118,18 +1186,7 @@ fn uninstall(
     // is preserved and reported.
     leftover |= remove_private_layout(platform, paths, lock)?;
 
-    Ok(report_with_warnings(
-        Operation::Uninstall,
-        STATE_UNINSTALLED,
-        None,
-        false,
-        None,
-        if leftover {
-            vec![WarningCode::LeftoverFiles]
-        } else {
-            Vec::new()
-        },
-    ))
+    Ok(uninstalled(leftover))
 }
 
 /// Tear down the installer's private layout after every owned claim is gone.

@@ -1,0 +1,523 @@
+diff --git a/native-bridge/installer/src/cleanup.rs b/native-bridge/installer/src/cleanup.rs
+index 854d657..ad130ea 100644
+--- a/native-bridge/installer/src/cleanup.rs
++++ b/native-bridge/installer/src/cleanup.rs
+@@ -478,40 +478,37 @@ fn completion_frame(completion: &CleanupCompletion) -> io::Result<Vec<u8>> {
+     Ok(frame)
+ }
+ 
+-fn run<C: CleanupChannel, F: CleanupFileSystem>(
+-    channel: &mut C,
+-    fs: &mut F,
+-    timeout: Duration,
+-) -> CleanupCompletion {
+-    let started = Instant::now();
+-    // The one hard bound of the work: reading, verification, waiting and removal
+-    // all share it. The single completion write gets a bounded grace below.
+-    let hard = started + timeout;
+-    let write_deadline = (hard + COMPLETION_WRITE_GRACE).min(started + MAX_CLEANUP_TIMEOUT);
++/// One parsed request with its decoded capability and its own deadline.
++struct AcceptedRequest {
++    request: CleanupRequest,
++    capability: [u8; 32],
++    deadline: Instant,
++}
+ 
++/// Read and parse the request. `Err` is the completion of a request that carries no
++/// usable capability.
++fn receive_request<C: CleanupChannel>(
++    channel: &mut C,
++    started: Instant,
++    hard: Instant,
++) -> Result<AcceptedRequest, CleanupCompletion> {
+     // 1. One bounded request frame. Nothing is authenticated before it parses.
+     let bytes = match channel.read_request(MAX_CLEANUP_FRAME_BYTES, hard) {
+         Ok(bytes) => bytes,
+-        // No capability was received, so this frame cannot be authenticated; it
+-        // is still written so the parent can distinguish a refusal from silence.
+         Err(_) => {
+-            return finish(
+-                channel,
+-                CleanupCompletion::pending("", CleanupReason::InvalidRequest),
+-                None,
+-                write_deadline,
+-            );
++            return Err(CleanupCompletion::pending(
++                "",
++                CleanupReason::InvalidRequest,
++            ));
+         }
+     };
+     let request = match parse_request(&bytes) {
+         Ok(request) => request,
+         Err(_) => {
+-            return finish(
+-                channel,
+-                CleanupCompletion::pending("", CleanupReason::InvalidRequest),
+-                None,
+-                write_deadline,
+-            );
++            return Err(CleanupCompletion::pending(
++                "",
++                CleanupReason::InvalidRequest,
++            ));
+         }
+     };
+     // The request's own deadline may shorten the fixed ceiling, never extend it.
+@@ -519,15 +516,29 @@ fn run<C: CleanupChannel, F: CleanupFileSystem>(
+     let capability = match decode_hex_32(&request.capability) {
+         Some(capability) => capability,
+         None => {
+-            return finish(
+-                channel,
+-                CleanupCompletion::pending(&request.transaction, CleanupReason::InvalidRequest),
+-                None,
+-                write_deadline,
+-            );
++            return Err(CleanupCompletion::pending(
++                &request.transaction,
++                CleanupReason::InvalidRequest,
++            ));
+         }
+     };
++    Ok(AcceptedRequest {
++        request,
++        capability,
++        deadline,
++    })
++}
+ 
++/// Prove that the request comes from the recorded parent, that this helper is the image
++/// it names, and that the parent has exited.
++fn authorize<C: CleanupChannel, F: CleanupFileSystem>(
++    channel: &mut C,
++    fs: &mut F,
++    accepted: &AcceptedRequest,
++) -> Result<(), CleanupReason> {
++    let AcceptedRequest {
++        request, deadline, ..
++    } = accepted;
+     // 2. The capability arrived over an inherited pipe, and the inherited parent
+     // handle names exactly the recorded process. A file redirect, console or a
+     // recycled pid (the handle's start marker differs) is not that process. A
+@@ -541,22 +552,12 @@ fn run<C: CleanupChannel, F: CleanupFileSystem>(
+         None => false,
+     };
+     if !channel.is_inherited_pipe() || !authenticated {
+-        return finish(
+-            channel,
+-            CleanupCompletion::pending(&request.transaction, CleanupReason::ForgedChannel),
+-            Some(&capability),
+-            write_deadline,
+-        );
++        return Err(CleanupReason::ForgedChannel);
+     }
+ 
+     // 3. The helper is the exact signed image the request names.
+-    if !verify_self(&request, fs, deadline) {
+-        return finish(
+-            channel,
+-            CleanupCompletion::pending(&request.transaction, CleanupReason::SelfMismatch),
+-            Some(&capability),
+-            write_deadline,
+-        );
++    if !verify_self(request, fs, *deadline) {
++        return Err(CleanupReason::SelfMismatch);
+     }
+ 
+     // 4. Wait for the parent to *exit*. The release byte/closed channel is only
+@@ -565,56 +566,46 @@ fn run<C: CleanupChannel, F: CleanupFileSystem>(
+     // (`ParentState::Exited`) lets the helper touch the tree: a parent that
+     // merely released and is still alive is a pending cleanup, and a channel
+     // that cannot produce exit evidence at all fails closed.
+-    match channel.parent_state(request.parent_handle, request.release_handle, deadline) {
++    match channel.parent_state(request.parent_handle, request.release_handle, *deadline) {
+         ParentState::Exited => {}
+         ParentState::Released | ParentState::Alive => {
+-            return finish(
+-                channel,
+-                CleanupCompletion::pending(&request.transaction, CleanupReason::ParentAlive),
+-                Some(&capability),
+-                write_deadline,
+-            );
++            return Err(CleanupReason::ParentAlive);
+         }
+         ParentState::Unavailable => {
+-            return finish(
+-                channel,
+-                CleanupCompletion::pending(&request.transaction, CleanupReason::ParentUnavailable),
+-                Some(&capability),
+-                write_deadline,
+-            );
++            return Err(CleanupReason::ParentUnavailable);
+         }
+     }
++    Ok(())
++}
+ 
++/// Remove the listed entries and report what happened to them.
++fn remove_entries<F: CleanupFileSystem>(
++    fs: &mut F,
++    accepted: &AcceptedRequest,
++) -> CleanupCompletion {
++    let AcceptedRequest {
++        request, deadline, ..
++    } = accepted;
+     // 5. Remove exactly the listed owned identities, relative to one opened root.
+     let mut completion = CleanupCompletion::new(&request.transaction);
+     let mut root = match fs.open_root(Path::new(&request.root)) {
+         Ok(root) => root,
+         Err(_) => {
+             completion.reason = Some(CleanupReason::RootUnavailable);
+-            return finish(channel, completion, Some(&capability), write_deadline);
++            return completion;
+         }
+     };
+     for entry in &request.entries {
+-        if Instant::now() >= deadline {
++        if Instant::now() >= *deadline {
+             completion.reason = Some(CleanupReason::Deadline);
+-            return finish(channel, completion, Some(&capability), write_deadline);
++            return completion;
+         }
+-        let outcome = match entry.kind {
+-            OwnedKind::File => match entry.sha256 {
+-                Some(sha256) => root.remove_file(&entry.path, entry.size, sha256, deadline),
+-                None => RemoveOutcome::Preserved,
+-            },
+-            OwnedKind::Symlink => match entry.sha256 {
+-                Some(sha256) => root.remove_link(&entry.path, entry.size, sha256, deadline),
+-                None => RemoveOutcome::Preserved,
+-            },
+-            OwnedKind::Directory => root.remove_directory(&entry.path),
+-        };
++        let outcome = remove_entry(root.as_mut(), entry, *deadline);
+         if outcome == RemoveOutcome::Deferred {
+             // The deadline elapsed inside this entry: nothing is claimed about
+             // it, and the completion is a pending `Deadline`.
+             completion.reason = Some(CleanupReason::Deadline);
+-            return finish(channel, completion, Some(&capability), write_deadline);
++            return completion;
+         }
+         match (outcome, entry.kind.is_directory()) {
+             (RemoveOutcome::Removed | RemoveOutcome::Absent, true) => {
+@@ -630,7 +621,7 @@ fn run<C: CleanupChannel, F: CleanupFileSystem>(
+     drop(root);
+ 
+     completion.reason = (completion.preserved != 0).then_some(CleanupReason::Leftover);
+-    completion.status = if completion.preserved == 0 && Instant::now() < deadline {
++    completion.status = if completion.preserved == 0 && Instant::now() < *deadline {
+         CleanupStatus::Complete
+     } else {
+         CleanupStatus::CleanupPending
+@@ -638,10 +629,60 @@ fn run<C: CleanupChannel, F: CleanupFileSystem>(
+     if completion.status == CleanupStatus::CleanupPending && completion.reason.is_none() {
+         completion.reason = Some(CleanupReason::Deadline);
+     }
++    completion
++}
++
++/// Remove one entry; a file or link without a digest cannot be proven and is preserved.
++fn remove_entry(
++    root: &mut dyn CleanupTree,
++    entry: &CleanupEntry,
++    deadline: Instant,
++) -> RemoveOutcome {
++    match entry.kind {
++        OwnedKind::File => match entry.sha256 {
++            Some(sha256) => root.remove_file(&entry.path, entry.size, sha256, deadline),
++            None => RemoveOutcome::Preserved,
++        },
++        OwnedKind::Symlink => match entry.sha256 {
++            Some(sha256) => root.remove_link(&entry.path, entry.size, sha256, deadline),
++            None => RemoveOutcome::Preserved,
++        },
++        OwnedKind::Directory => root.remove_directory(&entry.path),
++    }
++}
++
++fn run<C: CleanupChannel, F: CleanupFileSystem>(
++    channel: &mut C,
++    fs: &mut F,
++    timeout: Duration,
++) -> CleanupCompletion {
++    let started = Instant::now();
++    // The one hard bound of the work: reading, verification, waiting and removal
++    // all share it. The single completion write gets a bounded grace below.
++    let hard = started + timeout;
++    let write_deadline = (hard + COMPLETION_WRITE_GRACE).min(started + MAX_CLEANUP_TIMEOUT);
++
++    let (completion, capability) = match receive_request(channel, started, hard) {
++        Ok(accepted) => {
++            let completion = match authorize(channel, fs, &accepted) {
++                Ok(()) => remove_entries(fs, &accepted),
++                Err(reason) => CleanupCompletion::pending(&accepted.request.transaction, reason),
++            };
++            (completion, Some(accepted.capability))
++        }
++        // No capability was received, so this frame cannot be authenticated; it is
++        // still written so the parent can distinguish a refusal from silence.
++        Err(refusal) => (refusal, None),
++    };
+     // The completion write keeps the run's hard ceiling, not the (possibly
+     // already elapsed) work deadline: a run that reports `ParentAlive` must still
+     // be able to deliver that verdict.
+-    finish(channel, completion, Some(&capability), write_deadline)
++    finish(
++        channel,
++        completion,
++        capability.as_ref().map(|capability| capability.as_slice()),
++        write_deadline,
++    )
+ }
+ 
+ /// Sign (when possible), write and return one completion.
+@@ -696,6 +737,46 @@ fn canonical(path: &Path) -> Result<PathBuf, CleanupFailure> {
+     std::fs::canonicalize(path).map_err(|_| CleanupFailure)
+ }
+ 
++/// Validate the entries of one request: normalized, unique, complete for their kind,
++/// and with every directory after its contents.
++fn validate_entries(entries: &[CleanupEntry]) -> InstallResult<()> {
++    let mut seen = std::collections::HashSet::with_capacity(entries.len());
++    for entry in entries {
++        let normalized = normalize_relative_path(&entry.path).map_err(|_| invalid_request())?;
++        if normalized != entry.path || entry.path.len() > MAX_PATH_BYTES {
++            return Err(invalid_request());
++        }
++        if !seen.insert(entry.path.to_ascii_lowercase()) {
++            return Err(invalid_request());
++        }
++        match entry.kind {
++            OwnedKind::File | OwnedKind::Symlink if entry.sha256.is_none() => {
++                return Err(invalid_request());
++            }
++            OwnedKind::Directory if entry.sha256.is_some() || entry.size != 0 => {
++                return Err(invalid_request());
++            }
++            _ => {}
++        }
++    }
++    // A directory may only be removed after everything below it, so a request
++    // can never ask the helper to delete a file inside an already removed
++    // directory (or rely on ordering the helper would have to invent).
++    for (index, entry) in entries.iter().enumerate() {
++        if !entry.kind.is_directory() {
++            continue;
++        }
++        let prefix = format!("{}/", entry.path);
++        if entries[index + 1..]
++            .iter()
++            .any(|later| later.path.starts_with(&prefix))
++        {
++            return Err(invalid_request());
++        }
++    }
++    Ok(())
++}
++
+ /// Parse and strictly validate one request frame.
+ pub fn parse_request(bytes: &[u8]) -> InstallResult<CleanupRequest> {
+     if bytes.is_empty() || bytes.len() > MAX_CLEANUP_FRAME_BYTES {
+@@ -729,40 +810,7 @@ pub fn parse_request(bytes: &[u8]) -> InstallResult<CleanupRequest> {
+         // The helper always lives outside the removable root.
+         return Err(invalid_request());
+     }
+-    let mut seen = std::collections::HashSet::with_capacity(request.entries.len());
+-    for entry in &request.entries {
+-        let normalized = normalize_relative_path(&entry.path).map_err(|_| invalid_request())?;
+-        if normalized != entry.path || entry.path.len() > MAX_PATH_BYTES {
+-            return Err(invalid_request());
+-        }
+-        if !seen.insert(entry.path.to_ascii_lowercase()) {
+-            return Err(invalid_request());
+-        }
+-        match entry.kind {
+-            OwnedKind::File | OwnedKind::Symlink if entry.sha256.is_none() => {
+-                return Err(invalid_request());
+-            }
+-            OwnedKind::Directory if entry.sha256.is_some() || entry.size != 0 => {
+-                return Err(invalid_request());
+-            }
+-            _ => {}
+-        }
+-    }
+-    // A directory may only be removed after everything below it, so a request
+-    // can never ask the helper to delete a file inside an already removed
+-    // directory (or rely on ordering the helper would have to invent).
+-    for (index, entry) in request.entries.iter().enumerate() {
+-        if !entry.kind.is_directory() {
+-            continue;
+-        }
+-        let prefix = format!("{}/", entry.path);
+-        if request.entries[index + 1..]
+-            .iter()
+-            .any(|later| later.path.starts_with(&prefix))
+-        {
+-            return Err(invalid_request());
+-        }
+-    }
++    validate_entries(&request.entries)?;
+     Ok(request)
+ }
+ 
+diff --git a/native-bridge/installer/src/cleanup/native.rs b/native-bridge/installer/src/cleanup/native.rs
+index 91393e0..430d310 100644
+--- a/native-bridge/installer/src/cleanup/native.rs
++++ b/native-bridge/installer/src/cleanup/native.rs
+@@ -1365,6 +1365,41 @@ mod macos_impl {
+                 exit_unavailable: false,
+             }
+         }
++
++        /// The verdict that needs no waiting, or `None` when an exit can be observed.
++        fn settled_state(&self) -> Option<ParentState> {
++            if self.exited {
++                // Observed at registration time (`NOTE_EXIT` or a kernel `ESRCH`
++                // for the peer): the parent is gone and can never mutate again.
++                return Some(ParentState::Exited);
++            }
++            if self.exit_unavailable || self.exit.is_none() {
++                // No exit registration exists, so no exit can ever be observed.
++                // The release byte alone is not exit evidence: fail closed.
++                return Some(ParentState::Unavailable);
++            }
++            None
++        }
++
++        /// The verdict of the exit registration, or `None` while the parent runs.
++        fn exit_state(&mut self) -> Option<ParentState> {
++            let exit = self.exit.as_mut()?;
++            match exit.observed() {
++                Ok(true) => {
++                    self.exited = true;
++                    Some(ParentState::Exited)
++                }
++                Ok(false) => None,
++                // The watch can no longer report an exit: no exit evidence
++                // remains, so the run fails closed instead of falling back
++                // to the release channel.
++                Err(_) => {
++                    self.exit = None;
++                    self.exit_unavailable = true;
++                    Some(ParentState::Unavailable)
++                }
++            }
++        }
+     }
+ 
+     impl CleanupChannel for MacosChannel {
+@@ -1439,15 +1474,8 @@ mod macos_impl {
+                 // that names a second release handle is not this platform's shape.
+                 return ParentState::Unavailable;
+             }
+-            if self.exited {
+-                // Observed at registration time (`NOTE_EXIT` or a kernel `ESRCH`
+-                // for the peer): the parent is gone and can never mutate again.
+-                return ParentState::Exited;
+-            }
+-            if self.exit_unavailable || self.exit.is_none() {
+-                // No exit registration exists, so no exit can ever be observed.
+-                // The release byte alone is not exit evidence: fail closed.
+-                return ParentState::Unavailable;
++            if let Some(state) = self.settled_state() {
++                return state;
+             }
+             loop {
+                 let remaining = deadline.saturating_duration_since(Instant::now());
+@@ -1476,22 +1504,8 @@ mod macos_impl {
+                     return ParentState::Unavailable;
+                 }
+                 // A real exit event is the only exit evidence.
+-                if let Some(exit) = self.exit.as_mut() {
+-                    match exit.observed() {
+-                        Ok(true) => {
+-                            self.exited = true;
+-                            return ParentState::Exited;
+-                        }
+-                        Ok(false) => {}
+-                        // The watch can no longer report an exit: no exit evidence
+-                        // remains, so the run fails closed instead of falling back
+-                        // to the release channel.
+-                        Err(_) => {
+-                            self.exit = None;
+-                            self.exit_unavailable = true;
+-                            return ParentState::Unavailable;
+-                        }
+-                    }
++                if let Some(state) = self.exit_state() {
++                    return state;
+                 }
+                 if ready == 0 {
+                     continue;
+diff --git a/native-bridge/installer/src/inventory.rs b/native-bridge/installer/src/inventory.rs
+index 9543051..19b08f6 100644
+--- a/native-bridge/installer/src/inventory.rs
++++ b/native-bridge/installer/src/inventory.rs
+@@ -228,6 +228,36 @@ fn signature_artifact_kind(path: &str) -> Option<(String, bool)> {
+     None
+ }
+ 
++/// Verify that every path only the sealed inventory lists is a bundle seal, or a
++/// stapled ticket beside a seal, and never executable.
++fn verify_signature_artifacts(
++    canonical_paths: &HashSet<&str>,
++    sealed: &[InventoryEntry],
++) -> InstallResult<()> {
++    let mut seals: HashSet<String> = HashSet::new();
++    let mut tickets: Vec<String> = Vec::new();
++    for entry in sealed {
++        if canonical_paths.contains(entry.path.as_str()) {
++            continue;
++        }
++        let Some((bundle, is_seal)) = signature_artifact_kind(&entry.path) else {
++            return Err(invalid_package());
++        };
++        if entry.executable {
++            return Err(invalid_package());
++        }
++        if is_seal {
++            seals.insert(bundle);
++        } else {
++            tickets.push(bundle);
++        }
++    }
++    if tickets.iter().any(|bundle| !seals.contains(bundle)) {
++        return Err(invalid_package());
++    }
++    Ok(())
++}
++
+ /// Verify that `sealed` (the signed bytes) corresponds to `canonical` (the
+ /// unsigned identity) in the only ways a signing step may change a package.
+ ///
+@@ -271,28 +301,7 @@ pub fn verify_correspondence(
+         }
+     }
+ 
+-    let mut seals: HashSet<String> = HashSet::new();
+-    let mut tickets: Vec<String> = Vec::new();
+-    for entry in sealed {
+-        if canonical_paths.contains(entry.path.as_str()) {
+-            continue;
+-        }
+-        let Some((bundle, is_seal)) = signature_artifact_kind(&entry.path) else {
+-            return Err(invalid_package());
+-        };
+-        if entry.executable {
+-            return Err(invalid_package());
+-        }
+-        if is_seal {
+-            seals.insert(bundle);
+-        } else {
+-            tickets.push(bundle);
+-        }
+-    }
+-    if tickets.iter().any(|bundle| !seals.contains(bundle)) {
+-        return Err(invalid_package());
+-    }
+-    Ok(())
++    verify_signature_artifacts(&canonical_paths, sealed)
+ }
+ 
+ /// Structural validation shared by every inventory reader/writer.

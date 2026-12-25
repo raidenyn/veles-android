@@ -1689,6 +1689,52 @@ pub(crate) fn anchored_open_assessment_below(
     anchored_open_below(root, parts, between, FILE_SHARE_READ)
 }
 
+/// Open one component relative to its parent's handle. A reparse point or an object of
+/// the wrong kind is refused; `leaf_share` applies to a file, never to a directory.
+fn open_component(
+    parent: &File,
+    name: &str,
+    directory: bool,
+    leaf_share: FILE_SHARE_MODE,
+) -> InstallResult<File> {
+    let kind = if directory {
+        FILE_DIRECTORY_FILE
+    } else {
+        FILE_NON_DIRECTORY_FILE
+    };
+    let share = if directory {
+        FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE
+    } else {
+        leaf_share
+    };
+    let file = open_below_shared(
+        HANDLE(parent.as_raw_handle()),
+        OsStr::new(name),
+        ACCESS_READ,
+        NT_FILE_OPEN,
+        kind | FILE_OPEN_FOR_BACKUP_INTENT,
+        ptr::null(),
+        share,
+    )
+    .map_err(|status| {
+        if nt_status_is_absent(status) {
+            InstallFailure::new(FailureCode::InvalidPackage)
+        } else {
+            // A directory open of a file (or the reverse) is a kind mismatch,
+            // not an absent entry.
+            match status.0 as u32 {
+                // STATUS_NOT_A_DIRECTORY / STATUS_FILE_IS_A_DIRECTORY.
+                0xC000_0103 | 0xC000_00BA => unsafe_path(),
+                _ => io_failure(),
+            }
+        }
+    })?;
+    if is_reparse(&file).map_err(|_| io_failure())? {
+        return Err(unsafe_path());
+    }
+    Ok(file)
+}
+
 fn anchored_open_below(
     root: &Path,
     parts: &[&str],
@@ -1712,49 +1758,11 @@ fn anchored_open_below(
     let Some((leaf, ancestors)) = parts.split_last() else {
         return Err(unsafe_path());
     };
-    let open = |parent: &File, name: &str, directory: bool| -> InstallResult<File> {
-        let kind = if directory {
-            FILE_DIRECTORY_FILE
-        } else {
-            FILE_NON_DIRECTORY_FILE
-        };
-        let share = if directory {
-            FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE
-        } else {
-            leaf_share
-        };
-        let file = open_below_shared(
-            HANDLE(parent.as_raw_handle()),
-            OsStr::new(name),
-            ACCESS_READ,
-            NT_FILE_OPEN,
-            kind | FILE_OPEN_FOR_BACKUP_INTENT,
-            ptr::null(),
-            share,
-        )
-        .map_err(|status| {
-            if nt_status_is_absent(status) {
-                InstallFailure::new(FailureCode::InvalidPackage)
-            } else {
-                // A directory open of a file (or the reverse) is a kind mismatch,
-                // not an absent entry.
-                match status.0 as u32 {
-                    // STATUS_NOT_A_DIRECTORY / STATUS_FILE_IS_A_DIRECTORY.
-                    0xC000_0103 | 0xC000_00BA => unsafe_path(),
-                    _ => io_failure(),
-                }
-            }
-        })?;
-        if is_reparse(&file).map_err(|_| io_failure())? {
-            return Err(unsafe_path());
-        }
-        Ok(file)
-    };
     for name in ancestors {
-        current = open(&current, name, true)?;
+        current = open_component(&current, name, true, leaf_share)?;
     }
     between();
-    let file = open(&current, leaf, false)?;
+    let file = open_component(&current, leaf, false, leaf_share)?;
     if !file.metadata().map_err(|_| io_failure())?.is_file() {
         return Err(unsafe_path());
     }
@@ -2204,6 +2212,54 @@ const ACCESS_ALLOWED_ACE_TYPE_LOCAL: u8 = 0;
 /// ACE type byte for a plain access-denied ACE.
 const ACCESS_DENIED_ACE_TYPE_LOCAL: u8 = 1;
 
+/// Refuse an ACE that grants access to anybody but this user or the owner SIDs.
+///
+/// # Safety
+///
+/// `ace` must point at a complete ACE inside a live ACL and `own_sid` at a live SID.
+unsafe fn require_private_ace(ace: *mut core::ffi::c_void, own_sid: PSID) -> InstallResult<()> {
+    const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
+    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
+    const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
+
+    // SAFETY: `ace` points at a complete ACE_HEADER inside the ACL.
+    let header = unsafe { ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
+    match header.AceType {
+        ACCESS_ALLOWED_ACE_TYPE_LOCAL => {
+            // The SID is stored inline *inside the ACL*, not inside a
+            // copied struct: take its address from the ACE itself.
+            let sid = PSID(
+                // SAFETY: the ACE header says this is an access-allowed
+                // ACE, so an inline SID follows the mask.
+                unsafe {
+                    ace.cast::<u8>()
+                        .add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
+                }
+                .cast(),
+            );
+            // The installer's own protected DACL grants access to `OW`
+            // (the dynamic `OWNER RIGHTS` SID), so that SID and
+            // `CREATOR OWNER` are accepted alongside this user's SID.
+            // SAFETY: the ACE declares an inline SID; both helpers
+            // validate it before reading.
+            let permitted = unsafe {
+                IsValidSid(sid).as_bool()
+                    && (EqualSid(sid, own_sid).is_ok() || is_dynamic_owner_sid(sid))
+            };
+            if !permitted {
+                return Err(unsafe_path());
+            }
+        }
+        // Audit/alarm ACEs grant no access; deny ACEs only restrict.
+        ACCESS_DENIED_ACE_TYPE_LOCAL => {}
+        ACCESS_ALLOWED_OBJECT_ACE_TYPE
+        | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
+        | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => return Err(unsafe_path()),
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Prove one existing directory is this user's and nobody else's.
 ///
 /// * the owner must be the current user's SID;
@@ -2224,9 +2280,6 @@ fn validate_private_directory_handle(directory: &File) -> InstallResult<()> {
         GetAclInformation, OWNER_SECURITY_INFORMATION,
     };
 
-    const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
-    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
-    const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
     let mut owner = PSID::default();
     let mut dacl: *mut ACL = ptr::null_mut();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -2282,41 +2335,9 @@ fn validate_private_directory_handle(directory: &File) -> InstallResult<()> {
             if ace.is_null() {
                 return Err(io_failure());
             }
-            // SAFETY: `ace` points at a complete ACE_HEADER inside the ACL.
-            let header = unsafe { ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
-            match header.AceType {
-                ACCESS_ALLOWED_ACE_TYPE_LOCAL => {
-                    // The SID is stored inline *inside the ACL*, not inside a
-                    // copied struct: take its address from the ACE itself.
-                    let sid = PSID(
-                        // SAFETY: the ACE header says this is an access-allowed
-                        // ACE, so an inline SID follows the mask.
-                        unsafe {
-                            ace.cast::<u8>()
-                                .add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
-                        }
-                        .cast(),
-                    );
-                    // The installer's own protected DACL grants access to `OW`
-                    // (the dynamic `OWNER RIGHTS` SID), so that SID and
-                    // `CREATOR OWNER` are accepted alongside this user's SID.
-                    // SAFETY: the ACE declares an inline SID; both helpers
-                    // validate it before reading.
-                    let permitted = unsafe {
-                        IsValidSid(sid).as_bool()
-                            && (EqualSid(sid, own_sid).is_ok() || is_dynamic_owner_sid(sid))
-                    };
-                    if !permitted {
-                        return Err(unsafe_path());
-                    }
-                }
-                // Audit/alarm ACEs grant no access; deny ACEs only restrict.
-                ACCESS_DENIED_ACE_TYPE_LOCAL => {}
-                ACCESS_ALLOWED_OBJECT_ACE_TYPE
-                | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
-                | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => return Err(unsafe_path()),
-                _ => {}
-            }
+            // SAFETY: `ace` points at a complete ACE inside the live ACL, and `own_sid`
+            // points into the live token buffer `own`.
+            unsafe { require_private_ace(ace, own_sid) }?;
         }
         Ok(())
     })();
@@ -2665,34 +2686,7 @@ impl NativeFs for WindowsPlatform {
         // The identity is read from **that created handle**, not from a later open
         // of the name.
         let created = crate::platform::identity_of_file(&created_file)?;
-        let outcome = (|| {
-            let metadata = created_file.metadata().map_err(|_| io_failure())?;
-            if !metadata.is_file()
-                || metadata.len() != 0
-                || is_reparse(&created_file).map_err(|_| io_failure())?
-            {
-                return Err(unsafe_path());
-            }
-            // The created object is populated through its own handle: the source
-            // image is opened separately (no link followed, no writer admitted)
-            // and the bytes are transferred with `WriteFile` in bounded chunks,
-            // so no path is resolved for the copy.
-            let mut source_file = open_carrier_source(source.path())?;
-            let expected = source_file.metadata().map_err(|_| io_failure())?.len();
-            if expected == 0 || expected > crate::platform::MAX_CARRIER_BYTES as u64 {
-                return Err(invalid_package());
-            }
-            if copy_carrier_stream(&mut source_file, &mut created_file)? != expected {
-                return Err(io_failure());
-            }
-            // Basic metadata (attributes and timestamps) is applied to the same
-            // created handle; `CopyFile2` used to carry it implicitly.
-            copy_carrier_metadata(&source_file, &created_file)?;
-            // The copied bytes and the applied metadata are durable before the
-            // destination may be journalled.
-            created_file.sync_all().map_err(|_| io_failure())?;
-            Ok(())
-        })();
+        let outcome = fill_carrier(source, &mut created_file);
         if let Err(failure) = outcome {
             // Remove only the object this call created, through the name the
             // identity recorded is checked against. A refused removal leaves a
@@ -2785,6 +2779,36 @@ fn open_carrier_source(path: &Path) -> InstallResult<File> {
         return Err(unsafe_path());
     }
     Ok(file)
+}
+
+/// Fill the file an install just created from the carrier image, through its handle.
+fn fill_carrier(source: &PackageSource, created_file: &mut File) -> InstallResult<()> {
+    let metadata = created_file.metadata().map_err(|_| io_failure())?;
+    if !metadata.is_file()
+        || metadata.len() != 0
+        || is_reparse(created_file).map_err(|_| io_failure())?
+    {
+        return Err(unsafe_path());
+    }
+    // The created object is populated through its own handle: the source
+    // image is opened separately (no link followed, no writer admitted)
+    // and the bytes are transferred with `WriteFile` in bounded chunks,
+    // so no path is resolved for the copy.
+    let mut source_file = open_carrier_source(source.path())?;
+    let expected = source_file.metadata().map_err(|_| io_failure())?.len();
+    if expected == 0 || expected > crate::platform::MAX_CARRIER_BYTES as u64 {
+        return Err(invalid_package());
+    }
+    if copy_carrier_stream(&mut source_file, created_file)? != expected {
+        return Err(io_failure());
+    }
+    // Basic metadata (attributes and timestamps) is applied to the same
+    // created handle; `CopyFile2` used to carry it implicitly.
+    copy_carrier_metadata(&source_file, created_file)?;
+    // The copied bytes and the applied metadata are durable before the
+    // destination may be journalled.
+    created_file.sync_all().map_err(|_| io_failure())?;
+    Ok(())
 }
 
 /// Copy one opened source stream into the opened destination handle.

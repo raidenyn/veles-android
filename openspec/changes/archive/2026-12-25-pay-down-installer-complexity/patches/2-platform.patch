@@ -1,0 +1,1170 @@
+diff --git a/native-bridge/installer/src/platform.rs b/native-bridge/installer/src/platform.rs
+index 7d8e22a..b7aed10 100644
+--- a/native-bridge/installer/src/platform.rs
++++ b/native-bridge/installer/src/platform.rs
+@@ -472,6 +472,42 @@ const MAX_OWNED_IMAGE_NAMES: usize = 1 << 12;
+ /// Upper bound on the owned-tree walk depth.
+ const MAX_OWNED_IMAGE_DEPTH: usize = 16;
+ 
++/// Record one entry of the owned trees: a file gives a name, a directory is walked later.
++fn note_owned_image(
++    paths: &InstallPaths,
++    entry: &fs::DirEntry,
++    depth: usize,
++    names: &mut Vec<OsString>,
++    pending: &mut Vec<(PathBuf, usize)>,
++) -> io::Result<()> {
++    if names.len() >= MAX_OWNED_IMAGE_NAMES {
++        return Err(io::Error::other("implausible owned image tree"));
++    }
++    let metadata = fs::symlink_metadata(entry.path())
++        .map_err(|_| io::Error::other("owned image entry is unreadable"))?;
++    if is_link_like(&metadata) {
++        // The only links this installer ever writes into the owned trees
++        // are the contained links of a signed carrier bundle (for example
++        // a framework's `Versions/Current`). Such a link is neither
++        // followed nor descended into - its target is an ordinary entry
++        // enumerated on its own path - and it contributes no name. Any
++        // other link is not the private tree this installer wrote.
++        if is_sanctioned_carrier_link(paths, &entry.path()) {
++            return Ok(());
++        }
++        return Err(io::Error::other("owned image tree contains a link"));
++    }
++    if metadata.is_dir() {
++        if depth >= MAX_OWNED_IMAGE_DEPTH {
++            return Err(io::Error::other("owned image tree is too deep"));
++        }
++        pending.push((entry.path(), depth + 1));
++    } else {
++        names.push(entry.file_name());
++    }
++    Ok(())
++}
++
+ /// The base names of every non-directory entry below `versions/` and
+ /// `maintenance/`.
+ ///
+@@ -494,31 +530,7 @@ fn owned_image_names(paths: &InstallPaths) -> io::Result<Vec<OsString>> {
+         };
+         for entry in entries {
+             let entry = entry.map_err(|_| io::Error::other("owned image entry is unreadable"))?;
+-            if names.len() >= MAX_OWNED_IMAGE_NAMES {
+-                return Err(io::Error::other("implausible owned image tree"));
+-            }
+-            let metadata = fs::symlink_metadata(entry.path())
+-                .map_err(|_| io::Error::other("owned image entry is unreadable"))?;
+-            if is_link_like(&metadata) {
+-                // The only links this installer ever writes into the owned trees
+-                // are the contained links of a signed carrier bundle (for example
+-                // a framework's `Versions/Current`). Such a link is neither
+-                // followed nor descended into - its target is an ordinary entry
+-                // enumerated on its own path - and it contributes no name. Any
+-                // other link is not the private tree this installer wrote.
+-                if is_sanctioned_carrier_link(paths, &entry.path()) {
+-                    continue;
+-                }
+-                return Err(io::Error::other("owned image tree contains a link"));
+-            }
+-            if metadata.is_dir() {
+-                if depth >= MAX_OWNED_IMAGE_DEPTH {
+-                    return Err(io::Error::other("owned image tree is too deep"));
+-                }
+-                pending.push((entry.path(), depth + 1));
+-            } else {
+-                names.push(entry.file_name());
+-            }
++            note_owned_image(paths, &entry, depth, &mut names, &mut pending)?;
+         }
+     }
+     Ok(names)
+@@ -878,6 +890,55 @@ struct AncestorIdentity {
+     identity: FileIdentity,
+ }
+ 
++/// Capture one existing directory between the anchor and the leaf.
++fn captured_ancestor(rendered: &Path) -> InstallResult<AncestorIdentity> {
++    let metadata = fs::symlink_metadata(rendered).map_err(|error| {
++        if error.kind() == io::ErrorKind::NotFound {
++            unsafe_path()
++        } else {
++            io_failure()
++        }
++    })?;
++    if is_link_like(&metadata) || !metadata.is_dir() {
++        return Err(unsafe_path());
++    }
++    Ok(AncestorIdentity {
++        path: rendered.to_path_buf(),
++        identity: identity_of(rendered, &metadata)?,
++    })
++}
++
++/// Capture the leaf. Only a path that is about to be created may be absent.
++fn captured_target(rendered: &Path, kind: PathKind) -> InstallResult<Option<FileIdentity>> {
++    match fs::symlink_metadata(rendered) {
++        Ok(metadata) => {
++            if kind != PathKind::Symlink && is_link_like(&metadata) {
++                return Err(unsafe_path());
++            }
++            let type_matches = match kind {
++                PathKind::File => metadata.is_file(),
++                PathKind::Directory => metadata.is_dir(),
++                PathKind::Symlink => metadata.file_type().is_symlink(),
++                PathKind::NewFile | PathKind::NewDirectory => false,
++            };
++            if !type_matches {
++                return Err(unsafe_path());
++            }
++            Ok(Some(identity_of(rendered, &metadata)?))
++        }
++        Err(error) if error.kind() == io::ErrorKind::NotFound => {
++            if matches!(
++                kind,
++                PathKind::File | PathKind::Directory | PathKind::Symlink
++            ) {
++                return Err(io_failure());
++            }
++            Ok(None)
++        }
++        Err(_) => Err(io_failure()),
++    }
++}
++
+ /// A path below a trusted anchor whose ancestry and file identity were captured.
+ ///
+ /// The anchor is canonicalized once (the fixed install root or the fixed
+@@ -1142,48 +1203,10 @@ impl ValidatedPath {
+             rendered.push(part);
+             let last = index + 1 == parts.len();
+             if !last {
+-                let metadata = fs::symlink_metadata(&rendered).map_err(|error| {
+-                    if error.kind() == io::ErrorKind::NotFound {
+-                        unsafe_path()
+-                    } else {
+-                        io_failure()
+-                    }
+-                })?;
+-                if is_link_like(&metadata) || !metadata.is_dir() {
+-                    return Err(unsafe_path());
+-                }
+-                ancestors.push(AncestorIdentity {
+-                    path: rendered.clone(),
+-                    identity: identity_of(&rendered, &metadata)?,
+-                });
++                ancestors.push(captured_ancestor(&rendered)?);
+                 continue;
+             }
+-            match fs::symlink_metadata(&rendered) {
+-                Ok(metadata) => {
+-                    if kind != PathKind::Symlink && is_link_like(&metadata) {
+-                        return Err(unsafe_path());
+-                    }
+-                    let type_matches = match kind {
+-                        PathKind::File => metadata.is_file(),
+-                        PathKind::Directory => metadata.is_dir(),
+-                        PathKind::Symlink => metadata.file_type().is_symlink(),
+-                        PathKind::NewFile | PathKind::NewDirectory => false,
+-                    };
+-                    if !type_matches {
+-                        return Err(unsafe_path());
+-                    }
+-                    target = Some(identity_of(&rendered, &metadata)?);
+-                }
+-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+-                    if matches!(
+-                        kind,
+-                        PathKind::File | PathKind::Directory | PathKind::Symlink
+-                    ) {
+-                        return Err(io_failure());
+-                    }
+-                }
+-                Err(_) => return Err(io_failure()),
+-            }
++            target = captured_target(&rendered, kind)?;
+         }
+ 
+         Ok(Self {
+@@ -2767,17 +2790,10 @@ fn read_package_document(path: &Path) -> InstallResult<Option<Vec<u8>>> {
+     }
+ }
+ 
+-/// Reject an unreferenced, linked or special file below the package payload.
+-///
+-/// `verify_inventory` only checks declared entries; the package itself can still
+-/// hide a planted DLL next to the host. This walk requires the payload tree to be
+-/// exactly the inventoried one, so an extra byte never reaches staging.
+-fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> InstallResult<()> {
+-    let metadata = fs::symlink_metadata(root).map_err(|_| invalid_package())?;
+-    if is_link_like(&metadata) || !metadata.is_dir() {
+-        return Err(invalid_package());
+-    }
+-
++/// The files an inventory lists and the directories that hold them.
++fn expected_payload_tree(
++    entries: &[InventoryEntry],
++) -> InstallResult<(HashSet<String>, HashSet<String>)> {
+     let mut expected_files: HashSet<String> = HashSet::with_capacity(entries.len());
+     let mut expected_directories: HashSet<String> = HashSet::with_capacity(entries.len());
+     for entry in entries {
+@@ -2793,6 +2809,46 @@ fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> Instal
+             expected_directories.insert(prefix.clone());
+         }
+     }
++    Ok((expected_files, expected_directories))
++}
++
++/// Require that one entry of the payload tree is expected and of the expected kind.
++/// Returns whether it is a directory.
++fn check_payload_entry(
++    path: &Path,
++    relative: &str,
++    expected_files: &HashSet<String>,
++    expected_directories: &HashSet<String>,
++) -> InstallResult<bool> {
++    let metadata = fs::symlink_metadata(path).map_err(|_| io_failure())?;
++    if is_link_like(&metadata) {
++        return Err(unsafe_path());
++    }
++    let expected = if metadata.is_file() {
++        expected_files.contains(relative)
++    } else if metadata.is_dir() {
++        expected_directories.contains(relative)
++    } else {
++        return Err(unsafe_path());
++    };
++    if !expected {
++        return Err(trust_denied());
++    }
++    Ok(metadata.is_dir())
++}
++
++/// Reject an unreferenced, linked or special file below the package payload.
++///
++/// `verify_inventory` only checks declared entries; the package itself can still
++/// hide a planted DLL next to the host. This walk requires the payload tree to be
++/// exactly the inventoried one, so an extra byte never reaches staging.
++fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> InstallResult<()> {
++    let metadata = fs::symlink_metadata(root).map_err(|_| invalid_package())?;
++    if is_link_like(&metadata) || !metadata.is_dir() {
++        return Err(invalid_package());
++    }
++
++    let (expected_files, expected_directories) = expected_payload_tree(entries)?;
+ 
+     let mut stack = vec![(root.to_path_buf(), String::new())];
+     let mut visited = 0usize;
+@@ -2810,21 +2866,9 @@ fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> Instal
+             } else {
+                 format!("{prefix}/{name}")
+             };
+-            let metadata = fs::symlink_metadata(entry.path()).map_err(|_| io_failure())?;
+-            if is_link_like(&metadata) {
+-                return Err(unsafe_path());
+-            }
+-            if metadata.is_file() {
+-                if !expected_files.contains(&relative) {
+-                    return Err(trust_denied());
+-                }
+-            } else if metadata.is_dir() {
+-                if !expected_directories.contains(&relative) {
+-                    return Err(trust_denied());
+-                }
+-                stack.push((entry.path(), relative));
+-            } else {
+-                return Err(unsafe_path());
++            let path = entry.path();
++            if check_payload_entry(&path, &relative, &expected_files, &expected_directories)? {
++                stack.push((path, relative));
+             }
+         }
+     }
+@@ -4865,6 +4909,15 @@ fn hash_carrier_file(
+     Ok(hashed.digest)
+ }
+ 
++/// Count `length` bytes against the bound of one carrier artifact.
++fn add_carrier_bytes(total: &mut u64, length: u64) -> InstallResult<()> {
++    *total = total.checked_add(length).ok_or_else(invalid_package)?;
++    if *total > MAX_CARRIER_BYTES as u64 {
++        return Err(invalid_package());
++    }
++    Ok(())
++}
++
+ fn walk_carrier(
+     directory: &Path,
+     relative: &str,
+@@ -4896,12 +4949,7 @@ fn walk_carrier(
+             // inside the artifact root.
+             let target = link_target_text(&path)?;
+             confine_link_target(&child_relative, &target)?;
+-            *total = total
+-                .checked_add(target.len() as u64)
+-                .ok_or_else(invalid_package)?;
+-            if *total > MAX_CARRIER_BYTES as u64 {
+-                return Err(invalid_package());
+-            }
++            add_carrier_bytes(total, target.len() as u64)?;
+             entries.push(CarrierEntry::link(&child_relative, &target)?);
+         } else if metadata.is_dir() {
+             entries.push(CarrierEntry::new(
+@@ -4912,12 +4960,7 @@ fn walk_carrier(
+             )?);
+             walk_carrier(&path, &child_relative, entries, total, hash)?;
+         } else if metadata.is_file() {
+-            *total = total
+-                .checked_add(metadata.len())
+-                .ok_or_else(invalid_package)?;
+-            if *total > MAX_CARRIER_BYTES as u64 {
+-                return Err(invalid_package());
+-            }
++            add_carrier_bytes(total, metadata.len())?;
+             let digest = hash_carrier_file(hash, &path, metadata.len())?;
+             entries.push(CarrierEntry::new(
+                 &child_relative,
+diff --git a/native-bridge/installer/src/platform/macos.rs b/native-bridge/installer/src/platform/macos.rs
+index 1cefe8f..acf8982 100644
+--- a/native-bridge/installer/src/platform/macos.rs
++++ b/native-bridge/installer/src/platform/macos.rs
+@@ -1521,6 +1521,135 @@ fn sync_opened_file(fd: c_int) -> InstallResult<()> {
+     Ok(())
+ }
+ 
++/// The bundle-relative path of `name` below `relative`.
++fn child_relative(relative: &str, name: &OsStr) -> String {
++    if relative.is_empty() {
++        name.to_string_lossy().into_owned()
++    } else {
++        format!("{relative}/{}", name.to_string_lossy())
++    }
++}
++
++/// Recreate one bundle link from its recorded target.
++fn copy_carrier_link(
++    path: &Path,
++    relative: &str,
++    destination_dir: c_int,
++    name: &OsStr,
++    total: &mut u64,
++) -> InstallResult<()> {
++    let target = fs::read_link(path).map_err(|_| io_failure())?;
++    if target.to_str().is_none() {
++        return Err(unsafe_path());
++    }
++    let target_text = target.to_str().ok_or_else(unsafe_path)?;
++    let child_relative = child_relative(relative, name);
++    // Re-prove confinement at install time as well: enumeration and the
++    // copy must agree about what stays inside the bundle.
++    super::confine_link_target(&child_relative, target_text)?;
++    super::add_carrier_bytes(total, target_text.len() as u64)?;
++    let name = c_component(name)?;
++    let target = c_component(target.as_os_str())?;
++    // SAFETY: `destination_dir` is a live directory descriptor and both
++    // names are NUL-terminated.
++    if unsafe { symlinkat(target.as_ptr(), destination_dir, name.as_ptr()) } != 0 {
++        return Err(io_failure());
++    }
++    fsync_fd(destination_dir)?;
++    Ok(())
++}
++
++/// Create one bundle directory, copy its children, then its metadata, and flush it.
++fn copy_carrier_directory(
++    path: &Path,
++    destination: &Path,
++    relative: &str,
++    destination_dir: c_int,
++    name: &OsStr,
++    entries: &mut usize,
++    total: &mut u64,
++) -> InstallResult<()> {
++    let name_c = c_component(name)?;
++    let child_relative = child_relative(relative, name);
++    // SAFETY: `destination_dir` is live and `name_c` outlives the call.
++    if unsafe { mkdirat(destination_dir, name_c.as_ptr(), 0o700) } != 0 {
++        return Err(io_failure());
++    }
++    let child_dir = open_dir_below(destination_dir, name)?;
++    let child_destination = destination.join(name);
++    let source_dir = fs::File::open(path).map_err(|_| io_failure())?;
++    copy_carrier_tree(
++        path,
++        &child_destination,
++        &child_relative,
++        child_dir,
++        entries,
++        total,
++    )?;
++    copy_directory_metadata(source_dir.as_raw_fd(), child_dir)?;
++    // Bottom-up flush: the directory's own entries are durable before the
++    // parent records it.
++    fsync_fd(child_dir)?;
++    // SAFETY: `child_dir` was opened here and is owned.
++    unsafe {
++        let _ = close(child_dir);
++    }
++    Ok(())
++}
++
++/// Copy one regular bundle file and flush it and its directory.
++fn copy_carrier_file(
++    path: &Path,
++    destination_dir: c_int,
++    name: &OsStr,
++    total: &mut u64,
++) -> InstallResult<()> {
++    let length = fs::symlink_metadata(path).map_err(|_| io_failure())?.len();
++    super::add_carrier_bytes(total, length)?;
++    // The copy is anchored: the destination is created relative to this
++    // directory's descriptor and flushed before the directory is.
++    copy_file_into(path, destination_dir, name)?;
++    let opened = open_leaf_fd(destination_dir, name, T8_O_RDONLY)?;
++    if mode_of(&stat_of(opened)?) != S_IFREG {
++        // SAFETY: `opened` was opened here and is owned.
++        unsafe {
++            let _ = close(opened);
++        }
++        return Err(unsafe_path());
++    }
++    sync_opened_file(opened)?;
++    // SAFETY: `opened` was opened here and is owned.
++    unsafe {
++        let _ = close(opened);
++    }
++    fsync_fd(destination_dir)?;
++    Ok(())
++}
++
++/// Remove a file `write_durable` created and could not finish.
++///
++/// Remove only the object this call created, bound to its descriptor:
++/// a file somebody else planted at the same name is not ours to delete.
++///
++/// The name here is the fresh one-shot staging name this call created
++/// exclusively, so the `stat`/`unlinkat` pair addresses a private name,
++/// not a caller-supplied one. The residual window between the identity
++/// comparison and the name-based `unlinkat` is a same-user race inside
++/// the private `0700` root and is out of scope (Task 2 policy: the
++/// installer does not defend against the account's own administrator).
++fn discard_created_leaf(directory: c_int, fd: c_int, name: &CString) {
++    if let Ok(created) = stat_of(fd)
++        && let Ok(named) = stat_at(directory, name)
++        && same_object(&created, &named)
++    {
++        // SAFETY: the parent descriptor is live and `name` is
++        // NUL-terminated.
++        unsafe {
++            let _ = unlinkat(directory, name.as_ptr(), 0);
++        }
++    }
++}
++
+ /// Copy one carrier app bundle, entry by entry, anchored at the destination
+ /// directory descriptor.
+ ///
+@@ -1553,86 +1682,19 @@ fn copy_carrier_tree(
+         let path = child.path();
+         let file_type = child.file_type().map_err(|_| io_failure())?;
+         if file_type.is_symlink() {
+-            let target = fs::read_link(&path).map_err(|_| io_failure())?;
+-            if target.to_str().is_none() {
+-                return Err(unsafe_path());
+-            }
+-            let target_text = target.to_str().ok_or_else(unsafe_path)?;
+-            let child_relative = if relative.is_empty() {
+-                name.to_string_lossy().into_owned()
+-            } else {
+-                format!("{relative}/{}", name.to_string_lossy())
+-            };
+-            // Re-prove confinement at install time as well: enumeration and the
+-            // copy must agree about what stays inside the bundle.
+-            super::confine_link_target(&child_relative, target_text)?;
+-            *total = total
+-                .checked_add(target_text.len() as u64)
+-                .ok_or_else(invalid_package)?;
+-            if *total > super::MAX_CARRIER_BYTES as u64 {
+-                return Err(invalid_package());
+-            }
+-            let name = c_component(&name)?;
+-            let target = c_component(target.as_os_str())?;
+-            // SAFETY: `destination_dir` is a live directory descriptor and both
+-            // names are NUL-terminated.
+-            if unsafe { symlinkat(target.as_ptr(), destination_dir, name.as_ptr()) } != 0 {
+-                return Err(io_failure());
+-            }
+-            fsync_fd(destination_dir)?;
++            copy_carrier_link(&path, relative, destination_dir, &name, total)?;
+         } else if file_type.is_dir() {
+-            let name_c = c_component(&name)?;
+-            let child_relative = if relative.is_empty() {
+-                name.to_string_lossy().into_owned()
+-            } else {
+-                format!("{relative}/{}", name.to_string_lossy())
+-            };
+-            // SAFETY: `destination_dir` is live and `name_c` outlives the call.
+-            if unsafe { mkdirat(destination_dir, name_c.as_ptr(), 0o700) } != 0 {
+-                return Err(io_failure());
+-            }
+-            let child_dir = open_dir_below(destination_dir, &name)?;
+-            let child_destination = destination.join(&name);
+-            let source_dir = fs::File::open(&path).map_err(|_| io_failure())?;
+-            copy_carrier_tree(
++            copy_carrier_directory(
+                 &path,
+-                &child_destination,
+-                &child_relative,
+-                child_dir,
++                destination,
++                relative,
++                destination_dir,
++                &name,
+                 entries,
+                 total,
+             )?;
+-            copy_directory_metadata(source_dir.as_raw_fd(), child_dir)?;
+-            // Bottom-up flush: the directory's own entries are durable before the
+-            // parent records it.
+-            fsync_fd(child_dir)?;
+-            // SAFETY: `child_dir` was opened here and is owned.
+-            unsafe {
+-                let _ = close(child_dir);
+-            }
+         } else if file_type.is_file() {
+-            let length = fs::symlink_metadata(&path).map_err(|_| io_failure())?.len();
+-            *total = total.checked_add(length).ok_or_else(invalid_package)?;
+-            if *total > super::MAX_CARRIER_BYTES as u64 {
+-                return Err(invalid_package());
+-            }
+-            // The copy is anchored: the destination is created relative to this
+-            // directory's descriptor and flushed before the directory is.
+-            copy_file_into(&path, destination_dir, &name)?;
+-            let opened = open_leaf_fd(destination_dir, &name, T8_O_RDONLY)?;
+-            if mode_of(&stat_of(opened)?) != S_IFREG {
+-                // SAFETY: `opened` was opened here and is owned.
+-                unsafe {
+-                    let _ = close(opened);
+-                }
+-                return Err(unsafe_path());
+-            }
+-            sync_opened_file(opened)?;
+-            // SAFETY: `opened` was opened here and is owned.
+-            unsafe {
+-                let _ = close(opened);
+-            }
+-            fsync_fd(destination_dir)?;
++            copy_carrier_file(&path, destination_dir, &name, total)?;
+         } else {
+             return Err(unsafe_path());
+         }
+@@ -2173,25 +2235,7 @@ impl NativeFs for MacosPlatform {
+             Ok(identity)
+         })();
+         if outcome.is_err() && create {
+-            // Remove only the object this call created, bound to its descriptor:
+-            // a file somebody else planted at the same name is not ours to delete.
+-            //
+-            // The name here is the fresh one-shot staging name this call created
+-            // exclusively, so the `stat`/`unlinkat` pair addresses a private name,
+-            // not a caller-supplied one. The residual window between the identity
+-            // comparison and the name-based `unlinkat` is a same-user race inside
+-            // the private `0700` root and is out of scope (Task 2 policy: the
+-            // installer does not defend against the account's own administrator).
+-            if let Ok(created) = stat_of(fd)
+-                && let Ok(named) = stat_at(handle.fd(), &name)
+-                && same_object(&created, &named)
+-            {
+-                // SAFETY: the parent descriptor is live and `name` is
+-                // NUL-terminated.
+-                unsafe {
+-                    let _ = unlinkat(handle.fd(), name.as_ptr(), 0);
+-                }
+-            }
++            discard_created_leaf(handle.fd(), fd, &name);
+         }
+         outcome
+     }
+diff --git a/native-bridge/installer/src/platform/native.rs b/native-bridge/installer/src/platform/native.rs
+index 71ffc89..50c3a99 100644
+--- a/native-bridge/installer/src/platform/native.rs
++++ b/native-bridge/installer/src/platform/native.rs
+@@ -167,6 +167,75 @@ pub(crate) trait NativeFs {
+     ) -> InstallResult<()>;
+ }
+ 
++/// Check the lowest existing directory of the chain that ends in the `Veles` container.
++fn check_layout_ancestor(
++    current: &Path,
++    is_container: bool,
++    metadata: &fs::Metadata,
++) -> InstallResult<()> {
++    if is_container {
++        // The `Veles` container is installer-owned: it must be a
++        // real, private directory.
++        if is_link_like(metadata) || !metadata.is_dir() {
++            return Err(unsafe_path());
++        }
++    } else {
++        // An OS/user known folder above it is never mutated and
++        // never validated for ownership. It must resolve to a
++        // directory here, but the anchored open used for every
++        // mutation walks the chain with no-follow semantics and
++        // therefore refuses a link anywhere above the installer
++        // container: a relocated/junctioned known folder is not
++        // silently followed into a tree the installer did not
++        // create (fail closed, `UnsafePath`).
++        let resolved = fs::metadata(current).map_err(|_| io_failure())?;
++        if !resolved.is_dir() {
++            return Err(unsafe_path());
++        }
++    }
++    Ok(())
++}
++
++/// Create `parent` and every missing directory above it, topmost first.
++fn create_missing_ancestors(fs: &impl NativeFs, parent: &Path) -> InstallResult<()> {
++    let mut missing = Vec::new();
++    let mut current = parent;
++    loop {
++        match fs::symlink_metadata(current) {
++            Ok(metadata) => {
++                check_layout_ancestor(current, current == parent, &metadata)?;
++                break;
++            }
++            Err(error) if error.kind() == io::ErrorKind::NotFound => {
++                missing.push(current.to_path_buf());
++                current = current.parent().ok_or_else(io_failure)?;
++            }
++            Err(_) => return Err(io_failure()),
++        }
++    }
++    for directory in missing.iter().rev() {
++        fs.create_directory(directory)?;
++    }
++    Ok(())
++}
++
++/// Create one private directory of the layout, or prove that the existing one is private.
++fn ensure_private_directory(fs: &impl NativeFs, directory: &Path) -> InstallResult<()> {
++    match fs::symlink_metadata(directory) {
++        Ok(metadata) => {
++            if is_link_like(&metadata) || !metadata.is_dir() {
++                return Err(unsafe_path());
++            }
++            fs.validate_private_directory(directory)?;
++        }
++        Err(error) if error.kind() == io::ErrorKind::NotFound => {
++            fs.create_directory(directory)?;
++        }
++        Err(_) => return Err(io_failure()),
++    }
++    Ok(())
++}
++
+ /// Create the fixed private layout with the adapter's native directory security.
+ ///
+ /// An existing directory is never simply adopted: it must still be owned by this
+@@ -178,43 +247,7 @@ pub(crate) fn native_ensure_layout(fs: &impl NativeFs, paths: &InstallPaths) ->
+     // Support`) is created with the adapter's private-directory security, one
+     // validated component at a time — never with `create_dir_all`'s ambient mode.
+     if let Some(parent) = paths.root().parent() {
+-        let mut missing = Vec::new();
+-        let mut current = parent;
+-        loop {
+-            match fs::symlink_metadata(current) {
+-                Ok(metadata) => {
+-                    if current == parent {
+-                        // The `Veles` container is installer-owned: it must be a
+-                        // real, private directory.
+-                        if is_link_like(&metadata) || !metadata.is_dir() {
+-                            return Err(unsafe_path());
+-                        }
+-                    } else {
+-                        // An OS/user known folder above it is never mutated and
+-                        // never validated for ownership. It must resolve to a
+-                        // directory here, but the anchored open used for every
+-                        // mutation walks the chain with no-follow semantics and
+-                        // therefore refuses a link anywhere above the installer
+-                        // container: a relocated/junctioned known folder is not
+-                        // silently followed into a tree the installer did not
+-                        // create (fail closed, `UnsafePath`).
+-                        let resolved = fs::metadata(current).map_err(|_| io_failure())?;
+-                        if !resolved.is_dir() {
+-                            return Err(unsafe_path());
+-                        }
+-                    }
+-                    break;
+-                }
+-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+-                    missing.push(current.to_path_buf());
+-                    current = current.parent().ok_or_else(io_failure)?;
+-                }
+-                Err(_) => return Err(io_failure()),
+-            }
+-        }
+-        for directory in missing.iter().rev() {
+-            fs.create_directory(directory)?;
+-        }
++        create_missing_ancestors(fs, parent)?;
+         fs.validate_private_directory(parent)?;
+     }
+     for directory in [
+@@ -224,18 +257,7 @@ pub(crate) fn native_ensure_layout(fs: &impl NativeFs, paths: &InstallPaths) ->
+         paths.state(),
+         paths.staging(),
+     ] {
+-        match fs::symlink_metadata(directory) {
+-            Ok(metadata) => {
+-                if is_link_like(&metadata) || !metadata.is_dir() {
+-                    return Err(unsafe_path());
+-                }
+-                fs.validate_private_directory(directory)?;
+-            }
+-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+-                fs.create_directory(directory)?;
+-            }
+-            Err(_) => return Err(io_failure()),
+-        }
++        ensure_private_directory(fs, directory)?;
+     }
+     Ok(())
+ }
+diff --git a/native-bridge/installer/src/platform/native/anchor.rs b/native-bridge/installer/src/platform/native/anchor.rs
+index 4a7e281..bebed9f 100644
+--- a/native-bridge/installer/src/platform/native/anchor.rs
++++ b/native-bridge/installer/src/platform/native/anchor.rs
+@@ -372,6 +372,26 @@ mod platform {
+         wrap(handle)
+     }
+ 
++    /// The plain names below the volume root; any other component is refused.
++    fn walked_names(components: std::path::Components<'_>) -> InstallResult<Vec<String>> {
++        use std::path::Component;
++
++        let mut names = Vec::new();
++        for component in components {
++            match component {
++                Component::Normal(name) => {
++                    let name = name.to_str().ok_or_else(unsafe_path)?;
++                    if name.is_empty() || name == "." || name == ".." {
++                        return Err(unsafe_path());
++                    }
++                    names.push(name.to_owned());
++                }
++                _ => return Err(unsafe_path()),
++            }
++        }
++        Ok(names)
++    }
++
+     /// Open an absolute path by walking every component from its volume root
+     /// with `FILE_OPEN_REPARSE_POINT`, so no component can be a reparse point
+     /// that redirects the walk.
+@@ -404,19 +424,7 @@ mod platform {
+         if !matches!(components.next(), Some(Component::RootDir)) {
+             return Err(unsafe_path());
+         }
+-        let mut names = Vec::new();
+-        for component in components {
+-            match component {
+-                Component::Normal(name) => {
+-                    let name = name.to_str().ok_or_else(unsafe_path)?;
+-                    if name.is_empty() || name == "." || name == ".." {
+-                        return Err(unsafe_path());
+-                    }
+-                    names.push(name.to_owned());
+-                }
+-                _ => return Err(unsafe_path()),
+-            }
+-        }
++        let names = walked_names(components)?;
+         let mut current = open_absolute_with(
+             Path::new(&volume),
+             if names.is_empty() {
+diff --git a/native-bridge/installer/src/platform/pe.rs b/native-bridge/installer/src/platform/pe.rs
+index a756e9c..4f6fb51 100644
+--- a/native-bridge/installer/src/platform/pe.rs
++++ b/native-bridge/installer/src/platform/pe.rs
+@@ -298,6 +298,41 @@ impl ResourceReader<'_> {
+         self.walk(0, Stage::Type, resource_name, 0)
+     }
+ 
++    /// Whether one entry of a directory level is on the way to the resource.
++    fn matches_stage(&self, stage: Stage, name_field: u32, resource_name: &str) -> bool {
++        match stage {
++            Stage::Type => name_field & 0x8000_0000 == 0 && name_field == RESOURCE_TYPE_RCDATA,
++            Stage::Name => {
++                name_field & 0x8000_0000 != 0
++                    && self
++                        .read_name((name_field & 0x7fff_ffff) as usize)
++                        .is_some_and(|name| name.eq_ignore_ascii_case(resource_name))
++            }
++            Stage::Language => true,
++        }
++    }
++
++    /// Follow one matching entry: a lower directory level, or the data entry.
++    fn descend(
++        &mut self,
++        stage: Stage,
++        offset_field: u32,
++        resource_name: &str,
++        depth: usize,
++    ) -> Option<(usize, usize)> {
++        let is_directory = offset_field & 0x8000_0000 != 0;
++        let offset = (offset_field & 0x7fff_ffff) as usize;
++        match stage {
++            Stage::Type if is_directory => self.walk(offset, Stage::Name, resource_name, depth + 1),
++            Stage::Name if is_directory => {
++                self.walk(offset, Stage::Language, resource_name, depth + 1)
++            }
++            Stage::Name if !is_directory => self.read_data_entry(offset),
++            Stage::Language if !is_directory => self.read_data_entry(offset),
++            _ => None,
++        }
++    }
++
+     fn walk(
+         &mut self,
+         directory_offset: usize,
+@@ -329,45 +364,11 @@ impl ResourceReader<'_> {
+             }
+             let name_field = u32_at(self.image, entry).ok()?;
+             let offset_field = u32_at(self.image, entry + 4).ok()?;
+-            let matched = match stage {
+-                Stage::Type => name_field & 0x8000_0000 == 0 && name_field == RESOURCE_TYPE_RCDATA,
+-                Stage::Name => {
+-                    name_field & 0x8000_0000 != 0
+-                        && self
+-                            .read_name((name_field & 0x7fff_ffff) as usize)
+-                            .is_some_and(|name| name.eq_ignore_ascii_case(resource_name))
+-                }
+-                Stage::Language => true,
+-            };
+-            if !matched {
++            if !self.matches_stage(stage, name_field, resource_name) {
+                 continue;
+             }
+-            let is_directory = offset_field & 0x8000_0000 != 0;
+-            let offset = (offset_field & 0x7fff_ffff) as usize;
+-            match stage {
+-                Stage::Type if is_directory => {
+-                    if let Some(found) = self.walk(offset, Stage::Name, resource_name, depth + 1) {
+-                        return Some(found);
+-                    }
+-                }
+-                Stage::Name if is_directory => {
+-                    if let Some(found) =
+-                        self.walk(offset, Stage::Language, resource_name, depth + 1)
+-                    {
+-                        return Some(found);
+-                    }
+-                }
+-                Stage::Name if !is_directory => {
+-                    if let Some(found) = self.read_data_entry(offset) {
+-                        return Some(found);
+-                    }
+-                }
+-                Stage::Language if !is_directory => {
+-                    if let Some(found) = self.read_data_entry(offset) {
+-                        return Some(found);
+-                    }
+-                }
+-                _ => {}
++            if let Some(found) = self.descend(stage, offset_field, resource_name, depth) {
++                return Some(found);
+             }
+         }
+         None
+diff --git a/native-bridge/installer/src/platform/windows.rs b/native-bridge/installer/src/platform/windows.rs
+index ae9b18e..7560abf 100644
+--- a/native-bridge/installer/src/platform/windows.rs
++++ b/native-bridge/installer/src/platform/windows.rs
+@@ -1689,6 +1689,52 @@ pub(crate) fn anchored_open_assessment_below(
+     anchored_open_below(root, parts, between, FILE_SHARE_READ)
+ }
+ 
++/// Open one component relative to its parent's handle. A reparse point or an object of
++/// the wrong kind is refused; `leaf_share` applies to a file, never to a directory.
++fn open_component(
++    parent: &File,
++    name: &str,
++    directory: bool,
++    leaf_share: FILE_SHARE_MODE,
++) -> InstallResult<File> {
++    let kind = if directory {
++        FILE_DIRECTORY_FILE
++    } else {
++        FILE_NON_DIRECTORY_FILE
++    };
++    let share = if directory {
++        FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE
++    } else {
++        leaf_share
++    };
++    let file = open_below_shared(
++        HANDLE(parent.as_raw_handle()),
++        OsStr::new(name),
++        ACCESS_READ,
++        NT_FILE_OPEN,
++        kind | FILE_OPEN_FOR_BACKUP_INTENT,
++        ptr::null(),
++        share,
++    )
++    .map_err(|status| {
++        if nt_status_is_absent(status) {
++            InstallFailure::new(FailureCode::InvalidPackage)
++        } else {
++            // A directory open of a file (or the reverse) is a kind mismatch,
++            // not an absent entry.
++            match status.0 as u32 {
++                // STATUS_NOT_A_DIRECTORY / STATUS_FILE_IS_A_DIRECTORY.
++                0xC000_0103 | 0xC000_00BA => unsafe_path(),
++                _ => io_failure(),
++            }
++        }
++    })?;
++    if is_reparse(&file).map_err(|_| io_failure())? {
++        return Err(unsafe_path());
++    }
++    Ok(file)
++}
++
+ fn anchored_open_below(
+     root: &Path,
+     parts: &[&str],
+@@ -1712,49 +1758,11 @@ fn anchored_open_below(
+     let Some((leaf, ancestors)) = parts.split_last() else {
+         return Err(unsafe_path());
+     };
+-    let open = |parent: &File, name: &str, directory: bool| -> InstallResult<File> {
+-        let kind = if directory {
+-            FILE_DIRECTORY_FILE
+-        } else {
+-            FILE_NON_DIRECTORY_FILE
+-        };
+-        let share = if directory {
+-            FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE
+-        } else {
+-            leaf_share
+-        };
+-        let file = open_below_shared(
+-            HANDLE(parent.as_raw_handle()),
+-            OsStr::new(name),
+-            ACCESS_READ,
+-            NT_FILE_OPEN,
+-            kind | FILE_OPEN_FOR_BACKUP_INTENT,
+-            ptr::null(),
+-            share,
+-        )
+-        .map_err(|status| {
+-            if nt_status_is_absent(status) {
+-                InstallFailure::new(FailureCode::InvalidPackage)
+-            } else {
+-                // A directory open of a file (or the reverse) is a kind mismatch,
+-                // not an absent entry.
+-                match status.0 as u32 {
+-                    // STATUS_NOT_A_DIRECTORY / STATUS_FILE_IS_A_DIRECTORY.
+-                    0xC000_0103 | 0xC000_00BA => unsafe_path(),
+-                    _ => io_failure(),
+-                }
+-            }
+-        })?;
+-        if is_reparse(&file).map_err(|_| io_failure())? {
+-            return Err(unsafe_path());
+-        }
+-        Ok(file)
+-    };
+     for name in ancestors {
+-        current = open(&current, name, true)?;
++        current = open_component(&current, name, true, leaf_share)?;
+     }
+     between();
+-    let file = open(&current, leaf, false)?;
++    let file = open_component(&current, leaf, false, leaf_share)?;
+     if !file.metadata().map_err(|_| io_failure())?.is_file() {
+         return Err(unsafe_path());
+     }
+@@ -2204,6 +2212,54 @@ const ACCESS_ALLOWED_ACE_TYPE_LOCAL: u8 = 0;
+ /// ACE type byte for a plain access-denied ACE.
+ const ACCESS_DENIED_ACE_TYPE_LOCAL: u8 = 1;
+ 
++/// Refuse an ACE that grants access to anybody but this user or the owner SIDs.
++///
++/// # Safety
++///
++/// `ace` must point at a complete ACE inside a live ACL and `own_sid` at a live SID.
++unsafe fn require_private_ace(ace: *mut core::ffi::c_void, own_sid: PSID) -> InstallResult<()> {
++    const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
++    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
++    const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
++
++    // SAFETY: `ace` points at a complete ACE_HEADER inside the ACL.
++    let header = unsafe { ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
++    match header.AceType {
++        ACCESS_ALLOWED_ACE_TYPE_LOCAL => {
++            // The SID is stored inline *inside the ACL*, not inside a
++            // copied struct: take its address from the ACE itself.
++            let sid = PSID(
++                // SAFETY: the ACE header says this is an access-allowed
++                // ACE, so an inline SID follows the mask.
++                unsafe {
++                    ace.cast::<u8>()
++                        .add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
++                }
++                .cast(),
++            );
++            // The installer's own protected DACL grants access to `OW`
++            // (the dynamic `OWNER RIGHTS` SID), so that SID and
++            // `CREATOR OWNER` are accepted alongside this user's SID.
++            // SAFETY: the ACE declares an inline SID; both helpers
++            // validate it before reading.
++            let permitted = unsafe {
++                IsValidSid(sid).as_bool()
++                    && (EqualSid(sid, own_sid).is_ok() || is_dynamic_owner_sid(sid))
++            };
++            if !permitted {
++                return Err(unsafe_path());
++            }
++        }
++        // Audit/alarm ACEs grant no access; deny ACEs only restrict.
++        ACCESS_DENIED_ACE_TYPE_LOCAL => {}
++        ACCESS_ALLOWED_OBJECT_ACE_TYPE
++        | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
++        | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => return Err(unsafe_path()),
++        _ => {}
++    }
++    Ok(())
++}
++
+ /// Prove one existing directory is this user's and nobody else's.
+ ///
+ /// * the owner must be the current user's SID;
+@@ -2224,9 +2280,6 @@ fn validate_private_directory_handle(directory: &File) -> InstallResult<()> {
+         GetAclInformation, OWNER_SECURITY_INFORMATION,
+     };
+ 
+-    const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
+-    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
+-    const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
+     let mut owner = PSID::default();
+     let mut dacl: *mut ACL = ptr::null_mut();
+     let mut descriptor = PSECURITY_DESCRIPTOR::default();
+@@ -2282,41 +2335,9 @@ fn validate_private_directory_handle(directory: &File) -> InstallResult<()> {
+             if ace.is_null() {
+                 return Err(io_failure());
+             }
+-            // SAFETY: `ace` points at a complete ACE_HEADER inside the ACL.
+-            let header = unsafe { ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
+-            match header.AceType {
+-                ACCESS_ALLOWED_ACE_TYPE_LOCAL => {
+-                    // The SID is stored inline *inside the ACL*, not inside a
+-                    // copied struct: take its address from the ACE itself.
+-                    let sid = PSID(
+-                        // SAFETY: the ACE header says this is an access-allowed
+-                        // ACE, so an inline SID follows the mask.
+-                        unsafe {
+-                            ace.cast::<u8>()
+-                                .add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
+-                        }
+-                        .cast(),
+-                    );
+-                    // The installer's own protected DACL grants access to `OW`
+-                    // (the dynamic `OWNER RIGHTS` SID), so that SID and
+-                    // `CREATOR OWNER` are accepted alongside this user's SID.
+-                    // SAFETY: the ACE declares an inline SID; both helpers
+-                    // validate it before reading.
+-                    let permitted = unsafe {
+-                        IsValidSid(sid).as_bool()
+-                            && (EqualSid(sid, own_sid).is_ok() || is_dynamic_owner_sid(sid))
+-                    };
+-                    if !permitted {
+-                        return Err(unsafe_path());
+-                    }
+-                }
+-                // Audit/alarm ACEs grant no access; deny ACEs only restrict.
+-                ACCESS_DENIED_ACE_TYPE_LOCAL => {}
+-                ACCESS_ALLOWED_OBJECT_ACE_TYPE
+-                | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
+-                | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => return Err(unsafe_path()),
+-                _ => {}
+-            }
++            // SAFETY: `ace` points at a complete ACE inside the live ACL, and `own_sid`
++            // points into the live token buffer `own`.
++            unsafe { require_private_ace(ace, own_sid) }?;
+         }
+         Ok(())
+     })();
+@@ -2665,34 +2686,7 @@ impl NativeFs for WindowsPlatform {
+         // The identity is read from **that created handle**, not from a later open
+         // of the name.
+         let created = crate::platform::identity_of_file(&created_file)?;
+-        let outcome = (|| {
+-            let metadata = created_file.metadata().map_err(|_| io_failure())?;
+-            if !metadata.is_file()
+-                || metadata.len() != 0
+-                || is_reparse(&created_file).map_err(|_| io_failure())?
+-            {
+-                return Err(unsafe_path());
+-            }
+-            // The created object is populated through its own handle: the source
+-            // image is opened separately (no link followed, no writer admitted)
+-            // and the bytes are transferred with `WriteFile` in bounded chunks,
+-            // so no path is resolved for the copy.
+-            let mut source_file = open_carrier_source(source.path())?;
+-            let expected = source_file.metadata().map_err(|_| io_failure())?.len();
+-            if expected == 0 || expected > crate::platform::MAX_CARRIER_BYTES as u64 {
+-                return Err(invalid_package());
+-            }
+-            if copy_carrier_stream(&mut source_file, &mut created_file)? != expected {
+-                return Err(io_failure());
+-            }
+-            // Basic metadata (attributes and timestamps) is applied to the same
+-            // created handle; `CopyFile2` used to carry it implicitly.
+-            copy_carrier_metadata(&source_file, &created_file)?;
+-            // The copied bytes and the applied metadata are durable before the
+-            // destination may be journalled.
+-            created_file.sync_all().map_err(|_| io_failure())?;
+-            Ok(())
+-        })();
++        let outcome = fill_carrier(source, &mut created_file);
+         if let Err(failure) = outcome {
+             // Remove only the object this call created, through the name the
+             // identity recorded is checked against. A refused removal leaves a
+@@ -2787,6 +2781,36 @@ fn open_carrier_source(path: &Path) -> InstallResult<File> {
+     Ok(file)
+ }
+ 
++/// Fill the file an install just created from the carrier image, through its handle.
++fn fill_carrier(source: &PackageSource, created_file: &mut File) -> InstallResult<()> {
++    let metadata = created_file.metadata().map_err(|_| io_failure())?;
++    if !metadata.is_file()
++        || metadata.len() != 0
++        || is_reparse(created_file).map_err(|_| io_failure())?
++    {
++        return Err(unsafe_path());
++    }
++    // The created object is populated through its own handle: the source
++    // image is opened separately (no link followed, no writer admitted)
++    // and the bytes are transferred with `WriteFile` in bounded chunks,
++    // so no path is resolved for the copy.
++    let mut source_file = open_carrier_source(source.path())?;
++    let expected = source_file.metadata().map_err(|_| io_failure())?.len();
++    if expected == 0 || expected > crate::platform::MAX_CARRIER_BYTES as u64 {
++        return Err(invalid_package());
++    }
++    if copy_carrier_stream(&mut source_file, created_file)? != expected {
++        return Err(io_failure());
++    }
++    // Basic metadata (attributes and timestamps) is applied to the same
++    // created handle; `CopyFile2` used to carry it implicitly.
++    copy_carrier_metadata(&source_file, created_file)?;
++    // The copied bytes and the applied metadata are durable before the
++    // destination may be journalled.
++    created_file.sync_all().map_err(|_| io_failure())?;
++    Ok(())
++}
++
+ /// Copy one opened source stream into the opened destination handle.
+ ///
+ /// Fixed-size chunks, both handles already opened: the byte count is bounded by

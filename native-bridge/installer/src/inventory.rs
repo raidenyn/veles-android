@@ -228,6 +228,36 @@ fn signature_artifact_kind(path: &str) -> Option<(String, bool)> {
     None
 }
 
+/// Verify that every path only the sealed inventory lists is a bundle seal, or a
+/// stapled ticket beside a seal, and never executable.
+fn verify_signature_artifacts(
+    canonical_paths: &HashSet<&str>,
+    sealed: &[InventoryEntry],
+) -> InstallResult<()> {
+    let mut seals: HashSet<String> = HashSet::new();
+    let mut tickets: Vec<String> = Vec::new();
+    for entry in sealed {
+        if canonical_paths.contains(entry.path.as_str()) {
+            continue;
+        }
+        let Some((bundle, is_seal)) = signature_artifact_kind(&entry.path) else {
+            return Err(invalid_package());
+        };
+        if entry.executable {
+            return Err(invalid_package());
+        }
+        if is_seal {
+            seals.insert(bundle);
+        } else {
+            tickets.push(bundle);
+        }
+    }
+    if tickets.iter().any(|bundle| !seals.contains(bundle)) {
+        return Err(invalid_package());
+    }
+    Ok(())
+}
+
 /// Verify that `sealed` (the signed bytes) corresponds to `canonical` (the
 /// unsigned identity) in the only ways a signing step may change a package.
 ///
@@ -271,28 +301,7 @@ pub fn verify_correspondence(
         }
     }
 
-    let mut seals: HashSet<String> = HashSet::new();
-    let mut tickets: Vec<String> = Vec::new();
-    for entry in sealed {
-        if canonical_paths.contains(entry.path.as_str()) {
-            continue;
-        }
-        let Some((bundle, is_seal)) = signature_artifact_kind(&entry.path) else {
-            return Err(invalid_package());
-        };
-        if entry.executable {
-            return Err(invalid_package());
-        }
-        if is_seal {
-            seals.insert(bundle);
-        } else {
-            tickets.push(bundle);
-        }
-    }
-    if tickets.iter().any(|bundle| !seals.contains(bundle)) {
-        return Err(invalid_package());
-    }
-    Ok(())
+    verify_signature_artifacts(&canonical_paths, sealed)
 }
 
 /// Structural validation shared by every inventory reader/writer.
