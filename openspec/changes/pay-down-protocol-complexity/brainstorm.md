@@ -62,6 +62,7 @@ Batched review: 2 rounds, clean
 - No new test: the existing suites cover the split functions, and old and new code were compared on altered input.
 - No device run and no consumer run on a device: no behaviour changes, and no product code imports these files.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 
 ## Open Questions
 
