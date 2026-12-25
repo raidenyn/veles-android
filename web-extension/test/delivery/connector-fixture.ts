@@ -75,9 +75,8 @@ export function phones(fixture: AppFixture): string[] {
         .map((event) => event.phoneInstallationId);
 }
 
-export function failureCode(fixture: AppFixture): string | null {
-    const failure = (fixture.app as unknown as { failure: { code: string } | null }).failure;
-    return failure?.code ?? null;
+export function phoneFailureCodes(fixture: AppFixture): string[] {
+    return fixture.app.phoneFacts().flatMap((phone) => phone.failure?.failure.code ?? []);
 }
 
 export function postedSince(fixture: AppFixture, from: number): string[] {

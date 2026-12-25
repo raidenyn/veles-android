@@ -292,6 +292,12 @@ export class PairingLink {
         return this.rememberedPeerId ?? undefined;
     }
 
+    /** The peer of a completed activation, also after the link stopped; else undefined. */
+    completedPeerId(): string | undefined {
+        if (!this.activationCompleted()) return undefined;
+        return this.rememberedPeerId ?? undefined;
+    }
+
     /** Keeps the last authenticated peer id; activation clears the machine's own copy. */
     private rememberPeerId(): void {
         const peerId = this.machine.boundPeerId();

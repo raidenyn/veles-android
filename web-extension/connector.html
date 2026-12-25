@@ -58,7 +58,9 @@
             }
             header,
             section,
+            dialog,
             #error-banner,
+            #page-notice,
             #host-guidance {
                 background: var(--veles-surface);
                 border: 1px solid var(--veles-border);
@@ -84,10 +86,15 @@
                 font-weight: 600;
             }
             #host-status,
-            #scan-status,
             #reconnect-status,
-            [data-role='hint'] {
+            .muted,
+            .fingerprint,
+            .age,
+            .left {
                 color: var(--veles-muted);
+            }
+            a {
+                color: var(--veles-accent-strong);
             }
             #host-guidance,
             #error-banner {
@@ -110,8 +117,59 @@
                 flex-wrap: wrap;
                 gap: 0.6rem;
             }
+            button,
+            input,
+            summary {
+                min-height: 2.75rem;
+            }
+            input {
+                border: 1px solid var(--veles-accent);
+                border-radius: 0.55rem;
+                background: var(--veles-surface);
+                color: var(--veles-text);
+                font: inherit;
+                padding: 0.4rem 0.7rem;
+                width: 9rem;
+                max-width: 100%;
+            }
+            form {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.6rem;
+            }
+            dialog {
+                color: var(--veles-text);
+                max-width: min(30rem, calc(100% - 2rem));
+            }
+            .name,
+            .merchant {
+                overflow-wrap: anywhere;
+                min-width: 0;
+            }
+            .name {
+                font-weight: 600;
+            }
+            .code {
+                font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                font-size: 1.5rem;
+                overflow-wrap: anywhere;
+            }
+            .note {
+                flex-basis: 100%;
+                margin: 0;
+            }
+            .visually-hidden {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+                white-space: nowrap;
+            }
             button {
                 appearance: none;
+                min-width: 2.75rem;
                 border: 1px solid var(--veles-accent);
                 border-radius: 0.55rem;
                 background: var(--veles-accent);
@@ -119,13 +177,15 @@
                 font: inherit;
                 font-weight: 600;
                 padding: 0.55rem 1rem;
-                min-height: 2.75rem;
                 cursor: pointer;
             }
             button:hover:not(:disabled) {
                 background: var(--veles-accent-strong);
             }
             button:focus-visible,
+            input:focus-visible,
+            a:focus-visible,
+            h2:focus-visible,
             summary:focus-visible {
                 outline: 3px solid var(--veles-gold);
                 outline-offset: 2px;
@@ -153,9 +213,6 @@
                 border-top: 0;
                 padding-top: 0;
             }
-            li > span:first-child {
-                font-weight: 600;
-            }
             li > button {
                 margin-left: auto;
             }
@@ -169,6 +226,7 @@
                 padding: 0.9rem 1.2rem;
             }
             summary {
+                line-height: 2.75rem;
                 cursor: pointer;
                 font-weight: 600;
             }
@@ -199,6 +257,24 @@
                     width: 100%;
                 }
             }
+            @media (forced-colors: active) {
+                header,
+                section,
+                dialog,
+                li,
+                li:first-child,
+                button,
+                input {
+                    border: 1px solid CanvasText;
+                }
+                button:focus-visible,
+                input:focus-visible,
+                a:focus-visible,
+                h2:focus-visible,
+                summary:focus-visible {
+                    outline: 3px solid Highlight;
+                }
+            }
             @media (prefers-reduced-motion: reduce) {
                 * {
                     scroll-behavior: auto !important;
@@ -212,30 +288,91 @@
                 <h1>Veles OTP</h1>
                 <p id="status" role="status" aria-live="polite">Starting connector…</p>
                 <p id="host-status"></p>
-                <p id="host-guidance" role="note" hidden></p>
+                <p id="host-guidance" role="note" hidden>
+                    <span id="guidance-text"></span>
+                    <a
+                        id="bridge-link"
+                        href="https://github.com/raidenyn/veles-android/releases"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        hidden
+                        >Download the Veles Native Bridge</a
+                    >
+                </p>
             </header>
 
-            <section aria-labelledby="search-heading">
-                <h2 id="search-heading">Phones</h2>
-                <div class="button-row">
-                    <button id="search-button" type="button">Search for phones</button>
-                    <button id="stop-scan-button" type="button" hidden>Stop search</button>
-                </div>
-                <p id="scan-status" role="status" aria-live="polite"></p>
-                <ul id="device-list" aria-label="Discovered phones" aria-live="polite"></ul>
-            </section>
-
-            <section aria-labelledby="connections-heading">
-                <h2 id="connections-heading">Connections</h2>
-                <ul id="connection-list" aria-label="Phone connections" aria-live="polite"></ul>
-            </section>
-
-            <section aria-labelledby="codes-heading">
-                <h2 id="codes-heading">Recent codes</h2>
-                <ul id="recent-codes" aria-label="Recent codes" aria-live="polite"></ul>
-            </section>
-
             <div id="error-banner" role="alert" hidden></div>
+            <p id="page-notice" role="status" aria-live="polite" hidden></p>
+            <section id="reset-panel" aria-labelledby="reset-text" hidden>
+                <p id="reset-text"></p>
+                <div class="button-row">
+                    <button id="reset-button" type="button">Reset pairing data</button>
+                </div>
+            </section>
+
+            <section id="codes-section" aria-labelledby="codes-heading">
+                <h2 id="codes-heading" tabindex="-1">Recent codes</h2>
+                <ul id="code-list" aria-label="Recent codes"></ul>
+                <p id="codes-empty" class="muted" hidden>No recent codes.</p>
+            </section>
+
+            <section id="phones-section" aria-labelledby="phones-heading">
+                <h2 id="phones-heading" tabindex="-1">Phones</h2>
+                <ul id="phone-list" aria-label="Paired phones"></ul>
+                <p id="phones-empty" class="muted" hidden>No phone is paired yet.</p>
+                <div class="button-row">
+                    <button id="pair-button" type="button">Pair a phone</button>
+                </div>
+            </section>
+
+            <section id="search-panel" aria-labelledby="search-heading" hidden>
+                <h2 id="search-heading" tabindex="-1">Find a phone</h2>
+                <p id="scan-status" class="muted"></p>
+                <ul id="device-list" aria-label="Found phones"></ul>
+                <div class="button-row">
+                    <button id="search-button" type="button">Search again</button>
+                    <button id="stop-scan-button" type="button" hidden>Stop search</button>
+                    <button id="close-search-button" type="button">Close</button>
+                </div>
+            </section>
+
+            <section id="pairing-panel" aria-labelledby="pairing-heading" hidden>
+                <h2 id="pairing-heading" tabindex="-1">Pair a phone</h2>
+                <p id="pairing-text"></p>
+                <form id="pairing-form" novalidate hidden>
+                    <label for="pairing-input">Code from the phone</label>
+                    <input
+                        id="pairing-input"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        maxlength="6"
+                    />
+                    <button id="pairing-submit" type="submit">Pair</button>
+                </form>
+                <div class="button-row">
+                    <button id="pairing-retry" type="button" hidden>Try again</button>
+                    <button id="pairing-close" type="button">Cancel</button>
+                </div>
+            </section>
+
+            <dialog id="remove-dialog" aria-labelledby="remove-text">
+                <p id="remove-text"></p>
+                <div class="button-row">
+                    <button id="remove-confirm" type="button">Remove</button>
+                    <button id="remove-cancel" type="button">Cancel</button>
+                </div>
+            </dialog>
+            <dialog id="reset-dialog" aria-labelledby="reset-warning">
+                <p id="reset-warning">
+                    This deletes the pairing data of this computer. Every phone must be paired
+                    again, and must remove this computer from its list.
+                </p>
+                <div class="button-row">
+                    <button id="reset-confirm" type="button">Reset</button>
+                    <button id="reset-cancel" type="button">Cancel</button>
+                </div>
+            </dialog>
 
             <section aria-label="Connection controls" class="controls">
                 <div class="button-row">
@@ -244,6 +381,8 @@
                 </div>
                 <p id="reconnect-status" role="status" aria-live="polite" hidden></p>
             </section>
+
+            <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
 
             <details id="diagnostics">
                 <summary>Diagnostics (Latest 50 entries)</summary>

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentConnectorView, purgeOnVisible } from '../../src/connector';
+import { fakeDocument, type FakeDocument } from '../connector/fake-dom';
 
 import type { ApplicationHandler } from '../../src/session/engine';
 import { RecordType } from '../../src/session/wire';
@@ -15,6 +16,7 @@ import {
     nextSend,
     type AppFixture,
 } from '../connector/session-harness';
+
 import {
     CODE,
     HINT,
@@ -22,10 +24,10 @@ import {
     MERCHANT,
     events,
     expectNoRecovery,
-    failureCode,
     history,
     lose,
     open,
+    phoneFailureCodes,
     phones,
     postedSince,
     reconnect,
@@ -33,87 +35,8 @@ import {
     takeAck,
 } from './connector-fixture';
 
-/** The few DOM members the connector's view touches, with no HTML parser at all. */
-class FakeElement {
-    readonly dataset: Record<string, string> = {};
-    children: FakeElement[] = [];
-    textContent = '';
-    hidden = false;
-    disabled = false;
-
-    constructor(readonly tagName: string) {}
-
-    append(...nodes: FakeElement[]): void {
-        this.children.push(...nodes);
-    }
-
-    replaceChildren(...nodes: FakeElement[]): void {
-        this.children = nodes;
-    }
-
-    setAttribute(name: string, value: string): void {
-        this.dataset[name] = value;
-    }
-
-    closest(): FakeElement {
-        return this;
-    }
-
-    querySelectorAll(): FakeElement[] {
-        return [];
-    }
-
-    focus(): void {
-        this.dataset.focused = 'true';
-    }
-
-    querySelector(): null {
-        return null;
-    }
-
-    all(): FakeElement[] {
-        return [this, ...this.children.flatMap((child) => child.all())];
-    }
-}
-
-class FakeDocument {
-    readonly created: string[] = [];
-    readonly elements = new Map<string, FakeElement>();
-    readonly listeners = new Map<string, (event: unknown) => void>();
-    activeElement: FakeElement | null = null;
-    hidden = false;
-
-    getElementById(id: string): FakeElement {
-        const element = this.elements.get(id) ?? new FakeElement('div');
-        this.elements.set(id, element);
-        return element;
-    }
-
-    createElement(tagName: string): FakeElement {
-        this.created.push(tagName);
-        return new FakeElement(tagName);
-    }
-
-    addEventListener(name: string, listener: (event: unknown) => void): void {
-        this.listeners.set(name, listener);
-    }
-
-    removeEventListener(name: string): void {
-        this.listeners.delete(name);
-    }
-
-    texts(id: string): string[] {
-        return this.getElementById(id)
-            .all()
-            .map((element) => element.textContent)
-            .filter((text) => text !== '');
-    }
-}
-
 function page(): { document: FakeDocument; view: DocumentConnectorView } {
-    vi.stubGlobal('Element', FakeElement);
-    vi.stubGlobal('HTMLButtonElement', FakeElement);
-    const document = new FakeDocument();
+    const document = fakeDocument();
     return { document, view: new DocumentConnectorView(document as unknown as Document) };
 }
 
@@ -134,9 +57,11 @@ describe('connector page', () => {
 
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual([`${CODE} · <b>x</b> · 0 THB`]);
+        expect(document.texts('code-list')).toEqual(
+            expect.arrayContaining([CODE, '<b>x</b>', '0 THB']),
+        );
         expect(document.created).not.toContain('b');
-        expect(document.texts('connection-list')).toContain('Received 1 recent code.');
+        expect(document.texts('phone-list')).toContain('Received 1 recent code.');
     });
 
     it('asks once when Refresh codes is pressed', async () => {
@@ -144,13 +69,10 @@ describe('connector page', () => {
         const { document, view } = page();
         view.onAction((action) => void fixture.app.handleAction(action));
         view.render(fixture.view.last);
-        const button = document
-            .getElementById('connection-list')
-            .all()
-            .find((element) => element.textContent === 'Refresh codes');
+        const button = document.find('phone-list', 'Refresh codes');
         const before = fixture.currentPort().posted.length;
 
-        document.listeners.get('click')?.({ target: button });
+        document.click(button);
         await flush();
 
         expect(postedSince(fixture, before)).toEqual(['send']);
@@ -165,7 +87,8 @@ describe('connector page', () => {
         fixture.clock.advance(LIFETIME_SECONDS * 1_000);
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
     });
 
     it('empties the list when the page becomes visible after a delayed timer', async () => {
@@ -178,7 +101,8 @@ describe('connector page', () => {
         document.listeners.get('visibilitychange')?.({});
         view.render(fixture.view.last);
 
-        expect(document.texts('recent-codes')).toEqual(['No recent codes.']);
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
         stop();
         expect(document.listeners.has('visibilitychange')).toBe(false);
     });
@@ -247,7 +171,7 @@ describe('connector pull', () => {
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION_2);
         await flush();
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         expect(
             fixture.app.sessions?.authenticatedSessions().map((session) => session.handle),
         ).toEqual([HANDLE_CONNECTION]);
@@ -272,7 +196,7 @@ describe('connector pull', () => {
             body: Uint8Array.of(1, 0, 0),
         });
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await expectNoRecovery(fixture, before);
     });
@@ -286,7 +210,7 @@ describe('connector pull', () => {
         fixture.clock.advance(10_000);
         await flush();
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await expectNoRecovery(fixture, before);
     });

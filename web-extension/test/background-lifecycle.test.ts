@@ -3,7 +3,7 @@ import { LifecycleCoordinator, type LifecycleApi } from '../src/background/lifec
 
 function rig() {
     const data: Record<string, unknown> = {};
-    const badges: string[] = [];
+    const ends: number[] = [];
     const tab = { frozen: false, discarded: false };
     let count = 0;
     const api: LifecycleApi = {
@@ -16,8 +16,8 @@ function rig() {
             },
         },
         getTab: async () => tab,
-        badge: async (_tabId, text) => {
-            badges.push(text);
+        ended: async (tabId) => {
+            ends.push(tabId);
         },
         token: () => `generation-${++count}`,
     };
@@ -27,7 +27,7 @@ function rig() {
         documentId: 'doc-a',
         tab: { id: 7 },
     };
-    return { api, sender, tab, badges, coordinator: new LifecycleCoordinator(api) };
+    return { api, sender, tab, ends, coordinator: new LifecycleCoordinator(api) };
 }
 
 describe('worker lifecycle authority', () => {
@@ -42,23 +42,29 @@ describe('worker lifecycle authority', () => {
         expect(typeof fresh).toBe('string');
         expect(await r.coordinator.valid(fresh, replacement)).toBe(true);
     });
-    it('clears diagnostics immediately even with an older status query stalled', async () => {
+    it('reports the end of a generation before any storage await', async () => {
+        const r = rig();
+        await r.coordinator.activate(r.sender);
+        r.ends.length = 0;
+        let release!: () => void;
+        r.api.storage.set = () => new Promise<void>((resolve) => (release = resolve));
+
+        const invalidated = r.coordinator.invalidate(7);
+
+        expect(r.ends).toEqual([7]);
+        for (let n = 0; n < 8; n++) await Promise.resolve();
+        release();
+        await invalidated;
+        expect(r.ends).toEqual([7]);
+    });
+    it('reports one end for an activation and for an accepted end only', async () => {
         const r = rig();
         const token = await r.coordinator.activate(r.sender);
-        await r.coordinator.status(token, r.sender, true);
-        let release!: (tab: { frozen: boolean }) => void;
-        r.api.getTab = () =>
-            new Promise((resolve) => {
-                release = resolve;
-            });
-        const oldStatus = r.coordinator.status(token, r.sender, true);
-        for (let n = 0; n < 8; n++) await Promise.resolve();
-        const invalidated = r.coordinator.invalidate(7);
-        expect(r.badges.at(-1)).toBe('');
-        release({ frozen: false });
-        expect(await oldStatus).toBe(false);
-        await invalidated;
-        expect(r.badges.at(-1)).toBe('');
+        expect(r.ends).toEqual([7]);
+        expect(await r.coordinator.end('stale', r.sender)).toBe(false);
+        expect(r.ends).toEqual([7]);
+        expect(await r.coordinator.end(token, r.sender)).toBe(true);
+        expect(r.ends).toEqual([7, 7]);
     });
     it('fences old validation and end when another document activates', async () => {
         const r = rig();
@@ -113,7 +119,6 @@ describe('worker lifecycle authority', () => {
         const fresh = await restarted.activate(r.sender);
         expect(fresh).not.toBe(token);
         expect(await restarted.valid(fresh, r.sender)).toBe(true);
-        expect(r.badges.at(-1)).toBe('');
     });
 
     it('revokes an authorization already waiting on a browser query', async () => {
@@ -131,15 +136,5 @@ describe('worker lifecycle authority', () => {
         release({ frozen: false });
         expect(await pending).toBe(false);
         await invalidation;
-    });
-
-    it('cannot restore a diagnostic badge with a revoked token', async () => {
-        const r = rig();
-        const token = await r.coordinator.activate(r.sender);
-        expect(await r.coordinator.status(token, r.sender, true)).toBe(true);
-        expect(r.badges.at(-1)).toBe('ON');
-        await r.coordinator.invalidate(7);
-        expect(await r.coordinator.status(token, r.sender, true)).toBe(false);
-        expect(r.badges.at(-1)).toBe('');
     });
 });

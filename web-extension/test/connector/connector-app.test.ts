@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../src/connector';
 import type { PeerHint } from '../../src/connector/hints';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
@@ -32,6 +33,7 @@ import {
     deferred,
     emitRecord,
     flush as sessionFlush,
+    manualTimers,
     sessionEngineDeps,
 } from './session-harness';
 import { TestPhone } from '../session/client-harness';
@@ -66,7 +68,7 @@ async function flush(): Promise<void> {
     for (let index = 0; index < 20; index += 1) await Promise.resolve();
 }
 
-async function setup(options: { extraPeers?: number } = {}) {
+async function setup(options: { extraPeers?: number; automatic?: boolean } = {}) {
     const context = createTestController();
     const trust = await createTestTrust(context.clock);
     const phone = await TestPhone.create();
@@ -86,8 +88,9 @@ async function setup(options: { extraPeers?: number } = {}) {
         controller: context.controller,
         view,
         trustSource: { activePeers },
-        setTimeout: context.clock.setTimeout,
-        clearTimeout: context.clock.clearTimeout,
+        ...(options.automatic === true
+            ? { setTimeout: context.clock.setTimeout, clearTimeout: context.clock.clearTimeout }
+            : manualTimers(context.clock)),
         session: {
             createRepository(verifier) {
                 trust.bindVerifier(verifier);
@@ -128,6 +131,45 @@ async function startReady(
     await sessionFlush();
     expect(context.view.last.host.state).toBe('ready');
     return context;
+}
+
+/** The first timer only schedules the connect of the remembered phones: two rounds post it. */
+async function settleRemembered(context: AppContext): Promise<void> {
+    for (const delay of [0, RELEASE_DELAY_MS]) {
+        context.clock.advance(delay);
+        await flush();
+    }
+}
+
+/** Answers the automatic connect of phone A and completes its session. */
+async function establishRemembered(context: AppContext): Promise<void> {
+    await settleRemembered(context);
+    const request = await context.currentPort().nextPosted();
+    expect(request).toMatchObject({ type: 'connect', platform_hint: 'winrt:phone-a' });
+    await context.currentPort().emit(
+        connectedEvent({
+            request_id: request.request_id as string,
+            connection_handle: HANDLE_CONNECTION,
+            platform_hint: 'winrt:phone-a',
+        }),
+    );
+    await connectSession(context, { phone: context.phone });
+    await flush();
+}
+
+/** Loses the port, lets the host cycle reopen it after `delay` and answers `hello`. */
+async function replaceHost(context: AppContext, delay = 1_000): Promise<void> {
+    await context.currentPort().disconnect();
+    await flush();
+    context.clock.advance(delay);
+    await flush();
+    const hello = await context.currentPort().nextPosted();
+    await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
+    await flush();
+}
+
+function postedTypes(context: AppContext): unknown[] {
+    return context.currentPort().posted.map((message) => (message as { type?: string }).type);
 }
 
 describe('connector app startup and recovery', () => {
@@ -828,7 +870,11 @@ describe('connector app removal delivery hold', () => {
 
 describe('connector app automatic recovery regressions', () => {
     it('recovers a lost phone while an unrelated operation failure is displayed', async () => {
-        const context = await startReady(await setup());
+        const context = await setup();
+        context.activePeers.mockResolvedValue([
+            { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
+        ]);
+        await startReady(context);
 
         const search = context.app.handleAction({ type: 'search' });
         const searchPosted = await context.currentPort().nextPosted();
@@ -892,47 +938,22 @@ describe('connector app automatic recovery regressions', () => {
         context.clock.advance(1_000);
         await flush();
         const afterLoss = context.currentPort().posted.slice(beforeLoss);
-        expect(
-            afterLoss.some((message) => (message as { type?: string }).type === 'start_scan'),
-        ).toBe(true);
-        // A search recovery must not replay A's old connect request.
-        expect(afterLoss.some((message) => (message as { type?: string }).type === 'connect')).toBe(
-            false,
-        );
+        expect(afterLoss).toEqual([
+            expect.objectContaining({ type: 'connect', platform_hint: 'winrt:phone-a' }),
+        ]);
         expect(context.controller.isOpen()).toBe(true);
     });
 
     it('recovers the correct associated phone after a failed operation with two live links', async () => {
-        const context = await setup();
+        const context = await setup({ automatic: true });
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
         await startReady(context);
 
-        // Establish A through the host-recovery hint path so its peer target
-        // is recorded, then B through an ordinary search connection.
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context
-            .currentPort()
-            .emit(readyEvent({ request_id: hello.request_id, platform: 'windows' }));
-        const hintConnect = await context.currentPort().nextPosted();
-        expect(hintConnect).toMatchObject({
-            type: 'connect',
-            platform_hint: 'winrt:phone-a',
-        });
-        await context.currentPort().emit(
-            connectedEvent({
-                request_id: hintConnect.request_id as string,
-                connection_handle: HANDLE_CONNECTION,
-                platform_hint: 'winrt:phone-a',
-            }),
-        );
-        await connectSession(context, { phone: context.phone });
-        await flush();
+        // Establish A as a remembered phone, so its peer target is recorded, then B through an
+        // ordinary search connection.
+        await establishRemembered(context);
 
         const search = context.app.handleAction({ type: 'search' });
         const searchPosted = await context.currentPort().nextPosted();
@@ -1053,60 +1074,33 @@ describe('connector app automatic recovery regressions', () => {
         expect(context.ports).toHaveLength(4);
     });
 
-    it('resets the host allowance only after a successful recovery', async () => {
+    it('resets the host allowance only after proof of the new host', async () => {
         const context = await startReady(await setup());
-        await context.currentPort().disconnect();
-        await flush();
+        await replaceHost(context);
 
-        context.clock.advance(1_000);
-        await flush();
-        expect(context.ports).toHaveLength(2);
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-        const scan = await context.currentPort().nextPosted();
-        expect(scan).toMatchObject({ type: 'start_scan' });
-        await context
-            .currentPort()
-            .emit(scanStartedEvent({ request_id: scan.request_id as string }));
-        await flush();
-
+        expect(postedTypes(context)).toEqual(['hello']);
         expect(context.view.last.reconnectStatusText).toBeNull();
-        // The only remaining timer is the accepted scan's 300 s expiry.
+        // The only remaining timer is the proof by an open port.
         expect(context.clock.pendingTimers).toBe(1);
+        context.clock.advance(60_000);
+        await replaceHost(context);
+        expect(context.ports).toHaveLength(3);
     });
 
     it('never reconnects an intentionally disconnected peer when a different link is lost', async () => {
-        const context = await setup({ extraPeers: 1 });
+        const context = await setup({ extraPeers: 1, automatic: true });
         const phoneB = context.others[0];
         if (phoneB === undefined) throw new Error('missing second phone');
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
+        // B has no saved address: held back, it starts no search of its own at the start.
+        (
+            context.app as unknown as { phoneStates: { heldBack: Set<string> } }
+        ).phoneStates.heldBack.add(phoneB.peerId);
         await startReady(context);
 
-        // Host loss recovers by the one active hint and establishes A.
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context
-            .currentPort()
-            .emit(readyEvent({ request_id: hello.request_id, platform: 'windows' }));
-        const hintConnect = await context.currentPort().nextPosted();
-        expect(hintConnect).toMatchObject({
-            type: 'connect',
-            platform_hint: 'winrt:phone-a',
-        });
-        await context.currentPort().emit(
-            connectedEvent({
-                request_id: hintConnect.request_id as string,
-                connection_handle: HANDLE_CONNECTION,
-                platform_hint: 'winrt:phone-a',
-            }),
-        );
-        await connectSession(context, { phone: context.phone });
-        await flush();
+        await establishRemembered(context);
 
         // The user explicitly disconnects A. That intent must survive.
         const disconnectA = context.app.handleAction({
@@ -1177,13 +1171,12 @@ describe('connector app automatic recovery regressions', () => {
                     (message as { platform_hint?: string }).platform_hint === 'winrt:phone-a',
             ),
         ).toBe(false);
-        expect(
-            afterLoss.some((message) => (message as { type?: string }).type === 'start_scan'),
-        ).toBe(true);
+        // B has no saved address: the search for it starts at once, and A stays untouched.
+        expect(afterLoss).toEqual([expect.objectContaining({ type: 'start_scan' })]);
     });
 
-    it('falls back to search for host recovery after an explicit user disconnect', async () => {
-        const context = await setup();
+    it('connects and scans nothing after a host restart that follows an explicit user disconnect', async () => {
+        const context = await setup({ automatic: true });
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
@@ -1228,28 +1221,14 @@ describe('connector app automatic recovery regressions', () => {
         await disconnect;
         await flush();
 
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-        const recovery = await context.currentPort().nextPosted();
+        await replaceHost(context);
+        await settleRemembered(context);
 
-        expect(recovery).toMatchObject({ type: 'start_scan' });
-        expect(
-            context
-                .currentPort()
-                .posted.some(
-                    (message) =>
-                        (message as { type?: string }).type === 'connect' &&
-                        (message as { platform_hint?: string }).platform_hint === 'winrt:phone-a',
-                ),
-        ).toBe(false);
+        expect(postedTypes(context)).toEqual(['hello']);
     });
 
     it('invalidates a deferred link-recovery trust read when the port is replaced', async () => {
-        const context = await startReady(await setup());
+        const context = await startReady(await setup({ automatic: true }));
 
         // Establish B through search.
         const search = context.app.handleAction({ type: 'search' });
@@ -1300,48 +1279,27 @@ describe('connector app automatic recovery regressions', () => {
 
         // The port dies and a replacement host is negotiated while the old
         // link read is still pending.
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
+        await replaceHost(context);
+        await settleRemembered(context);
         expect(context.ports).toHaveLength(2);
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-        const replacementScan = await context.currentPort().nextPosted();
-        expect(replacementScan).toMatchObject({ type: 'start_scan' });
-        const beforeOldRead = context.currentPort().posted.length;
 
         resolveOldRead?.([{ peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' }]);
         await flush();
         context.clock.advance(60_000);
         await flush();
 
-        const afterOldRead = context.currentPort().posted.slice(beforeOldRead);
-        expect(
-            afterOldRead.some(
-                (message) =>
-                    (message as { type?: string }).type === 'connect' &&
-                    (message as { platform_hint?: string }).platform_hint === 'winrt:phone-a',
-            ),
-        ).toBe(false);
-        expect(
-            afterOldRead.some((message) => (message as { type?: string }).type === 'start_scan'),
-        ).toBe(false);
+        expect(postedTypes(context)).toEqual(['hello']);
     });
 
     it('retries a failed hint connect recovery and resets only on connected', async () => {
-        const context = await setup();
+        const context = await setup({ automatic: true });
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
         await startReady(context);
 
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
+        await replaceHost(context);
+        await settleRemembered(context);
 
         const first = await context.currentPort().nextPosted();
         expect(first).toMatchObject({ type: 'connect', platform_hint: 'winrt:phone-a' });
@@ -1354,7 +1312,9 @@ describe('connector app automatic recovery regressions', () => {
             }),
         );
         await flush();
-        expect(context.view.last.reconnectStatusText).toContain('attempt 2');
+        // The phone's cycle is on its row; the page line is about the bridge only.
+        expect(context.view.last.reconnectStatusText).toBeNull();
+        expect(context.app.phoneFacts()[0]?.reconnecting).toBe(true);
 
         context.clock.advance(2_000);
         await flush();
@@ -1369,7 +1329,7 @@ describe('connector app automatic recovery regressions', () => {
             }),
         );
         await flush();
-        expect(context.view.last.reconnectStatusText).toContain('attempt 3');
+        expect(context.app.phoneFacts()[0]?.failure?.inARow).toBe(2);
 
         context.clock.advance(4_000);
         await flush();
@@ -1386,65 +1346,34 @@ describe('connector app automatic recovery regressions', () => {
         await flush();
         expect(context.view.last.reconnectStatusText).toBeNull();
         expect(context.view.last.connections).toHaveLength(1);
+        expect(context.app.phoneFacts()[0]).toMatchObject({ reconnecting: false, failure: null });
     });
 
-    it('retries a failed scan recovery and resets only on scan started', async () => {
+    it('keeps the host count through a restart that proves nothing and scans for nothing', async () => {
         const context = await startReady(await setup());
+        await replaceHost(context);
+        expect(postedTypes(context)).toEqual(['hello']);
+        expect(context.view.last.reconnectStatusText).toBeNull();
+
         await context.currentPort().disconnect();
         await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-
-        const first = await context.currentPort().nextPosted();
-        expect(first).toMatchObject({ type: 'start_scan' });
-        await context.currentPort().emit(
-            wireErrorEvent({
-                request_id: first.request_id as string,
-                code: 'scan_failed',
-                recoverability: 'retryable',
-                stage: 'scan_unavailable',
-            }),
-        );
-        await flush();
         expect(context.view.last.reconnectStatusText).toContain('attempt 2');
-
-        context.clock.advance(2_000);
+        context.clock.advance(1_999);
         await flush();
-        const second = await context.currentPort().nextPosted();
-        expect(second).toMatchObject({ type: 'start_scan' });
-        await context
-            .currentPort()
-            .emit(scanStartedEvent({ request_id: second.request_id as string }));
+        expect(context.ports).toHaveLength(2);
+        context.clock.advance(1);
         await flush();
-        expect(context.view.last.reconnectStatusText).toBeNull();
+        expect(context.ports).toHaveLength(3);
     });
 
     it('discards an obsolete peer cycle across port replacement so later loss recovers', async () => {
-        const context = await setup();
+        const context = await setup({ automatic: true });
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
         await startReady(context);
 
-        // Establish hinted peer A on the first replacement host.
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-        const firstConnect = await context.currentPort().nextPosted();
-        await context.currentPort().emit(
-            connectedEvent({
-                request_id: firstConnect.request_id as string,
-                connection_handle: HANDLE_CONNECTION,
-                platform_hint: 'winrt:phone-a',
-            }),
-        );
-        await connectSession(context, { phone: context.phone });
-        await flush();
+        await establishRemembered(context);
 
         // A loss schedules peer:A but the port dies before its timer fires.
         await context
@@ -1456,11 +1385,13 @@ describe('connector app automatic recovery regressions', () => {
         await context.currentPort().disconnect();
         await flush();
 
-        // The host cycle reconnects A on the replacement port.
+        // A connects again on the replacement port.
         context.clock.advance(1_000);
         await flush();
         const replacementHello = await context.currentPort().nextPosted();
         await context.currentPort().emit(readyEvent({ request_id: replacementHello.request_id }));
+        await flush();
+        await settleRemembered(context);
         const replacementConnect = await context.currentPort().nextPosted();
         expect(replacementConnect).toMatchObject({
             type: 'connect',
@@ -1555,7 +1486,7 @@ describe('connector app automatic recovery regressions', () => {
     });
 
     it('rechecks liveness after the installation identity read before a recovery connect', async () => {
-        const context = await setup();
+        const context = await setup({ automatic: true });
         context.activePeers.mockResolvedValue([
             { peerId: context.peerId, label: 'Phone A', hint: 'winrt:phone-a' },
         ]);
@@ -1567,14 +1498,9 @@ describe('connector app automatic recovery regressions', () => {
         };
         await startReady(context);
 
-        // Host loss starts the hint-recovery attempt on a replacement port.
-        await context.currentPort().disconnect();
-        await flush();
-        context.clock.advance(1_000);
-        await flush();
-        const hello = await context.currentPort().nextPosted();
-        await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
-        await flush();
+        // The host restarts and the remembered connect starts on the replacement port.
+        await replaceHost(context);
+        await settleRemembered(context);
         expect(
             context
                 .currentPort()

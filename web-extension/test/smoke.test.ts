@@ -20,6 +20,7 @@ describe('extension manifest', () => {
             'nativeMessaging',
             'offscreen',
             'clipboardWrite',
+            'alarms',
         ]);
         expect(m).not.toHaveProperty('host_permissions');
         expect(m).not.toHaveProperty('web_accessible_resources');
@@ -56,7 +57,7 @@ describe('root connector page', () => {
             'search-button',
             'scan-status',
             'device-list',
-            'connection-list',
+            'phone-list',
             'error-banner',
             'reconnect-button',
             'shutdown-button',
