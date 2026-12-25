@@ -1,6 +1,6 @@
 ## 1. Pin the behaviour
 
-- [ ] 1.1 Add five characterization tests to `api_tests.rs`; they pass on the code before the split
+- [x] 1.1 Add five characterization tests to `api_tests.rs`; they pass on the code before the split (evidence: cargo test --features conformance 18+8 pass, cargo fmt at 259b1af)
 
 ## 2. Split
 
