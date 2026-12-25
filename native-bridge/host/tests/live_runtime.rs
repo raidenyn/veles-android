@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use veles_ble_host::backend::{Backend, BackendEvent, Discovered, NormalizedTarget, Target, Token};
 use veles_ble_host::buffer::Payload;
 use veles_ble_host::fragment::{LinkBudget, LinkCapacity, fragment};
-use veles_ble_host::ingress::BackendEvents;
+use veles_ble_host::ingress::{BackendEvents, EmitStatus};
 use veles_ble_host::runtime::{Config, HangWatchdog, Io, run};
 
 const SCAN_UUID: &str = "8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51";
@@ -260,16 +260,27 @@ impl Live {
         frame
     }
 
-    /// Discover, then connect one phone at the given ATT MTU; returns (handle, conn token).
-    fn connect_phone(&self, hint: &str, mtu: usize) -> (String, Token) {
-        self.events.emit(BackendEvent::Advertisement {
+    /// Emits one advertisement until the ingress takes it. Advertisements are lossy by contract
+    /// (dropped while the core holds the ingress lock), and a real radio repeats them.
+    fn advertise(&self, hint: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.events.emit(BackendEvent::Advertisement {
             scan: self.scan,
             device: Discovered {
                 platform_hint: hint.into(),
                 label: hint.into(),
                 advertisement: None,
             },
-        });
+        }) == EmitStatus::AdvertisementDropped
+        {
+            assert!(Instant::now() < deadline, "{hint} never advertised");
+            thread::yield_now();
+        }
+    }
+
+    /// Discover, then connect one phone at the given ATT MTU; returns (handle, conn token).
+    fn connect_phone(&self, hint: &str, mtu: usize) -> (String, Token) {
+        self.advertise(hint);
         let found = self.next_type("device_found");
         self.send(
             &json!({"envelope_version":1,"api_version":1,"type":"connect",
