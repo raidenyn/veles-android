@@ -23,8 +23,8 @@ page is Chrome's browser-session storage, which is in memory, closed to content 
 A production build of the extension MAY offer pairing and pull events while the Gate B evidence is not accepted
 (owner decision, 2026-12-24). Such a build MUST NOT be published or given to users before the Gate B evidence is
 accepted. The development pairing panel MUST stay out of every production build, and an automated check MUST fail
-when it does not. Release builds of the Android app MAY pair and answer pulls before acceptance (owner decision,
-2026-12-24).
+when it does not. Release builds of the Android app MAY pair, answer pulls and push events before acceptance (owner
+decisions, 2026-12-24).
 
 #### Scenario: Pairing panel in a production bundle
 - **WHEN** the production extension bundle contains the development pairing panel
