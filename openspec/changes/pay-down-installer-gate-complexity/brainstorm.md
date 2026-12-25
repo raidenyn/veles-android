@@ -50,15 +50,16 @@ Source: criteria
 - Downstream cost: holds — the approach is measured, and no later work builds on an open decision.
 - Reversible: holds — scripts, tests and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 1 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 1 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - Two tests are split by subject, because their scores come from several subjects in one body. The assertions stay; `test_release_gate.py` goes from 118 to 121 tests.
 - No new test: the existing suites cover the split functions, and old and new code were compared on random input.
