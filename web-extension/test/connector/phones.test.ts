@@ -204,7 +204,7 @@ describe('row note', () => {
 
     it('counts no failure in a row for a full connection limit', () => {
         const states = new PhoneStates();
-        const counts = (['phone', 'phone', 'capacity', 'phone'] as const).map((scope) => {
+        const counts = (['phone', 'phone', 'capacity', 'phone', 'link'] as const).map((scope) => {
             states.fail('peer-1', scope, failure('connect_failed'));
             expect(states.failedAt('peer-1', scope)).toBe(true);
             return states.facts(
@@ -228,7 +228,18 @@ describe('row note', () => {
             )[0].failure?.inARow;
         });
 
-        expect(counts).toEqual([1, 2, 2, 3]);
+        expect(counts).toEqual([1, 2, 2, 3, 3]);
+    });
+
+    it('forgets only a disconnect failure when the link ends', () => {
+        const states = new PhoneStates();
+        states.fail('peer-1', 'link', failure('timeout'));
+        states.linkEnded('peer-1');
+        expect(states.failedAt('peer-1', 'link')).toBe(false);
+
+        states.fail('peer-1', 'phone', failure('connect_failed'));
+        states.linkEnded('peer-1');
+        expect(states.failedAt('peer-1', 'phone')).toBe(true);
     });
 
     it('shows the pull state of its own session', () => {

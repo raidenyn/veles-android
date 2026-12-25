@@ -284,6 +284,9 @@ export function phoneFailureText(
     if (context.scope === 'capacity') {
         return `There is no room for another connection. Disconnect a phone, then connect ${name} again.`;
     }
+    if (context.scope === 'link') {
+        return `${name} did not confirm the disconnect. Disconnect it again.`;
+    }
     const bluetooth = BLUETOOTH_STAGES.get(failure.stage);
     if (bluetooth !== undefined) return bluetooth;
     if (failure.code === 'authentication_failed') return refusedText(name, context);

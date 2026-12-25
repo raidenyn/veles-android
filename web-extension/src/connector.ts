@@ -2263,21 +2263,24 @@ export class ConnectorApp {
 
         const result = await this.controller.disconnect(connectionHandle);
         if (token !== this.session || this.disposed) return;
-        if (!result.ok) {
-            if (
-                !this.controller.snapshot().connections.some((c) => c.handle === connectionHandle)
-            ) {
-                this.userDisconnectHandles.delete(connectionHandle);
-                this.connectionPeerTargets.delete(connectionHandle);
-            }
-            this.applyFailure(result.error);
-            this.render();
+        if (result.ok) this.connectionPeerTargets.delete(connectionHandle);
+        else this.disconnectFailed(connectionHandle, peer?.peerId, result.error);
+        this.render();
+    }
+
+    /** A link that is gone is what the user wanted; a closed port has shown its own failure. */
+    private disconnectFailed(
+        handle: string,
+        peerId: string | undefined,
+        failure: FailureLike,
+    ): void {
+        if (!this.controller.snapshot().connections.some((c) => c.handle === handle)) {
+            this.userDisconnectHandles.delete(handle);
+            this.connectionPeerTargets.delete(handle);
             return;
         }
-        this.connectionPeerTargets.delete(connectionHandle);
-        this.failure = null;
-        this.phase = 'ready';
-        this.render();
+        if (peerId === undefined) this.applyFailure(failure);
+        else this.phoneStates.fail(peerId, 'link', failure);
     }
 
     private async runShutdown(): Promise<void> {
@@ -2497,8 +2500,10 @@ export class ConnectorApp {
         // A mark recorded after its handle already left the snapshot must not linger until
         // some later port close.
         this.forgetGone(next);
-        for (const handle of [...this.connectionPeerTargets.keys()]) {
-            if (!next.has(handle)) this.connectionPeerTargets.delete(handle);
+        for (const [handle, peer] of [...this.connectionPeerTargets]) {
+            if (next.has(handle)) continue;
+            this.phoneStates.linkEnded(peer.peerId);
+            this.connectionPeerTargets.delete(handle);
         }
         this.trackedConnections = next;
         this.render();

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { ApplicationHandler } from '../../src/session/engine';
 import { RecordType } from '../../src/session/wire';
-import { HANDLE_CONNECTION, HANDLE_CONNECTION_2 } from '../connector/fixtures';
+import {
+    HANDLE_CONNECTION,
+    HANDLE_CONNECTION_2,
+    wireErrorEvent,
+} from '../connector/fixtures';
 import {
     ackDisconnect,
     answerPull,
@@ -10,6 +14,7 @@ import {
     flush,
     nextSend,
     type AppFixture,
+    type PhoneSide,
 } from '../connector/session-harness';
 import {
     CODE,
@@ -107,5 +112,75 @@ describe('connector push', () => {
 
         expect(phones(fixture)).toEqual([]);
         await expectNoRecovery(fixture, before);
+    });
+});
+
+describe('an acknowledgement that gets no answer', () => {
+    /** Two phones, and the `event_ack` to the first one in flight. */
+    async function inFlight() {
+        const { fixture, side: a } = await idle({ extraPhones: 1, hint: HINT }, HINT);
+        const b = await open(fixture, { second: true });
+        await answerPull(fixture, b, { connectionHandle: HANDLE_CONNECTION_2 });
+        await push(fixture, a, event(fixture.peerId, 1));
+        const send = await nextSend(fixture.currentPort());
+        return { fixture, b, send, before: fixture.currentPort().posted.length };
+    }
+
+    async function hostAnswers(
+        fixture: AppFixture,
+        requestId: string,
+        code: string,
+        stage: string,
+    ): Promise<void> {
+        await fixture
+            .currentPort()
+            .emit(
+                wireErrorEvent({ request_id: requestId, code, recoverability: 'retryable', stage }),
+            );
+        await lose(fixture);
+    }
+
+    async function otherPhoneWorks(fixture: AppFixture, b: PhoneSide): Promise<void> {
+        const other = fixture.extra[0].peerId;
+        await push(fixture, b, event(other, 2), HANDLE_CONNECTION_2);
+        await takeAck(fixture, b, 2n);
+        expect(phones(fixture)).toContain(other);
+        expect(fixture.view.last.error).toBeNull();
+    }
+
+    function firstRow(fixture: AppFixture) {
+        return fixture.view.last.phones.find((each) => each.peerId === fixture.peerId);
+    }
+
+    it.each<[string, number, string, string]>([
+        ['says that the link was lost', 0, 'send_failed', 'link_lost'],
+        ['answers with a timeout after the page gave up', 30_000, 'timeout', 'timeout'],
+    ])('reconnects when the host %s', async (_name, wait, code, stage) => {
+        const { fixture, b, send, before } = await inFlight();
+        fixture.clock.advance(wait);
+        await flush();
+
+        await hostAnswers(fixture, send.requestId, code, stage);
+
+        expect(postedSince(fixture, before)).not.toContain('disconnect');
+        expect(firstRow(fixture)?.state).toBe('reconnecting');
+        fixture.clock.advance(1_000);
+        await flush();
+        expect((await fixture.currentPort().nextPosted()).type).toBe('connect');
+        await otherPhoneWorks(fixture, b);
+    });
+
+    it('keeps the link without codes when nothing more comes', async () => {
+        const { fixture, b, before } = await inFlight();
+
+        fixture.clock.advance(30_000);
+        await flush();
+
+        expect(postedSince(fixture, before)).not.toContain('disconnect');
+        expect(firstRow(fixture)?.stateText).toBe(
+            'Connected without codes. Disconnect and connect again to get codes.',
+        );
+        expect(firstRow(fixture)?.disconnect.enabled).toBe(true);
+        await otherPhoneWorks(fixture, b);
     });
 });

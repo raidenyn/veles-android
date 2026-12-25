@@ -57,8 +57,14 @@ export class PhoneStates {
         return scopes.length === 3 && scopes.every((scope) => scope === 'address');
     }
 
-    /** A port ended: what was about its searches and cycles is gone. */
+    /** The link of this phone is gone, so a disconnect of it is no longer to repeat. */
+    linkEnded(peerId: string): void {
+        if (this.failedAt(peerId, 'link')) this.failures.delete(peerId);
+    }
+
+    /** A port ended: what was about its links, searches and cycles is gone. */
     forgetPort(): void {
+        for (const peerId of [...this.failures.keys()]) this.linkEnded(peerId);
         this.chooseConnect.clear();
         this.cycles.clear();
     }
