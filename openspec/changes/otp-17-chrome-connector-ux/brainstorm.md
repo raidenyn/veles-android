@@ -152,3 +152,10 @@ extension while Gate B is not accepted, and the matrix is `OPEN`. Options: allow
 Android already has (recommended), or hide the screen from production bundles until Gate B is accepted.
 
 Answer: "Allow pairing (Recommended)".
+
+### 2026-12-24: Order of the device runs while another task holds the devices
+
+Question: the run of #97 restored its setup and waits for an answer of its own that would make it pair a phone again.
+Which goes first: this task's Windows run now, or #97's end?
+
+Answer: "#99 Windows run now (Recommended)". #97's question stays unanswered until this thread says the phones are free.
