@@ -318,7 +318,9 @@ export class NativeConnectorPort {
             return;
         }
         this.port = port;
-        port.onMessage.addListener((message) => this.handleMessage(generation, message));
+        port.onMessage.addListener((message) => {
+            if (!this.isLateTimeout(message)) this.handleMessage(generation, message);
+        });
         port.onDisconnect.addListener((error) => this.handleDisconnect(generation, error));
     }
 
@@ -542,8 +544,6 @@ export class NativeConnectorPort {
             this.closeSync('protocol');
             return;
         }
-
-        if (this.isLateTimeout(message)) return;
 
         const validation = validateInbound(message, this.currentValidationContext());
         if (!validation.ok) {
