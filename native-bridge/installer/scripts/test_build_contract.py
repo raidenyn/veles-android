@@ -1061,16 +1061,19 @@ def _installer_plan_errors(jobs, body):
     return errors
 
 
-def _other_workflow_errors(name, source):
+def _other_workflow_errors(workflows):
     """No other workflow touches the credentials, enters a release environment or publishes."""
     errors = []
-    other = strip_yaml_comments(source)
-    if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_|native-release|VELES_APPROVED_|KEYSTORE_|apksigner", other):
-        errors.append("%s references signing credentials or the protected environment" % name)
-    if re.search(r"(?m)^\s*environment:\s*(?:android-release|release-publish)\s*$", other):
-        errors.append("%s enters a release environment" % name)
-    if re.search(r"gh release (?:create|edit|upload|delete)|git push[^\n]*(?:--tags|refs/tags)|git push --atomic", other):
-        errors.append("%s creates releases or pushes tags" % name)
+    for name, source in workflows.items():
+        if name == PUBLISH_WORKFLOW or name in TOOLING_OWNED_WORKFLOWS:
+            continue
+        other = strip_yaml_comments(source)
+        if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_|native-release|VELES_APPROVED_|KEYSTORE_|apksigner", other):
+            errors.append("%s references signing credentials or the protected environment" % name)
+        if re.search(r"(?m)^\s*environment:\s*(?:android-release|release-publish)\s*$", other):
+            errors.append("%s enters a release environment" % name)
+        if re.search(r"gh release (?:create|edit|upload|delete)|git push[^\n]*(?:--tags|refs/tags)|git push --atomic", other):
+            errors.append("%s creates releases or pushes tags" % name)
     return errors
 
 
@@ -1091,9 +1094,7 @@ def check_gate_boundary(workflows):
     errors += _release_job_errors(gate, body)
     errors += _credential_errors(jobs)
     errors += _installer_plan_errors(jobs, body)
-    for name, source in workflows.items():
-        if name != PUBLISH_WORKFLOW and name not in TOOLING_OWNED_WORKFLOWS:
-            errors += _other_workflow_errors(name, source)
+    errors += _other_workflow_errors(workflows)
     return errors
 
 
