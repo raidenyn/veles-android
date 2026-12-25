@@ -401,65 +401,78 @@ def authorize(env: dict[str, str], descriptor_digest: str, expected_commit: str,
     return problems
 
 
+def _publisher_problems(system: str, publisher: str, publishers: list[str]) -> list[str]:
+    # The engine authorizes sha256:<leaf certificate DER digest> (platform/windows.rs); a display name
+    # can never match at runtime and so is never an authorizable identity here either.
+    if not WIN_PUBLISHER_RE.fullmatch(publisher):
+        return [f"the configured {system} publisher is not a sha256:<64 lowercase hex> leaf-certificate fingerprint"]
+    if publisher not in publishers:
+        return [f"the configured {system} publisher is not in the approved descriptor policy"]
+    return []
+
+
+def _descriptor_publishers(platform: str, descriptor: bytes, expected_commit: str) -> tuple[list[str], list[str]]:
+    """The approved publishers and the descriptor's problems; raises when it is no release descriptor."""
+    problems: list[str] = []
+    document = json.loads(descriptor, object_pairs_hook=_no_duplicates)
+    publishers = document["policy"]["publishers"]
+    if not isinstance(publishers, list) or not publishers or not all(isinstance(p, str) for p in publishers):
+        raise ValueError("publishers")
+    if document.get("source_commit") != expected_commit:
+        problems.append("descriptor source_commit is not the expected commit")
+    if document.get("target") != PLATFORM_TARGET[platform]:
+        problems.append("descriptor is for another target")
+    return publishers, problems
+
+
+def _macos_signer_policy(platform: str, env: dict[str, str], publishers: list[str]) -> tuple[dict, list[str]]:
+    entitlements = plistlib.loads(HOST_ENTITLEMENTS.read_bytes())
+    host_entitlements = {
+        "host_entitlements_sha256": entitlements_digest(entitlements),
+        "host_entitlements_file_sha256": sha256_bytes(HOST_ENTITLEMENTS.read_bytes()),
+    }
+    if env.get("VELES_MAC_TRUST_SELF_SIGNED") == "1":
+        publisher = env.get("VELES_MAC_PUBLISHER", "")
+        policy = {
+            "platform": platform,
+            "publisher": publisher,
+            "identity": env.get("VELES_MAC_IDENTITY", ""),
+            "trust_mode": "self-signed",
+            "public_trust": False,
+            "team_id": None,
+            "hardened_runtime": True,
+            "timestamp": False,
+            **host_entitlements,
+        }
+        return policy, _publisher_problems("macOS", publisher, publishers)
+    team = env.get("VELES_MAC_TEAM_ID", "")
+    policy = {
+        "platform": platform,
+        "identity": env.get("VELES_MAC_IDENTITY", ""),
+        "team_id": team,
+        "trust_mode": "os-store",
+        "public_trust": True,
+        "hardened_runtime": True,
+        "timestamp": True,
+        **host_entitlements,
+    }
+    if f"team:{team}" not in publishers:
+        return policy, ["the configured Apple team is not in the approved descriptor policy"]
+    return policy, []
+
+
 def signer_policy(platform: str, env: dict[str, str], descriptor: bytes, expected_commit: str) -> tuple[dict, list[str]]:
     """The signing policy implied by the approved descriptor, plus the reasons it cannot be used."""
-    problems: list[str] = []
     try:
-        document = json.loads(descriptor, object_pairs_hook=_no_duplicates)
-        publishers = document["policy"]["publishers"]
-        if not isinstance(publishers, list) or not publishers or not all(isinstance(p, str) for p in publishers):
-            raise ValueError("publishers")
-        if document.get("source_commit") != expected_commit:
-            problems.append("descriptor source_commit is not the expected commit")
-        if document.get("target") != PLATFORM_TARGET[platform]:
-            problems.append("descriptor is for another target")
+        publishers, problems = _descriptor_publishers(platform, descriptor, expected_commit)
     except (ValueError, KeyError, TypeError):
         return {}, ["descriptor is not a release descriptor with a publisher policy"]
     if platform == "windows":
-        # The engine authorizes sha256:<leaf certificate DER digest> (platform/windows.rs); a display name
-        # can never match at runtime and so is never an authorizable identity here either.
         publisher = env.get("VELES_WIN_PUBLISHER", "")
-        if not WIN_PUBLISHER_RE.fullmatch(publisher):
-            problems.append("the configured Windows publisher is not a sha256:<64 lowercase hex> leaf-certificate fingerprint")
-        elif publisher not in publishers:
-            problems.append("the configured Windows publisher is not in the approved descriptor policy")
         policy = {"platform": platform, "publisher": publisher, "timestamp": True}
-    else:
-        entitlements = plistlib.loads(HOST_ENTITLEMENTS.read_bytes())
-        if env.get("VELES_MAC_TRUST_SELF_SIGNED") == "1":
-            publisher = env.get("VELES_MAC_PUBLISHER", "")
-            if not WIN_PUBLISHER_RE.fullmatch(publisher):
-                problems.append("the configured macOS publisher is not a sha256:<64 lowercase hex> leaf-certificate fingerprint")
-            elif publisher not in publishers:
-                problems.append("the configured macOS publisher is not in the approved descriptor policy")
-            policy = {
-                "platform": platform,
-                "publisher": publisher,
-                "identity": env.get("VELES_MAC_IDENTITY", ""),
-                "trust_mode": "self-signed",
-                "public_trust": False,
-                "team_id": None,
-                "hardened_runtime": True,
-                "timestamp": False,
-                "host_entitlements_sha256": entitlements_digest(entitlements),
-                "host_entitlements_file_sha256": sha256_bytes(HOST_ENTITLEMENTS.read_bytes()),
-            }
-        else:
-            team = env.get("VELES_MAC_TEAM_ID", "")
-            if f"team:{team}" not in publishers:
-                problems.append("the configured Apple team is not in the approved descriptor policy")
-            policy = {
-                "platform": platform,
-                "identity": env.get("VELES_MAC_IDENTITY", ""),
-                "team_id": team,
-                "trust_mode": "os-store",
-                "public_trust": True,
-                "hardened_runtime": True,
-                "timestamp": True,
-                "host_entitlements_sha256": entitlements_digest(entitlements),
-                "host_entitlements_file_sha256": sha256_bytes(HOST_ENTITLEMENTS.read_bytes()),
-            }
-    return policy, problems
+        return policy, problems + _publisher_problems("Windows", publisher, publishers)
+    policy, policy_problems = _macos_signer_policy(platform, env, publishers)
+    return policy, problems + policy_problems
 
 
 def missing_credentials(platform: str, stage: str, env: dict[str, str]) -> list[str]:
@@ -520,38 +533,44 @@ def decode_credential(value: str, *, pem: bool = False) -> bytes:
     return data
 
 
-def credential_format_errors(platform: str, env: dict[str, str]) -> list[str]:
+def _windows_credential_errors(env: dict[str, str]) -> list[str]:
     problems = []
-    if platform == "windows":
-        if not THUMBPRINT_RE.match(env.get("VELES_WIN_CERT_SHA1", "")):
-            problems.append("VELES_WIN_CERT_SHA1 is not a 40-hex thumbprint")
-        timestamp_url = env.get("VELES_WIN_TIMESTAMP_URL", "")
-        if not (timestamp_url.startswith("https://") or timestamp_url.startswith("http://")):
-            problems.append("VELES_WIN_TIMESTAMP_URL is not an http(s) URL")
-        mode = env.get("VELES_WIN_TRUST_SELF_SIGNED", "")
-        if mode not in ("", "1"):
-            problems.append("VELES_WIN_TRUST_SELF_SIGNED must be empty or 1")
-        if mode == "1":
-            try:
-                decode_credential(env.get("VELES_WIN_ROOT_CER_BASE64", ""), pem=True)
-            except CredentialFormatError as error:
-                problems.append(f"VELES_WIN_ROOT_CER_BASE64 {error}")
-    else:
-        mode = env.get("VELES_MAC_TRUST_SELF_SIGNED", "")
-        if mode not in ("", "1"):
-            problems.append("VELES_MAC_TRUST_SELF_SIGNED must be empty or 1")
-        if mode == "1":
-            publisher = env.get("VELES_MAC_PUBLISHER", "")
-            if not WIN_PUBLISHER_RE.fullmatch(publisher):
-                problems.append("VELES_MAC_PUBLISHER is not a sha256:<64 lowercase hex> leaf-certificate fingerprint")
-            if not env.get("VELES_MAC_IDENTITY", "").strip():
-                problems.append("VELES_MAC_IDENTITY is empty")
-        else:
-            if not TEAM_ID_RE.match(env.get("VELES_MAC_TEAM_ID", "")):
-                problems.append("VELES_MAC_TEAM_ID is not a 10-character team id")
-            if not env.get("VELES_MAC_IDENTITY", "").startswith("Developer ID Application:"):
-                problems.append("VELES_MAC_IDENTITY is not a Developer ID Application identity")
+    if not THUMBPRINT_RE.match(env.get("VELES_WIN_CERT_SHA1", "")):
+        problems.append("VELES_WIN_CERT_SHA1 is not a 40-hex thumbprint")
+    timestamp_url = env.get("VELES_WIN_TIMESTAMP_URL", "")
+    if not (timestamp_url.startswith("https://") or timestamp_url.startswith("http://")):
+        problems.append("VELES_WIN_TIMESTAMP_URL is not an http(s) URL")
+    mode = env.get("VELES_WIN_TRUST_SELF_SIGNED", "")
+    if mode not in ("", "1"):
+        problems.append("VELES_WIN_TRUST_SELF_SIGNED must be empty or 1")
+    if mode == "1":
+        try:
+            decode_credential(env.get("VELES_WIN_ROOT_CER_BASE64", ""), pem=True)
+        except CredentialFormatError as error:
+            problems.append(f"VELES_WIN_ROOT_CER_BASE64 {error}")
     return problems
+
+
+def _macos_credential_errors(env: dict[str, str]) -> list[str]:
+    problems = []
+    mode = env.get("VELES_MAC_TRUST_SELF_SIGNED", "")
+    if mode not in ("", "1"):
+        problems.append("VELES_MAC_TRUST_SELF_SIGNED must be empty or 1")
+    if mode == "1":
+        if not WIN_PUBLISHER_RE.fullmatch(env.get("VELES_MAC_PUBLISHER", "")):
+            problems.append("VELES_MAC_PUBLISHER is not a sha256:<64 lowercase hex> leaf-certificate fingerprint")
+        if not env.get("VELES_MAC_IDENTITY", "").strip():
+            problems.append("VELES_MAC_IDENTITY is empty")
+    else:
+        if not TEAM_ID_RE.match(env.get("VELES_MAC_TEAM_ID", "")):
+            problems.append("VELES_MAC_TEAM_ID is not a 10-character team id")
+        if not env.get("VELES_MAC_IDENTITY", "").startswith("Developer ID Application:"):
+            problems.append("VELES_MAC_IDENTITY is not a Developer ID Application identity")
+    return problems
+
+
+def credential_format_errors(platform: str, env: dict[str, str]) -> list[str]:
+    return _windows_credential_errors(env) if platform == "windows" else _macos_credential_errors(env)
 
 
 def _mode_exec(path: Path) -> bool:
@@ -635,13 +654,10 @@ def unexpected_executables(platform: str, root: Path) -> list[str]:
     return found
 
 
-def check_stage_inputs(request: SignRequest) -> list[str]:
-    """Provenance + payload hashes, before any credential is decoded."""
+def _boundary_problems(request: SignRequest) -> tuple[list[str], str]:
+    """Why the previous job's record is not the one this stage continues from, and the digest of the approved descriptor."""
     problems: list[str] = []
-    boundary = request.boundary
-    if not isinstance(boundary, dict) or set(boundary) != BOUNDARY_KEYS:
-        return ["boundary record is missing or has unexpected fields"]
-    expected_stage = PREDECESSOR[request.stage]
+    boundary, expected_stage = request.boundary, PREDECESSOR[request.stage]
     if boundary["stage"] != expected_stage:
         problems.append(f"input boundary is stage {boundary['stage']!r}, not {expected_stage!r}")
     if boundary["credentials"] is not False:
@@ -653,12 +669,12 @@ def check_stage_inputs(request: SignRequest) -> list[str]:
         problems.append("input boundary is for another descriptor")
     if boundary["recipe_digest"] != request.recipe_digest:
         problems.append("input boundary was produced with another recipe")
-    try:
-        actual = inventory_digest(request.inputs)
-    except package_inputs.InventoryError as error:
-        return problems + [f"input tree is not a valid inventory: {error}"]
-    if actual != boundary["output_inventory_sha256"]:
-        problems.append("input tree does not match the inventory digest recorded by the previous job")
+    return problems, descriptor_sha
+
+
+def _plan_problems(request: SignRequest) -> list[str]:
+    """What the signing plan needs and the input tree lacks, or holds although the plan does not name it."""
+    problems: list[str] = []
     for component in COMPONENTS[request.platform]:
         target = request.inputs / component.path
         if not (target.is_dir() if component.kind == "tree" else target.is_file()):
@@ -669,8 +685,12 @@ def check_stage_inputs(request: SignRequest) -> list[str]:
         problems.append("assembled disk image is missing")
     for rel in unexpected_executables(request.platform, request.inputs):
         problems.append(f"unexpected executable {rel} is not part of the signing plan")
-    if problems:
-        return problems
+    return problems
+
+
+def _package_problems(request: SignRequest, descriptor_sha: str) -> list[str]:
+    """The package's own descriptor and inventory against the approved descriptor and the payload."""
+    problems: list[str] = []
     package = request.inputs / (WIN_PACKAGE if request.platform == "windows" else MAC_PACKAGE)
     descriptor_in_package = package / "descriptor.json"
     if not descriptor_in_package.is_file() or sha256_file(descriptor_in_package) != descriptor_sha:
@@ -682,10 +702,24 @@ def check_stage_inputs(request: SignRequest) -> list[str]:
         return problems + [f"{inventory_file.name} is unreadable: {error}"]
     view = payload_view(request.platform, request.inputs)
     if request.stage == "nested":
-        problems += verify_payload(view, entries)
-    else:
-        problems += _verify_signed_payload(view, entries, request.inputs, request.platform)
-    return problems
+        return problems + verify_payload(view, entries)
+    return problems + _verify_signed_payload(view, entries, request.inputs, request.platform)
+
+
+def check_stage_inputs(request: SignRequest) -> list[str]:
+    """Provenance + payload hashes, before any credential is decoded."""
+    boundary = request.boundary
+    if not isinstance(boundary, dict) or set(boundary) != BOUNDARY_KEYS:
+        return ["boundary record is missing or has unexpected fields"]
+    problems, descriptor_sha = _boundary_problems(request)
+    try:
+        actual = inventory_digest(request.inputs)
+    except package_inputs.InventoryError as error:
+        return problems + [f"input tree is not a valid inventory: {error}"]
+    if actual != boundary["output_inventory_sha256"]:
+        problems.append("input tree does not match the inventory digest recorded by the previous job")
+    problems += _plan_problems(request)
+    return problems or _package_problems(request, descriptor_sha)
 
 
 def _verify_signed_payload(view: dict[str, Path], sealed: list[dict], root: Path, platform: str) -> list[str]:
@@ -1013,43 +1047,47 @@ def _boundary(request: SignRequest, stage: str, out_digest: str, *, credentials:
     }
 
 
-def run_stage(request: SignRequest, env: dict[str, str], runner: Callable[..., RunResult]) -> Outcome:
+def _authorized_policy(request: SignRequest, env: dict[str, str]) -> tuple[dict, Outcome | None]:
+    """The signing policy, or the refusal that stops the stage before anything is written or decoded."""
     platform, stage = request.platform, request.stage
     if (platform, stage) not in CREDENTIALS:
-        return _fail("bad-request", f"unknown stage {platform}/{stage}")
+        return {}, _fail("bad-request", f"unknown stage {platform}/{stage}")
     try:
         descriptor = request.descriptor_path.read_bytes()
     except OSError:
-        return _fail("not-authorized", "the descriptor file is unreadable")
+        return {}, _fail("not-authorized", "the descriptor file is unreadable")
     problems = authorize(env, sha256_bytes(descriptor), request.expected_commit)
     policy, policy_problems = signer_policy(platform, env, descriptor, request.expected_commit)
     problems += policy_problems
     if problems:
-        return _fail("not-authorized", "; ".join(problems))
+        return {}, _fail("not-authorized", "; ".join(problems))
     absent = missing_credentials(platform, stage, env)
     if absent:
-        return _fail("credential-missing", "missing: " + ", ".join(absent))
+        return {}, _fail("credential-missing", "missing: " + ", ".join(absent))
     malformed = credential_format_errors(platform, env)
     if malformed:
-        return _fail("credential-invalid", "; ".join(malformed))
+        return {}, _fail("credential-invalid", "; ".join(malformed))
     try:
         input_problems = check_stage_inputs(request)
     except (OSError, package_inputs.InventoryError) as error:
         input_problems = [f"inputs could not be read: {error}"]
     if input_problems:
-        return _fail("input-mismatch", "; ".join(input_problems))
+        return {}, _fail("input-mismatch", "; ".join(input_problems))
     if request.output.exists() or request.scratch.exists():
-        return _fail("bad-request", "output and scratch must not exist")
-    reports_existed = request.reports.exists()
+        return {}, _fail("bad-request", "output and scratch must not exist")
+    return policy, None
 
-    stage_obj = Stage(request.scratch, env, runner, request=request)
+
+def _sign(stage_obj: Stage, policy: dict) -> tuple[dict, StageFailure | None]:
+    """Run the stage's signing flow; whatever happens, undo it and remove the scratch directory."""
+    request = stage_obj.request
     failure: StageFailure | None = None
     fragment: dict = {}
     try:
         request.scratch.mkdir(parents=True)
         request.scratch.chmod(0o700)
         flow = {("windows", "nested"): _windows_nested, ("windows", "outer"): _windows_outer, ("macos", "nested"): _macos_nested, ("macos", "outer"): _macos_outer}
-        fragment = flow[(platform, stage)](stage_obj, policy)
+        fragment = flow[(request.platform, request.stage)](stage_obj, policy)
         fragment["tools"] = dict(sorted(stage_obj.tools.items()))
     except StageFailure as error:
         failure = error
@@ -1060,39 +1098,61 @@ def run_stage(request: SignRequest, env: dict[str, str], runner: Callable[..., R
         _remove_tree(request.scratch, stage_obj)
     if stage_obj.cleanup_failures and failure is None:
         failure = StageFailure("cleanup-failed", "; ".join(stage_obj.cleanup_failures))
+    return fragment, failure
+
+
+def _record_stage(request: SignRequest, env: dict[str, str], fragment: dict) -> StageFailure | None:
+    """Complete the stage's fragment and write it with the checksums of the output."""
+    platform, stage = request.platform, request.stage
+    try:
+        digest = inventory_digest(request.output)
+        fragment["boundary"] = _boundary(request, f"sign-{stage}", digest, credentials=True)
+        fragment["platform"], fragment["stage"] = platform, f"sign-{stage}"
+        # What this credentialed job itself saw; the bundle's context is built from these, never from the gate job.
+        fragment["context"] = {
+            "event_name": env.get("GITHUB_EVENT_NAME", ""),
+            "pull_request": bool(env.get("GITHUB_HEAD_REF") or env.get("GITHUB_BASE_REF")),
+            "environment": env.get("VELES_SIGNING_ENVIRONMENT", ""),
+            "ref": env.get("GITHUB_REF", ""),
+            "sha": env.get("GITHUB_SHA", ""),
+            "actor": env.get("GITHUB_ACTOR", ""),
+            "triggering_actor": env.get("GITHUB_TRIGGERING_ACTOR", ""),
+            "run_id": env.get("GITHUB_RUN_ID", ""),
+        }
+        request.reports.mkdir(parents=True, exist_ok=True)
+        fragment["sums_sha256"] = _write_sums(request.output, request.reports / "SHA256SUMS")
+        (request.reports / f"{platform}-{stage}.json").write_bytes(canonical_json(fragment))
+    except (OSError, package_inputs.InventoryError, StageFailure) as error:
+        return StageFailure("report-failed", str(error))
+    return None
+
+
+def _discard_stage(stage_obj: Stage, failure: StageFailure, *, reports_existed: bool) -> None:
+    """Nothing of a failed run survives except the BLOCKED marker."""
+    request = stage_obj.request
+    _remove_tree(request.output, stage_obj)
+    if not reports_existed:
+        _remove_tree(request.reports, stage_obj)
+    else:
+        for name in ("SHA256SUMS", f"{request.platform}-{request.stage}.json"):
+            (request.reports / name).unlink(missing_ok=True)
+    try:
+        _write_blocked(request, failure)
+    except OSError:
+        pass
+
+
+def run_stage(request: SignRequest, env: dict[str, str], runner: Callable[..., RunResult]) -> Outcome:
+    policy, refusal = _authorized_policy(request, env)
+    if refusal is not None:
+        return refusal
+    reports_existed = request.reports.exists()
+    stage_obj = Stage(request.scratch, env, runner, request=request)
+    fragment, failure = _sign(stage_obj, policy)
     if failure is None:
-        try:
-            digest = inventory_digest(request.output)
-            fragment["boundary"] = _boundary(request, f"sign-{stage}", digest, credentials=True)
-            fragment["platform"], fragment["stage"] = platform, f"sign-{stage}"
-            # What this credentialed job itself saw; the bundle's context is built from these, never from the gate job.
-            fragment["context"] = {
-                "event_name": env.get("GITHUB_EVENT_NAME", ""),
-                "pull_request": bool(env.get("GITHUB_HEAD_REF") or env.get("GITHUB_BASE_REF")),
-                "environment": env.get("VELES_SIGNING_ENVIRONMENT", ""),
-                "ref": env.get("GITHUB_REF", ""),
-                "sha": env.get("GITHUB_SHA", ""),
-                "actor": env.get("GITHUB_ACTOR", ""),
-                "triggering_actor": env.get("GITHUB_TRIGGERING_ACTOR", ""),
-                "run_id": env.get("GITHUB_RUN_ID", ""),
-            }
-            request.reports.mkdir(parents=True, exist_ok=True)
-            fragment["sums_sha256"] = _write_sums(request.output, request.reports / "SHA256SUMS")
-            (request.reports / f"{platform}-{stage}.json").write_bytes(canonical_json(fragment))
-        except (OSError, package_inputs.InventoryError, StageFailure) as error:
-            failure = StageFailure("report-failed", str(error))
+        failure = _record_stage(request, env, fragment)
     if failure is not None:
-        _remove_tree(request.output, stage_obj)
-        if not reports_existed:
-            # Nothing of a failed run survives except the BLOCKED marker written below.
-            _remove_tree(request.reports, stage_obj)
-        else:
-            for name in ("SHA256SUMS", f"{platform}-{stage}.json"):
-                (request.reports / name).unlink(missing_ok=True)
-        try:
-            _write_blocked(request, failure)
-        except OSError:
-            pass
+        _discard_stage(stage_obj, failure, reports_existed=reports_existed)
         return _fail(failure.code, failure.detail, stage_obj.cleanup_failures)
     return Outcome(True, "", "", fragment, [])
 
@@ -1396,53 +1456,65 @@ def _leaf_certificate_sha256(stage: Stage, target: Path, scratch: Path) -> str:
         leaf.unlink(missing_ok=True)
 
 
+def _self_signed_evidence(stage: Stage, target: Path, policy: dict, display: dict) -> dict:
+    observed = _leaf_certificate_sha256(stage, target, stage.private_dir(stage.scratch / "certs"))
+    if observed != policy.get("publisher"):
+        raise StageFailure("signature-unverified", f"{target.name}: leaf certificate is not the approved publisher")
+    return {
+        "verified": True,
+        "timestamped": display["timestamped"],
+        "identity": display["authority"],
+        "team_id": display["team_id"],
+        "public_trust": False,
+        "trust_mode": "self-signed",
+        "publisher": observed,
+    }
+
+
+def _developer_id_evidence(target: Path, policy: dict, display: dict) -> dict:
+    if display["team_id"] != policy["team_id"]:
+        raise StageFailure("signature-unverified", f"{target.name}: not signed by the approved team")
+    if not display["timestamped"]:
+        raise StageFailure("signature-unverified", f"{target.name}: no secure timestamp")
+    return {
+        "verified": True,
+        "timestamped": True,
+        "identity": display["authority"],
+        "team_id": display["team_id"],
+        "public_trust": True,
+        "trust_mode": "os-store",
+    }
+
+
+def _signed_entitlements_sha256(stage: Stage, target: Path) -> str:
+    """The digest of the entitlements in the signature, which must be the ones of ``Host.entitlements``."""
+    shown = stage.run(["codesign", "-d", "--entitlements", ":-", target], what="signature-unverified").output
+    start = shown.find("<?xml")
+    try:
+        observed = plistlib.loads(shown[start:].encode()) if start >= 0 else None
+    except (plistlib.InvalidFileException, ValueError, Exception):  # noqa: BLE001 - any parse failure is a mismatch
+        observed = None
+    expected = plistlib.loads(HOST_ENTITLEMENTS.read_bytes())
+    if observed != expected:
+        raise StageFailure("entitlements-mismatch", f"{target.name}: signed entitlements differ from Host.entitlements")
+    return entitlements_digest(observed)
+
+
 def _codesign_check(stage: Stage, target: Path, policy: dict, *, runtime: bool, entitlements: bool = False) -> dict:
     stage.run(["codesign", "--verify", "--strict", "--verbose=2", target], what="signature-unverified")
     display = parse_codesign_display(stage.run(["codesign", "-dvv", target], what="signature-unverified").output)
     if display["authority"] != policy["identity"]:
         raise StageFailure("signature-unverified", f"{target.name}: not signed by the approved identity")
-    self_signed = policy.get("trust_mode") == "self-signed"
-    if self_signed:
-        observed = _leaf_certificate_sha256(stage, target, stage.private_dir(stage.scratch / "certs"))
-        if observed != policy.get("publisher"):
-            raise StageFailure("signature-unverified", f"{target.name}: leaf certificate is not the approved publisher")
-        evidence = {
-            "verified": True,
-            "timestamped": display["timestamped"],
-            "identity": display["authority"],
-            "team_id": display["team_id"],
-            "public_trust": False,
-            "trust_mode": "self-signed",
-            "publisher": observed,
-        }
+    if policy.get("trust_mode") == "self-signed":
+        evidence = _self_signed_evidence(stage, target, policy, display)
     else:
-        if display["team_id"] != policy["team_id"]:
-            raise StageFailure("signature-unverified", f"{target.name}: not signed by the approved team")
-        if not display["timestamped"]:
-            raise StageFailure("signature-unverified", f"{target.name}: no secure timestamp")
-        evidence = {
-            "verified": True,
-            "timestamped": True,
-            "identity": display["authority"],
-            "team_id": display["team_id"],
-            "public_trust": True,
-            "trust_mode": "os-store",
-        }
-    if runtime and not display["hardened_runtime"]:
-        raise StageFailure("signature-unverified", f"{target.name}: hardened runtime is not enabled")
+        evidence = _developer_id_evidence(target, policy, display)
     if runtime:
+        if not display["hardened_runtime"]:
+            raise StageFailure("signature-unverified", f"{target.name}: hardened runtime is not enabled")
         evidence["hardened_runtime"] = True
     if entitlements:
-        shown = stage.run(["codesign", "-d", "--entitlements", ":-", target], what="signature-unverified").output
-        start = shown.find("<?xml")
-        try:
-            observed = plistlib.loads(shown[start:].encode()) if start >= 0 else None
-        except (plistlib.InvalidFileException, ValueError, Exception):  # noqa: BLE001 - any parse failure is a mismatch
-            observed = None
-        expected = plistlib.loads(HOST_ENTITLEMENTS.read_bytes())
-        if observed != expected:
-            raise StageFailure("entitlements-mismatch", f"{target.name}: signed entitlements differ from Host.entitlements")
-        evidence["entitlements_sha256"] = entitlements_digest(observed)
+        evidence["entitlements_sha256"] = _signed_entitlements_sha256(stage, target)
     return evidence
 
 
@@ -1531,6 +1603,31 @@ def _mount(stage: Stage, image: Path, mountpoint: Path) -> Path:
     return mountpoint
 
 
+def _notarize(stage: Stage, dmg: Path, app: Path, key: Path) -> dict:
+    """Notarize and staple the signed disk image, and let Gatekeeper judge it and the app inside."""
+    submit = stage.run(["xcrun", "notarytool", "submit", dmg, *_notary_args(key), "--wait", "--output-format", "json"], what="notarization-failed")
+    submitted = _json_object(submit.output)
+    if submitted.get("status") != "Accepted" or not submitted.get("id"):
+        raise StageFailure("notarization-failed", f"notary status is {submitted.get('status')!r}, not Accepted")
+    log = stage.run(["xcrun", "notarytool", "log", str(submitted["id"]), *_notary_args(key)], what="notarization-failed")
+    notary_log = _json_object(log.output)
+    if notary_log.get("status") != "Accepted" or notary_log.get("issues"):
+        raise StageFailure("notarization-failed", "the notary log is not a clean Accepted result")
+    stage.run(["xcrun", "stapler", "staple", dmg], what="staple-failed")
+    stage.run(["xcrun", "stapler", "validate", dmg], what="staple-failed")
+    assessed = stage.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "-vv", dmg], what="gatekeeper-rejected")
+    app_assessed = stage.run(["spctl", "--assess", "--type", "exec", "-vv", app], what="gatekeeper-rejected")
+    for text in (assessed.output, app_assessed.output):
+        if "accepted" not in text or "Notarized Developer ID" not in text:
+            raise StageFailure("gatekeeper-rejected", "Gatekeeper did not accept a notarized Developer ID result")
+    return {
+        "notarization": {"status": submitted["status"], "submission_id": str(submitted["id"]), "log_sha256": sha256_bytes(log.output.encode())},
+        "staple": {"validated": True},
+        "gatekeeper": {"accepted": True, "claimed": True},
+        "inner_app_gatekeeper": {"accepted": True, "claimed": True},
+    }
+
+
 def _macos_outer(stage: Stage, policy: dict) -> dict:
     request = stage.request
     keychain = _macos_keychain(stage)
@@ -1561,30 +1658,14 @@ def _macos_outer(stage: Stage, policy: dict) -> dict:
     if self_signed:
         # Notarization, stapling and Gatekeeper are not available for a self-signed
         # leaf. They are recorded as not attempted and not claimed, never as passed.
-        notarization = {"status": "not-attempted"}
-        staple = {"validated": False}
-        gatekeeper = {"accepted": False, "claimed": False}
-        inner_gatekeeper = {"accepted": False, "claimed": False}
+        verdicts = {
+            "notarization": {"status": "not-attempted"},
+            "staple": {"validated": False},
+            "gatekeeper": {"accepted": False, "claimed": False},
+            "inner_app_gatekeeper": {"accepted": False, "claimed": False},
+        }
     else:
-        submit = stage.run(["xcrun", "notarytool", "submit", dmg, *_notary_args(key), "--wait", "--output-format", "json"], what="notarization-failed")
-        submitted = _json_object(submit.output)
-        if submitted.get("status") != "Accepted" or not submitted.get("id"):
-            raise StageFailure("notarization-failed", f"notary status is {submitted.get('status')!r}, not Accepted")
-        log = stage.run(["xcrun", "notarytool", "log", str(submitted["id"]), *_notary_args(key)], what="notarization-failed")
-        notary_log = _json_object(log.output)
-        if notary_log.get("status") != "Accepted" or notary_log.get("issues"):
-            raise StageFailure("notarization-failed", "the notary log is not a clean Accepted result")
-        stage.run(["xcrun", "stapler", "staple", dmg], what="staple-failed")
-        stage.run(["xcrun", "stapler", "validate", dmg], what="staple-failed")
-        assessed = stage.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "-vv", dmg], what="gatekeeper-rejected")
-        app_assessed = stage.run(["spctl", "--assess", "--type", "exec", "-vv", out / APP], what="gatekeeper-rejected")
-        for text in (assessed.output, app_assessed.output):
-            if "accepted" not in text or "Notarized Developer ID" not in text:
-                raise StageFailure("gatekeeper-rejected", "Gatekeeper did not accept a notarized Developer ID result")
-        notarization = {"status": submitted["status"], "submission_id": str(submitted["id"]), "log_sha256": sha256_bytes(log.output.encode())}
-        staple = {"validated": True}
-        gatekeeper = {"accepted": True, "claimed": True}
-        inner_gatekeeper = {"accepted": True, "claimed": True}
+        verdicts = _notarize(stage, dmg, out / APP, key)
 
     signature = _codesign_check(stage, dmg, policy, runtime=False)
     post_mount = _mount(stage, dmg, request.scratch / "mnt-post")
@@ -1600,10 +1681,7 @@ def _macos_outer(stage: Stage, policy: dict) -> dict:
                 "pre_sign_sha256": pre_sha,
                 "post_sign_sha256": sha256_file(dmg),
                 "signature": signature,
-                "notarization": notarization,
-                "staple": staple,
-                "gatekeeper": gatekeeper,
-                "inner_app_gatekeeper": inner_gatekeeper,
+                **verdicts,
                 "contents_match": True,
                 "correspondence": {"report": report.name, "verdict": "PASS"},
             }
@@ -1659,6 +1737,32 @@ def tool_observation_problems(target: str, observation: Any) -> list[str]:
     return problems
 
 
+def _load_provenance(path: Path) -> dict:
+    record = load_json(path)
+    if (
+        set(record) != {"schema", "source_commit", "descriptor_digest", "a_inventory_sha256", "b_inventory_sha256", "tool_observation"}
+        or record["schema"] != SCHEMA
+    ):
+        raise ValueError("provenance shape")
+    return record
+
+
+def _ab_problem(report: Any, first: Any, second: Any) -> str | None:
+    """Why the producer's A/B report does not prove two equal independent builds."""
+    if (
+        not isinstance(report, dict)
+        or set(report) != {"schema", "verdict", "differences", "input_hashes"}
+        or report.get("schema") != SCHEMA
+        or report.get("verdict") != "PASS"
+        or report.get("differences")
+        or report.get("input_hashes") != {"first": first, "second": second}
+    ):
+        return "the producer's A/B report is not a PASS over the claimed independent builds"
+    if not (SHA256_RE.match(str(first)) and SHA256_RE.match(str(second))) or first != second:
+        return "the producer's independent unsigned builds A and B differ"
+    return None
+
+
 def verify_unsigned_inputs(
     *, platform: str, tree: Path, provenance: Path, ab_report: Path, descriptor_path: Path, env: dict[str, str],
     expected_commit: str, recipe: str, output: Path, reports: Path,
@@ -1694,12 +1798,7 @@ def verify_unsigned_inputs(
         return _fail("ab-mismatch", "the producer's A/B report is missing or unreadable")
     (reports / f"ab-{target}.json").write_bytes(canonical_json(report))
     try:
-        record = load_json(provenance)
-        if (
-            set(record) != {"schema", "source_commit", "descriptor_digest", "a_inventory_sha256", "b_inventory_sha256", "tool_observation"}
-            or record["schema"] != SCHEMA
-        ):
-            raise ValueError("provenance shape")
+        record = _load_provenance(provenance)
     except (OSError, ValueError, TypeError) as error:
         return _fail("provenance-invalid", f"provenance is unreadable or malformed: {error}")
     first, second = record["a_inventory_sha256"], record["b_inventory_sha256"]
@@ -1711,17 +1810,9 @@ def verify_unsigned_inputs(
     wrong = sorted(k for k, v in claims.items() if record.get(k) != v)
     if wrong:
         return _fail("provenance-invalid", "provenance disagrees with the inputs on: " + ", ".join(wrong))
-    if (
-        not isinstance(report, dict)
-        or set(report) != {"schema", "verdict", "differences", "input_hashes"}
-        or report.get("schema") != SCHEMA
-        or report.get("verdict") != "PASS"
-        or report.get("differences")
-        or report.get("input_hashes") != {"first": first, "second": second}
-    ):
-        return _fail("ab-mismatch", "the producer's A/B report is not a PASS over the claimed independent builds")
-    if not (SHA256_RE.match(str(first)) and SHA256_RE.match(str(second))) or first != second:
-        return _fail("ab-mismatch", "the producer's independent unsigned builds A and B differ")
+    ab_problem = _ab_problem(report, first, second)
+    if ab_problem:
+        return _fail("ab-mismatch", ab_problem)
     # Before any signing job can start: the tools that built these bytes must be the locked ones.
     tool_problems = tool_observation_problems(target, record["tool_observation"])
     if tool_problems:
@@ -1914,19 +2005,10 @@ def publish_symbols(source: Path | None, destination: Path) -> list[str]:
     return published
 
 
-def assemble(request: SignRequest, env: dict[str, str], runner: Callable[..., RunResult]) -> Outcome:
-    """Job 3: build the container from the signed nested tree. Runs with NO credential."""
-    present = sorted(name for name in ALL_CREDENTIAL_NAMES if env.get(name))
-    if present:
-        return _fail("credentials-present", "the assembly job must not hold signing credentials: " + ", ".join(present))
+def _assembly_problems(request: SignRequest) -> list[str]:
+    """Why the input tree and its record are not the credentialed nested-signing output for this release."""
+    problems: list[str] = []
     boundary = request.boundary
-    if not isinstance(boundary, dict) or set(boundary) != BOUNDARY_KEYS:
-        return _fail("input-mismatch", "boundary record is missing or malformed")
-    try:
-        descriptor_sha = sha256_file(request.descriptor_path)
-    except OSError:
-        return _fail("not-authorized", "the descriptor file is unreadable")
-    problems = authorize(env, descriptor_sha, request.expected_commit, credentialed=False)
     if boundary["stage"] != "sign-nested" or boundary["credentials"] is not True:
         problems.append("assembly must consume the credentialed nested-signing output")
     if boundary["commit"] != request.expected_commit:
@@ -1942,26 +2024,27 @@ def assemble(request: SignRequest, env: dict[str, str], runner: Callable[..., Ru
             problems.append("the checked-out recipe is not the verified recipe")
     except (OSError, package_inputs.InventoryError, StageFailure) as error:
         problems.append(str(error))
-    if problems:
-        return _fail("input-mismatch", "; ".join(problems))
-    if request.output.exists():
-        return _fail("bad-request", "output must not exist")
-    stage = Stage(request.scratch, env, runner, request=request)
+    return problems
+
+
+def _build_release_container(stage: Stage) -> StageFailure | None:
+    """Copy the signed tree to the output and build the platform's container in it."""
+    request = stage.request
     failure: StageFailure | None = None
     try:
         _copy_tree(request.inputs, request.output)
         if request.platform == "windows":
-            produced = build_windows_container(
+            build_windows_container(
                 output=request.output,
                 package=request.output / WIN_PACKAGE,
                 uninstaller=request.output / UNINSTALLER,
-                tool=env.get("NSIS_PATH", ""),
+                tool=stage.env.get("NSIS_PATH", ""),
                 channel="production",
                 stage=stage,
             )
         else:
             staging = stage_macos_app(app=request.output / APP, staging=request.scratch / "dmg-root")
-            produced = build_macos_disk_image(staging=staging, output=request.output, stage=stage)
+            build_macos_disk_image(staging=staging, output=request.output, stage=stage)
     except StageFailure as error:
         failure = error
     except Exception as error:  # noqa: BLE001
@@ -1969,6 +2052,28 @@ def assemble(request: SignRequest, env: dict[str, str], runner: Callable[..., Ru
     finally:
         if request.scratch.exists():
             _remove_tree(request.scratch, stage)
+    return failure
+
+
+def assemble(request: SignRequest, env: dict[str, str], runner: Callable[..., RunResult]) -> Outcome:
+    """Job 3: build the container from the signed nested tree. Runs with NO credential."""
+    present = sorted(name for name in ALL_CREDENTIAL_NAMES if env.get(name))
+    if present:
+        return _fail("credentials-present", "the assembly job must not hold signing credentials: " + ", ".join(present))
+    boundary = request.boundary
+    if not isinstance(boundary, dict) or set(boundary) != BOUNDARY_KEYS:
+        return _fail("input-mismatch", "boundary record is missing or malformed")
+    try:
+        descriptor_sha = sha256_file(request.descriptor_path)
+    except OSError:
+        return _fail("not-authorized", "the descriptor file is unreadable")
+    problems = authorize(env, descriptor_sha, request.expected_commit, credentialed=False) + _assembly_problems(request)
+    if problems:
+        return _fail("input-mismatch", "; ".join(problems))
+    if request.output.exists():
+        return _fail("bad-request", "output must not exist")
+    stage = Stage(request.scratch, env, runner, request=request)
+    failure = _build_release_container(stage)
     if failure is not None:
         _remove_tree(request.output, stage)
         return _fail(failure.code, failure.detail, stage.cleanup_failures)
@@ -2067,6 +2172,75 @@ def _debug_tree_problems(platform: str, tree: Path, descriptor: dict) -> list[st
     return problems
 
 
+def _debug_input_refusal(platform: str, tree: Path, config: Path, commit: str) -> Outcome | None:
+    """Why the tree is not the unsigned fixture package of ``commit``, or ``None``."""
+    descriptor, code, detail = _debug_descriptor(platform, tree)
+    if descriptor is None:
+        return _fail(code, detail)
+    if descriptor.get("source_commit") != commit:
+        return _fail("source-commit-mismatch", "the descriptor is not for the requested commit")
+    config_problems = _debug_config_problems(platform, config, descriptor)
+    if config_problems:
+        return _fail("config-refused", "; ".join(config_problems))
+    tree_problems = _debug_tree_problems(platform, tree, descriptor)
+    if tree_problems:
+        return _fail("input-mismatch", "; ".join(tree_problems))
+    return None
+
+
+def _build_debug_container(platform: str, working_tree: Path, output: Path, nsis_path: str | None, stage: Stage) -> None:
+    if platform == "windows":
+        # The Windows debug package is unsigned, so its carrier must stop asserting the
+        # producer's empty sealed-digest placeholder; the shipped bytes equal the canonical
+        # inventory, which is exactly what the sealed document then records.
+        seal_debug_package("windows", working_tree)
+        build_windows_container(
+            output=output,
+            package=working_tree / WIN_PACKAGE,
+            uninstaller=working_tree / UNINSTALLER,
+            tool=nsis_path or stage.env.get("NSIS_PATH", ""),
+            channel=FIXTURE_CHANNEL,
+            stage=stage,
+        )
+        return
+    staging = stage.scratch / "dmg-root"
+    stage_macos_app(app=working_tree / APP, staging=staging)
+    # Ad-hoc signing changes the inventoried payload, so the signed-byte inventory and the
+    # sealed carrier are written after the payload is signed and before the outer bundles.
+    ad_hoc_sign_macos(
+        staging,
+        stage,
+        after_payload=lambda: seal_debug_package("macos", staging),
+    )
+    build_macos_disk_image(staging=staging, output=output, stage=stage)
+
+
+def _build_debug_package(
+    tree: Path, output: Path, metadata: dict, symbols: Path | None, nsis_path: str | None, stage: Stage
+) -> tuple[list[str], StageFailure | None]:
+    """Fill ``output``; returns the published symbol files, and always removes the scratch directory."""
+    failure: StageFailure | None = None
+    published: list[str] = []
+    try:
+        working_tree = stage.scratch / "tree"
+        _copy_tree(tree, working_tree)
+        output.mkdir()
+        _build_debug_container(metadata["platform"], working_tree, output, nsis_path, stage)
+        if set(metadata) != DEBUG_METADATA_KEYS:
+            raise StageFailure("internal-error", "the debug metadata has unexpected fields")
+        (output / "metadata.json").write_bytes(canonical_json(metadata))
+        published = publish_symbols(symbols, output / "symbols")
+        _write_sums(output, output / "SHA256SUMS")
+    except StageFailure as error:
+        failure = error
+    except Exception as error:  # noqa: BLE001
+        failure = StageFailure("internal-error", f"{type(error).__name__} while packaging")
+    finally:
+        if stage.scratch.exists():
+            _remove_tree(stage.scratch, stage)
+    return published, failure
+
+
 def package_debug(
     *,
     platform: str,
@@ -2108,72 +2282,21 @@ def package_debug(
         return _fail("input-mismatch", "the input tree is missing or linked")
     if output.exists() or output.is_symlink():
         return _fail("bad-request", "output must not exist")
+    refusal = _debug_input_refusal(platform, tree, config, commit)
+    if refusal is not None:
+        return refusal
 
-    descriptor, code, detail = _debug_descriptor(platform, tree)
-    if descriptor is None:
-        return _fail(code, detail)
-    if descriptor.get("source_commit") != commit:
-        return _fail("source-commit-mismatch", "the descriptor is not for the requested commit")
-    config_problems = _debug_config_problems(platform, config, descriptor)
-    if config_problems:
-        return _fail("config-refused", "; ".join(config_problems))
-    tree_problems = _debug_tree_problems(platform, tree, descriptor)
-    if tree_problems:
-        return _fail("input-mismatch", "; ".join(tree_problems))
-
+    metadata = {
+        "source_commit": commit,
+        "build_kind": "debug",
+        "channel": FIXTURE_CHANNEL,
+        "platform": platform,
+        "workflow_run_id": run_id,
+    }
     output.parent.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f".{output.name}.", dir=output.parent))
     stage = Stage(scratch, env, runner)
-    failure: StageFailure | None = None
-    metadata: dict = {}
-    published: list[str] = []
-    try:
-        working_tree = scratch / "tree"
-        _copy_tree(tree, working_tree)
-        output.mkdir()
-        if platform == "windows":
-            # The Windows debug package is unsigned, so its carrier must stop asserting the
-            # producer's empty sealed-digest placeholder; the shipped bytes equal the canonical
-            # inventory, which is exactly what the sealed document then records.
-            seal_debug_package("windows", working_tree)
-            build_windows_container(
-                output=output,
-                package=working_tree / WIN_PACKAGE,
-                uninstaller=working_tree / UNINSTALLER,
-                tool=nsis_path or env.get("NSIS_PATH", ""),
-                channel=FIXTURE_CHANNEL,
-                stage=stage,
-            )
-        else:
-            staging = scratch / "dmg-root"
-            stage_macos_app(app=working_tree / APP, staging=staging)
-            # Ad-hoc signing changes the inventoried payload, so the signed-byte inventory and the
-            # sealed carrier are written after the payload is signed and before the outer bundles.
-            ad_hoc_sign_macos(
-                staging,
-                stage,
-                after_payload=lambda: seal_debug_package("macos", staging),
-            )
-            build_macos_disk_image(staging=staging, output=output, stage=stage)
-        metadata = {
-            "source_commit": commit,
-            "build_kind": "debug",
-            "channel": FIXTURE_CHANNEL,
-            "platform": platform,
-            "workflow_run_id": run_id,
-        }
-        if set(metadata) != DEBUG_METADATA_KEYS:
-            raise StageFailure("internal-error", "the debug metadata has unexpected fields")
-        (output / "metadata.json").write_bytes(canonical_json(metadata))
-        published = publish_symbols(symbols, output / "symbols")
-        _write_sums(output, output / "SHA256SUMS")
-    except StageFailure as error:
-        failure = error
-    except Exception as error:  # noqa: BLE001
-        failure = StageFailure("internal-error", f"{type(error).__name__} while packaging")
-    finally:
-        if scratch.exists():
-            _remove_tree(scratch, stage)
+    published, failure = _build_debug_package(tree, output, metadata, symbols, nsis_path, stage)
     if failure is not None:
         _remove_tree(output, stage)
         return _fail(failure.code, failure.detail, stage.cleanup_failures)
@@ -2303,6 +2426,43 @@ def build_bundle(*, bundle: Path, target_reports: dict[str, Path], reports_root:
     (bundle / "evidence.json").write_bytes(canonical_json(evidence))
 
 
+def _mapping(value: Any) -> dict:
+    """The value when it is an object, else an empty one."""
+    return value if isinstance(value, dict) else {}
+
+
+def _validate_descriptors(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    """The per-target descriptor digests (none when they do not name the selected targets)."""
+    descriptors = evidence["descriptors"]
+    if not isinstance(descriptors, dict) or set(descriptors) != set(expected_targets):
+        return {}, [f"evidence descriptors must name exactly the selected targets {expected_targets}"]
+    try:
+        internal = descriptor_set_digest(descriptors)
+    except ValueError as error:
+        return descriptors, [f"evidence descriptors are invalid: {error}"]
+    if internal != evidence["descriptor_digest"]:
+        return descriptors, ["evidence descriptor digest is not the digest of its per-target descriptors"]
+    return descriptors, []
+
+
+def _validate_recipes(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    recipes = _mapping(evidence["recipes"])
+    if set(recipes) != set(expected_targets) or not all(SHA256_RE.match(str(v)) for v in recipes.values()):
+        return {}, [f"evidence recipes must be a sha256 for exactly the selected targets {expected_targets}"]
+    return recipes, []
+
+
+def _selected_reports(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    """The report path of every selected target the evidence names."""
+    targets = evidence["targets"]
+    if not isinstance(targets, dict):
+        return {}, [f"evidence targets must be exactly the selected targets {expected_targets}; got {targets}"]
+    if set(targets) != set(expected_targets):
+        selected = {t: p for t, p in targets.items() if t in expected_targets}
+        return selected, [f"evidence targets must be exactly the selected targets {expected_targets}; got {sorted(targets)}"]
+    return targets, []
+
+
 def validate(bundle: Path, expected_commit: str, platforms: str | Sequence[str]) -> list[str]:
     """Why this bundle may NOT be published (empty list: it is complete and independently verified).
 
@@ -2331,28 +2491,13 @@ def validate(bundle: Path, expected_commit: str, platforms: str | Sequence[str])
         errors.append("evidence schema is unsupported")
     if evidence["source_commit"] != expected_commit:
         errors.append("evidence commit differs from the expected commit")
-    descriptors = evidence["descriptors"]
-    if not isinstance(descriptors, dict) or set(descriptors) != set(expected_targets):
-        errors.append(f"evidence descriptors must name exactly the selected targets {expected_targets}")
-        descriptors = {}
-    else:
-        try:
-            internal = descriptor_set_digest(descriptors)
-        except ValueError as error:
-            errors.append(f"evidence descriptors are invalid: {error}")
-        else:
-            if internal != evidence["descriptor_digest"]:
-                errors.append("evidence descriptor digest is not the digest of its per-target descriptors")
-    recipes = evidence["recipes"] if isinstance(evidence["recipes"], dict) else {}
-    if set(recipes) != set(expected_targets) or not all(SHA256_RE.match(str(v)) for v in recipes.values()):
-        errors.append(f"evidence recipes must be a sha256 for exactly the selected targets {expected_targets}")
-        recipes = {}
+    descriptors, descriptor_errors = _validate_descriptors(evidence, expected_targets)
+    recipes, recipe_errors = _validate_recipes(evidence, expected_targets)
+    errors += descriptor_errors + recipe_errors
     errors += _validate_context(evidence["context"], expected_commit, expected_targets)
     errors += _validate_files(bundle, evidence)
-    targets = evidence["targets"]
-    if not isinstance(targets, dict) or set(targets) != set(expected_targets):
-        errors.append(f"evidence targets must be exactly the selected targets {expected_targets}; got {sorted(targets) if isinstance(targets, dict) else targets}")
-        targets = {t: p for t, p in (targets or {}).items() if t in expected_targets} if isinstance(targets, dict) else {}
+    targets, target_errors = _selected_reports(evidence, expected_targets)
+    errors += target_errors
     policies = {}
     for target, rel in sorted(targets.items()):
         report_errors, policy = _validate_target(bundle, evidence, target, rel, descriptors.get(target), recipes.get(target), expected_commit)
@@ -2417,6 +2562,38 @@ def _read_indexed(bundle: Path, evidence: dict, rel: str) -> tuple[Any, str | No
         return None, f"report {rel} is unreadable"
 
 
+def _validate_report_binding(report: dict, target: str, descriptor: str | None, recipe: str | None, commit: str) -> list[str]:
+    """The report is about this target, commit, descriptor and recipe."""
+    errors: list[str] = []
+    if report["target"] != target:
+        errors.append(f"report names target {report['target']!r}")
+    if report["source_commit"] != commit:
+        errors.append("report source_commit differs from the expected commit")
+    if report["descriptor_digest"] != descriptor:
+        errors.append("report descriptor differs from the evidence")
+    if report["recipe_digest"] != recipe:
+        errors.append("report recipe differs from the evidence")
+    return errors
+
+
+def _is_sealed(seal: Any) -> bool:
+    return (
+        isinstance(seal, dict)
+        and seal.get("status") == "sealed"
+        and SHA256_RE.match(str(seal.get("sealed_inventory_sha256"))) is not None
+        and SHA256_RE.match(str(seal.get("carrier_sha256"))) is not None
+    )
+
+
+def _validate_tools(tools: Any, names: Sequence[str]) -> list[str]:
+    errors = []
+    for name in names:
+        identity = _mapping(_mapping(tools).get(name))
+        if not (SHA256_RE.match(str(identity.get("sha256"))) and identity.get("path")):
+            errors.append(f"tool identity for {name} is missing or has no recorded sha256")
+    return errors
+
+
 def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descriptor: str | None, recipe: str | None, commit: str) -> tuple[list[str], dict]:
     report, problem = _read_indexed(bundle, evidence, rel)
     if problem or not isinstance(report, dict):
@@ -2427,12 +2604,8 @@ def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descri
         errors.append(f"report has unknown fields: {extra}")
     if absent:
         return errors + [f"report is missing fields: {absent}"], {}
-    if report["target"] != target:
-        errors.append(f"report names target {report['target']!r}")
-    for field_name, expected in (("source_commit", commit), ("descriptor_digest", descriptor), ("recipe_digest", recipe)):
-        if report[field_name] != expected:
-            errors.append(f"report {field_name.replace('_digest', '')} differs from the evidence" if field_name != "source_commit" else "report source_commit differs from the expected commit")
-    policy = report["policy"] if isinstance(report["policy"], dict) else {}
+    errors += _validate_report_binding(report, target, descriptor, recipe, commit)
+    policy = _mapping(report["policy"])
     if not policy or policy_digest(policy) != report["policy_digest"]:
         errors.append("report policy digest is not the digest of its signing policy")
     errors += _validate_unsigned_and_boundaries(bundle, evidence, report, descriptor)
@@ -2440,14 +2613,9 @@ def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descri
     errors += _validate_signing_fragments(bundle, evidence, platform)
     errors += _validate_components(bundle, evidence, report, platform, policy)
     errors += _validate_containers(bundle, evidence, report, platform, policy)
-    seal = report["seal"]
-    if not (isinstance(seal, dict) and seal.get("status") == "sealed" and SHA256_RE.match(str(seal.get("sealed_inventory_sha256"))) and SHA256_RE.match(str(seal.get("carrier_sha256")))):
+    if not _is_sealed(report["seal"]):
         errors.append("seal evidence is missing or the sealed inventory was not bound into the carrier")
-    tools = report["tools"]
-    for name in required_tools(target, policy):
-        identity = tools.get(name) if isinstance(tools, dict) else None
-        if not (isinstance(identity, dict) and SHA256_RE.match(str(identity.get("sha256"))) and identity.get("path")):
-            errors.append(f"tool identity for {name} is missing or has no recorded sha256")
+    errors += _validate_tools(report["tools"], required_tools(target, policy))
     return errors, policy
 
 
@@ -2482,11 +2650,9 @@ def _validate_signing_fragments(bundle: Path, evidence: dict, platform: str) -> 
     return errors
 
 
-def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict, descriptor: str | None) -> list[str]:
+def _validate_unsigned(bundle: Path, evidence: dict, unsigned: dict, target: str) -> list[str]:
+    """The two unsigned builds, their equality report and the tools that built them."""
     errors = []
-    unsigned = report["unsigned"]
-    if not isinstance(unsigned, dict):
-        return ["unsigned section is missing"]
     a, b = unsigned.get("a_inventory_sha256"), unsigned.get("b_inventory_sha256")
     if a != b or not SHA256_RE.match(str(a)):
         errors.append("A/B unsigned inventories are not equal")
@@ -2501,7 +2667,30 @@ def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict
     if problem:
         errors.append(f"tool observation: {problem}")
     else:
-        errors += [f"tool observation: {e}" for e in tool_observation_problems(str(report.get("target")), observation)]
+        errors += [f"tool observation: {e}" for e in tool_observation_problems(target, observation)]
+    return errors
+
+
+def _boundary_errors(boundary: dict, report: dict, descriptor: str | None) -> list[str]:
+    """One stage's record against the report it belongs to."""
+    errors = []
+    label = boundary["stage"]
+    if boundary["commit"] != report["source_commit"]:
+        errors.append(f"boundary {label} is for another commit")
+    if boundary["descriptor_digest"] != descriptor:
+        errors.append(f"boundary {label} is for another descriptor")
+    if boundary["recipe_digest"] != report["recipe_digest"]:
+        errors.append(f"boundary {label} was produced with another recipe")
+    if boundary["credentials"] is not STAGE_CREDENTIALS[label]:
+        errors.append(f"boundary {label} has the wrong credential state (credentials only in the two signing jobs)")
+    return errors
+
+
+def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict, descriptor: str | None) -> list[str]:
+    unsigned = report["unsigned"]
+    if not isinstance(unsigned, dict):
+        return ["unsigned section is missing"]
+    errors = _validate_unsigned(bundle, evidence, unsigned, str(report.get("target")))
     boundaries = report["boundaries"]
     if not isinstance(boundaries, list) or [x.get("stage") if isinstance(x, dict) else None for x in boundaries] != list(STAGES):
         return errors + ["boundary stages are not verify-inputs, sign-nested, assemble, sign-outer in order"]
@@ -2511,20 +2700,17 @@ def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict
         if set(boundary) != BOUNDARY_KEYS:
             errors.append(f"boundary {label} has unexpected fields")
             continue
-        if boundary["commit"] != report["source_commit"]:
-            errors.append(f"boundary {label} is for another commit")
-        if boundary["descriptor_digest"] != descriptor:
-            errors.append(f"boundary {label} is for another descriptor")
-        if boundary["recipe_digest"] != report["recipe_digest"]:
-            errors.append(f"boundary {label} was produced with another recipe")
-        if boundary["credentials"] is not STAGE_CREDENTIALS[label]:
-            errors.append(f"boundary {label} has the wrong credential state (credentials only in the two signing jobs)")
-        if index == 0 and boundary["input_inventory_sha256"] != a:
+        errors += _boundary_errors(boundary, report, descriptor)
+        if index == 0 and boundary["input_inventory_sha256"] != unsigned.get("a_inventory_sha256"):
             errors.append("signing consumed an input other than the chosen build A")
         if previous_output is not None and boundary["input_inventory_sha256"] != previous_output:
             errors.append(f"transfer into {label} does not match the previous job's output digest")
         previous_output = boundary["output_inventory_sha256"]
     return errors
+
+
+def _difference_codes(document: dict) -> list[str]:
+    return sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)})
 
 
 def _check_correspondence(bundle: Path, evidence: dict, entry: dict, label: str, kind: str, hashes: tuple[str, str], *, entitlements_sha: str | None = None, policy_file_sha: str | None = None) -> list[str]:
@@ -2538,100 +2724,162 @@ def _check_correspondence(bundle: Path, evidence: dict, entry: dict, label: str,
         return [f"{label}: correspondence report is not an object"]
     errors = []
     if document.get("verdict") != "PASS" or document.get("differences"):
-        codes = sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)}) or [str(document.get("error", document.get("verdict")))]
+        codes = _difference_codes(document) or [str(document.get("error", document.get("verdict")))]
         errors.append(f"{label}: correspondence report is {document.get('verdict')}: {', '.join(codes)}")
     elif ref.get("verdict") != "PASS":
         errors.append(f"{label}: correspondence verdict is not PASS")
     if document.get("kind") != kind:
         errors.append(f"{label}: correspondence report is for kind {document.get('kind')!r}, not {kind!r}")
-    got = document.get("input_hashes") if isinstance(document.get("input_hashes"), dict) else {}
+    got = _mapping(document.get("input_hashes"))
     keys = ("unsigned_sha256", "signed_sha256") if kind in ("pe", "macho") else ("unsigned_inventory_sha256", "signed_inventory_sha256")
     if (got.get(keys[0]), got.get(keys[1])) != hashes:
         errors.append(f"{label}: correspondence report is not about this component's bytes")
     if policy_file_sha is not None:
-        applied = document.get("entitlement_policy") if isinstance(document.get("entitlement_policy"), dict) else {}
+        applied = _mapping(document.get("entitlement_policy"))
         if applied.get("source") != "explicit" or applied.get("file_sha256") != policy_file_sha:
             errors.append(f"{label}: correspondence was not run under the declared entitlements policy")
     return errors
 
 
-def _validate_components(bundle: Path, evidence: dict, report: dict, platform: str, policy: dict) -> list[str]:
+def _validate_component(bundle: Path, evidence: dict, entry: dict, spec: Component, platform: str, policy: dict) -> list[str]:
     errors = []
+    label = f"component {spec.role}"
+    unsigned, signed = entry.get("unsigned_sha256"), entry.get("signed_sha256")
+    if not SHA256_RE.match(str(unsigned)) or not SHA256_RE.match(str(signed)) or unsigned == signed:
+        errors.append(f"{label}: signing did not change the unsigned bytes (or hashes are malformed)")
+    signature = _mapping(entry.get("signature"))
+    errors += _signature_errors(label, signature, platform, policy, runtime=True)
+    if platform == "macos" and spec.role == "host" and signature.get("entitlements_sha256") != policy.get("host_entitlements_sha256"):
+        errors.append(f"{label}: signed entitlements are not the declared host entitlements")
+    errors += _check_correspondence(
+        bundle, evidence, entry, label, spec.kind, (unsigned, signed),
+        policy_file_sha=policy.get("host_entitlements_file_sha256") if spec.entitled else None,
+    )  # fmt: skip
+    return errors
+
+
+def _validate_components(bundle: Path, evidence: dict, report: dict, platform: str, policy: dict) -> list[str]:
     components = report["components"]
     if not isinstance(components, list):
         return ["components are missing"]
     by_role = {c.get("role"): c for c in components if isinstance(c, dict)}
     target = report["target"]
-    for role in REQUIRED_ROLES[target]:
-        if role not in by_role:
-            errors.append(f"required role {role} was not signed")
+    errors = [f"required role {role} was not signed" for role in REQUIRED_ROLES[target] if role not in by_role]
     for role, entry in sorted(by_role.items(), key=lambda item: str(item[0])):
-        label = f"component {role}"
         spec = next((c for c in COMPONENTS[platform] if c.role == role), None)
         if spec is None:
-            errors.append(f"{label} is not part of the signing plan")
-            continue
-        unsigned, signed = entry.get("unsigned_sha256"), entry.get("signed_sha256")
-        if not SHA256_RE.match(str(unsigned)) or not SHA256_RE.match(str(signed)) or unsigned == signed:
-            errors.append(f"{label}: signing did not change the unsigned bytes (or hashes are malformed)")
-        signature = entry.get("signature") if isinstance(entry.get("signature"), dict) else {}
-        errors += _signature_errors(label, signature, platform, policy, runtime=True)
-        if platform == "macos" and spec.role == "host" and signature.get("entitlements_sha256") != policy.get("host_entitlements_sha256"):
-            errors.append(f"{label}: signed entitlements are not the declared host entitlements")
-        errors += _check_correspondence(
-            bundle, evidence, entry, label, spec.kind, (unsigned, signed),
-            policy_file_sha=policy.get("host_entitlements_file_sha256") if spec.entitled else None,
-        )  # fmt: skip
+            errors.append(f"component {role} is not part of the signing plan")
+        else:
+            errors += _validate_component(bundle, evidence, entry, spec, platform, policy)
+    return errors
+
+
+def _windows_trust_errors(label: str, signature: dict) -> list[str]:
+    errors = []
+    public_trust = signature.get("public_trust")
+    mode = signature.get("trust_mode")
+    anchor = signature.get("trust_anchor_sha256")
+    if not isinstance(public_trust, bool):
+        errors.append(f"{label}: signature trust is not recorded")
+    elif public_trust is False:
+        if mode != "self-signed":
+            errors.append(f"{label}: a self-signed signature records trust_mode {mode!r}, not 'self-signed'")
+        if not (isinstance(anchor, str) and SHA256_RE.fullmatch(anchor)):
+            errors.append(f"{label}: a self-signed signature does not record its trust anchor")
+    else:
+        if mode != "os-store":
+            errors.append(f"{label}: an OS-trusted signature records trust_mode {mode!r}, not 'os-store'")
+        if anchor is not None:
+            errors.append(f"{label}: an OS-trusted signature must not record a self-signed trust anchor")
+    return errors
+
+
+def _macos_trust_errors(label: str, signature: dict, policy: dict) -> list[str]:
+    errors = []
+    if signature.get("public_trust") is not policy.get("public_trust"):
+        errors.append(f"{label}: signature public_trust does not match the declared trust mode")
+    if signature.get("trust_mode") != policy.get("trust_mode"):
+        errors.append(f"{label}: signature trust_mode is not the declared trust mode")
+    if policy.get("trust_mode") == "self-signed":
+        # The accepted decision forbids claiming any public trust for a
+        # self-signed leaf; a consistently contradictory pair is still wrong.
+        if signature.get("public_trust") is not False:
+            errors.append(f"{label}: a self-signed signature must record public_trust false")
+        if policy.get("public_trust") is not False:
+            errors.append(f"{label}: a self-signed policy must record public_trust false")
+        if signature.get("publisher") != policy.get("publisher"):
+            errors.append(f"{label}: signature leaf certificate is not the approved publisher")
+    else:
+        if signature.get("public_trust") is not True:
+            errors.append(f"{label}: an OS-trusted signature must record public_trust true")
+        if signature.get("team_id") != policy.get("team_id"):
+            errors.append(f"{label}: signing team is not the approved team")
     return errors
 
 
 def _signature_errors(label: str, signature: dict, platform: str, policy: dict, *, runtime: bool) -> list[str]:
     errors = []
-    self_signed = policy.get("trust_mode") == "self-signed"
     if signature.get("verified") is not True:
         errors.append(f"{label}: signature was not verified")
-    if not self_signed and signature.get("timestamped") is not True:
+    if policy.get("trust_mode") != "self-signed" and signature.get("timestamped") is not True:
         errors.append(f"{label}: no trusted timestamp")
     if platform == "windows":
-        public_trust = signature.get("public_trust")
-        mode = signature.get("trust_mode")
-        anchor = signature.get("trust_anchor_sha256")
-        if not isinstance(public_trust, bool):
-            errors.append(f"{label}: signature trust is not recorded")
-        elif public_trust is False:
-            if mode != "self-signed":
-                errors.append(f"{label}: a self-signed signature records trust_mode {mode!r}, not 'self-signed'")
-            if not (isinstance(anchor, str) and SHA256_RE.fullmatch(anchor)):
-                errors.append(f"{label}: a self-signed signature does not record its trust anchor")
-        else:
-            if mode != "os-store":
-                errors.append(f"{label}: an OS-trusted signature records trust_mode {mode!r}, not 'os-store'")
-            if anchor is not None:
-                errors.append(f"{label}: an OS-trusted signature must not record a self-signed trust anchor")
+        errors += _windows_trust_errors(label, signature)
     else:
-        if signature.get("public_trust") is not policy.get("public_trust"):
-            errors.append(f"{label}: signature public_trust does not match the declared trust mode")
-        if signature.get("trust_mode") != policy.get("trust_mode"):
-            errors.append(f"{label}: signature trust_mode is not the declared trust mode")
-        if self_signed:
-            # The accepted decision forbids claiming any public trust for a
-            # self-signed leaf; a consistently contradictory pair is still wrong.
-            if signature.get("public_trust") is not False:
-                errors.append(f"{label}: a self-signed signature must record public_trust false")
-            if policy.get("public_trust") is not False:
-                errors.append(f"{label}: a self-signed policy must record public_trust false")
-            if signature.get("publisher") != policy.get("publisher"):
-                errors.append(f"{label}: signature leaf certificate is not the approved publisher")
-        else:
-            if signature.get("public_trust") is not True:
-                errors.append(f"{label}: an OS-trusted signature must record public_trust true")
-            if signature.get("team_id") != policy.get("team_id"):
-                errors.append(f"{label}: signing team is not the approved team")
+        errors += _macos_trust_errors(label, signature, policy)
     expected = policy.get("publisher") if platform == "windows" else policy.get("identity")
     if not expected or signature.get("identity") != expected:
         errors.append(f"{label}: signer is not the approved publisher identity")
     if platform == "macos" and runtime and signature.get("hardened_runtime") is not True:
         errors.append(f"{label}: hardened runtime is not enabled")
+    return errors
+
+
+GATEKEEPER_FIELDS = ("gatekeeper", "inner_app_gatekeeper")
+
+
+def _self_signed_dmg_errors(entry: dict) -> list[str]:
+    """Honest negative evidence: the completion build did not attempt what a self-signed leaf
+    cannot obtain, and says so instead of claiming it."""
+    errors = []
+    if _mapping(entry.get("notarization")).get("status") != "not-attempted":
+        errors.append("a self-signed container records a notarization verdict")
+    if _mapping(entry.get("staple")).get("validated") is not False:
+        errors.append("a self-signed container records a stapled ticket")
+    for field_name in GATEKEEPER_FIELDS:
+        assessment = _mapping(entry.get(field_name))
+        if assessment.get("claimed") is not False or assessment.get("accepted") is not False:
+            errors.append(f"a self-signed container claims a Gatekeeper acceptance ({field_name})")
+    return errors
+
+
+def _notarized_dmg_errors(entry: dict) -> list[str]:
+    errors = []
+    notarization = _mapping(entry.get("notarization"))
+    if notarization.get("status") != "Accepted" or not notarization.get("submission_id"):
+        errors.append("container dmg is not notarized (status is not Accepted)")
+    if _mapping(entry.get("staple")).get("validated") is not True:
+        errors.append("container dmg is not stapled (staple validation is missing)")
+    for field_name in GATEKEEPER_FIELDS:
+        if _mapping(entry.get(field_name)).get("accepted") is not True:
+            errors.append(f"container dmg Gatekeeper assessment ({field_name}) did not accept")
+    return errors
+
+
+def _is_pass_tree_comparison(document: Any) -> bool:
+    return isinstance(document, dict) and document.get("verdict") == "PASS" and document.get("kind") == "tree" and not document.get("differences")
+
+
+def _dmg_contents_errors(bundle: Path, evidence: dict, entry: dict) -> list[str]:
+    errors = []
+    if entry.get("contents_match") is not True:
+        errors.append("container dmg contents were not verified against the signed tree")
+    ref = entry.get("correspondence")
+    document, problem = _read_indexed(bundle, evidence, str(ref.get("report"))) if isinstance(ref, dict) else (None, "correspondence evidence is missing")
+    if problem or not _is_pass_tree_comparison(document):
+        codes = _difference_codes(document) if isinstance(document, dict) else []
+        verdict = document.get("verdict") if isinstance(document, dict) else problem
+        errors.append(f"container dmg contents correspondence is not a PASS tree comparison ({verdict}: {', '.join(codes) or 'no code'})")
     return errors
 
 
@@ -2645,44 +2893,16 @@ def _validate_containers(bundle: Path, evidence: dict, report: dict, platform: s
     pre, post = entry.get("pre_sign_sha256"), entry.get("post_sign_sha256")
     if not SHA256_RE.match(str(pre)) or not SHA256_RE.match(str(post)) or pre == post:
         errors.append("container was not changed by signing (or hashes are malformed)")
-    signature = entry.get("signature") if isinstance(entry.get("signature"), dict) else {}
-    errors += _signature_errors(f"container {kind}", signature, platform, policy, runtime=False)
+    errors += _signature_errors(f"container {kind}", _mapping(entry.get("signature")), platform, policy, runtime=False)
     if platform == "windows":
         if entry.get("nested_hashes_match") is not True:
             errors.append("container nested hashes were not verified against the signed-input inventory")
-        errors += _check_correspondence(bundle, evidence, entry, "container nsis-setup", "pe", (pre, post))
+        return errors + _check_correspondence(bundle, evidence, entry, "container nsis-setup", "pe", (pre, post))
+    if policy.get("trust_mode") == "self-signed":
+        errors += _self_signed_dmg_errors(entry)
     else:
-        notarization = entry.get("notarization") if isinstance(entry.get("notarization"), dict) else {}
-        staple = entry.get("staple") if isinstance(entry.get("staple"), dict) else {}
-        if policy.get("trust_mode") == "self-signed":
-            # Honest negative evidence: the completion build did not attempt what a
-            # self-signed leaf cannot obtain, and says so instead of claiming it.
-            if notarization.get("status") != "not-attempted":
-                errors.append("a self-signed container records a notarization verdict")
-            if staple.get("validated") is not False:
-                errors.append("a self-signed container records a stapled ticket")
-            for field_name in ("gatekeeper", "inner_app_gatekeeper"):
-                field = entry.get(field_name) if isinstance(entry.get(field_name), dict) else {}
-                if field.get("claimed") is not False or field.get("accepted") is not False:
-                    errors.append(f"a self-signed container claims a Gatekeeper acceptance ({field_name})")
-        else:
-            if notarization.get("status") != "Accepted" or not notarization.get("submission_id"):
-                errors.append("container dmg is not notarized (status is not Accepted)")
-            if staple.get("validated") is not True:
-                errors.append("container dmg is not stapled (staple validation is missing)")
-            for field_name in ("gatekeeper", "inner_app_gatekeeper"):
-                field = entry.get(field_name) if isinstance(entry.get(field_name), dict) else {}
-                if field.get("accepted") is not True:
-                    errors.append(f"container dmg Gatekeeper assessment ({field_name}) did not accept")
-        if entry.get("contents_match") is not True:
-            errors.append("container dmg contents were not verified against the signed tree")
-        ref = entry.get("correspondence")
-        document, problem = _read_indexed(bundle, evidence, str(ref.get("report"))) if isinstance(ref, dict) else (None, "correspondence evidence is missing")
-        if problem or not (isinstance(document, dict) and document.get("verdict") == "PASS" and document.get("kind") == "tree" and not document.get("differences")):
-            codes = sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)}) if isinstance(document, dict) else []
-            verdict = document.get("verdict") if isinstance(document, dict) else problem
-            errors.append(f"container dmg contents correspondence is not a PASS tree comparison ({verdict}: {', '.join(codes) or 'no code'})")
-    return errors
+        errors += _notarized_dmg_errors(entry)
+    return errors + _dmg_contents_errors(bundle, evidence, entry)
 
 
 # ---------------------------------------------------------------------------
@@ -2749,7 +2969,7 @@ def _cmd_bundle(args: argparse.Namespace, env: dict[str, str]) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     sign = sub.add_parser("sign")
@@ -2789,42 +3009,43 @@ def main(argv: list[str] | None = None) -> int:
     dbg.add_argument("--commit", required=True)
     dbg.add_argument("--symbols", type=Path)
     dbg.add_argument("--nsis-path")
-    args = parser.parse_args(argv)
-    env = dict(os.environ)
+    return parser
 
-    if args.command == "descriptor-set-digest":
-        digests: dict[str, str] = {}
-        for entry in args.target:
-            target, separator, digest = entry.partition("=")
-            if not separator or not target or not digest:
-                print("descriptor-set-digest: every --target must be TARGET=SHA256", file=sys.stderr)
-                return 2
-            if target in digests:
-                print(f"descriptor-set-digest: duplicate target {target!r}", file=sys.stderr)
-                return 2
-            digests[target] = digest
-        if len(digests) > len(TARGETS):
-            print("descriptor-set-digest: at most two targets are known", file=sys.stderr)
+
+def _cmd_descriptor_set_digest(entries: Sequence[str]) -> int:
+    digests: dict[str, str] = {}
+    for entry in entries:
+        target, separator, digest = entry.partition("=")
+        if not separator or not target or not digest:
+            print("descriptor-set-digest: every --target must be TARGET=SHA256", file=sys.stderr)
             return 2
-        try:
-            print(descriptor_set_digest(digests))
-        except ValueError as error:
-            print(f"descriptor-set-digest: {error}", file=sys.stderr)
+        if target in digests:
+            print(f"descriptor-set-digest: duplicate target {target!r}", file=sys.stderr)
             return 2
-        return 0
-    if args.command == "recipe-digest":
-        print(recipe_digest(INSTALLER_DIR, args.platform))
-        return 0
-    if args.command == "bundle":
-        return _cmd_bundle(args, env)
-    if args.command == "validate":
-        errors = validate(args.bundle, args.commit, args.platform)
-        for error in errors:
-            print(f"BLOCKED: {error}")
-        print("ELIGIBLE" if not errors else f"NOT ELIGIBLE: {len(errors)} defect(s)")
-        return 0 if not errors else 1
+        digests[target] = digest
+    if len(digests) > len(TARGETS):
+        print("descriptor-set-digest: at most two targets are known", file=sys.stderr)
+        return 2
+    try:
+        print(descriptor_set_digest(digests))
+    except ValueError as error:
+        print(f"descriptor-set-digest: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    errors = validate(args.bundle, args.commit, args.platform)
+    for error in errors:
+        print(f"BLOCKED: {error}")
+    print("ELIGIBLE" if not errors else f"NOT ELIGIBLE: {len(errors)} defect(s)")
+    return 0 if not errors else 1
+
+
+def _run_job(args: argparse.Namespace, env: dict[str, str]) -> Outcome:
+    """The commands that end in an ``Outcome``."""
     if args.command == "package-debug":
-        outcome = package_debug(
+        return package_debug(
             platform=args.platform,
             tree=args.tree,
             config=args.config,
@@ -2835,15 +3056,29 @@ def main(argv: list[str] | None = None) -> int:
             symbols=args.symbols,
             nsis_path=args.nsis_path,
         )
-    elif args.command == "verify-inputs":
-        outcome = verify_unsigned_inputs(
+    if args.command == "verify-inputs":
+        return verify_unsigned_inputs(
             platform=args.platform, tree=args.tree, provenance=args.provenance, ab_report=args.ab_report, descriptor_path=args.descriptor,
             env=env, expected_commit=args.commit, recipe=args.recipe_digest, output=args.output, reports=args.reports,
         )  # fmt: skip
-    elif args.command == "assemble":
-        outcome = assemble(_request(args, args.platform, "outer"), env, SubprocessRunner(env))
-    else:
-        outcome = run_stage(_request(args, args.platform, args.stage), env, SubprocessRunner(env))
+    if args.command == "assemble":
+        return assemble(_request(args, args.platform, "outer"), env, SubprocessRunner(env))
+    return run_stage(_request(args, args.platform, args.stage), env, SubprocessRunner(env))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    env = dict(os.environ)
+    if args.command == "descriptor-set-digest":
+        return _cmd_descriptor_set_digest(args.target)
+    if args.command == "recipe-digest":
+        print(recipe_digest(INSTALLER_DIR, args.platform))
+        return 0
+    if args.command == "bundle":
+        return _cmd_bundle(args, env)
+    if args.command == "validate":
+        return _cmd_validate(args)
+    outcome = _run_job(args, env)
     if outcome.ok:
         print(f"{args.command}: ok")
         return 0
