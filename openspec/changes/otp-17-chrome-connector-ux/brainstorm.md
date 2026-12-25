@@ -138,6 +138,8 @@ Reviewed: plan, 2 rounds, clean
   cancelling a pairing announces `Choose the phone from the list.`; after a refused scan, `Search again` then
   `Close` leaves the scan running for up to 300 s; an automatic search can open for a phone that was just removed
   when its link drops before the removal answer is sent.
+- Device run, fixed in scope: the first connect after a pairing, after a page start or a host restart waits 5 s (the OS still holds the old link); a late `timeout` answer of the host for a request that already timed out here is ignored once.
+- Device run, fixed in scope: with the computer's Bluetooth off the Windows host fails a connect at an address stage, so a saved address is now dropped only after a phone search started.
 
 ## Open Questions
 
