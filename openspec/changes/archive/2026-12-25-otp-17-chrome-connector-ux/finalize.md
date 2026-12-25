@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/99-otp-17-add-chrome-connection-otp-history`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/234`
+- **Archive**: `openspec/changes/archive/2026-12-25-otp-17-chrome-connector-ux` (specs synced)
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-99-otp-17-add-chro-ed3981e9ca091a9a`
