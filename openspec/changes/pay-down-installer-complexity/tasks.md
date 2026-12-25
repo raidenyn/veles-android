@@ -11,6 +11,6 @@
 ## 3. Prove
 
 - [x] 3.1 Run the full complexity check and the installer's format, lint, test and script tasks on Linux, and the crate's tests on a Windows and a macOS machine; all pass (evidence: bridgeInstaller format, lint, test, scripts test, complexity check --full; cargo test 243 passed on Windows and 251 on macOS at c5299e0)
-- [x] 3.2 Install, repair, update and uninstall this commit's debug build on Windows and macOS, with Chrome starting the installed host, and record the results for the pull request (evidence: `device-run.md`: every scenario passed on Windows 10.0.26300 and macOS 26.5.2 with Chrome 159)
+- [x] 3.2 Install, repair, update and uninstall this commit's debug build on Windows and macOS, with Chrome starting the installed host, and record the results for the pull request (evidence: `device-run.md`: every scenario passed on Windows 10.0.26300 and macOS 26.5.2 with Chrome 159, engines built from the code of c5299e0)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
