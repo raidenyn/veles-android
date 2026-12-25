@@ -10,6 +10,6 @@
 ## 3. Prove
 
 - [x] 3.1 Run the full complexity check, the Android unit tests, the style checks and the release guard; all pass (evidence: check --full, testDebugUnitTest, detekt, spotlessCheck, lintDebug, assembleRelease, releaseHookGuard at 3814be1)
-- [ ] 3.2 Run the sharing flow on a real phone with Chrome on Windows and record the results for the pull request
+- [x] 3.2 Run the sharing flow on a real phone with Chrome on Windows and record the results for the pull request (evidence: NE2215, Android 15, Windows 10.0.26300, Chrome 159, code of 3814be1; all 8 scenarios passed, the Bluetooth off/on one only after connecting to the new advertised address of the phone; no crash or sharing exception in the log)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
