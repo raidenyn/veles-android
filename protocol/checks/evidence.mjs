@@ -87,6 +87,44 @@ const NAMED_TEST_REFS = Object.freeze({
 
 const load = (dir, name) => parseJsonStrict(readFileSync(join(dir, name), "utf8"), name);
 
+function skipQuoted(source, start) {
+  const quote = source[start];
+  let j = start + 1;
+  while (j < source.length && source[j] !== quote) {
+    if (source[j] === "\\") j += 1;
+    j += 1;
+  }
+  return j;
+}
+
+function skipLineComment(source, start) {
+  let j = start;
+  while (j < source.length && source[j] !== "\n") j += 1;
+  return j;
+}
+
+// Index of the body's opening brace, or -1 when the declaration has none.
+function bodyStart(source, start) {
+  let i = start;
+  while (i < source.length && source[i] !== "{" && source[i] !== ";") i += 1;
+  return source[i] === "{" ? i : -1;
+}
+
+// Index after the closing brace that matches the opening brace at `open`.
+function bodyEnd(source, open) {
+  let depth = 1;
+  let j = open + 1;
+  while (j < source.length && depth > 0) {
+    const ch = source[j];
+    if ("{(".includes(ch)) depth += 1;
+    else if ("})".includes(ch)) depth -= 1;
+    else if ("\"'`".includes(ch)) j = skipQuoted(source, j);
+    else if (ch === "/" && source[j + 1] === "/") j = skipLineComment(source, j);
+    j += 1;
+  }
+  return j;
+}
+
 // Extract ("name", sourceBody) pairs for every node:test declaration in a
 // suite. Brace depth bounds each body; only the top-level test("...") calls
 // (which is every check here) are mapped.
@@ -94,35 +132,27 @@ function extractTests(source, fileName) {
   const tests = [];
   const re = /\btest\(\s*"((?:[^"\\]|\\.)*)"/g;
   for (const m of source.matchAll(re)) {
-    const name = m[1];
-    let i = m.index + m[0].length;
-    // skip to the first brace, then match to its closing brace
-    while (i < source.length && source[i] !== "{") {
-      if (source[i] === ";") break;
-      i += 1;
-    }
-    if (source[i] !== "{") continue;
-    let depth = 1;
-    let j = i + 1;
-    while (j < source.length && depth > 0) {
-      const ch = source[j];
-      if (ch === "{" || ch === "(") depth += 1;
-      else if (ch === "}" || ch === ")") depth -= 1;
-      else if (ch === '"' || ch === "'" || ch === "`") {
-        const quote = ch;
-        j += 1;
-        while (j < source.length && source[j] !== quote) {
-          if (source[j] === "\\") j += 1;
-          j += 1;
-        }
-      } else if (ch === "/" && source[j + 1] === "/") {
-        while (j < source.length && source[j] !== "\n") j += 1;
-      }
-      j += 1;
-    }
-    tests.push([name, fileName, source.slice(m.index, j)]);
+    const open = bodyStart(source, m.index + m[0].length);
+    if (open >= 0) tests.push([m[1], fileName, source.slice(m.index, bodyEnd(source, open))]);
   }
   return tests;
+}
+
+function requireCheckFiles(checksRoot) {
+  for (const fileName of CHECK_TEST_FILES) {
+    if (!existsSync(join(checksRoot, fileName))) {
+      throw new Error(`evidence: check file ${fileName} is missing`);
+    }
+  }
+}
+
+function requireCommittedTest(checksRoot, id, file, name) {
+  const path = join(checksRoot, file);
+  if (!existsSync(path)) return; // detached tree: no curated validation possible
+  const list = extractTests(readFileSync(path, "utf8"), file);
+  if (!list.some((t) => t[0] === name)) {
+    throw new Error(`evidence: curated test reference ${file}#${name} (for ${id}) names no committed test`);
+  }
 }
 
 function namedCheckMap(checksRoot, { optional = false } = {}) {
@@ -133,24 +163,10 @@ function namedCheckMap(checksRoot, { optional = false } = {}) {
   // only, whose entries are closed-validated against the committed suites.
   // A detached tree (temp test roots) carries no suites, so curated
   // validation is skipped there and no requirement gains test evidence.
-  if (!optional) {
-    for (const fileName of CHECK_TEST_FILES) {
-      if (!existsSync(join(checksRoot, fileName))) {
-        throw new Error(`evidence: check file ${fileName} is missing`);
-      }
-    }
-  }
+  if (!optional) requireCheckFiles(checksRoot);
   for (const [id, refs] of Object.entries(NAMED_TEST_REFS)) {
-    for (const [file, name] of refs) {
-      const path = join(checksRoot, file);
-      if (!existsSync(path)) continue; // detached tree: no curated validation possible
-      const list = extractTests(readFileSync(path, "utf8"), file);
-      if (!list.some((t) => t[0] === name)) {
-        throw new Error(`evidence: curated test reference ${file}#${name} (for ${id}) names no committed test`);
-      }
-    }
-    if (!map.has(id)) map.set(id, new Set());
-    for (const [file, name] of refs) map.get(id).add(`test:protocol/checks/${file}#${name}`);
+    for (const [file, name] of refs) requireCommittedTest(checksRoot, id, file, name);
+    map.set(id, new Set(refs.map(([file, name]) => `test:protocol/checks/${file}#${name}`)));
   }
   return map;
 }

@@ -2,43 +2,6 @@
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
 build.gradle.kts	registerInstallerProducer	77
-protocol/checks/binary.mjs	readField	58
-protocol/checks/binary.mjs	reassembleTransaction	58
-protocol/checks/binary.mjs	validateBinary	29
-protocol/checks/bridge.test.mjs	driveAndAssertTrace	19
-protocol/checks/check.mjs	validateManifestEvidence	21
-protocol/checks/contract.test.mjs	test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at every boundary of every MTU")	24
-protocol/checks/contract.test.mjs	test("every committed fragmentation fixture: outcomes, reassembly bytes, chained layouts")	27
-protocol/checks/crypto.mjs	checkNegative	75
-protocol/checks/crypto.mjs	verifyCryptoFixtures	36
-protocol/checks/envelope.mjs	createBridgeHost.deviceFound	24
-protocol/checks/envelope.mjs	createBridgeHost.dispatchPost	54
-protocol/checks/envelope.mjs	createBridgeHost.emit	25
-protocol/checks/envelope.mjs	createBridgeHost.feed	27
-protocol/checks/envelope.mjs	decodeBase64Bytes	20
-protocol/checks/envelope.mjs	traceAccept	225
-protocol/checks/envelope.mjs	validateEnvelope	35
-protocol/checks/envelope.mjs	validateEvent	29
-protocol/checks/evidence.mjs	extractTests	43
-protocol/checks/evidence.mjs	namedCheckMap	19
-protocol/checks/fixture.mjs	buildKeyMap	31
-protocol/checks/fixture.mjs	checkFieldTree	19
-protocol/checks/fixture.mjs	checkFixture	90
-protocol/checks/fixture.mjs	scanString	19
-protocol/checks/gate-b-journeys.test.mjs	schemaFailures.forEach(callback)	52
-protocol/checks/gate-b-matrix-journeys.test.mjs	citationFailures.forEach(callback)	16
-protocol/checks/state.mjs	applyPersistedState	29
-protocol/checks/state.mjs	applyStepToInstance	62
-protocol/checks/state.mjs	applyTransition	140
-protocol/checks/state.mjs	evaluateGuards	175
-protocol/checks/state.mjs	runResourceTrace	83
-protocol/checks/state.mjs	runTrace	44
-protocol/checks/state.mjs	validateDescriptor	140
-protocol/checks/state.mjs	validateDescriptor.checkLimits	25
-protocol/checks/state.mjs	validateTraceShape.forEach(callback)	42
-protocol/checks/state.test.mjs	test("descriptor guard limits reference names defined in limits.json").walk	16
-protocol/tools/crosscheck-vectors/oracle.py	check_negative	77
-protocol/tools/crosscheck-vectors/oracle.py	main	43
 scripts/check-mac-comparisons.mjs	main	33
 scripts/components.py	main	21
 scripts/components.py	parse_map	52

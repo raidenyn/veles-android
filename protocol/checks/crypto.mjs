@@ -999,6 +999,199 @@ function expectedStageOf(fixture, derivedStage) {
   return derivedStage;
 }
 
+function negativeError(fixture, message) {
+  return new Error(`negative fixture "${fixture.id}": ${message}`);
+}
+
+const CONFIRMATION_BLINDING = Object.freeze({ swap_roles: "swap_roles", role_mismatch: "role_mismatch" });
+
+function requireDistinctions(fixture) {
+  const distinctions = fixture.expected?.distinguishes;
+  if (!Array.isArray(distinctions) || distinctions.length === 0) {
+    throw new Error(`negative fixture "${fixture.id}" must list distinguishing outputs`);
+  }
+  if (!distinctions.includes("c_a") || !distinctions.includes("c_b")) {
+    throw negativeError(fixture, "distinguishing set must include BOTH peer confirmations c_a and c_b");
+  }
+  return distinctions;
+}
+
+function distinctionErrors(deviated, positives, distinctions) {
+  const errors = [];
+  const nameSet = new Set([...Object.keys(deviated), ...Object.keys(positives)]);
+  for (const name of nameSet) {
+    const pos = positives[name];
+    const dev = deviated[name];
+    if (pos === undefined || dev === undefined) continue;
+    const differs = pos !== dev;
+    const listed = distinctions.includes(name);
+    if (listed && !differs) errors.push(`expected to differ but matched: ${name}`);
+    if (!listed && differs) errors.push(`unexpectedly differs: ${name}`);
+  }
+  return errors;
+}
+
+function checkConfirmationMismatch(fixture, base) {
+  const { deviation } = fixture.input;
+  const { type } = deviation;
+  const mutated = structuredClone(fixture.input);
+  delete mutated.deviation;
+  if (type === "wrong_code") mutated.code = deviation.value ?? "654321";
+  if (type === "context_mismatch") mutated.client_nonce = deviation.value;
+  const deviated = deriveSpakePairing(mutated, CONFIRMATION_BLINDING[type] ?? "fixed");
+  const positives = base.expected.outputs;
+  const errors = distinctionErrors(deviated, positives, requireDistinctions(fixture));
+  if (errors.length > 0) throw negativeError(fixture, errors.join("; "));
+  // Peer-confirmation actual-equality check, beyond the distinguishing
+  // list: BOTH the phone's (c_a) and the client's (c_b) confirmations MUST
+  // be byte-different from the positive execution, so both peers reject.
+  if (deviated.c_a === positives.c_a) {
+    throw negativeError(fixture, "phone confirmation c_a unexpectedly equals the positive execution");
+  }
+  if (deviated.c_b === positives.c_b) {
+    throw negativeError(fixture, "client confirmation c_b unexpectedly equals the positive execution");
+  }
+  return { stage: expectedStageOf(fixture, DEVIATION_STAGE[type]), proof: "confirmation_mismatch" };
+}
+
+function checkPointRejection(fixture) {
+  try {
+    validatePointUncompressed(fixture.input.deviation.value);
+  } catch (e) {
+    return { stage: expectedStageOf(fixture, assertionStage(e)), proof: "strict_validation", detail: e.message };
+  }
+  throw negativeError(fixture, "expected point rejection but the point validated");
+}
+
+function requireForcedPeerPoints(fixture, baseOutputs) {
+  const forcePeerB = fixture.input.deviation.value;
+  const forcePeerA = fixture.input.deviation.value2;
+  if (typeof forcePeerB !== "string" || typeof forcePeerA !== "string") {
+    throw negativeError(fixture, "forced peer point bytes must be committed");
+  }
+  if (forcePeerB === baseOutputs.p_b || forcePeerA === baseOutputs.p_a) {
+    throw negativeError(fixture, "the forced peer point must differ from the positive base's honest peer point");
+  }
+  try {
+    validatePointUncompressed(forcePeerB);
+    validatePointUncompressed(forcePeerA);
+  } catch (e) {
+    throw negativeError(fixture, `committed forced peer points must be valid points: ${e.message}`);
+  }
+  return { forcePeerB, forcePeerA };
+}
+
+// The view must abort generically before any KDF/confirmation output.
+function requireIdentityAbort(fixture, view, exchangeInputs) {
+  try {
+    spake2Exchange(exchangeInputs);
+  } catch (e) {
+    if (!/degenerate shared group element after peer input/.test(e.message) || !/OTP2-CRY-003a/.test(e.message)) {
+      throw e; // a different failure: premise broken
+    }
+    return;
+  }
+  throw negativeError(fixture, `${view} did not abort on the identity shared element`);
+}
+
+// OTP2-CRY-003a normative probe, honestly bound to committed bytes
+// (re-review I3): the fixture carries the EXACT forced peer points
+// (deviation.value = pB forced phone view; deviation.value2 = pA
+// forced client view). Both are parsed, validated as real on-curve
+// points, and USED here — they must (a) be valid points, (b) differ
+// from the positive base's honest peer points, and (c) collapse the
+// shared element of their view to the identity, aborting with the
+// generic pre-auth failure BEFORE any KDF output or confirmation is
+// produced; the phone's already-consumed attempt is not refunded.
+function checkSharedSecretIdentity(fixture, base) {
+  const baseOutputs = base.expected.outputs;
+  const { forcePeerB, forcePeerA } = requireForcedPeerPoints(fixture, baseOutputs);
+  const ctx = buildPublicContext({
+    pairing_id: base.input.pairing_id,
+    phone_role: base.input.phone_role,
+    client_role: base.input.client_role,
+    phone_nonce: base.input.phone_nonce,
+    client_nonce: base.input.client_nonce,
+    phone_caps: base.input.phone_caps,
+    client_caps: base.input.client_caps,
+  });
+  const baseRecheck = deriveSpakePairing(base.input);
+  if (baseRecheck.k !== baseOutputs.k || baseRecheck.c_a !== baseOutputs.c_a) {
+    throw negativeError(fixture, "positive base does not re-derive");
+  }
+  const forcedInputs = { idA: label("identity_a"), idB: label("identity_b"), wBytes: hb(baseOutputs.w), x: hb(base.input.x), y: hb(base.input.y), aad: ctx };
+  requireIdentityAbort(fixture, "phone", { ...forcedInputs, forcePeerB });
+  requireIdentityAbort(fixture, "client", { ...forcedInputs, forcePeerA });
+  return { stage: expectedStageOf(fixture, DEVIATION_STAGE.shared_secret_identity), proof: "strict_validation", detail: "OTP2-CRY-003a: with the committed forced peer points both endpoint views abort before any KDF output or confirmation; attempt non-refundable" };
+}
+
+function checkSignatureRejection(fixture, base) {
+  const { deviation } = fixture.input;
+  const bytes = deviation.value !== undefined ? hb(deviation.value) : buildSignatureVariant(deviation.type, base);
+  try {
+    validateP1363LowS(bytes);
+  } catch (e) {
+    return { stage: expectedStageOf(fixture, assertionStage(e)), proof: "strict_validation", detail: e.message };
+  }
+  throw negativeError(fixture, "expected signature rejection but the encoding validated");
+}
+
+// Scope assertion: tag mutation touches only the tag; header mutations
+// touch only the 23-byte header (ciphertext+tag remain authentic bytes).
+function requireMutationScope(fixture, record, mutated) {
+  const payloadEqual =
+    Buffer.compare(record.subarray(23, record.length - 16), mutated.subarray(23, mutated.length - 16)) === 0;
+  const tagEqual = Buffer.compare(record.subarray(record.length - 16), mutated.subarray(record.length - 16)) === 0;
+  const headerEqual = Buffer.compare(record.subarray(0, 23), mutated.subarray(0, 23)) === 0;
+  if (fixture.input.deviation.type === "bad_tag") {
+    if (tagEqual || !payloadEqual) {
+      throw negativeError(fixture, "bad_tag mutation must alter exactly the tag bytes");
+    }
+  } else if (headerEqual || !payloadEqual || !tagEqual) {
+    throw negativeError(fixture, "header mutation must alter exactly the AAD bytes");
+  }
+}
+
+function checkRecordTampering(fixture, base) {
+  const { type } = fixture.input.deviation;
+  const record = Buffer.from(deriveRecordGcm(base.input).record);
+  const mutated = mutateRecordBytes(record, type);
+  if (Buffer.compare(record, mutated) === 0) {
+    throw negativeError(fixture, "deviation did not alter the record bytes");
+  }
+  requireMutationScope(fixture, record, mutated);
+  const key = hb(base.input.key);
+  const nonce = recordNonce(hb(base.input.nonce_prefix), BigInt(base.input.sequence));
+  const header = mutated.subarray(0, 23);
+  const ciphertext = mutated.subarray(23, mutated.length - 16);
+  const tag = mutated.subarray(mutated.length - 16);
+  try {
+    gcmDecrypt(key, nonce, header, ciphertext, tag);
+  } catch {
+    return { stage: expectedStageOf(fixture, DEVIATION_STAGE[type]), proof: "aead_failure" };
+  }
+  throw negativeError(fixture, "expected AEAD failure but the record verified");
+}
+
+const NEGATIVE_CHECKS = new Map([
+  ["wrong_code", checkConfirmationMismatch],
+  ["context_mismatch", checkConfirmationMismatch],
+  ["swap_roles", checkConfirmationMismatch],
+  ["role_mismatch", checkConfirmationMismatch],
+  ["off_curve_point", checkPointRejection],
+  ["identity_point", checkPointRejection],
+  ["zero_point", checkPointRejection],
+  ["compressed_point", checkPointRejection],
+  ["shared_secret_identity", checkSharedSecretIdentity],
+  ["high_s", checkSignatureRejection],
+  ["der_encoding", checkSignatureRejection],
+  ["truncated_sig", checkSignatureRejection],
+  ["bad_tag", checkRecordTampering],
+  ["mutated_session", checkRecordTampering],
+  ["mutated_direction", checkRecordTampering],
+  ["mutated_sequence", checkRecordTampering],
+]);
+
 // Evaluate a negative fixture against its positive base. Returns
 // { stage, proof } when the deviation produces the specified rejection;
 // throws when it does not or when the declared stage mismatches the actual
@@ -1009,174 +1202,13 @@ export function checkNegative(fixture, fixturesById) {
     throw new Error(`negative fixture "${fixture.id}" must reference its positive base (deviation.negates)`);
   }
   const base = fixturesById.get(deviation.negates);
-  if (!base) {
-    throw new Error(`negative fixture "${fixture.id}": base fixture "${deviation.negates}" not found`);
-  }
+  if (!base) throw negativeError(fixture, `base fixture "${deviation.negates}" not found`);
   if (base.expected.rejected === true) {
     throw new Error(`negative fixture "${fixture.id}" references another negative as base`);
   }
-  const type = deviation.type;
-
-  switch (type) {
-    case "wrong_code":
-    case "context_mismatch":
-    case "swap_roles":
-    case "role_mismatch": {
-      const mutated = structuredClone(fixture.input);
-      delete mutated.deviation;
-      if (type === "wrong_code") mutated.code = deviation.value ?? "654321";
-      if (type === "context_mismatch") mutated.client_nonce = deviation.value;
-      const blinding = type === "swap_roles" ? "swap_roles" : type === "role_mismatch" ? "role_mismatch" : "fixed";
-      const deviated = deriveSpakePairing(mutated, blinding);
-      const positives = base.expected.outputs;
-      const distinctions = fixture.expected?.distinguishes;
-      if (!Array.isArray(distinctions) || distinctions.length === 0) {
-        throw new Error(`negative fixture "${fixture.id}" must list distinguishing outputs`);
-      }
-      if (!distinctions.includes("c_a") || !distinctions.includes("c_b")) {
-        throw new Error(
-          `negative fixture "${fixture.id}": distinguishing set must include BOTH peer confirmations c_a and c_b`,
-        );
-      }
-      const errors = [];
-      const nameSet = new Set([...Object.keys(deviated), ...Object.keys(positives)]);
-      for (const name of nameSet) {
-        const pos = positives[name];
-        const dev = deviated[name];
-        if (pos === undefined || dev === undefined) continue;
-        const differs = pos !== dev;
-        if (distinctions.includes(name) && !differs) errors.push(`expected to differ but matched: ${name}`);
-        if (!distinctions.includes(name) && differs) errors.push(`unexpectedly differs: ${name}`);
-      }
-      if (errors.length > 0) {
-        throw new Error(`negative fixture "${fixture.id}": ${errors.join("; ")}`);
-      }
-      // Peer-confirmation actual-equality check, beyond the distinguishing
-      // list: BOTH the phone's (c_a) and the client's (c_b) confirmations MUST
-      // be byte-different from the positive execution, so both peers reject.
-      if (deviated.c_a === positives.c_a) {
-        throw new Error(`negative fixture "${fixture.id}": phone confirmation c_a unexpectedly equals the positive execution`);
-      }
-      if (deviated.c_b === positives.c_b) {
-        throw new Error(`negative fixture "${fixture.id}": client confirmation c_b unexpectedly equals the positive execution`);
-      }
-      return { stage: expectedStageOf(fixture, DEVIATION_STAGE[type]), proof: "confirmation_mismatch" };
-    }
-    case "off_curve_point":
-    case "identity_point":
-    case "zero_point":
-    case "compressed_point": {
-      try {
-        validatePointUncompressed(deviation.value);
-      } catch (e) {
-        return { stage: expectedStageOf(fixture, assertionStage(e)), proof: "strict_validation", detail: e.message };
-      }
-      throw new Error(`negative fixture "${fixture.id}": expected point rejection but the point validated`);
-    }
-    case "shared_secret_identity": {
-      // OTP2-CRY-003a normative probe, honestly bound to committed bytes
-      // (re-review I3): the fixture carries the EXACT forced peer points
-      // (deviation.value = pB forced phone view; deviation.value2 = pA
-      // forced client view). Both are parsed, validated as real on-curve
-      // points, and USED here — they must (a) be valid points, (b) differ
-      // from the positive base's honest peer points, and (c) collapse the
-      // shared element of their view to the identity, aborting with the
-      // generic pre-auth failure BEFORE any KDF output or confirmation is
-      // produced; the phone's already-consumed attempt is not refunded.
-      const forcePeerB = deviation.value;
-      const forcePeerA = deviation.value2;
-      if (typeof forcePeerB !== "string" || typeof forcePeerA !== "string") {
-        throw new Error(`negative fixture "${fixture.id}": forced peer point bytes must be committed`);
-      }
-      const baseOutputs = base.expected.outputs;
-      if (forcePeerB === baseOutputs.p_b || forcePeerA === baseOutputs.p_a) {
-        throw new Error(
-          `negative fixture "${fixture.id}": the forced peer point must differ from the positive base's honest peer point`,
-        );
-      }
-      try {
-        validatePointUncompressed(forcePeerB);
-        validatePointUncompressed(forcePeerA);
-      } catch (e) {
-        throw new Error(`negative fixture "${fixture.id}": committed forced peer points must be valid points: ${e.message}`);
-      }
-      const ctx = buildPublicContext({
-        pairing_id: base.input.pairing_id,
-        phone_role: base.input.phone_role,
-        client_role: base.input.client_role,
-        phone_nonce: base.input.phone_nonce,
-        client_nonce: base.input.client_nonce,
-        phone_caps: base.input.phone_caps,
-        client_caps: base.input.client_caps,
-      });
-      const baseRecheck = deriveSpakePairing(base.input);
-      if (baseRecheck.k !== baseOutputs.k || baseRecheck.c_a !== baseOutputs.c_a) {
-        throw new Error(`negative fixture "${fixture.id}": positive base does not re-derive`);
-      }
-      const forcedInputs = { idA: label("identity_a"), idB: label("identity_b"), wBytes: hb(baseOutputs.w), x: hb(base.input.x), y: hb(base.input.y), aad: ctx };
-      for (const [view, forced] of [["phone", forcePeerB], ["client", forcePeerA]]) {
-        try {
-          if (view === "phone") spake2Exchange({ ...forcedInputs, forcePeerB: forced });
-          else spake2Exchange({ ...forcedInputs, forcePeerA: forced });
-        } catch (e) {
-          if (!/degenerate shared group element after peer input/.test(e.message) || !/OTP2-CRY-003a/.test(e.message)) {
-            throw e; // a different failure: premise broken
-          }
-          continue; // generic abort before any KDF/confirmation output ✓
-        }
-        throw new Error(
-          `negative fixture "${fixture.id}": ${view} did not abort on the identity shared element`,
-        );
-      }
-      return { stage: expectedStageOf(fixture, DEVIATION_STAGE.shared_secret_identity), proof: "strict_validation", detail: "OTP2-CRY-003a: with the committed forced peer points both endpoint views abort before any KDF output or confirmation; attempt non-refundable" };
-    }
-    case "high_s":
-    case "der_encoding":
-    case "truncated_sig": {
-      const bytes = deviation.value !== undefined ? hb(deviation.value) : buildSignatureVariant(type, base);
-      try {
-        validateP1363LowS(bytes);
-      } catch (e) {
-        return { stage: expectedStageOf(fixture, assertionStage(e)), proof: "strict_validation", detail: e.message };
-      }
-      throw new Error(`negative fixture "${fixture.id}": expected signature rejection but the encoding validated`);
-    }
-    case "bad_tag":
-    case "mutated_session":
-    case "mutated_direction":
-    case "mutated_sequence": {
-      const record = Buffer.from(deriveRecordGcm(base.input).record);
-      const mutated = mutateRecordBytes(record, type);
-      if (Buffer.compare(record, mutated) === 0) {
-        throw new Error(`negative fixture "${fixture.id}": deviation did not alter the record bytes`);
-      }
-      // Scope assertion: tag mutation touches only the tag; header mutations
-      // touch only the 23-byte header (ciphertext+tag remain authentic bytes).
-      const payloadEqual =
-        Buffer.compare(record.subarray(23, record.length - 16), mutated.subarray(23, mutated.length - 16)) === 0;
-      const tagEqual = Buffer.compare(record.subarray(record.length - 16), mutated.subarray(record.length - 16)) === 0;
-      const headerEqual = Buffer.compare(record.subarray(0, 23), mutated.subarray(0, 23)) === 0;
-      if (type === "bad_tag" && (tagEqual || !payloadEqual)) {
-        throw new Error(`negative fixture "${fixture.id}": bad_tag mutation must alter exactly the tag bytes`);
-      }
-      if (type !== "bad_tag" && (headerEqual || !payloadEqual || !tagEqual)) {
-        throw new Error(`negative fixture "${fixture.id}": header mutation must alter exactly the AAD bytes`);
-      }
-      const key = hb(base.input.key);
-      const nonce = recordNonce(hb(base.input.nonce_prefix), BigInt(base.input.sequence));
-      const header = mutated.subarray(0, 23);
-      const ciphertext = mutated.subarray(23, mutated.length - 16);
-      const tag = mutated.subarray(mutated.length - 16);
-      try {
-        gcmDecrypt(key, nonce, header, ciphertext, tag);
-      } catch {
-        return { stage: expectedStageOf(fixture, DEVIATION_STAGE[type]), proof: "aead_failure" };
-      }
-      throw new Error(`negative fixture "${fixture.id}": expected AEAD failure but the record verified`);
-    }
-    default:
-      throw new Error(`negative fixture "${fixture.id}": unknown deviation type ${type}`);
-  }
+  const check = NEGATIVE_CHECKS.get(deviation.type);
+  if (!check) throw negativeError(fixture, `unknown deviation type ${deviation.type}`);
+  return check(fixture, base);
 }
 
 // ---------- report plumbing ----------
@@ -1266,6 +1298,69 @@ export function buildReportsDir(reportsDir) {
   return reportsDir ?? process.env.VELES_CRYPTO_REPORTS_DIR ?? DEFAULT_REPORTS_DIR;
 }
 
+function requireOutputSet(fixture, requiredOutputs) {
+  const committedKeys = Object.keys(fixture.expected.outputs ?? {}).sort();
+  const requiredKeys = [...requiredOutputs].sort();
+  const missing = requiredKeys.filter((name) => !committedKeys.includes(name));
+  const extra = committedKeys.filter((name) => !requiredKeys.includes(name));
+  if (missing.length > 0) {
+    throw new Error(`crypto fixture "${fixture.id}": committed outputs are missing required keys: ${missing.join(", ")}`);
+  }
+  if (extra.length > 0) {
+    throw new Error(`crypto fixture "${fixture.id}": committed outputs carry unknown keys: ${extra.join(", ")}`);
+  }
+}
+
+function requireRecomputedOutputs(fixture) {
+  const recomputed = derivePositiveOutputs(fixture);
+  for (const [name, hex] of Object.entries(fixture.expected.outputs)) {
+    if (recomputed[name] === undefined) {
+      throw new Error(`crypto fixture "${fixture.id}": engine does not derive output ${name}`);
+    }
+    if (recomputed[name] !== hex) {
+      throw new Error(
+        `crypto fixture "${fixture.id}": recomputed ${name} ${recomputed[name].slice(0, 22)}... does not match committed ${hex.slice(0, 22)}...`,
+      );
+    }
+  }
+}
+
+function requireReportMapping(fixture, required, deviationType) {
+  if (!required) {
+    throw new Error(
+      `crypto fixture "${fixture.id}": no independent-report mapping (kind=${fixture.input.kind}, deviation=${deviationType})`,
+    );
+  }
+}
+
+function verifyNegativeFixture(fixture, fixturesById, reports) {
+  checkNegative(fixture, fixturesById);
+  const deviationType = fixture.input.deviation?.type ?? null;
+  const required = NEGATIVE_REQUIRED_REPORTS[deviationType];
+  requireReportMapping(fixture, required, deviationType);
+  const digest = fixtureContentDigest(fixture);
+  return required.some((r) => Boolean(reportOk(r, reports, fixture, digest, null, true)));
+}
+
+function verifyPositiveFixture(fixture, reports) {
+  const requiredOutputs = REQUIRED_OUTPUTS[fixture.input.kind];
+  if (!requiredOutputs) throw new Error(`crypto fixture "${fixture.id}": unknown kind ${fixture.input.kind}`);
+  requireOutputSet(fixture, requiredOutputs);
+  requireRecomputedOutputs(fixture);
+  const required = POSITIVE_REQUIRED_REPORTS[fixture.input.kind];
+  requireReportMapping(fixture, required, null);
+  const digest = fixtureContentDigest(fixture);
+  // Every required tool must accept, and the union of the outputs each
+  // tool recorded must cover the FULL required output set.
+  const coveredOutputs = new Set();
+  for (const r of required) {
+    const entry = reportOk(r, reports, fixture, digest, requiredOutputs, false);
+    if (!entry) return false;
+    for (const name of entry.outputs) coveredOutputs.add(name);
+  }
+  return requiredOutputs.every((name) => coveredOutputs.has(name));
+}
+
 /**
  * Verify committed crypto fixtures.
  * @param {Array<object>} fixtures - fixtures from loadFixtures (crypto category is processed).
@@ -1291,63 +1386,14 @@ export function verifyCryptoFixtures(fixtures, opts = {}) {
   const verifiedIds = [];
   const unverifiedIds = [];
   for (const fixture of cryptoFixtures) {
-    // Structural recomputation — hard-fail on any wrong committed value and
-    // on incomplete/extra committed output sets.
-    const negative = fixture.expected.rejected === true;
-    const requiredOutputs = negative ? null : REQUIRED_OUTPUTS[fixture.input.kind];
-    if (!negative) {
-      if (!requiredOutputs) throw new Error(`crypto fixture "${fixture.id}": unknown kind ${fixture.input.kind}`);
-      const committedKeys = Object.keys(fixture.expected.outputs ?? {}).sort();
-      const requiredKeys = [...requiredOutputs].sort();
-      const missing = requiredKeys.filter((name) => !committedKeys.includes(name));
-      const extra = committedKeys.filter((name) => !requiredKeys.includes(name));
-      if (missing.length > 0) {
-        throw new Error(`crypto fixture "${fixture.id}": committed outputs are missing required keys: ${missing.join(", ")}`);
-      }
-      if (extra.length > 0) {
-        throw new Error(`crypto fixture "${fixture.id}": committed outputs carry unknown keys: ${extra.join(", ")}`);
-      }
-      const recomputed = derivePositiveOutputs(fixture);
-      for (const [name, hex] of Object.entries(fixture.expected.outputs)) {
-        if (recomputed[name] === undefined) {
-          throw new Error(`crypto fixture "${fixture.id}": engine does not derive output ${name}`);
-        }
-        if (recomputed[name] !== hex) {
-          throw new Error(
-            `crypto fixture "${fixture.id}": recomputed ${name} ${recomputed[name].slice(0, 22)}... does not match committed ${hex.slice(0, 22)}...`,
-          );
-        }
-      }
-    } else {
-      checkNegative(fixture, fixturesById);
-    }
-    // Independent-provenance coverage (OTP2-FIX-005): content-digest-bound
+    // Structural recomputation hard-fails on any wrong committed value and on
+    // incomplete/extra committed output sets; the result is the
+    // independent-provenance coverage (OTP2-FIX-005): content-digest-bound
     // reports from exactly the named tools.
-    const deviationType = negative ? fixture.input.deviation?.type ?? null : null;
-    const required = negative
-      ? NEGATIVE_REQUIRED_REPORTS[deviationType]
-      : POSITIVE_REQUIRED_REPORTS[fixture.input.kind];
-    if (!required) {
-      throw new Error(
-        `crypto fixture "${fixture.id}": no independent-report mapping (kind=${fixture.input.kind}, deviation=${deviationType})`,
-      );
-    }
-    const digest = fixtureContentDigest(fixture);
-    let covered;
-    if (negative) {
-      covered = required.some((r) => Boolean(reportOk(r, reports, fixture, digest, null, true)));
-    } else {
-      // Every required tool must accept, and the union of the outputs each
-      // tool recorded must cover the FULL required output set.
-      const coveredOutputs = new Set();
-      const allAccepted = required.every((r) => {
-        const entry = reportOk(r, reports, fixture, digest, requiredOutputs, false);
-        if (!entry) return false;
-        for (const name of entry.outputs) coveredOutputs.add(name);
-        return true;
-      });
-      covered = allAccepted && requiredOutputs.every((name) => coveredOutputs.has(name));
-    }
+    const covered =
+      fixture.expected.rejected === true
+        ? verifyNegativeFixture(fixture, fixturesById, reports)
+        : verifyPositiveFixture(fixture, reports);
     if (covered) verifiedIds.push(fixture.id);
     else unverifiedIds.push(fixture.id);
   }
