@@ -69,6 +69,7 @@ Batched review: 2 rounds, clean
 - The JNI test script runs on an emulator, not on a phone: it installs `me.nagaev.veles.debug`, which the phones hold with a signer whose key is not on this machine. The phone runs the JNI library in the end-to-end flow.
 - The end-to-end run uses one phone and Chrome on Windows: the changed code is the same WASM file on macOS.
 - Apply, whole-branch review (round 1 of 5, head `10f8b55`): 0 critical, 0 high, 1 low. The low one, the record quoting the owner word for word, was fixed by paraphrase before any push.
+- Head review, round 1: 0 critical, 0 high, 2 low, both fixed: the short-start assertion used a bad role, so it could not show that the length is checked first; the first answer of the owner was still quoted.
 - Finalize: a short retrospective was written; it also records a cleanup mistake of the device run (worktree key copies removed, restored on the owner's word).
 
 ## Open Questions
@@ -83,7 +84,7 @@ None.
 
 Answers, the same day:
 
-1. "Copy them back". The two copies were restored from the main checkout and compared byte for byte.
+1. The owner agreed. The two copies were restored from the main checkout and compared byte for byte.
 2. The owner decided not to search for the old app's signing key and to remove the old app from the
    emulator, in step with the thread of the sibling task. That thread removed it and handed the
    emulator over; the JNI tests then installed cleanly.
