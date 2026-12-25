@@ -72,7 +72,3 @@ verify/test/workflow-contracts.test.mjs	assertPublishReleaseCaller	68
 verify/test/workflow-contracts.test.mjs	assertReleaseBuildCaller	16
 verify/test/workflow-contracts.test.mjs	callerJobKeys	22
 verify/test/workflow-contracts.test.mjs	flowValues	60
-verify/verify-sboms.mjs	cargoDevOnlyPackages	16
-verify/verify-sboms.mjs	selectShippedCargoComponents	17
-verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
-verify/verify-sboms.mjs	validateSboms	44
