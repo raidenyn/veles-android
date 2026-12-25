@@ -1,0 +1,71 @@
+--------- beginning of main
+12-25 18:21:20.700 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-1
+12-25 18:21:20.717 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-1
+12-25 18:21:20.941 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-1, txPHy=2, rxPHy=2
+12-25 18:21:20.942 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-1, txPHy=2, rxPHy=2
+12-25 18:21:20.974 D/BluetoothGattServer(30196): onMtuChanged() - device=address-1, mtu=517
+12-25 18:21:20.974 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-1, mtu=517
+12-25 18:21:22.115 D/VelesProbe( 1084): pull answered=buffer
+12-25 18:21:22.777 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-2
+12-25 18:21:22.783 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-2
+12-25 18:21:22.784 D/BluetoothGattServer(30196): onMtuChanged() - device=address-2, mtu=517
+12-25 18:21:22.785 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-2, mtu=517
+12-25 18:21:24.256 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:21:24.259 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:21:24.418 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:21:24.419 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:21:25.152 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:21:25.153 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:21:54.279 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-2
+12-25 18:21:54.284 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-2
+12-25 18:22:03.335 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-2
+12-25 18:22:03.339 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-2
+12-25 18:22:03.340 D/BluetoothGattServer(30196): onMtuChanged() - device=address-2, mtu=517
+12-25 18:22:03.340 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-2, mtu=517
+12-25 18:22:04.875 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:22:04.876 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:22:05.047 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:22:05.048 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:22:05.656 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:22:05.656 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:22:34.776 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-2
+12-25 18:22:34.782 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-2
+12-25 18:22:44.026 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-2
+12-25 18:22:44.036 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-2
+12-25 18:22:44.036 D/BluetoothGattServer(30196): onMtuChanged() - device=address-2, mtu=517
+12-25 18:22:44.037 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-2, mtu=517
+12-25 18:22:45.554 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:22:45.555 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:22:45.881 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:22:45.882 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:22:46.391 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:22:46.392 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:23:15.460 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-2
+12-25 18:23:15.466 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-2
+12-25 18:23:26.093 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-1
+12-25 18:23:26.108 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-1
+12-25 18:23:26.159 D/VelesProbe( 1084): trace saved run=a7-ninth-run-2 peers=2 truncated=false
+12-25 18:23:36.469 D/VelesProbe( 1084): slots occupied=0
+12-25 18:23:37.261 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-1
+12-25 18:23:37.280 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-1
+12-25 18:23:37.504 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-1, txPHy=2, rxPHy=2
+12-25 18:23:37.506 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-1, txPHy=2, rxPHy=2
+12-25 18:23:37.532 D/BluetoothGattServer(30196): onMtuChanged() - device=address-1, mtu=517
+12-25 18:23:37.533 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-1, mtu=517
+12-25 18:23:38.752 D/VelesProbe( 1084): pull answered=buffer
+12-25 18:23:42.444 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=true device=address-2
+12-25 18:23:42.451 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=true device=address-2
+12-25 18:23:42.453 D/BluetoothGattServer(30196): onMtuChanged() - device=address-2, mtu=517
+12-25 18:23:42.453 D/BluetoothGattServer( 1084): onMtuChanged() - device=address-2, mtu=517
+12-25 18:23:43.876 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:23:43.876 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=12 latency=0 timeout=960 status=0
+12-25 18:23:44.132 D/VelesProbe( 1084): pull answered=buffer
+12-25 18:23:44.499 D/BluetoothGattServer(30196): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:23:44.500 D/BluetoothGattServer( 1084): onPhyUpdate() - device=address-2, txPHy=2, rxPHy=2
+12-25 18:23:44.771 D/BluetoothGattServer(30196): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:23:44.772 D/BluetoothGattServer( 1084): onConnectionUpdated() - Device=address-2 interval=48 latency=0 timeout=960 status=0
+12-25 18:23:45.315 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-1
+12-25 18:23:45.320 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-1
+12-25 18:23:45.364 D/VelesProbe( 1084): slots occupied=0
+12-25 18:23:47.929 D/BluetoothGattServer(30196): onServerConnectionState() - status=0 serverIf=6 connected=false device=address-2
+12-25 18:23:47.949 D/BluetoothGattServer( 1084): onServerConnectionState() - status=0 serverIf=7 connected=false device=address-2

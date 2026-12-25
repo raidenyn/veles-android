@@ -1,6 +1,9 @@
 package me.nagaev.veles.debugprobe
 
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.delivery.DeliveryDecision
+import me.nagaev.veles.delivery.OtpPullHandler
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.session.ApplicationHandler
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
@@ -12,12 +15,13 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Debug-only Gate B pull router (OTP-12 design D5 / spec "One responder per pull"). While the
- * fixture is armed it answers `pull_request` and the probe stays silent; the mode is read once
+ * fixture is armed it answers `pull_request` and production delivery stays silent; the mode is read once
  * per pull so a change mid-pull can never answer twice or leave a pull unanswered. `event_ack`
  * goes to the component that owns the id. Nothing here sleeps or reads a wall clock.
  */
@@ -33,8 +37,6 @@ class GateBPullRouterTest {
         ByteArray(size) { ((entropyCursor + it) and 0xFF).toByte() }.also { entropyCursor += 7 }
     }
 
-    private val zeroRandom: (Int) -> ByteArray = { size -> ByteArray(size) }
-
     private fun fixture(): GateBFixture = GateBFixture(
         localInstallationId = installationId,
         elapsed = clock,
@@ -43,21 +45,31 @@ class GateBPullRouterTest {
         log = { lines += it },
     )
 
-    private fun probe(random: (Int) -> ByteArray = this.random): SyntheticProbeHandler = SyntheticProbeHandler(
-        localInstallationId = installationId,
-        clock = { wallNow },
-        random = random,
-        log = { lines += it },
-    )
+    /** The production handler's stand-in: records every record the router hands to it. */
+    private class Delivery(
+        private val answer: Pair<Int, ByteArray> = RecordType.PULL_EVENTS.wire to byteArrayOf(0),
+        private val reject: (Int, ByteArray) -> Boolean = { _, _ -> false },
+        val received: MutableList<Pair<Int, ByteArray>> = mutableListOf(),
+    ) : ApplicationHandler {
+        override fun handles(type: Int): Boolean = type == RecordType.PULL_REQUEST.wire || type == RecordType.EVENT_ACK.wire
+
+        override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit) {
+            if (reject(type, body)) throw SessionReject()
+            received += type to body.copyOf()
+            if (type == RecordType.PULL_REQUEST.wire) reply(answer.first, answer.second)
+        }
+
+        val acks get() = received.filter { it.first == RecordType.EVENT_ACK.wire }
+    }
 
     private fun router(
         fixture: GateBFixture,
-        probe: ApplicationHandler = probe(),
+        delivery: ApplicationHandler = Delivery(),
         mode: (() -> Boolean)? = null,
     ): GateBPullRouter = if (mode == null) {
-        GateBPullRouter(probe = probe, fixture = fixture, log = { lines += it })
+        GateBPullRouter(delivery = delivery, fixture = fixture, log = { lines += it })
     } else {
-        GateBPullRouter(probe = probe, fixture = fixture, mode = mode, log = { lines += it })
+        GateBPullRouter(delivery = delivery, fixture = fixture, mode = mode, log = { lines += it })
     }
 
     private fun context(prefix: ByteArray): SessionContext = SessionContext(
@@ -98,7 +110,6 @@ class GateBPullRouterTest {
             secondEvents.map { hex(it.eventId) },
         )
         assertEquals("the fixture answered both pulls", 2, lines.count { it == "pull answered=fixture" })
-        assertTrue("the probe never answered", lines.none { it.startsWith("marker=") })
     }
 
     @Test
@@ -107,9 +118,10 @@ class GateBPullRouterTest {
         assertTrue(fixture.seed(List(5) { 600 }))
         var armed = true
         var reads = 0
+        val delivery = Delivery()
         val composed = checkNotNull(
             composeApplicationHandlers(
-                router(fixture, probe(), mode = {
+                router(fixture, delivery, mode = {
                     reads++
                     armed
                 }),
@@ -132,30 +144,23 @@ class GateBPullRouterTest {
         assertEquals("the mode is read exactly once per pull", 1, reads)
         assertEquals("the pull is answered exactly once", 1, replies.size)
         assertEquals(RecordType.PULL_EVENTS.wire, replies.single().first)
-        assertEquals("the single read selected the probe", 1, events(replies.single().second).size)
-        assertTrue(lines.contains("pull answered=probe"))
+        assertEquals("the single read selected production delivery", 1, delivery.received.size)
+        assertTrue(lines.contains("pull answered=buffer"))
         assertFalse("the fixture did not answer", lines.contains("pull answered=fixture"))
     }
 
     @Test
-    fun unarmed_behaves_like_probe() = runTest {
+    fun unarmed_pulls_reach_delivery_unchanged() = runTest {
         val fixture = fixture()
         assertFalse("a fresh fixture is unarmed", fixture.armed)
-        val direct = probe(zeroRandom)
-        var directBody = ByteArray(0)
-        direct.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, replyBody -> directBody = replyBody }
+        val delivery = Delivery(answer = RecordType.PHONE_POLICY_STATE.wire to byteArrayOf(0, 9))
+        val replies = mutableListOf<Pair<Int, ByteArray>>()
 
-        var body = ByteArray(0)
-        router(fixture, probe(zeroRandom)).handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, replyBody ->
-            body = replyBody
-        }
+        router(fixture, delivery).handle(RecordType.PULL_REQUEST.wire, byteArrayOf()) { type, body -> replies += type to body }
 
-        assertArrayEquals("an unarmed pull is exactly the probe's answer", directBody, body)
-        val event = events(body).single()
-        assertArrayEquals(installationId, event.phoneInstallationId)
-        assertArrayEquals(ByteArray(16), event.eventId)
-        assertEquals(600L, event.remainingLifetime)
-        assertEquals("VAAAAA", event.code)
+        assertEquals(RecordType.PULL_REQUEST.wire, delivery.received.single().first)
+        assertEquals("a policy report passes through", RecordType.PHONE_POLICY_STATE.wire, replies.single().first)
+        assertArrayEquals(byteArrayOf(0, 9), replies.single().second)
         assertEquals("the fixture never answered", 0, lines.count { it == "pull answered=fixture" })
     }
 
@@ -165,60 +170,69 @@ class GateBPullRouterTest {
         assertTrue(fixture.seed(List(5) { 600 }))
         val historyId = events(fixture.pullBody()).first().eventId
         val pushedId = fixture.nextPush().eventId
-        val probe = probe()
-        val counting = CountingProbe(probe)
-        val probeEvent = probe.next(null)
-        val router = GateBPullRouter(probe = counting, fixture = fixture, log = { lines += it })
+        val delivery = Delivery()
+        val router = router(fixture, delivery)
 
         router.handle(RecordType.EVENT_ACK.wire, installationId + historyId) { _, _ -> }
         router.handle(RecordType.EVENT_ACK.wire, installationId + pushedId) { _, _ -> }
 
-        assertTrue(
-            "a history id is acknowledged by the fixture",
-            lines.any { it.endsWith("ack event=${hex(historyId)}") },
-        )
-        assertTrue(
-            "a pushed id is acknowledged by the fixture",
-            lines.any { it.endsWith("ack event=${hex(pushedId)}") },
-        )
-
-        router.handle(RecordType.EVENT_ACK.wire, installationId + probeEvent.eventId) { _, _ -> }
-        assertEquals("a probe-owned id is delegated to the probe", 1, counting.acks)
-        assertTrue(
-            "the fixture never logs a probe-owned ack",
-            lines.none { it.endsWith("ack event=${hex(probeEvent.eventId)}") },
-        )
+        assertTrue("a history id is acknowledged by the fixture", lines.any { it.endsWith("ack event=${hex(historyId)}") })
+        assertTrue("a pushed id is acknowledged by the fixture", lines.any { it.endsWith("ack event=${hex(pushedId)}") })
+        assertTrue("a fixture-owned ack stays with the fixture", delivery.acks.isEmpty())
 
         val unknown = ByteArray(16) { 0x7F }
         router.handle(RecordType.EVENT_ACK.wire, installationId + unknown) { _, _ -> }
-        assertTrue(
-            "an unknown id is the OTP2-REC-032a no-op and is never logged by the fixture",
-            lines.none { it.contains("ack event=${hex(unknown)}") },
-        )
-        assertEquals("an unknown id is still delegated to the probe", 2, counting.acks)
-
-        val malformed = ByteArray(31) { 0x01 }
-        val malformedFailure = runCatching {
-            router.handle(RecordType.EVENT_ACK.wire, malformed) { _, _ -> }
-        }.exceptionOrNull()
-        assertTrue("a malformed ack still fails closed", malformedFailure is SessionReject)
-
-        val wrongInstallation = ByteArray(16) { 0x01 } + historyId
-        val wrongInstallationFailure = runCatching {
-            router.handle(RecordType.EVENT_ACK.wire, wrongInstallation) { _, _ -> }
-        }.exceptionOrNull()
-        assertTrue(
-            "a wrong installation id still fails closed as the probe does",
-            wrongInstallationFailure is SessionReject,
-        )
-        assertEquals("a rejected ack never reaches the probe", 2, counting.acks)
+        assertTrue(lines.none { it.contains("ack event=${hex(unknown)}") })
+        assertEquals("any other id goes to delivery", 1, delivery.acks.size)
     }
 
     @Test
-    fun disarm_returns_pulls_to_probe() = runTest {
+    fun ack_of_wrong_size_or_foreign_installation() = runTest {
         val fixture = fixture()
         assertTrue(fixture.seed(List(5) { 600 }))
-        val router = router(fixture)
+        val historyId = events(fixture.pullBody()).first().eventId
+        val delivery = Delivery(reject = { _, body -> !body.copyOf(16).contentEquals(installationId) })
+        val router = router(fixture, delivery)
+
+        for (size in listOf(31, 33)) {
+            val failure = runCatching { router.handle(RecordType.EVENT_ACK.wire, ByteArray(size)) { _, _ -> } }.exceptionOrNull()
+            assertTrue("$size bytes fail closed", failure is SessionReject)
+        }
+
+        val foreign = ByteArray(16) { 0x01 } + historyId
+        val failure = runCatching { router.handle(RecordType.EVENT_ACK.wire, foreign) { _, _ -> } }.exceptionOrNull()
+        assertTrue("delivery judges a foreign installation id", failure is SessionReject)
+        assertTrue("and the fixture does not log it", lines.none { it.contains("ack event=") })
+    }
+
+    @Test
+    fun a_reset_identity_still_acknowledges() = runTest {
+        val fixture = fixture()
+        var current = installationId
+        val delivery = OtpPullHandler(
+            { current },
+            { DeliveryDecision.Disabled },
+            object : PullObserver {
+                override fun acknowledged(sessionId: String, eventId: String) = Unit
+                override fun blocked(sessionId: String) = Unit
+            },
+            { lines += it },
+        )
+        val router = router(fixture, delivery)
+        current = ByteArray(16) { 0x22 }
+        val session = router.forSession(context(ByteArray(8)))
+
+        session.handle(RecordType.EVENT_ACK.wire, current + ByteArray(16) { 0x7F }) { _, _ -> }
+
+        assertEquals(listOf("ack"), lines)
+    }
+
+    @Test
+    fun disarm_returns_pulls_to_delivery() = runTest {
+        val fixture = fixture()
+        assertTrue(fixture.seed(List(5) { 600 }))
+        val delivery = Delivery()
+        val router = router(fixture, delivery)
 
         var armedBody = ByteArray(0)
         router.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, body -> armedBody = body }
@@ -228,8 +242,8 @@ class GateBPullRouterTest {
         assertTrue("the router still handles the pull", router.handles(RecordType.PULL_REQUEST.wire))
         var disarmedBody = ByteArray(0)
         router.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, body -> disarmedBody = body }
-        assertEquals("after disarm the probe answers its single event", 1, events(disarmedBody).size)
-        assertTrue("the probe is logged as the answerer", lines.contains("pull answered=probe"))
+        assertArrayEquals("after disarm delivery answers", byteArrayOf(0), disarmedBody)
+        assertTrue(lines.contains("pull answered=buffer"))
     }
 
     @Test
@@ -243,13 +257,14 @@ class GateBPullRouterTest {
         router.handle(RecordType.PULL_REQUEST.wire, ByteArray(0)) { _, _ -> }
 
         val answers = lines.filter { it.startsWith("pull answered=") }
-        assertEquals("one answer line per pull", listOf("pull answered=fixture", "pull answered=probe"), answers)
+        assertEquals("one answer line per pull", listOf("pull answered=fixture", "pull answered=buffer"), answers)
     }
 
     @Test
-    fun router_absent_without_identity() {
+    fun delivery_answers_alone_without_identity() {
         // The pure composition branch: no Android logger, no Hilt and no Robolectric needed.
-        assertNull("no identity means no router", buildDebugHandler(identity = null, log = {}))
+        val delivery = Delivery()
+        assertSame(delivery, buildDebugHandler(identity = null, delivery = delivery, log = {}))
     }
 
     /** A second composed handler that owns none of the routed records. */
@@ -257,20 +272,6 @@ class GateBPullRouterTest {
         override fun handles(type: Int): Boolean = false
 
         override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit): Unit = throw SessionReject()
-    }
-
-    /** Observes how many acknowledgements the router actually delegates to the probe. */
-    private class CountingProbe(private val delegate: ApplicationHandler) : ApplicationHandler {
-        var acks = 0
-
-        override fun handles(type: Int): Boolean = delegate.handles(type)
-
-        override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit) {
-            if (type == RecordType.EVENT_ACK.wire) acks += 1
-            delegate.handle(type, body, reply)
-        }
-
-        override fun forSession(context: SessionContext): ApplicationHandler = CountingProbe(delegate.forSession(context))
     }
 
     private fun events(body: ByteArray): List<DecodedEvent> {

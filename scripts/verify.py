@@ -10,13 +10,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import datetime
 import hashlib
-import io
 import json
 import os
 import re
-import selectors
 import shlex
 import shutil
 import signal
@@ -25,7 +22,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from dataclasses import asdict, dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -43,8 +39,7 @@ REPO = os.path.dirname(SCRIPTS)
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-import agent_rules  # noqa: E402
-import branch_pass  # noqa: E402
+import checkout  # noqa: E402
 import components  # noqa: E402
 
 TABLE_PATH = os.path.join(SCRIPTS, "verify-commands.json")
@@ -72,15 +67,13 @@ TAIL_CHARS = 300
 ORPHAN_GRACE_SECONDS = 10.0
 ORPHAN_CONFIRM_SECONDS = 15.0
 RUNNING_VERSION = 1
-# A short state lock (design D9): retried through the injected wait for at most 10 seconds.
-STATE_LOCK_SECONDS = 10.0
 # The report (D10) and the run directories it keeps.
 SUMMARY_CAP = 8192
 KEEP_RUNS = 10
 LAST_RUN_VERSION = 1
 LAST_RUN_POINTER = "build/verify/last-run.json"
 # Remembered passes (design D6): the canonical document's version and the environment allowlist.
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 2
 PASSES_POINTER = "passes.json"
 ENV_VARS = frozenset((
     "PATH", "HOME", "JAVA_HOME", "JAVA_OPTS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
@@ -127,29 +120,6 @@ PROGRAM_REQUIREMENTS = {
     "npx": "path-tool",
     "python3": "path-tool",
 }
-
-# The Stop hook (design D11/D12): the outer deadline, the watchdog's grace, the event cap, the
-# per-session backstop, the reservation grace, the repeat bound and the state-file caps.
-HOOK_RUN_BUDGET_SECONDS = 1740.0
-HOOK_OUTER_SECONDS = 1740.0
-HOOK_KILL_GRACE_SECONDS = 30.0
-EVENT_CAP = 1048576
-HOOK_STATE_VERSION = 2
-HOOK_STATE_POINTER = "hook-state.json"
-MAX_SESSION_SECONDS = 3600.0
-MAX_SESSION_BLOCKS = 5
-MIN_RUN_SECONDS = 60.0
-MAX_REPEATS = 3
-RESERVATION_GRACE_SECONDS = 120.0
-KEEP_SESSIONS = 50
-SYNOPSIS_CAP = 2048
-HOOK_CONTENTION = "verification already running; nothing was checked"
-HOOK_LIMIT_NOTICE = "verify: this session's hook limits were reached; not running the task gate"
-HOOK_INCOMPLETE_NOTICE = "verify: the task gate stopped at its deadline; nothing was blocked"
-HOOK_BLOCK_LEAD = ("verify: the task gate found problems; fix them and stop again "
-                   "(attempt %d of %d)")
-HOOK_REPEAT_LEAD = ("verify: the task gate still has problems; not blocking again "
-                    "(attempt %d of %d)")
 
 
 class TableError(ValueError):
@@ -199,8 +169,6 @@ class Context:
     run_dir: str
     deadline: Optional[float] = None
     log: Callable[[str], None] = _quiet
-    # The launcher's checkout discovery (design D11); injected so tests never run git.
-    discover: Callable[[str], Optional[Tuple[str, str]]] = agent_rules.discover_checkout
 
 
 Run = Callable[[List[str], str, Dict[str, str], str, float, bool], Outcome]
@@ -341,21 +309,6 @@ class Git:
 
     def merge_base(self, ref):
         return self._read("merge-base", ref, "HEAD").decode("utf-8", "replace").strip()
-
-    def head(self):
-        """The HEAD commit, which a branch pass is bound to (design D2)."""
-        return self._read("rev-parse", "HEAD").decode("utf-8", "replace").strip()
-
-    def status_porcelain(self):
-        """`git status --porcelain -z` as text; empty for a clean tree (design D2's completeness).
-
-        The untracked and submodule modes are explicit: the user's
-        `status.showUntrackedFiles` (or `diff.ignoreSubmodules`) must not hide an untracked file
-        from a branch-pass completeness check.
-        """
-        return self._read("status", "--porcelain", "-z",
-                          "--untracked-files=normal",
-                          "--ignore-submodules=none").decode("utf-8", "surrogateescape")
 
     def commit(self, ref):
         """The full sha `ref` names, when it names a commit (design D3's base check)."""
@@ -711,46 +664,6 @@ class RunLock:
         _release_fd(fd)
 
 
-class StateLock:
-    """A short state lock (`hook-state.json`, the machine config) retried through the wait (D9).
-
-    `acquire()` retries non-blocking tries through the injected wait for at most `seconds` (10)
-    and never past the run's deadline; failing that it returns False, which the caller reports
-    as an internal error.
-    """
-
-    def __init__(self, path, ctx, seconds=STATE_LOCK_SECONDS):
-        self.path = path
-        self.clock = ctx.clock
-        self.wait = ctx.wait
-        self.deadline = ctx.deadline
-        self.seconds = seconds
-        self.fd = None
-
-    def acquire(self):
-        if self.fd is not None:
-            return True
-        started = None
-        while True:
-            fd = _try_lock(self.path)
-            if fd is not None:
-                self.fd = fd
-                return True
-            now = self.clock.now()
-            if started is None:
-                started = now
-            limit = started + self.seconds
-            if self.deadline is not None:
-                limit = min(limit, self.deadline)
-            if now >= limit:
-                return False
-            self.wait.sleep(min(POLL_SECONDS, limit - now))
-
-    def release(self):
-        fd, self.fd = self.fd, None
-        _release_fd(fd)
-
-
 def _verify_dir(ctx):
     """`build/verify`: the parent of this run's `runs/<run id>` directory (design D9/D10)."""
     return os.path.dirname(os.path.dirname(os.path.abspath(ctx.run_dir)))
@@ -821,13 +734,13 @@ class NodeResult:
 
 @dataclass
 class RunOutcome:
-    """One gate's result (design D1/D4/D9/D10), enough for the CLI and the hook to settle.
+    """One gate's result (design D1/D4/D9/D10), enough for the CLI and the verify gate to report.
 
     `errors` is what the CLI prints before the node lines and what makes it exit 2 (a selection
-    error, a contended run, an unreadable config). `problems` is the report-ordered repeat
-    identity of every blocking result: `(node, step id, outcome kind)`, or the selection
-    identity. `incomplete` is True when the deadline left steps not reached; a blocking problem
-    still wins over it (design D12).
+    error, a contended run, an unreadable config). `problems` lists every blocking
+    result in report order: `(node, step id, outcome kind)`, or the selection error's identity.
+    `incomplete` is True when the deadline left steps not reached; a blocking problem still wins
+    over it.
     """
 
     results: Dict[str, NodeResult] = field(default_factory=dict)
@@ -837,8 +750,8 @@ class RunOutcome:
     contended: bool = False
     problems: List[tuple] = field(default_factory=list)
     incomplete: bool = False
-    # The step records `last-run.json` holds, for the hook's "what finished, what was cut off,
-    # what was not reached" summary (design D9/D12).
+    # The step records `last-run.json` holds, for the verify gate's summary of what finished, what was
+    # cut off and what was not reached (design D9).
     steps: List[dict] = field(default_factory=list)
 
 
@@ -1252,7 +1165,8 @@ def _files_digest(node, changed, ctx):
 
     A tracked, unmodified file contributes its index mode and blob id (`git ls-files -s -z`); a
     modified, staged or untracked one its working-tree mode and content sha256; a deleted one
-    `deleted` (design D6).
+    `deleted` (design D6). A changed path also says whether git tracks it: some checks list only
+    tracked files, so a pass with an untracked file must not cover the commit that adds it.
     """
     cmap = _component_map(ctx)
     if cmap is None:
@@ -1272,11 +1186,11 @@ def _files_digest(node, changed, ctx):
             full = _abs_path(ctx, path)
             if path in changed:
                 if not ctx.fs.exists(full):
-                    entries.append([path, "deleted", None])
+                    entries.append([path, "deleted", None, path in index])
                     continue
                 info = ctx.fs.lstat(full)
                 entries.append([path, _mode_text(info.st_mode),
-                                _sha256(ctx.fs.read_bytes(full))])
+                                _sha256(ctx.fs.read_bytes(full)), path in index])
             else:
                 mode, blob = index[path]
                 entries.append([path, mode, blob])
@@ -1441,7 +1355,7 @@ def snapshot_tree(path, ctx):
 
 
 class Passes:
-    """`build/verify/passes.json`: `{"<gate>/<node>": "<digest>"}`, only the hook reads it (D6).
+    """`build/verify/passes.json`: `{"<gate>/<node>": "<digest>"}`, read only by the verify gate (D6).
 
     Every read that cannot complete is a miss; a failed write is best-effort and never turns a
     pass into a failure.
@@ -1576,7 +1490,7 @@ def _consumed_outputs(table, node_plan):
 
 
 def remembered(node, gate, sel, plan, table, ctx):
-    """The hook-only lookup (design D6): True when this node's stored pass still matches.
+    """The `use_passes` lookup (design D6): True when this node's stored pass still matches.
 
     It re-probes the node's requirements, takes the generated digests from the outputs as they
     are now and compares the rebuilt key with `Passes.get`. A probe the runner cut off returns
@@ -1647,51 +1561,6 @@ def _record_pass(node, gate, base, ctx, cmap, node_plan, table, env, resolved, g
     Passes(os.path.join(_verify_dir(ctx), PASSES_POINTER)).put(gate, node, digest)
 
 
-def _branch_state(ctx):
-    """`(HEAD, git status --porcelain)` for the branch pass, or None when git cannot read it."""
-    try:
-        return ctx.git.head(), ctx.git.status_porcelain()
-    except (GitError, AttributeError):
-        return None
-
-
-def _writes_push_pass(gate, use_passes):
-    """Whether this run may delete and write the branch-pass record (design D1).
-
-    A manual run of either gate writes it; the Stop hook is the only `use_passes=True` caller,
-    so it never touches the record.
-    """
-    return gate == "branch" or (gate == "task" and not use_passes)
-
-
-def _branch_pass_complete(result, deadline, base, before, after):
-    """Whether a manual run may leave a branch-pass record (design D1/D2).
-
-    A complete run exits 0, was given no `--deadline` and no `--base`, left no step not reached
-    and saw a clean tree under the same HEAD before selection and after the last step. `before`
-    and `after` are `(head, porcelain)` tuples, or None when git could not be read.
-    """
-    if deadline is not None or base is not None:
-        return False
-    if exit_code(result.results, result.errors) != 0:
-        return False
-    if any(step.get("status") == "not_reached" for step in result.steps):
-        return False
-    if before is None or after is None or before != after:
-        return False
-    head, porcelain = before
-    return bool(head) and not porcelain.strip()
-
-
-def _write_branch_pass(ctx, base, outcome, before, after):
-    """Write the record of a complete branch run; an incomplete one leaves none behind."""
-    selection = outcome.selection
-    if selection is None or not _branch_pass_complete(
-            outcome, ctx.deadline, base, before, after):
-        return
-    branch_pass.write(ctx.repo, after[0], selection.base, sorted(selection.reasons))
-
-
 def run_gate(gate, base, ctx, table, cmap, use_passes=False):
     """One gate end to end, in the fixed order of design D1/D4/D5/D6/D9/D10.
 
@@ -1701,14 +1570,10 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
     step, probe or resolver starts: it and every later step are `not_reached`, which is reported
     and makes the run incomplete but is not a problem.
 
-    `use_passes` is true only in hook mode: a node whose stored key still matches is skipped as
-    `PASS (remembered)`. A task-gate pass may be recorded; `--branch` never writes, and a manual
-    task-gate run never reads. A record is written only when fresh observations after the run
+    `use_passes` is true only for the verify gate's two commands: a node whose stored key still
+    matches is skipped as `PASS (remembered)`. A task-gate pass may be recorded; `--branch` never
+    writes, and a manual task-gate run never reads. A record is written only when fresh observations after the run
     reproduce the source-side key computed before it.
-
-    A manual run of either gate deletes the previous branch-pass record as soon as it holds the
-    run lock and writes a new one only when the run is complete; the hook never touches it
-    (design D1/D2).
     """
     started = ctx.clock.now()
     outcome = RunOutcome()
@@ -1718,12 +1583,6 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
         outcome.errors.append(CONTENTION)
         return outcome
     try:
-        writes_push_pass = _writes_push_pass(gate, use_passes)
-        # Every manual run that holds the lock drops the old proof first; only a complete run
-        # leaves a new one, and a contended run never gets here (design D1/D2).
-        if writes_push_pass:
-            branch_pass.delete(ctx.repo)
-        before = _branch_state(ctx) if writes_push_pass else None
         run_id = os.path.basename(os.path.normpath(ctx.run_dir))
         if not cleanup_orphans(ctx, run_id):
             outcome.contended = True
@@ -1755,10 +1614,7 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
         _apply_sdk_warning(ctx, env, planned)
         if not selection_result.files or selection_result.only_unowned:
             # Zero-work outcomes print their own line; no node is ever a pass (design D10).
-            after = _branch_state(ctx) if writes_push_pass else None
             write_last_run(ctx, {}, [], elapsed_s=ctx.clock.now() - started)
-            if writes_push_pass:
-                _write_branch_pass(ctx, base, outcome, before, after)
             return outcome
 
         passes = Passes(os.path.join(_verify_dir(ctx), PASSES_POINTER))
@@ -1937,11 +1793,8 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
             for step_id, step_outcome, _rerun in outcome.results[node].failures:
                 outcome.problems.append((node, step_id, step_outcome.kind))
         outcome.steps = step_records
-        after = _branch_state(ctx) if writes_push_pass else None
         write_last_run(ctx, outcome.results, step_records,
                        elapsed_s=ctx.clock.now() - started)
-        if writes_push_pass:
-            _write_branch_pass(ctx, base, outcome, before, after)
         return outcome
     finally:
         lock.release()
@@ -2358,7 +2211,7 @@ UNACCOUNTED_FIX = "add them to .github/components.json as paths, global or unown
 
 
 class SelectionError(Exception):
-    """Selection cannot proceed; the CLI exits 2 and the hook blocks with `.fix` (design D3/D12)."""
+    """Selection cannot proceed; the CLI and the verify gate exit 2 and print `.fix` (design D3)."""
 
     def __init__(self, kind, paths=None, fix="", base=None, detail=None):
         self.kind = kind
@@ -3161,12 +3014,12 @@ class Config:
 
     @contextlib.contextmanager
     def _lock(self):
-        lock = agent_rules.FileLock(self.lock_path, sleep=self.wait,
+        lock = checkout.FileLock(self.lock_path, sleep=self.wait,
                                     attempts=CONFIG_LOCK_ATTEMPTS)
         try:
             with lock:
                 yield
-        except agent_rules.LockTimeout:
+        except checkout.LockTimeout:
             raise ConfigError("the config lock %s stayed busy for 10 seconds" % self.lock_path)
 
     def _write(self, config):
@@ -3940,296 +3793,8 @@ def classify_env_failure(step, outcome, log_path):
     return outcome
 
 
-# --- the Stop hook (design D11/D12) ----------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class HookAnswer:
-    """What the hook tells Claude Code: keep working, pass with a notice, or pass silently."""
-
-    kind: str
-    text: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class Admission:
-    """One admitted run's reservation and deadline, or the notice that stood in for a run."""
-
-    ok: bool
-    reservation: Optional[str] = None
-    deadline: Optional[float] = None
-    notice: Optional[str] = None
-
-
-class HookStateError(Exception):
-    """The hook's session state cannot be locked; the hook fails open (design D12)."""
-
-
-def _iso(seconds):
-    """A state timestamp from the injected clock (design D12); no wall-clock read."""
-    moment = datetime.datetime.fromtimestamp(float(seconds), datetime.timezone.utc)
-    return moment.replace(tzinfo=None).isoformat()
-
-
-def _epoch(text):
-    """The seconds behind a state timestamp; a malformed one is 0, never an exception."""
-    try:
-        moment = datetime.datetime.fromisoformat(str(text))
-    except (TypeError, ValueError):
-        return 0.0
-    return moment.replace(tzinfo=datetime.timezone.utc).timestamp()
-
-
-def read_event(stream, cap=EVENT_CAP):
-    """The hook's stdin event, or None to fail open (design D11).
-
-    At most `cap + 1` bytes are read, so an oversized stream is recognised without buffering it;
-    invalid JSON, a non-object and an event without a non-empty `session_id` and `cwd` are all
-    None, and every caller lets the stop through.
-    """
-    try:
-        data = stream.read(cap + 1)
-    except (OSError, ValueError):
-        return None
-    if data is None or len(data) > cap:
-        return None
-    try:
-        event = json.loads(data)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(event, dict):
-        return None
-    for key in ("session_id", "cwd"):
-        value = event.get(key)
-        if not isinstance(value, str) or not value:
-            return None
-    return event
-
-
-class _LockView:
-    """The `clock`/`wait`/`deadline` seam `StateLock` needs, injected into `HookState`."""
-
-    def __init__(self, clock, wait, deadline):
-        self.clock = clock
-        self.wait = wait
-        self.deadline = deadline
-
-
-class HookState:
-    """`<git-common-dir>/veles-verify/hook-state.json`, version 2, under its own lock (D12).
-
-    One document is shared by every worktree, keyed `<host>:<session id>` (design D4), so a
-    Claude and an OpenCode session id never collide. `admit` expires stale
-    reservations, checks the session's remaining time and block slots and reserves a run's
-    budget and one slot atomically; `settle` removes the reservation, charges the measured time
-    and applies the outcome table. Every read that cannot complete starts from an empty state,
-    so a damaged file never traps the agent; a write that cannot complete is an internal error
-    the caller fails open on.
-    """
-
-    def __init__(self, common_dir, clock, wait=None, deadline=None):
-        self.clock = clock
-        # `StateLock` calls `.sleep`, so the default is the wait primitive, never `time.sleep`.
-        self.wait = wait if wait is not None else Wait()
-        self.deadline = deadline
-        self.directory = os.path.join(os.path.realpath(common_dir), "veles-verify")
-        self.path = os.path.join(self.directory, HOOK_STATE_POINTER)
-        self.lock_path = self.path + ".lock"
-
-    # -- the locked document -----------------------------------------------------------
-
-    def _lock(self):
-        lock = StateLock(self.lock_path, _LockView(self.clock, self.wait, self.deadline))
-        if not lock.acquire():
-            raise HookStateError("cannot lock %s" % self.lock_path)
-        return lock
-
-    def _read(self):
-        document = _read_json(self.path)
-        if not isinstance(document, dict) or document.get("v") != HOOK_STATE_VERSION:
-            return {"v": HOOK_STATE_VERSION, "sessions": {}}
-        sessions = document.get("sessions")
-        document["sessions"] = dict(
-            (key, value) for key, value in (sessions or {}).items()
-            if isinstance(key, str) and isinstance(value, dict))
-        return document
-
-    def _save(self, document):
-        _prune_sessions(document)
-        _write_json(self.path, document)
-
-    def _session(self, document, session_id, now):
-        session = document["sessions"].get(session_id)
-        if not isinstance(session, dict):
-            session = {}
-            document["sessions"][session_id] = session
-        session.setdefault("blocks", 0)
-        session.setdefault("spent_s", 0.0)
-        session.setdefault("reserved", [])
-        session.setdefault("repeat", {"id": None, "n": 0})
-        session.setdefault("synopsis", None)
-        session.setdefault("last_write", _iso(now))
-        if not isinstance(session["reserved"], list):
-            session["reserved"] = []
-        if not isinstance(session["repeat"], dict):
-            session["repeat"] = {"id": None, "n": 0}
-        return session
-
-    # -- admission (design D12) --------------------------------------------------------
-
-    def admit(self, session_id, outer_deadline):
-        """Expire first, then check the allowance and reserve a run's budget and block slot."""
-        lock = self._lock()
-        try:
-            document = self._read()
-            now = self.clock.now()
-            session = self._session(document, session_id, now)
-            self._expire(session, now)
-            live = session["reserved"]
-            spent = float(session.get("spent_s") or 0.0)
-            left = MAX_SESSION_SECONDS - spent - sum(
-                _number(entry.get("budget_s")) for entry in live)
-            slots = (MAX_SESSION_BLOCKS - int(session.get("blocks") or 0) - len(live))
-            if slots < 1 or left < MIN_RUN_SECONDS:
-                session["last_write"] = _iso(now)
-                self._save(document)
-                return Admission(False, notice=_limit_notice(session))
-            seconds = HOOK_RUN_BUDGET_SECONDS
-            if outer_deadline is not None:
-                seconds = min(seconds, _number(outer_deadline) - now)
-            budget = max(0.0, min(HOOK_RUN_BUDGET_SECONDS, left, seconds))
-            reservation = {
-                "id": uuid.uuid4().hex,
-                "budget_s": budget,
-                "started": _iso(now),
-                "pid": os.getpid(),
-            }
-            live.append(reservation)
-            session["reserved"] = live
-            session["last_write"] = _iso(now)
-            self._save(document)
-            return Admission(True, reservation=reservation["id"],
-                             deadline=now + budget)
-        finally:
-            lock.release()
-
-    @staticmethod
-    def _expire(session, now):
-        """Charge `budget + 120 s` to a reservation past its start + budget + 120 s (D12)."""
-        kept = []
-        for entry in session.get("reserved") or []:
-            if not isinstance(entry, dict):
-                continue
-            budget = _number(entry.get("budget_s"))
-            if now >= _epoch(entry.get("started")) + budget + RESERVATION_GRACE_SECONDS:
-                session["spent_s"] = float(session.get("spent_s") or 0.0) \
-                    + budget + RESERVATION_GRACE_SECONDS
-            else:
-                kept.append(entry)
-        session["reserved"] = kept
-
-    # -- settlement (design D12) -------------------------------------------------------
-
-    def settle(self, session_id, reservation, outcome, elapsed_s, identity, summary):
-        """Remove the reservation, charge its measured time and apply the outcome table."""
-        lock = self._lock()
-        try:
-            document = self._read()
-            now = self.clock.now()
-            session = self._session(document, session_id, now)
-            held = [entry for entry in session["reserved"]
-                    if isinstance(entry, dict) and entry.get("id") == reservation]
-            session["reserved"] = [
-                entry for entry in session["reserved"]
-                if not (isinstance(entry, dict) and entry.get("id") == reservation)]
-            # Spec (tasks.md §13): every admitted run that started is charged its measured
-            # time; contention cancels without a charge. An expired reservation was charged
-            # budget + 120 s at admission, so a late settle never charges it twice.
-            if held and outcome != "contention":
-                session["spent_s"] = (float(session.get("spent_s") or 0.0)
-                                      + max(0.0, float(elapsed_s or 0.0)))
-            answer = self._answer(session, outcome, identity, summary)
-            session["last_write"] = _iso(now)
-            self._save(document)
-            return answer
-        finally:
-            lock.release()
-
-    def _answer(self, session, outcome, identity, summary):
-        if outcome == "contention":
-            return HookAnswer("notice", HOOK_CONTENTION)
-        if outcome == "block":
-            attempt = self._repeat(session, identity)
-            text = _hook_text(HOOK_BLOCK_LEAD % (attempt, MAX_REPEATS), summary)
-            session["synopsis"] = _truncate_bytes(summary or "", SYNOPSIS_CAP) or None
-            if attempt <= MAX_REPEATS:
-                session["blocks"] = int(session.get("blocks") or 0) + 1
-                return HookAnswer("block", text)
-            return HookAnswer("notice", _hook_text(
-                HOOK_REPEAT_LEAD % (attempt, MAX_REPEATS), summary))
-        if outcome == "clean":
-            session["blocks"] = 0
-            session["spent_s"] = 0.0
-            session["repeat"] = {"id": None, "n": 0}
-            session["synopsis"] = None
-            return HookAnswer("silent")
-        if outcome == "incomplete":
-            return HookAnswer("notice", _hook_text(HOOK_INCOMPLETE_NOTICE, summary))
-        # `no_work`, `internal_error` and an unknown outcome leave the counters as they are.
-        return HookAnswer("silent")
-
-    @staticmethod
-    def _repeat(session, identity):
-        """The repeat identity's next attempt: the same identity increments, another resets (D12)."""
-        stored = session.get("repeat") or {}
-        previous = int(_number(stored.get("n")))
-        same = (identity is not None and stored.get("id") is not None
-                and list(identity) == list(stored.get("id") or []))
-        attempt = previous + 1 if same else 1
-        session["repeat"] = {
-            "id": list(identity) if identity is not None else None,
-            "n": attempt,
-        }
-        return attempt
-
-
-def _number(value):
-    """A float from a JSON number, or 0.0; a malformed state value never raises."""
-    if isinstance(value, bool):
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _limit_notice(session):
-    synopsis = session.get("synopsis")
-    return _hook_text(HOOK_LIMIT_NOTICE, synopsis)
-
-
-def _hook_text(lead, summary):
-    """The one formatter for a block's reason and a notice: the lead, then the summary."""
-    if summary:
-        return lead + "\n\n" + summary
-    return lead
-
-
-def _prune_sessions(document):
-    """Keep the newest 50 sessions by `last_write`, plus every session with a live reservation."""
-    sessions = document.get("sessions") or {}
-    if len(sessions) <= KEEP_SESSIONS:
-        return
-    live = set(key for key, value in sessions.items() if value.get("reserved"))
-    others = sorted((key for key in sessions if key not in live),
-                    key=lambda key: _epoch(sessions[key].get("last_write")), reverse=True)
-    keep = live | set(others[:KEEP_SESSIONS])
-    document["sessions"] = dict(
-        (key, value) for key, value in sessions.items() if key in keep)
-
-
-# The hook's step labels for the "what finished, what was cut off, what was not reached" line.
-HOOK_STEP_LABELS = {
+# The step labels for the "what finished, what was cut off, what was not reached" line.
+STEP_LABELS = {
     "ok": "OK",
     "fail": "FAIL",
     "timeout": "TIMEOUT",
@@ -4246,389 +3811,8 @@ def _step_progress(steps):
     parts = []
     for step in steps:
         status = step.get("status")
-        parts.append("%s %s" % (step.get("id"), HOOK_STEP_LABELS.get(status, status)))
+        parts.append("%s %s" % (step.get("id"), STEP_LABELS.get(status, status)))
     return "steps: " + "; ".join(parts)
-
-
-def _problem_summary(run):
-    """The block reason or notice body: the D10 report, then the step progress line."""
-    text = render(run.results, run.errors)
-    progress = _step_progress(run.steps)
-    if progress:
-        text = (text + "\n" + progress) if text else progress
-    return _truncate_bytes(text, SUMMARY_CAP)
-
-
-def _hook_error(error):
-    """One stderr line for an internal failure; the hook's output contract is one line."""
-    if isinstance(error, BaseException):
-        detail = str(error).strip().splitlines()
-        first = detail[0].strip() if detail else ""
-        text = "%s: %s" % (type(error).__name__, first) if first else type(error).__name__
-    else:
-        detail = str(error).strip().splitlines()
-        text = detail[0].strip() if detail else "unknown error"
-    return " ".join(("verify: the hook failed: " + text).splitlines())
-
-
-def _close_fd(fd):
-    if fd is None:
-        return
-    try:
-        os.close(fd)
-    except OSError:
-        pass
-
-
-def _report_deadline(report_fd, admission):
-    """Write the admitted deadline (and nothing else) to the watchdog's pipe, then close it."""
-    if report_fd is None:
-        return
-    try:
-        if admission.ok and admission.deadline is not None:
-            os.write(report_fd, ("%r\n" % float(admission.deadline)).encode("ascii"))
-    except OSError:
-        pass
-    finally:
-        _close_fd(report_fd)
-
-
-def gate(event, deadline, report_fd, ctx, host):
-    """The gate owner: admission, the reported deadline, the task gate and settlement (D11/D12).
-
-    The hook state keys the session `<host>:<session id>` (design D4), so an OpenCode and a
-    Claude session id never share counters; the event itself is left unchanged.
-    """
-    session_id = "%s:%s" % (host, event["session_id"])
-    started = ctx.clock.now()
-    state = HookState(ctx.common_dir, ctx.clock, wait=ctx.wait, deadline=deadline)
-    try:
-        admission = state.admit(session_id, deadline)
-    except Exception:
-        _close_fd(report_fd)
-        raise
-    _report_deadline(report_fd, admission)
-    if not admission.ok:
-        if admission.notice:
-            return HookAnswer("notice", admission.notice)
-        return HookAnswer("silent")
-    try:
-        ctx.deadline = admission.deadline
-        cmap = components.load_map(os.path.join(ctx.repo, ".github", "components.json"))
-        table = load_table(os.path.join(ctx.repo, "scripts", "verify-commands.json"), cmap)
-        run = run_gate("task", None, ctx, table, cmap, use_passes=True)
-    except Exception as error:
-        _stderr(_hook_error(error))
-        return state.settle(session_id, admission.reservation, "internal_error",
-                            ctx.clock.now() - started, None, None)
-    elapsed = max(0.0, ctx.clock.now() - started)
-    if run.contended:
-        return state.settle(session_id, admission.reservation, "contention", elapsed,
-                            None, None)
-    if run.problems:
-        return state.settle(session_id, admission.reservation, "block", elapsed,
-                            run.problems[0], _problem_summary(run))
-    if run.errors:
-        _stderr(_hook_error(run.errors[0]))
-        return state.settle(session_id, admission.reservation, "internal_error", elapsed,
-                            None, None)
-    selection = run.selection
-    if selection is not None and (not selection.files or selection.only_unowned):
-        return state.settle(session_id, admission.reservation, "no_work", elapsed, None, None)
-    if run.incomplete:
-        return state.settle(session_id, admission.reservation, "incomplete", elapsed,
-                            None, _problem_summary(run))
-    return state.settle(session_id, admission.reservation, "clean", elapsed, None, None)
-
-
-def _emit_answer(answer):
-    """The hook's stdout: block JSON, notice JSON, or nothing for a pass."""
-    if answer.kind == "block":
-        document = {"decision": "block", "reason": answer.text or ""}
-    elif answer.kind == "notice":
-        document = {"systemMessage": answer.text or ""}
-    else:
-        return
-    _write_stdout(json.dumps(document) + "\n")
-
-
-def _write_stdout(data):
-    """Write text or bytes to the process's stdout without ever raising into the hook."""
-    text = data if isinstance(data, str) else data.decode("utf-8", "replace")
-    try:
-        stream = getattr(sys.stdout, "buffer", None)
-        if stream is not None:
-            stream.write(text.encode("utf-8"))
-            stream.flush()
-        else:
-            sys.stdout.write(text)
-            sys.stdout.flush()
-    except (OSError, ValueError):
-        pass
-
-
-def _fd_of(handle):
-    try:
-        return handle.fileno()
-    except (AttributeError, OSError, ValueError):
-        return None
-
-
-def _make_nonblocking(fd):
-    try:
-        os.set_blocking(fd, False)
-    except (AttributeError, OSError):
-        pass
-
-
-def _read_ready(fd):
-    """`(data, eof)` from a non-blocking read; `(None, False)` means "nothing yet"."""
-    try:
-        data = os.read(fd, 65536)
-    except (BlockingIOError, InterruptedError):
-        return None, False
-    except OSError:
-        return b"", True
-    return data, data == b""
-
-
-def _write_ready(fd, data):
-    """`(written, dead)` for a non-blocking write; a closed pipe means "stop writing"."""
-    try:
-        return os.write(fd, data), False
-    except (BlockingIOError, InterruptedError):
-        return 0, False
-    except OSError:
-        return 0, True
-
-
-def _unregister(selector, fd):
-    try:
-        selector.unregister(fd)
-    except (KeyError, ValueError, OSError):
-        pass
-
-
-def _close_handle(handle):
-    if handle is None:
-        return
-    try:
-        handle.close()
-    except (OSError, ValueError):
-        pass
-
-
-def _stop_child(child):
-    """Kill and reap only this launcher's own direct child (design D11)."""
-    try:
-        child.kill()
-    except (OSError, AttributeError):
-        pass
-    try:
-        child.wait()
-    except (OSError, AttributeError):
-        pass
-
-
-class _Terminated(Exception):
-    """The launcher's SIGTERM handler raises this instead of doing blocking work (design D4).
-
-    A handler that called `_stop_child` would run `Popen.wait()` while `_watch`'s `poll()` may
-    hold Popen's non-reentrant waitpid lock (the handler runs between bytecodes, inside `poll`),
-    and block forever. Raising unwinds `poll()` and releases the lock; `launcher` then stops the
-    child outside signal context.
-    """
-
-
-def _install_sigterm():
-    """Install the launcher's SIGTERM handler and return it (design D4).
-
-    The dispatched child runs in its own session, so killing the launcher alone never reaches
-    it: the handler raises `_Terminated`, which unwinds `_watch` (and any `poll()` it interrupted)
-    so `launcher` can call `_stop_child` outside signal context and return 0. It is installed
-    only in the launcher, never in the `--dispatched` gate.
-    """
-    def handler(_signum, _frame):
-        raise _Terminated()
-
-    signal.signal(signal.SIGTERM, handler)
-    return handler
-
-
-def _watch(child, report_fd, event_bytes, ctx, outer):
-    """Relay the child's stdout and write the event to it without ever blocking (D11).
-
-    The report pipe, the child's stdout and the child's stdin are all non-blocking and driven
-    from one selector, so a child that never reads its event or never stops writing cannot stall
-    the launcher before its kill time. The kill time is the reported admitted deadline plus 30
-    seconds, or the outer hook deadline plus 30 seconds (1,770) before one is reported.
-    """
-    selector = selectors.DefaultSelector()
-    stdin_handle = getattr(child, "stdin", None)
-    stdout_handle = getattr(child, "stdout", None)
-    stdin_fd = _fd_of(stdin_handle)
-    stdout_fd = _fd_of(stdout_handle)
-    pending = event_bytes if stdin_fd is not None else b""
-    report = b""
-    reported = None
-    stdin_closed = False
-    stdout_closed = False
-    stdout_done = stdout_fd is None
-    _make_nonblocking(report_fd)
-    selector.register(report_fd, selectors.EVENT_READ, "report")
-    if stdout_fd is not None:
-        _make_nonblocking(stdout_fd)
-        selector.register(stdout_fd, selectors.EVENT_READ, "stdout")
-    if stdin_fd is not None:
-        _make_nonblocking(stdin_fd)
-        if pending:
-            selector.register(stdin_fd, selectors.EVENT_WRITE, "event")
-        else:
-            _close_handle(stdin_handle)
-            stdin_closed = True
-    try:
-        while True:
-            for key, mask in selector.select(0):
-                if key.data == "report":
-                    data, eof = _read_ready(report_fd)
-                    if data:
-                        report += data
-                        if reported is None and b"\n" in report:
-                            line = report.split(b"\n", 1)[0].strip()
-                            try:
-                                reported = float(line)
-                            except ValueError:
-                                reported = None
-                    if eof:
-                        _unregister(selector, report_fd)
-                elif key.data == "stdout":
-                    data, eof = _read_ready(stdout_fd)
-                    if data:
-                        _write_stdout(data)
-                    if eof:
-                        _unregister(selector, stdout_fd)
-                        _close_handle(stdout_handle)
-                        stdout_closed = True
-                        stdout_done = True
-                elif key.data == "event":
-                    written, dead = _write_ready(stdin_fd, pending)
-                    if written:
-                        pending = pending[written:]
-                    if dead or not pending:
-                        # EOF on the child's stdin, so a child that does read can finish.
-                        _unregister(selector, stdin_fd)
-                        _close_handle(stdin_handle)
-                        stdin_closed = True
-            # A child that has exited cannot produce more stdout; once the relay is drained the
-            # launcher is done, and a pipe another process still holds cannot stall it.
-            if child.poll() is not None and stdout_done:
-                break
-            limit = ((reported if reported is not None else outer)
-                     + HOOK_KILL_GRACE_SECONDS)
-            if ctx.clock.now() >= limit:
-                _stop_child(child)
-                break
-            ctx.wait.sleep(POLL_SECONDS)
-    finally:
-        try:
-            selector.close()
-        except OSError:
-            pass
-        if not stdin_closed:
-            _close_handle(stdin_handle)
-        if not stdout_closed:
-            _close_handle(stdout_handle)
-
-
-def launcher(event_bytes, ctx, spawn, host):
-    """The watchdog (design D11): dispatch the active checkout's verifier, relay, enforce time.
-
-    Always returns 0 and never writes to stdout itself. A separate clone, another repository, a
-    non-checkout `cwd` and a checkout without `scripts/verify.py` let the stop through silently;
-    an internal failure does too, with one line on stderr.
-
-    The launcher's own checkout is the one holding this script (`REPO`, the parent of `SCRIPTS`),
-    never the process cwd (design D11.3): run from outside any checkout, the hook still compares
-    against the checkout it was installed in. The host (`claude` or `opencode`) is passed to the
-    dispatched child unchanged, and SIGTERM stops that child before the launcher returns (D4).
-    """
-    event = read_event(io.BytesIO(event_bytes))
-    if event is None:
-        return 0
-    try:
-        outer = ctx.clock.now() + HOOK_OUTER_SECONDS
-        own = ctx.discover(REPO)
-        target = ctx.discover(event["cwd"])
-        if not own or not target:
-            return 0
-        if os.path.realpath(own[1]) != os.path.realpath(target[1]):
-            return 0
-        target_repo = os.path.realpath(target[0])
-        script = os.path.join(target_repo, "scripts", "verify.py")
-        if not ctx.fs.exists(script):
-            return 0
-        read_fd, write_fd = os.pipe()
-        argv = [sys.executable, "-I", script, "--hook", host, "--dispatched",
-                "--deadline", str(outer), "--report-fd", str(write_fd)]
-        try:
-            child = spawn(argv, cwd=target_repo, start_new_session=True,
-                          pass_fds=(write_fd,), stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE)
-        except Exception:
-            _close_fd(read_fd)
-            _close_fd(write_fd)
-            raise
-        # The child owns the write end now; our copy must go or the pipe never sees EOF.
-        _close_fd(write_fd)
-        previous = signal.getsignal(signal.SIGTERM)
-        try:
-            _install_sigterm()
-            _watch(child, read_fd, event_bytes, ctx, outer)
-        except _Terminated:
-            # SIGTERM: stop the child here, outside signal context, and return 0 without a
-            # stderr line. Unwinding _watch also stops waiting on a pipe a descendant may hold.
-            _stop_child(child)
-        except Exception:
-            # A launcher failure still fails open, but this child is ours alone: stop it.
-            _stop_child(child)
-            raise
-        finally:
-            signal.signal(signal.SIGTERM,
-                          previous if previous is not None else signal.SIG_DFL)
-            _close_fd(read_fd)
-    except Exception as error:
-        _stderr(_hook_error(error))
-        return 0
-    return 0
-
-
-def _stdin_bytes():
-    """The hook's stdin as bytes, at most one byte over the cap so `read_event` can reject it."""
-    stream = getattr(sys.stdin, "buffer", sys.stdin)
-    data = stream.read(EVENT_CAP + 1)
-    if isinstance(data, str):
-        return data.encode("utf-8")
-    return data or b""
-
-
-def _hook_mode(args, ctx):
-    """The hook's entry point: dispatch, or run the gate when `--dispatched` (design D11)."""
-    try:
-        raw = _stdin_bytes()
-        event = read_event(io.BytesIO(raw))
-        if event is None:
-            return 0
-        if args.dispatched:
-            deadline = args.deadline if args.deadline is not None else ctx.deadline
-            if deadline is None:
-                deadline = ctx.clock.now() + HOOK_OUTER_SECONDS
-            answer = gate(event, deadline, args.report_fd, ctx, args.hook)
-            _emit_answer(answer)
-            return 0
-        return launcher(raw, ctx, subprocess.Popen, args.hook)
-    except Exception as error:
-        _stderr(_hook_error(error))
-        return 0
 
 
 # --- the CLI ------------------------------------------------------------------------------
@@ -4646,23 +3830,14 @@ class _ArgumentParser(argparse.ArgumentParser):
 def make_parser():
     parser = _ArgumentParser(
         prog="verify.py",
-        description="Run the affected nodes' checks (task gate by default, also the pre-push run; "
+        description="Run the affected nodes' checks (task gate by default, "
                     "--branch for a full local run).",
     )
-    gate = parser.add_mutually_exclusive_group()
-    gate.add_argument("--branch", action="store_true",
-                      help="run every selected node's checks and all of its tests")
-    gate.add_argument("--hook", choices=("claude", "opencode"),
-                      help="run as the host's Stop hook (Claude Code or OpenCode)")
+    parser.add_argument("--branch", action="store_true",
+                        help="run every selected node's checks and all of its tests")
     parser.add_argument("--list", "--dry-run", dest="list_only", action="store_true",
                         help="print the selection and the plan without running it")
     parser.add_argument("--base", metavar="SHA", help="diff against this commit instead of origin/master's merge base")
-    parser.add_argument("--deadline", type=float, metavar="EPOCH",
-                        help="internal: absolute deadline in clock seconds")
-    parser.add_argument("--dispatched", action="store_true",
-                        help="internal: the hook gate owner; never re-dispatch")
-    parser.add_argument("--report-fd", type=int, metavar="FD",
-                        help="internal: the pipe the hook gate owner reports its deadline on")
     subcommands = parser.add_subparsers(dest="command")
     config = subcommands.add_parser("config", help="machine tool config")
     config_commands = config.add_subparsers(dest="config_command")
@@ -4699,20 +3874,13 @@ def main(argv, ctx):
     except SystemExit as stopped:  # --help and --version
         return stopped.code if isinstance(stopped.code, int) else 0
     if args.command == "config":
-        if args.branch or args.list_only or args.hook:
+        if args.branch or args.list_only:
             ctx.log("verify: config cannot be combined with a gate")
             return 2
         if args.config_command not in ("set", "show"):
             ctx.log("verify: config needs 'set <key> <value>' or 'show'")
             return 2
         return _config_mode(args, ctx)
-    if args.hook and args.list_only:
-        ctx.log("verify: --list cannot be combined with --hook")
-        return 2
-    if args.deadline is not None:
-        ctx.deadline = args.deadline
-    if args.hook:
-        return _hook_mode(args, ctx)
     try:
         cmap = components.load_map(os.path.join(ctx.repo, ".github", "components.json"))
         table = load_table(os.path.join(ctx.repo, "scripts", "verify-commands.json"), cmap)
@@ -4760,7 +3928,7 @@ def real_context(env=None):
     clock = Clock()
     wait = Wait()
     environ = dict(os.environ if env is None else env)
-    discovered = agent_rules.discover_checkout(os.getcwd())
+    discovered = checkout.discover_checkout(os.getcwd())
     repo = discovered[0] if discovered else os.getcwd()
     common_dir = os.path.realpath(discovered[1]) if discovered else os.path.realpath(repo)
     return Context(
@@ -4778,26 +3946,5 @@ def real_context(env=None):
     )
 
 
-def _hook_requested(argv):
-    """True when the command line asks for hook mode, before argparse has seen it."""
-    return any(item == "--hook" or item.startswith("--hook=") for item in argv)
-
-
-def _entry_point(argv):
-    """The process entry: hook mode builds its context inside the fail-open guard (design D11.6).
-
-    `real_context` discovers a checkout, which can raise for a `cwd` git cannot read; in hook
-    mode that must be one stderr line, empty stdout and exit 0, never a traceback before the
-    hook's own `try`.
-    """
-    if not _hook_requested(argv):
-        return main(argv, real_context())
-    try:
-        return main(argv, real_context())
-    except Exception as error:
-        _stderr(_hook_error(error))
-        return 0
-
-
 if __name__ == "__main__":
-    sys.exit(_entry_point(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:], real_context()))

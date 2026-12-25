@@ -12,7 +12,6 @@ import sys
 import tempfile
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(TESTS)
@@ -20,7 +19,6 @@ REPO = os.path.dirname(SCRIPTS)
 sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, TESTS)
 
-import branch_pass  # noqa: E402
 import components  # noqa: E402
 from verify import (  # noqa: E402
     GitError,
@@ -101,12 +99,6 @@ class GateFixture(unittest.TestCase):
         self.clock = FakeClock(0.0)
         self.lines = []
         self.table, self.cmap = real_table()
-        # A branch run writes the branch-pass record through git's worktree root; pin it to the
-        # temporary directory so no test writes into the checkout it runs from.
-        patcher = mock.patch.object(
-            branch_pass, "record_path", return_value=os.path.join(self.tmp, "branch-pass.json"))
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     # -- the fake machine ---------------------------------------------------------------
 
@@ -168,7 +160,7 @@ class GateFixture(unittest.TestCase):
         script = {
             (JAVA, "-version"): Outcome(
                 "ok", stderr=['openjdk version "21.0.12" 2024-07-16']),
-            ("node", "--version"): Outcome("ok", stdout=["v22.1.0"]),
+            ("node", "--version"): Outcome("ok", stdout=["v26.8.1"]),
             ("npm", "--version"): Outcome("ok", stdout=["11.19.0"]),
             ("npx", "--version"): Outcome("ok", stdout=["11.19.0"]),
             ("python3", "--version"): Outcome("ok", stdout=["Python 3.11.2"]),
@@ -357,8 +349,8 @@ class ProducerTest(GateFixture):
 
 class FailureIsolationTest(GateFixture):
     def test_mixed_failure_and_skip(self):
-        # Spec "Mixed failure and skip": the lint check is NOT RUN without a JDK, the raw-`Log`
-        # guard fails, the node is FAIL, its details keep the lint skip with its fix, exit 1.
+        # Spec "Mixed failure and skip": the detekt check is NOT RUN without a JDK, the raw-`Log`
+        # guard fails, the node is FAIL, its details keep the detekt skip with its fix, exit 1.
         script = self.machine()
         script[("android/scripts/check-raw-log.sh",)] = Outcome(
             "fail", code=1, tail=["::error::android.util.Log"])
@@ -371,14 +363,14 @@ class FailureIsolationTest(GateFixture):
         result = outcome.results["android"]
         self.assertEqual(result.status, "FAIL")
         failures = {step_id: entry for step_id, entry, _rerun in result.failures}
-        self.assertEqual(failures["android.lint"].kind, "not_run")
-        self.assertIn(".java-version", failures["android.lint"].error)
-        self.assertIn("JDK 21", failures["android.lint"].fix)
+        self.assertEqual(failures["android.detekt"].kind, "not_run")
+        self.assertIn(".java-version", failures["android.detekt"].error)
+        self.assertIn("JDK 21", failures["android.detekt"].fix)
         self.assertEqual(failures["android.raw-log"].kind, "fail")
         self.assertEqual(exit_code(outcome.results, outcome.errors), 1)
         text = render(outcome.results, outcome.errors)
-        self.assertIn("android.lint: NOT RUN", text)
-        self.assertIn(failures["android.lint"].fix, text)
+        self.assertIn("android.detekt: NOT RUN", text)
+        self.assertIn(failures["android.detekt"].fix, text)
 
 
 class DeadlineTest(GateFixture):
@@ -744,6 +736,22 @@ class CliScenarioTest(GateFixture):
         self.assertIn(["node", "--test", "scripts/check-mac-comparisons.test.mjs"], calls)
         self.assertNotIn(["python3", "-m", "unittest", "scripts/tests/test_components.py"], calls)
 
+    def test_node_22_only_stops_the_harness_entries(self):
+        # The harness tools need Node 24; everything else still runs on Node 22.
+        script = self.machine()
+        script[("node", "--version")] = Outcome("ok", stdout=["v22.1.0"])
+        runner = ScriptedRunner(self.clock, script=script)
+        context = self.context(git=FakeGit(diff=[TOOLING], base=BASE), runner=runner)
+        self.assertEqual(main(["--branch"], context), 2)
+        calls = self.step_calls(runner)
+        self.assertNotIn(["./gradlew", "scriptsTest"], calls)
+        self.assertIn(["node", "--test", "scripts/check-mac-comparisons.test.mjs"], calls)
+        self.assertTrue(any("Install Node 24 or newer" in line for line in self.lines), self.lines)
+
+        context = self.context(git=FakeGit(diff=[EXT_CONFIG], base=BASE),
+                               runner=ScriptedRunner(self.clock, script=script))
+        self.assertEqual(main([], context), 0)
+
     def test_nothing_changed(self):
         # Spec "Nothing changed": the base is named, no node line is printed, exit 0.
         context = self.context(git=FakeGit(diff=[], base=BASE))
@@ -751,6 +759,28 @@ class CliScenarioTest(GateFixture):
         self.assert_line("verify: nothing changed against " + BASE)
         self.assertFalse(any(": PASS" in line or ": FAIL" in line for line in self.lines),
                          self.lines)
+
+    def test_a_manual_run_writes_no_proof(self):
+        # Only the verify gate's `task-end` level opens the push gate.
+        for argv in ([], ["--branch"]):
+            with self.subTest(argv=argv):
+                context = self.context(git=FakeGit(diff=[TOOLING], base=BASE),
+                                       runner=ScriptedRunner(self.clock, script=self.machine()))
+                context.common_dir = os.path.join(self.tmp, "common")
+                os.makedirs(context.common_dir, exist_ok=True)
+                self.assertEqual(main(argv, context), 0)
+                self.assertEqual(os.listdir(context.common_dir), [])
+                self.assertFalse(os.path.exists(os.path.join(self.verify_dir, "branch-pass.json")))
+
+    def test_hook_option_is_a_usage_error(self):
+        for argv in (["--hook", "claude"], ["--hook=claude"], ["--hook", "claude", "--dispatched"]):
+            with self.subTest(argv=argv):
+                runner = ScriptedRunner(self.clock, script=self.machine())
+                context = self.context(git=FakeGit(diff=[TOOLING], base=BASE), runner=runner)
+                self.assertEqual(main(argv, context), 2)
+                self.assertEqual(len(self.lines), 1, self.lines)
+                self.assertEqual(runner.calls, [])
+                del self.lines[:]
 
     def test_no_related_test(self):
         # Spec "No related test": the checks run, the tests do not, and the node lists the files

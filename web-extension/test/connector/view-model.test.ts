@@ -2,10 +2,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import type { ConnectorFailure } from '../../src/connector/errors';
+import { synthesizePullFailed, type ConnectorFailure } from '../../src/connector/errors';
 import type { WireEvent } from '../../src/connector/protocol';
 import type { ConnectorSnapshot } from '../../src/connector/state';
-import { buildViewModel, guidanceFor, type ReadySummary } from '../../src/connector/view-model';
+import {
+    buildViewModel,
+    formatAmount,
+    guidanceFor,
+    type PullSessionView,
+    type ReadySummary,
+} from '../../src/connector/view-model';
+import type { PullState } from '../../src/delivery/pull';
 
 const READY: ReadySummary = {
     apiVersion: 1,
@@ -56,6 +63,7 @@ describe('startup and host guidance', () => {
         const view = buildViewModel(snapshot(), {
             phase: 'failed',
             failure: localFailure('missing_host'),
+            system: 'windows',
         });
         expect(view.guidance).toMatchObject({
             kind: 'missing_host',
@@ -266,7 +274,7 @@ describe('connector.html static contract', () => {
             'stop-scan-button',
             'scan-status',
             'device-list',
-            'connection-list',
+            'phone-list',
             'error-banner',
             'reconnect-button',
             'shutdown-button',
@@ -304,6 +312,7 @@ describe('installGuidancePreservesTrustAndRetry', () => {
         const missing = buildViewModel(deepFreeze(snapshot()), {
             phase: 'failed',
             failure: localFailure('missing_host'),
+            system: 'windows',
         });
         const incompatible = buildViewModel(deepFreeze(snapshot()), {
             phase: 'failed',
@@ -313,10 +322,12 @@ describe('installGuidancePreservesTrustAndRetry', () => {
         expect(missing.guidance?.kind).toBe('missing_host');
         expect(incompatible.guidance?.kind).toBe('incompatible_api');
         expect(missing.guidance?.title).not.toBe(incompatible.guidance?.title);
-        expect(missing.guidance?.message).toContain('Install the compatible Veles Native Bridge');
+        expect(missing.guidance?.message).toContain(
+            'Install the Veles Native Bridge package for Windows',
+        );
         expect(missing.guidance?.message).not.toMatch(/update/i);
         expect(incompatible.guidance?.message).toContain('Update the Veles Native Bridge');
-        expect(incompatible.guidance?.message).not.toMatch(/install the compatible/i);
+        expect(incompatible.guidance?.message).not.toMatch(/install the/i);
 
         for (const view of [missing, incompatible]) {
             const guidance = view.guidance;
@@ -327,7 +338,7 @@ describe('installGuidancePreservesTrustAndRetry', () => {
                 noAutomaticReplay: false,
             });
             // Trust survives installation: say so, and never offer to undo it.
-            expect(guidance?.message).toMatch(/paired phones? (?:stay|remain)s? trusted/i);
+            expect(guidance?.message).toMatch(/your phones stay paired/i);
             expect(guidance?.message).not.toMatch(forbidden);
             // Links are user-invoked: the page never fabricates or auto-opens a URL.
             expect(guidance?.message).not.toMatch(/https?:\/\//i);
@@ -339,5 +350,293 @@ describe('installGuidancePreservesTrustAndRetry', () => {
             expect(view.devices).toEqual([]);
             expect(view.connections).toEqual([]);
         }
+    });
+});
+
+describe('recent codes and pull results', () => {
+    const connected = snapshot({
+        connections: [
+            {
+                handle: 'h1',
+                status: 'connected',
+                queuedOperations: 0,
+                queuedBytes: 0,
+                generation: 1,
+                sendInFlight: false,
+            },
+        ],
+    });
+    const row = (session: PullSessionView | undefined, from = connected) =>
+        buildViewModel(from, {
+            phase: 'ready',
+            ready: READY,
+            ...(session === undefined ? {} : { pullSessions: new Map([['h1', session]]) }),
+        }).connections[0];
+
+    it.each<[PullState, string]>([
+        [{ kind: 'pulling' }, 'Requesting recent codes…'],
+        [{ kind: 'received', count: 1 }, 'Received 1 recent code.'],
+        [{ kind: 'received', count: 3 }, 'Received 3 recent codes.'],
+        [{ kind: 'empty' }, 'No recent codes on this phone.'],
+        [{ kind: 'pushed' }, 'Received a new code.'],
+        [
+            { kind: 'blocked', policy: 0 },
+            'The phone does not share codes while locked. Unlock it, then refresh.',
+        ],
+        [
+            { kind: 'blocked', policy: 1 },
+            'The phone does not share codes while its display is off. Turn it on, then refresh.',
+        ],
+    ])('says what the last pull did: %j', (pull, text) => {
+        expect(row({ pull, removalPending: false })?.pullText).toBe(text);
+    });
+
+    it('offers refresh only for a connected full session that is idle', () => {
+        expect(row({ removalPending: false })?.canRefresh).toBe(true);
+        expect(row({ pull: { kind: 'empty' }, removalPending: false })?.canRefresh).toBe(true);
+        expect(row({ pull: { kind: 'pulling' }, removalPending: false })?.canRefresh).toBe(false);
+        expect(row({ removalPending: true })?.canRefresh).toBe(false);
+        expect(row(undefined)).toMatchObject({ canRefresh: false, pullText: null });
+        const leaving = snapshot({
+            connections: [
+                {
+                    handle: 'h1',
+                    status: 'disconnecting',
+                    queuedOperations: 0,
+                    queuedBytes: 0,
+                    generation: 1,
+                    sendInFlight: false,
+                },
+            ],
+        });
+        expect(row({ removalPending: false }, leaving)?.canRefresh).toBe(false);
+    });
+
+    it.each<[bigint, number, string]>([
+        [10050n, 2, '100.50'],
+        [5n, 2, '0.05'],
+        [7n, 0, '7'],
+        [18446744073709551615n, 8, '184467440737.09551615'],
+    ])('formats %s at scale %i exactly', (magnitude, scale, text) => {
+        expect(formatAmount(magnitude, scale)).toBe(text);
+    });
+
+    it('writes one line per event, without an empty merchant', () => {
+        const event = {
+            phoneInstallationId: 'aa',
+            eventId: '01',
+            receiptEpochSeconds: 0n,
+            remainingLifetime: 60,
+            code: '123456',
+            merchant: 'Test Shop',
+            amountMagnitude: 10050n,
+            amountScale: 2,
+            currency: 'THB',
+        };
+        const view = buildViewModel(snapshot(), {
+            codes: [event, { ...event, eventId: '02', merchant: '' }].map((each) => ({
+                event: each,
+                remainingMillis: 1_000,
+            })),
+        });
+        expect(view.codeCards.map((card) => [card.key, card.merchant, card.amount])).toEqual([
+            ['aa:01', 'Test Shop', '100.50 THB'],
+            ['aa:02', null, '100.50 THB'],
+        ]);
+    });
+
+    it('explains a failed pull', () => {
+        const view = buildViewModel(snapshot(), {
+            phase: 'failed',
+            ready: READY,
+            failure: synthesizePullFailed(),
+        });
+        expect(view.error?.message).toBe(
+            'A phone gave no usable answer, so its connection was closed.',
+        );
+        expect(view.guidance?.message).toBe('Connect to the phone again to retry.');
+        expect(view.controls.search.enabled).toBe(true);
+    });
+});
+
+describe('the page model', () => {
+    const PEER_A = 'a1'.repeat(16);
+    const PEER_B = 'b2'.repeat(16);
+    const facts = (peerId: string, label: string) => ({
+        peerId,
+        label,
+        fingerprint: peerId.slice(0, 4).toUpperCase(),
+        record: 'active',
+        failure: null,
+        connectionHandle: null,
+        sessionFull: false,
+        connecting: false,
+        reconnecting: false,
+        searching: false,
+        removing: false,
+        chooseConnect: false,
+    });
+    const code = {
+        remainingMillis: 600_000,
+        event: {
+            phoneInstallationId: PEER_A,
+            eventId: 'e'.repeat(32),
+            receiptEpochSeconds: 0n,
+            remainingLifetime: 600,
+            code: 'Q7X9Z1',
+            merchant: 'Shop',
+            amountMagnitude: 1n,
+            amountScale: 0,
+            currency: 'THB',
+        },
+    };
+
+    function page() {
+        return buildViewModel(
+            snapshot({
+                devices: [
+                    {
+                        handle: 'b000000000000001',
+                        label: 'Found',
+                        platformHint: 'winrt:secret-address',
+                        advertisementBytes: 0,
+                        scanHandle: 'a000000000000001',
+                        generation: 1,
+                    },
+                ],
+                connections: [
+                    {
+                        handle: 'c000000000000001',
+                        status: 'connected',
+                        platformHint: 'winrt:secret-address',
+                        queuedOperations: 0,
+                        queuedBytes: 0,
+                    } as never,
+                ],
+            }),
+            {
+                phase: 'ready',
+                ready: READY,
+                phones: [
+                    {
+                        ...facts(PEER_A, 'Pixel 8'),
+                        connectionHandle: 'c000000000000001',
+                        sessionFull: true,
+                    },
+                    facts(PEER_B, 'Pixel 8'),
+                ],
+                codes: [code],
+                codesLoaded: false,
+                searchTarget: { kind: 'phone', peerId: PEER_B },
+                userFailure: {
+                    peerId: PEER_B,
+                    failure: localFailure('authentication_failed'),
+                    chosen: true,
+                },
+                notice: { kind: 'code_expired' },
+            },
+        );
+    }
+
+    it('holds the rows, cards, panel and messages of the page', () => {
+        const view = page();
+        expect(view.phones.map((row) => row.showFingerprint)).toEqual([true, true]);
+        expect(view.codeCards[0]).toMatchObject({ phone: 'Pixel 8', fingerprint: 'A1A1' });
+        expect(view.codesLoaded).toBe(false);
+        expect(view.search).toMatchObject({ open: true, title: 'Find Pixel 8, B2B2' });
+        expect(view.notice).toBe('This code has expired.');
+        expect(view.reset).toBeNull();
+        expect(view.error?.message).toBe(
+            'This was not Pixel 8, B2B2, or it no longer trusts this computer. Choose another device, or remove Pixel 8, B2B2 here and pair it again.',
+        );
+    });
+
+    it('holds no installation id, address or handle outside its own fields', () => {
+        const { connections, devices, diagnostics, ...view } = page();
+        void connections;
+        void devices;
+        void diagnostics;
+        const own = new Set(['peerId', 'connectionHandle', 'handle', 'key']);
+        const text = JSON.stringify(view, (name, value: unknown) =>
+            own.has(name) ? undefined : value,
+        );
+        for (const secret of [PEER_A, PEER_B, 'secret-address', '000000000001']) {
+            expect(text).not.toContain(secret);
+        }
+        expect(text.split('Q7X9Z1')).toHaveLength(2);
+        expect(view.codeCards[0]?.code).toBe('Q7X9Z1');
+    });
+});
+
+describe('automatic copy in the view model', () => {
+    const snapshot = { scans: [], devices: [], connections: [], diagnostics: [] };
+
+    it('is off without a context and titles the tab only for a failure', () => {
+        const plain = buildViewModel(snapshot, {});
+        expect(plain.automaticCopy.stateText).toBe('Automatic copy is off.');
+        expect(plain.title).toBe('Veles OTP Connector');
+
+        const failed = buildViewModel(snapshot, {
+            automaticCopy: { state: 'on', result: { peerId: 'x', outcome: 'failed', attempt: 1 } },
+        });
+        expect(failed.title).toBe('Not copied – Veles OTP Connector');
+    });
+});
+
+describe('status texts and controls by state', () => {
+    const reconnect = {
+        attempts: 1,
+        maxAttempts: 3,
+        scheduled: false,
+        inFlight: false,
+        suppressed: false,
+        exhausted: false,
+    };
+
+    it.each([
+        [{ inFlight: true, scheduled: true }, 'Reconnect attempt 1 of 3 in progress.'],
+        [{ scheduled: true }, 'Reconnect attempt 2 of 3 pending.'],
+        [{ scheduled: true, attempts: 3 }, 'Reconnect attempt 3 of 3 pending.'],
+        [{ exhausted: true, attempts: 3 }, 'Reconnect stopped after 3 of 3 attempts.'],
+        [{}, null],
+    ])('reconnect %o', (state, text) => {
+        const view = buildViewModel(snapshot(), { reconnect: { ...reconnect, ...state } });
+        expect(view.reconnectStatusText).toBe(text);
+    });
+
+    it.each([
+        ['starting', 'starting', 'Starting connector…', true],
+        ['connecting_host', 'connecting', 'Connecting to the Veles Native Bridge…', true],
+        ['ready', 'ready', 'Connector ready.', true],
+        ['failed', 'failed', 'Starting connector…', true],
+        ['disconnected', 'closed', 'Starting connector…', true],
+        ['shut_down', 'closed', 'Native bridge shut down.', false],
+    ] as const)('phase %s', (phase, host, text, canShutDown) => {
+        const view = buildViewModel(snapshot(), { phase });
+        expect(view.host.state).toBe(host);
+        expect(view.statusText).toBe(text);
+        expect(view.controls.shutdown.enabled).toBe(canShutDown);
+        expect(view.controls.search.enabled).toBe(phase === 'ready');
+    });
+
+    it.each([
+        ['starting', false, 'Starting search…', false, false],
+        ['started', false, 'Searching · 1 phone found.', true, true],
+        ['started', true, 'Searching · 1 phone found.', true, false],
+        ['stopping', false, 'Stopping search · 1 phone found.', true, false],
+        ['stopped', false, 'Not searching.', false, false],
+    ] as const)('scan %s, expired %s', (status, locallyExpired, text, visible, enabled) => {
+        const scan = {
+            handle: 'a000000000000001',
+            status,
+            generation: 1,
+            deviceCount: 1,
+            startedAt: 0,
+            expiresAt: 1,
+            locallyExpired,
+        };
+        const view = buildViewModel(snapshot({ scans: [scan] }), { phase: 'ready' });
+        expect(view.scanStatusText).toBe(text);
+        expect(view.controls.stopScan).toMatchObject({ visible, enabled });
     });
 });

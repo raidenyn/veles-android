@@ -1,0 +1,58 @@
+2026-12-25T12:22:37.439Z | 73F3 DCEC 0A1D: connected or a device list | yes
+2026-12-25T12:22:42.497Z | mac: chose BLE device device-9Connect for 73F3 DCEC 0A1D | 
+2026-12-25T12:22:44.592Z | mac row 73F3 DCEC 0A1D connected | yes
+2026-12-25T12:22:44.608Z | mac: Connect 65C8 AD5C 56FC | clicked
+2026-12-25T12:22:44.616Z | 65C8 AD5C 56FC: connected or a device list | yes
+2026-12-25T12:22:49.738Z | mac: chose BLE device device-9Connect for 65C8 AD5C 56FC | 
+2026-12-25T12:23:14.809Z | mac row 65C8 AD5C 56FC connected | NO after 25000 ms
+2026-12-25T12:23:14.825Z | mac: chose BLE device device-10Connect for 65C8 AD5C 56FC | 
+2026-12-25T12:23:16.548Z | mac row 65C8 AD5C 56FC connected | yes
+2026-12-25T12:23:19.577Z | mac: Disconnect 73F3 DCEC 0A1D | clicked
+2026-12-25T12:23:19.582Z | mac row 73F3 DCEC 0A1D not connected | yes
+2026-12-25T12:23:19.595Z | mac: Disconnect 65C8 AD5C 56FC | clicked
+2026-12-25T12:23:19.599Z | mac row 65C8 AD5C 56FC not connected | yes
+2026-12-25T12:23:29.672Z | phone ne2215: PEER_TRACE_START --es run b4-failed-run-3 | trace started run=b4-failed-run-3
+2026-12-25T12:23:29.785Z | phone oneplus6t: PEER_TRACE_START --es run b4-failed-run-3 | trace started run=b4-failed-run-3
+2026-12-25T12:23:29.859Z | mac: startTrace | 
+2026-12-25T12:23:29.868Z | mac: Connect 73F3 DCEC 0A1D | clicked
+2026-12-25T12:23:31.988Z | mac row 73F3 DCEC 0A1D connected | yes
+2026-12-25T12:23:31.998Z | mac: Connect 65C8 AD5C 56FC | clicked
+2026-12-25T12:23:34.024Z | mac row 65C8 AD5C 56FC connected | yes
+2026-12-25T12:23:34.148Z | phone oneplus6t: post code 375569 | 
+2026-12-25T12:23:34.663Z | mac shows 375569 under 65C8 AD5C 56FC | yes
+2026-12-25T12:23:34.714Z | phone ne2215: post code 705045 | 
+2026-12-25T12:23:35.243Z | mac shows 705045 under 73F3 DCEC 0A1D | yes
+2026-12-25T12:23:35.337Z | phone oneplus6t: Bluetooth off | 
+2026-12-25T12:23:43.403Z | phone ne2215: post code 268213 | 
+2026-12-25T12:23:43.994Z | mac shows 268213 under 73F3 DCEC 0A1D | yes
+2026-12-25T12:23:44.005Z | mac: Refresh codes from 73F3 DCEC 0A1D | clicked
+2026-12-25T12:23:47.061Z | phone ne2215: post code 262383 | 
+2026-12-25T12:23:47.571Z | mac shows 262383 under 73F3 DCEC 0A1D | yes
+2026-12-25T12:23:47.575Z | mac page | Phone / 73F3 DCEC 0A1D / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 65C8 AD5C 56FC / Connecting… / Remove
+2026-12-25T12:23:47.660Z | phone oneplus6t: Bluetooth on | 
+2026-12-25T12:23:57.238Z | phone oneplus6t: sharing | started with Start again
+2026-12-25T12:23:57.242Z | page drops the old link of 65C8 AD5C 56FC | yes
+2026-12-25T12:23:57.243Z | old link dropped after | 0 s from the phone being back
+2026-12-25T12:24:27.552Z | 65C8 AD5C 56FC reconnects by itself | NO after 30000 ms
+2026-12-25T12:24:42.981Z | 65C8 AD5C 56FC: connected or a device list | yes
+2026-12-25T12:24:48.105Z | mac: chose BLE device device-9Connect for 65C8 AD5C 56FC | 
+2026-12-25T12:25:13.466Z | mac row 65C8 AD5C 56FC connected | NO after 25000 ms
+2026-12-25T12:25:13.482Z | mac: chose BLE device device-10Connect for 65C8 AD5C 56FC | 
+2026-12-25T12:25:38.781Z | mac row 65C8 AD5C 56FC connected | NO after 25000 ms
+2026-12-25T12:25:38.798Z | mac: chose BLE device device-11Connect for 65C8 AD5C 56FC | 
+2026-12-25T12:25:40.521Z | mac row 65C8 AD5C 56FC connected | yes
+2026-12-25T12:25:40.522Z | reconnect needed a user action | true
+2026-12-25T12:25:43.596Z | codes of the healthy phone kept | true
+2026-12-25T12:25:43.691Z | phone oneplus6t: post code 269792 | 
+2026-12-25T12:25:44.313Z | mac shows 269792 under 65C8 AD5C 56FC | yes
+2026-12-25T12:25:44.317Z | mac row of ne2215 | Phone / 73F3 DCEC 0A1D / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:25:44.321Z | mac row of oneplus6t | Phone / 65C8 AD5C 56FC / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:25:44.339Z | mac: Disconnect 73F3 DCEC 0A1D | clicked
+2026-12-25T12:25:44.346Z | mac row 73F3 DCEC 0A1D not connected | yes
+2026-12-25T12:25:44.363Z | mac: Disconnect 65C8 AD5C 56FC | clicked
+2026-12-25T12:25:44.368Z | mac row 65C8 AD5C 56FC not connected | yes
+2026-12-25T12:25:44.471Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b4-failed-run-3 peers=1 truncated=false
+2026-12-25T12:25:44.620Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b4-failed-run-3 peers=1 truncated=false
+2026-12-25T12:25:44.729Z | mac: trace saved | 55 entries truncated=false
+2026-12-25T12:25:44.771Z | evaluator | pass exit=0 overlap=74298 unmatched=0 violations=[]
+2026-12-25T12:25:44.771Z | links | ["mac:in=12,out=18","mac:in=10,out=15"]

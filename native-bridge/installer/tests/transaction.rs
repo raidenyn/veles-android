@@ -552,6 +552,108 @@ fn position_of(mutations: &[PlatformCall], call: PlatformCall) -> usize {
         .unwrap_or_else(|| panic!("the clean transaction uses {call:?}: {mutations:?}"))
 }
 
+/// The transaction must cross every durable step class.
+fn assert_durable_boundaries(scenario: Scenario, sequence: &[PlatformCall]) {
+    let total = sequence.len();
+    // Every durable step class the brief names must actually be crossed,
+    // including the two separately journaled publication steps and state
+    // document replacement.
+    for call in [
+        PlatformCall::WriteDurable,
+        PlatformCall::WriteStateDocument,
+        PlatformCall::CreateDirectory,
+        PlatformCall::PublishManifest,
+        PlatformCall::PublishRegistration,
+    ] {
+        assert!(
+            sequence.contains(&call),
+            "{}: the transaction crosses {call:?}: {sequence:?}",
+            scenario.label()
+        );
+    }
+    assert!(
+        total >= 10,
+        "{}: the transaction has several durable boundaries: {total}",
+        scenario.label()
+    );
+}
+
+/// Recover the interrupted transaction in a fresh process and return the state it reached.
+fn recovered_state(fixture: &Fixture, scenario: Scenario, attempt: usize, context: &str) -> String {
+    assert!(
+        attempt == 1 || !matches!(fixture.journal_state(), JournalState::None),
+        "{context}: durable journal intent precedes the first asset mutation"
+    );
+
+    // A fresh process: no injected fault, no inherited memory.
+    let recovering = fixture.platform();
+    let report = recover(&recovering, &fixture.paths)
+        .unwrap_or_else(|failure| panic!("{context}: recovery failed: {failure:?}"));
+    assert!(
+        report.failure.is_none(),
+        "{context}: recovery completes without a pending failure: {report:?}"
+    );
+    if attempt == 1 {
+        assert_eq!(
+            report.state, STATE_CLEAN,
+            "{context}: nothing was durable yet"
+        );
+    } else {
+        // A first install can only be rolled back to "nothing
+        // installed"; an upgrade returns to its previous version or
+        // completes the staged activation.
+        assert!(
+            report.state == STATE_CLEAN
+                || report.state == STATE_RECOVERED_ACTIVE
+                || report.state == STATE_RECOVERED_PREVIOUS,
+            "{context}: recovery reconciles the pending transaction: {report:?}"
+        );
+        if scenario == Scenario::Upgrade {
+            assert_ne!(
+                report.state, STATE_CLEAN,
+                "{context}: an upgrade never recovers to an empty installation"
+            );
+        }
+    }
+    report.state
+}
+
+/// The transaction nothing interrupted is installed and active.
+fn assert_completed_install(
+    fixture: &Fixture,
+    report: &veles_bridge_installer::InstallReport,
+    context: &str,
+) {
+    assert_eq!(report.state, STATE_INSTALLED, "{context}");
+    assert_eq!(
+        report.active_payload,
+        Some(fixture.payload_id()),
+        "{context}: the completed install is active"
+    );
+}
+
+/// The recoveries of one scenario must have reached every outcome it allows.
+fn assert_recovery_outcomes(scenario: Scenario, observed: &std::collections::BTreeSet<String>) {
+    // Both recovery outcomes must actually be exercised: an interrupted
+    // upgrade is restored, and any interrupted activation is completed.
+    assert!(
+        observed.contains(STATE_RECOVERED_ACTIVE),
+        "{}: a complete activation is finished by recovery: {observed:?}",
+        scenario.label()
+    );
+    assert!(
+        observed.contains(STATE_CLEAN) || observed.contains(STATE_RECOVERED_PREVIOUS),
+        "{}: an interrupted rollback is restored: {observed:?}",
+        scenario.label()
+    );
+    if scenario == Scenario::Upgrade {
+        assert!(
+            observed.contains(STATE_RECOVERED_PREVIOUS),
+            "upgrade: the previous version is restored before activation: {observed:?}"
+        );
+    }
+}
+
 /// Dies *before* each whole platform mutation (a state-document replacement, a
 /// payload write, a directory creation, a publication step). It does not die
 /// inside one: see `crash_inside_every_durable_primitive` for the file-create /
@@ -561,27 +663,7 @@ fn crash_before_every_platform_mutation() {
     for scenario in [Scenario::Fresh, Scenario::Upgrade] {
         let sequence = clean_mutations(scenario);
         let total = sequence.len();
-        // Every durable step class the brief names must actually be crossed,
-        // including the two separately journaled publication steps and state
-        // document replacement.
-        for call in [
-            PlatformCall::WriteDurable,
-            PlatformCall::WriteStateDocument,
-            PlatformCall::CreateDirectory,
-            PlatformCall::PublishManifest,
-            PlatformCall::PublishRegistration,
-        ] {
-            assert!(
-                sequence.contains(&call),
-                "{}: the transaction crosses {call:?}: {sequence:?}",
-                scenario.label()
-            );
-        }
-        assert!(
-            total >= 10,
-            "{}: the transaction has several durable boundaries: {total}",
-            scenario.label()
-        );
+        assert_durable_boundaries(scenario, &sequence);
 
         // `1..=total` dies before each durable mutation; `total + 1` dies after
         // the last one (no injection, so the transaction simply completes).
@@ -611,75 +693,18 @@ fn crash_before_every_platform_mutation() {
                     outcome.is_err(),
                     "{context}: the injected death interrupts the transaction"
                 );
-                assert!(
-                    attempt == 1 || !matches!(fixture.journal_state(), JournalState::None),
-                    "{context}: durable journal intent precedes the first asset mutation"
-                );
-
-                // A fresh process: no injected fault, no inherited memory.
-                let recovering = fixture.platform();
-                let report = recover(&recovering, &fixture.paths)
-                    .unwrap_or_else(|failure| panic!("{context}: recovery failed: {failure:?}"));
-                assert!(
-                    report.failure.is_none(),
-                    "{context}: recovery completes without a pending failure: {report:?}"
-                );
-                observed.insert(report.state.clone());
-                if attempt == 1 {
-                    assert_eq!(
-                        report.state, STATE_CLEAN,
-                        "{context}: nothing was durable yet"
-                    );
-                } else {
-                    // A first install can only be rolled back to "nothing
-                    // installed"; an upgrade returns to its previous version or
-                    // completes the staged activation.
-                    assert!(
-                        report.state == STATE_CLEAN
-                            || report.state == STATE_RECOVERED_ACTIVE
-                            || report.state == STATE_RECOVERED_PREVIOUS,
-                        "{context}: recovery reconciles the pending transaction: {report:?}"
-                    );
-                    if scenario == Scenario::Upgrade {
-                        assert_ne!(
-                            report.state, STATE_CLEAN,
-                            "{context}: an upgrade never recovers to an empty installation"
-                        );
-                    }
-                }
+                observed.insert(recovered_state(&fixture, scenario, attempt, &context));
             } else {
                 let report = outcome
                     .expect("no injected death after the last boundary")
                     .unwrap_or_else(|failure| panic!("{context}: {failure:?}"));
-                assert_eq!(report.state, STATE_INSTALLED, "{context}");
-                assert_eq!(
-                    report.active_payload,
-                    Some(fixture.payload_id()),
-                    "{context}: the completed install is active"
-                );
+                assert_completed_install(&fixture, &report, &context);
             }
 
             fixture.assert_settled(scenario, &context);
         }
 
-        // Both recovery outcomes must actually be exercised: an interrupted
-        // upgrade is restored, and any interrupted activation is completed.
-        assert!(
-            observed.contains(STATE_RECOVERED_ACTIVE),
-            "{}: a complete activation is finished by recovery: {observed:?}",
-            scenario.label()
-        );
-        assert!(
-            observed.contains(STATE_CLEAN) || observed.contains(STATE_RECOVERED_PREVIOUS),
-            "{}: an interrupted rollback is restored: {observed:?}",
-            scenario.label()
-        );
-        if scenario == Scenario::Upgrade {
-            assert!(
-                observed.contains(STATE_RECOVERED_PREVIOUS),
-                "upgrade: the previous version is restored before activation: {observed:?}"
-            );
-        }
+        assert_recovery_outcomes(scenario, &observed);
     }
 }
 

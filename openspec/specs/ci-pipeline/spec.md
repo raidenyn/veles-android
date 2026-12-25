@@ -32,16 +32,28 @@ TBD - created by archiving change component-releases-and-conventional-commits. U
 - **WHEN** the `bridge-scaffold`, `supply-chain` and `tooling` nodes run
 - **THEN** they report `bridge-scaffold / lint`, `bridge-scaffold / unit-tests`, the supply-chain policy check and `tooling / unit-tests`
 
+#### Scenario: Complexity node
+- **WHEN** the `complexity` node runs
+- **THEN** it reports `complexity / check`, which installs the pinned tools, runs the check's own tests and then `python3 -I verify/complexity/cli.py check --full --require-base` on a checkout with the full history
+
+#### Scenario: Complexity steps in the workflow contract
+- **WHEN** `check-complexity.yml` drops the tests or the full check, drops `--full` or `--require-base`, checks out without the full history, or lets a step fail without failing the job
+- **THEN** the workflow contract suite fails
+
 #### Scenario: Docs node
 - **WHEN** the `docs` node runs
-- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file layout check, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
+- **THEN** it reports `docs / agent-files` (the offline guard `python3 docs/checks/check_offline.py --root .`, then the agent-file check as `python3 docs/checks/check_agent_files.py --root .` and, on a pinned Node, `node .agents/harness/instruction-files/cli.mjs lint`, `node .agents/harness/rule-engine/cli.mjs check` and `node .agents/harness/rule-engine/cli.mjs pointers --check`, then the documentation site guard `python3 docs/checks/check_site.py --root .`) and `docs / unit-tests` (the tests of every check in `docs/checks/`), and it reports no release or build job
 
 #### Scenario: Site guard step in the workflow contract
 - **WHEN** the `agent-files` job of `check-docs.yml` drops the site guard step or runs it with other arguments
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Offline guard step in the workflow contract
-- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after the agent-file layout check
+- **WHEN** the `agent-files` job of `check-docs.yml` drops the offline guard step, runs it with other arguments, or runs it after any command of the agent-file check
+- **THEN** the workflow contract suite fails
+
+#### Scenario: Node steps of the agent-file check in the workflow contract
+- **WHEN** the `agent-files` job of `check-docs.yml` drops one of the three Node commands of the agent-file check, runs one with other arguments, runs any other Node command, uses an unpinned Node setup, or the `unit-tests` job sets up Node
 - **THEN** the workflow contract suite fails
 
 #### Scenario: Declared checks drift
@@ -83,7 +95,7 @@ Every command run by `ci.yml` and `build-native-host.yml` before this change SHA
 - **THEN** `assembleDebug` and the extension build precede `./gradlew clean`, which precedes `assert-clean.sh`, which precedes the second `assembleDebug` and JNI verification
 
 ### Requirement: Workflow contract suites move with the workflows
-Every change that adds, moves, renames or deletes a workflow SHALL update, in the same commit, `verify/test/workflow-contracts.test.mjs`, both `test_build_contract.py` suites and the workflow scopes of `verify/check-remote-code.mjs`, preserving their negative tests. The exception is a workflow listed in the installer suite's `TOOLING_OWNED_WORKFLOWS` tuple: today only `check-docs.yml`, a workflow that `workflow-contracts.test.mjs` pins to a closed command allow-list. Selection by `tooling` alone, as for `project-flow.yml`, does not put a workflow on that list. It MUST be covered by `workflow-contracts.test.mjs` and its all-workflow release boundary, and it MUST be exempt by exact name from the installer suite's all-workflows release boundary and absent from the scanner's scopes. The tooling all-workflow release boundary MUST reject every signing name, release environment and publishing command that the installer suite's all-workflows boundary rejects, and a tooling test MUST read those terms from the installer suite's source, failing when it cannot extract them.
+Every change that adds, moves, renames or deletes a workflow SHALL update, in the same commit, `verify/test/workflow-contracts.test.mjs`, both `test_build_contract.py` suites and the workflow scopes of `verify/check-remote-code.mjs`, preserving their negative tests. The exception is a workflow listed in the installer suite's `TOOLING_OWNED_WORKFLOWS` tuple: today only `check-docs.yml`, a workflow that `workflow-contracts.test.mjs` pins to a closed command allow-list. Selection by `tooling` alone does not put a workflow on that list. It MUST be covered by `workflow-contracts.test.mjs` and its all-workflow release boundary, and it MUST be exempt by exact name from the installer suite's all-workflows release boundary and absent from the scanner's scopes. The tooling all-workflow release boundary MUST reject every signing name, release environment and publishing command that the installer suite's all-workflows boundary rejects, and a tooling test MUST read those terms from the installer suite's source, failing when it cannot extract them.
 
 #### Scenario: Retired workflow name
 - **WHEN** `build-native-host.yml` is deleted
@@ -126,7 +138,7 @@ A `changes` job SHALL run the component map check on every run and compute affec
 
 #### Scenario: Lint configuration change
 - **WHEN** a PR changes only `android/config/detekt/detekt.yml`
-- **THEN** the `android` node runs, together with `protocol`, whose paths list `android/`
+- **THEN** the `android` node runs, together with `protocol` and `complexity`, whose paths list `android/`
 
 #### Scenario: Moved file
 - **WHEN** a PR moves a file from `android/` to `web-extension/`
@@ -165,12 +177,16 @@ A `changes` job SHALL run the component map check on every run and compute affec
 - **THEN** no node runs and `ci-ok` passes
 
 #### Scenario: Agent guidance edit
-- **WHEN** a PR changes only `.agents/hooked-rules/repo-commit-types.md`, the root `AGENTS.md` or `opencode.json`
+- **WHEN** a PR changes only `.agents/rules/repo-signing-keys.md`, the root `AGENTS.md` or `opencode.json`
 - **THEN** only `docs` runs
+
+#### Scenario: Rule engine edit selects docs too
+- **WHEN** a PR changes only `.agents/hooked-rules/repo-commit-types.md`, or, separately, only one file under `.agents/harness/rule-engine/`
+- **THEN** in each case exactly `docs` and `tooling` run, because `docs` checks the format of the rules and `tooling` tests their behaviour
 
 #### Scenario: Nested AGENTS.md selects only docs
 - **WHEN** a PR changes only one of `android/AGENTS.md`, `web-extension/AGENTS.md`, `rust/AGENTS.md`, `protocol/AGENTS.md`, `native-bridge/AGENTS.md`, `native-bridge/installer/AGENTS.md`, `native-bridge/installer/macos/AGENTS.md`, `native-bridge/installer/windows/AGENTS.md`, `verify/AGENTS.md` or `scripts/AGENTS.md`
-- **THEN** only `docs` runs and no `android`, `web-extension`, `rust`, `protocol`, `native-host`, `installer`, `bridge-scaffold`, `supply-chain` or `tooling` job starts, although a node's `paths` contain the file, because `global-overrides` lists each nested `AGENTS.md`
+- **THEN** only `docs` runs and no `android`, `web-extension`, `rust`, `protocol`, `native-host`, `installer`, `bridge-scaffold`, `supply-chain`, `complexity` or `tooling` job starts, although a node's `paths` contain the file, because `global-overrides` lists each nested `AGENTS.md`
 
 #### Scenario: Host AGENTS.md also selects native-host
 - **WHEN** a PR changes only `native-bridge/host/AGENTS.md`
@@ -198,15 +214,15 @@ A `changes` job SHALL run the component map check on every run and compute affec
 
 #### Scenario: Workflow contract test edit
 - **WHEN** a PR changes only `verify/test/workflow-contracts.test.mjs`, or any other file under `verify/test/` that is not a guidance file such as `AGENTS.md`
-- **THEN** only `tooling` runs, because `supply-chain` owns only `verify/lib/` and the exact top-level `verify/` files the component map lists
+- **THEN** exactly `tooling` and `complexity` run, because `complexity` measures `verify/test/`, and `supply-chain` owns only `verify/lib/`, `verify/complexity/` and the exact top-level `verify/` files the component map lists
 
 #### Scenario: Verifier file selects supply-chain
-- **WHEN** a PR changes a tracked `verify/` file outside `verify/test/`, other than `verify/AGENTS.md`
+- **WHEN** a PR changes a tracked `verify/` file outside `verify/test/`, other than `verify/AGENTS.md` and `verify/complexity/baseline.tsv`
 - **THEN** `supply-chain` runs
 
 #### Scenario: Installer boundary edit selects tooling too
 - **WHEN** a PR changes `native-bridge/installer/scripts/test_build_contract.py`
-- **THEN** exactly `installer`, `protocol`, `supply-chain` and `tooling` run: the first three own the file through their paths, and `tooling` runs because its boundary test reads the file
+- **THEN** exactly `installer`, `protocol`, `supply-chain`, `complexity` and `tooling` run: the first four own the file through their paths, and `tooling` runs because its boundary test reads the file
 
 #### Scenario: CODEOWNERS edit
 - **WHEN** a PR changes only `.github/CODEOWNERS`
@@ -222,11 +238,11 @@ A `changes` job SHALL run the component map check on every run and compute affec
 
 #### Scenario: Markdown inside a node folder
 - **WHEN** a PR changes only `native-bridge/installer/README.md`
-- **THEN** the `installer` node runs, together with `protocol`, whose paths list `native-bridge/installer/`
+- **THEN** the `installer` node runs, together with `protocol` and `complexity`, whose paths list `native-bridge/installer/`
 
 #### Scenario: Protocol specification edit
 - **WHEN** a PR changes only `protocol/docs/veles-v1.md`
-- **THEN** every node whose paths list `protocol/` runs (`android`, `web-extension`, `rust`, `protocol`, `native-host`, `bridge-scaffold`) and `installer` does not
+- **THEN** every node whose paths list `protocol/` runs (`android`, `web-extension`, `rust`, `protocol`, `native-host`, `bridge-scaffold`, `complexity`) and `installer` does not
 
 #### Scenario: Master push
 - **WHEN** a push to `master` changes only `docs/ci.md`
@@ -244,19 +260,27 @@ A `changes` job SHALL run the component map check on every run and compute affec
 - **WHEN** the PR that moves `app/` to `android/` deletes `app/build.gradle.kts`
 - **THEN** validation succeeds through the `retired-paths` entry and `android` runs
 
-#### Scenario: Rule engine edit selects docs too
-- **WHEN** a PR changes only `scripts/agent_rules.py`, or, separately, only one file under `scripts/opencode-hooked-rules/`
-- **THEN** in each case exactly `tooling` and `docs` run and no other node starts, because `global-overrides` maps each of those files to both nodes and the agent-file check imports the engine's parser
-
 #### Scenario: Command-table-only PR
 - **WHEN** a PR changes only `scripts/verify-commands.json`
 - **THEN** exactly `tooling` and `docs` run, through its `global-overrides` entry, so the drift check in the agent-file check runs
 
+#### Scenario: Measured source selects complexity
+- **WHEN** a PR changes a Kotlin, TypeScript/JavaScript, Python or Rust file that the complexity check measures
+- **THEN** `complexity` runs in addition to the nodes that own the file
+
+#### Scenario: Complexity baseline edit
+- **WHEN** a PR changes only `verify/complexity/baseline.tsv`
+- **THEN** only `complexity` runs, through its `global-overrides` entry
+
 ### Requirement: Single aggregate gate
-`ci.yml` SHALL end with `ci-ok`, which depends on every node, runs with `always()`, and fails when `changes` did not succeed or any needed job's result is `failure` or `cancelled`. `ci-ok` MUST be the only required check from `ci.yml`. A node skipped because the selection excluded it, including because of last-green evidence, MUST NOT fail `ci-ok`.
+`ci.yml` SHALL end with `ci-ok`, which depends on every node, runs with `always()`, and fails when `changes` did not succeed or any needed job's result is anything but `success` or `skipped`. `ci-ok` MUST be the only required check from `ci.yml`. A node skipped because the selection excluded it, including because of last-green evidence, MUST NOT fail `ci-ok`.
 
 #### Scenario: Child failure
 - **WHEN** `android / unit-tests` fails
+- **THEN** `ci-ok` fails
+
+#### Scenario: Job without a runner
+- **WHEN** a needed job never gets a runner and GitHub reports its node as `abandoned`
 - **THEN** `ci-ok` fails
 
 #### Scenario: Skipped nodes
@@ -314,3 +338,25 @@ Nodes without lint or format checks SHALL be listed as future work in `docs/ci.m
 #### Scenario: Gap list
 - **WHEN** a reader opens `docs/ci.md`
 - **THEN** it lists every node's checks and marks protocol lint, Swift/NSIS lint, actionlint, shellcheck, ruff and coverage as future work
+
+### Requirement: Harness tool copies are checked in CI
+`tooling / unit-tests` SHALL run `node .agents/harness/<tool>/cli.mjs check` for every tool in
+`.agents/harness/lock.json`, and the workflow contract suite MUST fail when a locked tool has no such step. It SHALL also run
+`node --test scripts/hooked-rules.test.mjs`, the tests of veles's own rules against the installed tools (capability
+`hooked-rule-delivery`), and the suite MUST fail without that step.
+
+#### Scenario: Tampered copy
+- **WHEN** one byte of a file under `.agents/harness/commits/` differs from the lock
+- **THEN** that tool's `check` fails and names the file
+
+#### Scenario: New tool without a check step
+- **WHEN** a tool is added to the lock and `check-tooling.yml` has no `check` step for it
+- **THEN** the workflow contract suite fails
+
+#### Scenario: Harness edit selects both nodes
+- **WHEN** a pull request changes only `.agents/harness.json`
+- **THEN** `tooling` and `docs` run
+
+#### Scenario: Tool update changes a rule's behaviour
+- **WHEN** an update of `rule-engine` lets one of the 17 gated push forms pass
+- **THEN** `tooling / unit-tests` fails

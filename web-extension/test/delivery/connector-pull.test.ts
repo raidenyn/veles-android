@@ -1,0 +1,364 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { DocumentConnectorView, purgeOnVisible } from '../../src/connector';
+import { fakeDocument, type FakeDocument } from '../connector/fake-dom';
+
+import type { ApplicationHandler } from '../../src/session/engine';
+import { RecordType } from '../../src/session/wire';
+import { HANDLE_CONNECTION, HANDLE_CONNECTION_2 } from '../connector/fixtures';
+import {
+    ackDisconnect,
+    ackSend,
+    answerPull,
+    deferred,
+    emitRecord,
+    flush,
+    nextSend,
+    type AppFixture,
+} from '../connector/session-harness';
+
+import {
+    CODE,
+    HINT,
+    LIFETIME_SECONDS,
+    MERCHANT,
+    events,
+    expectNoRecovery,
+    history,
+    lose,
+    open,
+    phoneFailureCodes,
+    phones,
+    postedSince,
+    reconnect,
+    started,
+    takeAck,
+} from './connector-fixture';
+
+function page(): { document: FakeDocument; view: DocumentConnectorView } {
+    const document = fakeDocument();
+    return { document, view: new DocumentConnectorView(document as unknown as Document) };
+}
+
+describe('connector page', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    async function pulled(merchant = MERCHANT) {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1, merchant) });
+        await takeAck(fixture, side, 2n);
+        return { fixture, side };
+    }
+
+    it('shows a merchant as text, never as markup', async () => {
+        const { fixture } = await pulled('<b>x</b>');
+        const { document, view } = page();
+
+        view.render(fixture.view.last);
+
+        expect(document.texts('code-list')).toEqual(
+            expect.arrayContaining([CODE, '<b>x</b>', '0 THB']),
+        );
+        expect(document.created).not.toContain('b');
+        expect(document.texts('phone-list')).toContain('Received 1 recent code.');
+    });
+
+    it('asks once when Refresh codes is pressed', async () => {
+        const { fixture, side } = await pulled();
+        const { document, view } = page();
+        view.onAction((action) => void fixture.app.handleAction(action));
+        view.render(fixture.view.last);
+        const button = document.find('phone-list', 'Refresh codes');
+        const before = fixture.currentPort().posted.length;
+
+        document.click(button);
+        await flush();
+
+        expect(postedSince(fixture, before)).toEqual(['send']);
+        await answerPull(fixture, side, { clientSequence: 3n, sequence: 2n });
+        expect(fixture.view.last.connections[0]?.pullText).toBe('No recent codes on this phone.');
+    });
+
+    it('empties the list when the lifetime passes', async () => {
+        const { fixture } = await pulled();
+        const { document, view } = page();
+
+        fixture.clock.advance(LIFETIME_SECONDS * 1_000);
+        view.render(fixture.view.last);
+
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
+    });
+
+    it('empties the list when the page becomes visible after a delayed timer', async () => {
+        const { fixture } = await pulled();
+        const { document, view } = page();
+        const stop = purgeOnVisible(document as unknown as Document, fixture.app);
+        // Time passes with no timer running, as on a sleeping computer.
+        fixture.clock.value += LIFETIME_SECONDS * 1_000;
+
+        document.listeners.get('visibilitychange')?.({});
+        view.render(fixture.view.last);
+
+        expect(document.getElementById('code-list').children).toEqual([]);
+        expect(document.getElementById('codes-empty').hidden).toBe(false);
+        stop();
+        expect(document.listeners.has('visibilitychange')).toBe(false);
+    });
+});
+
+describe('connector pull', () => {
+    it('connect pulls', async () => {
+        const fixture = await started();
+        const side = await open(fixture);
+
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1, 2) });
+        await takeAck(fixture, side, 2n);
+        await takeAck(fixture, side, 3n);
+
+        expect(phones(fixture)).toEqual([fixture.peerId, fixture.peerId]);
+    });
+
+    it('reconnect pulls again', async () => {
+        const fixture = await started({ hint: HINT });
+        await open(fixture, { hint: HINT });
+        // The request is posted; the link is lost before any answer.
+        await ackSend(fixture.currentPort(), await nextSend(fixture.currentPort()));
+        await lose(fixture);
+
+        const side = await reconnect(fixture);
+        await answerPull(fixture, side, {
+            connectionHandle: HANDLE_CONNECTION_2,
+            body: events(fixture.peerId, 1),
+        });
+
+        expect(phones(fixture)).toEqual([fixture.peerId]);
+    });
+
+    it('lost acknowledgements', async () => {
+        const fixture = await started({ hint: HINT });
+        const first = await open(fixture, { hint: HINT });
+        await answerPull(fixture, first, { body: events(fixture.peerId, 1) });
+        await nextSend(fixture.currentPort());
+        const expiry = history(fixture).entries()[0];
+        await lose(fixture);
+
+        const side = await reconnect(fixture);
+        await answerPull(fixture, side, {
+            connectionHandle: HANDLE_CONNECTION_2,
+            body: events(fixture.peerId, 1),
+        });
+
+        expect(phones(fixture)).toEqual([fixture.peerId]);
+        expect(history(fixture).entries()[0].eventId).toBe(expiry.eventId);
+        // The first pull's lifetime still counts.
+        fixture.clock.advance(LIFETIME_SECONDS * 1_000 - 1_000);
+        expect(history(fixture).entries()).toEqual([]);
+    });
+
+    it('malformed answer is isolated', async () => {
+        const fixture = await started({ extraPhones: 1 });
+        const a = await open(fixture);
+        await answerPull(fixture, a);
+        const b = await open(fixture, { second: true });
+        const before = fixture.currentPort().posted.length;
+
+        await answerPull(fixture, b, {
+            connectionHandle: HANDLE_CONNECTION_2,
+            body: Uint8Array.of(5),
+        });
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION_2);
+        await flush();
+
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
+        expect(
+            fixture.app.sessions?.authenticatedSessions().map((session) => session.handle),
+        ).toEqual([HANDLE_CONNECTION]);
+        await expectNoRecovery(fixture, before);
+
+        const refresh = fixture.app.pullRecent(HANDLE_CONNECTION);
+        await answerPull(fixture, a, {
+            clientSequence: 2n,
+            sequence: 2n,
+            body: events(fixture.peerId, 1),
+        });
+        await expect(refresh).resolves.toMatchObject({ kind: 'events' });
+    });
+
+    it('refused pull does not loop', async () => {
+        const fixture = await started({ hint: HINT });
+        const side = await open(fixture, { hint: HINT });
+        const before = fixture.currentPort().posted.length;
+
+        await answerPull(fixture, side, {
+            type: RecordType.APP_ERROR,
+            body: Uint8Array.of(1, 0, 0),
+        });
+
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+        await expectNoRecovery(fixture, before);
+    });
+
+    it('no answer does not loop', async () => {
+        const fixture = await started({ hint: HINT });
+        await open(fixture, { hint: HINT });
+        await ackSend(fixture.currentPort(), await nextSend(fixture.currentPort()));
+        const before = fixture.currentPort().posted.length;
+
+        fixture.clock.advance(10_000);
+        await flush();
+
+        expect(phoneFailureCodes(fixture)).toContain('pull_failed');
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+        await expectNoRecovery(fixture, before);
+    });
+
+    it('removal waits for the pull', async () => {
+        const fixture = await started();
+        const side = await open(fixture);
+        const before = fixture.currentPort().posted.length;
+
+        const removal = fixture.app.removePeer(fixture.peerId);
+        await flush();
+        expect(postedSince(fixture, before)).toEqual([]);
+        await answerPull(fixture, side);
+
+        const request = await nextSend(fixture.currentPort());
+        expect((await side.openClientRecord(request.bytes, 2n)).type).toBe(
+            RecordType.REMOVAL_REQUEST,
+        );
+        await ackSend(fixture.currentPort(), request);
+        await emitRecord(
+            fixture.currentPort(),
+            HANDLE_CONNECTION,
+            await side.applicationFrame(RecordType.REMOVAL_RESPONSE, 2n),
+        );
+        await expect(removal).resolves.toBe('removed');
+    });
+
+    it('refresh during removal', async () => {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side);
+
+        const removal = fixture.app.removePeer(fixture.peerId);
+        await expect(fixture.app.pullRecent(HANDLE_CONNECTION)).rejects.toThrow(
+            'pull: no full session',
+        );
+        const request = await nextSend(fixture.currentPort());
+        expect((await side.openClientRecord(request.bytes, 2n)).type).toBe(
+            RecordType.REMOVAL_REQUEST,
+        );
+        await ackSend(fixture.currentPort(), request);
+        await emitRecord(
+            fixture.currentPort(),
+            HANDLE_CONNECTION,
+            await side.applicationFrame(RecordType.REMOVAL_RESPONSE, 2n),
+        );
+        await expect(removal).resolves.toBe('removed');
+    });
+
+    it.each(['revocation', 'mutual removal'])('%s removes only that phone', async (how) => {
+        const fixture = await started({ extraPhones: 1 });
+        const a = await open(fixture);
+        await answerPull(fixture, a, { body: events(fixture.peerId, 1) });
+        await takeAck(fixture, a, 2n);
+        const other = fixture.extra[0].peerId;
+        const b = await open(fixture, { second: true });
+        await answerPull(fixture, b, {
+            connectionHandle: HANDLE_CONNECTION_2,
+            body: events(other, 2),
+        });
+        await takeAck(fixture, b, 2n);
+        expect(phones(fixture).sort()).toEqual([fixture.peerId, other].sort());
+
+        if (how === 'revocation') {
+            await fixture.app.revokePeer(fixture.peerId);
+        } else {
+            const removal = fixture.app.removePeer(fixture.peerId);
+            const request = await nextSend(fixture.currentPort());
+            await ackSend(fixture.currentPort(), request);
+            await emitRecord(
+                fixture.currentPort(),
+                HANDLE_CONNECTION,
+                await a.applicationFrame(RecordType.REMOVAL_RESPONSE, 2n),
+            );
+            await expect(removal).resolves.toBe('removed');
+        }
+        await flush();
+
+        expect(phones(fixture)).toEqual([other]);
+    });
+
+    it('revoke during the answer', async () => {
+        const step = deferred();
+        const hold: ApplicationHandler = {
+            handles: (type) => type === RecordType.PULL_EVENTS,
+            handle: () => step.promise,
+        };
+        const fixture = await started({ handler: hold });
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1) });
+
+        const revocation = fixture.app.revokePeer(fixture.peerId);
+        await flush();
+        step.resolve();
+        await revocation;
+        await flush();
+
+        expect(phones(fixture)).toEqual([]);
+    });
+
+    it.each([
+        ['reset', (fixture: AppFixture) => fixture.app.resetTrust()],
+        ['store failure', (fixture: AppFixture) => fixture.app.failClosed()],
+        ['host exit', (fixture: AppFixture) => fixture.currentPort().disconnect('host exited')],
+        ['user close', (fixture: AppFixture) => fixture.controller.close('user')],
+        ['retry', (fixture: AppFixture) => void fixture.app.handleAction({ type: 'retry' })],
+        ['dispose', (fixture: AppFixture) => fixture.app.dispose()],
+    ])('clear all: %s', async (_name, clear) => {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1) });
+        await takeAck(fixture, side, 2n);
+        expect(phones(fixture)).toHaveLength(1);
+
+        await clear(fixture);
+        await flush();
+
+        expect(phones(fixture)).toEqual([]);
+    });
+
+    it('disconnect keeps events', async () => {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1) });
+        await takeAck(fixture, side, 2n);
+
+        const disconnect = fixture.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+        await disconnect;
+        await flush();
+
+        expect(phones(fixture)).toHaveLength(1);
+        fixture.clock.advance(LIFETIME_SECONDS * 1_000);
+        expect(phones(fixture)).toEqual([]);
+    });
+
+    it('diagnostics hold no code or merchant', async () => {
+        const fixture = await started();
+        const side = await open(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1) });
+        await takeAck(fixture, side, 2n);
+
+        const ring = JSON.stringify(fixture.controller.snapshot().diagnostics);
+        expect(ring.length).toBeGreaterThan(2);
+        expect(ring).not.toContain(CODE);
+        expect(ring).not.toContain(MERCHANT);
+    });
+});

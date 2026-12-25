@@ -6,12 +6,16 @@
 // peer's bounded cycle. A success resets that key to a fresh three-attempt
 // allowance. Explicit close/disconnect/shutdown/incompatible/missing-host
 // suppression cancels timers; stale timer callbacks are token-checked and do
-// nothing.
+// nothing. An attempt that cannot tell yet whether it worked is `unproven`:
+// its cycle waits, with the attempts still counted, for the next loss.
 
 import type { ReconnectTarget } from './hints';
 
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 export const RECONNECT_MAX_ATTEMPTS = 3;
+// A link this side closed stays up in the operating system for a few seconds (3.2 s measured on
+// Windows). A connect inside that time reuses it, and the phone rejects the new hello.
+export const RELEASE_DELAY_MS = 5_000;
 
 export type ReconnectSuppressionReason =
     | 'intentional_close'
@@ -28,17 +32,22 @@ export interface ReconnectAttempt {
     readonly token: number;
 }
 
-export type ReconnectAttemptHandler = (attempt: ReconnectAttempt) => boolean | Promise<boolean>;
+export type ReconnectOutcome = boolean | 'unproven';
+export type ReconnectAttemptHandler = (
+    attempt: ReconnectAttempt,
+) => ReconnectOutcome | Promise<ReconnectOutcome>;
 
 export interface ReconnectPolicyDeps {
     onAttempt?: ReconnectAttemptHandler;
     onChange?: () => void;
+    /** A cycle used its last attempt. */
+    onExhausted?: (key: string, target: ReconnectTarget) => void;
     setTimeout?: (fn: () => void, ms: number) => unknown;
     clearTimeout?: (handle: unknown) => void;
     maxAttempts?: number;
 }
 
-type ReconnectState = 'scheduled' | 'inflight' | 'exhausted';
+type ReconnectState = 'scheduled' | 'inflight' | 'waiting' | 'exhausted';
 
 interface ReconnectEntry {
     readonly key: string;
@@ -47,6 +56,8 @@ interface ReconnectEntry {
     state: ReconnectState;
     timer?: unknown;
     token: number;
+    /** A loss was reported while the current attempt ran. */
+    lost?: boolean;
 }
 
 const SUPPRESSION_REASONS: ReadonlySet<ReconnectSuppressionReason> = new Set([
@@ -68,6 +79,7 @@ export class ReconnectPolicy {
     private readonly peerSuppression = new Map<string, ReconnectSuppressionReason>();
     private readonly onAttempt: ReconnectAttemptHandler | undefined;
     private readonly onChange: (() => void) | undefined;
+    private readonly onExhausted: ReconnectPolicyDeps['onExhausted'];
     private readonly setTimeoutFn: (fn: () => void, ms: number) => unknown;
     private readonly clearTimeoutFn: (handle: unknown) => void;
     private globalSuppression: ReconnectSuppressionReason | null = null;
@@ -77,6 +89,7 @@ export class ReconnectPolicy {
         this.maxAttempts = clampAttempts(deps.maxAttempts);
         this.onAttempt = deps.onAttempt;
         this.onChange = deps.onChange;
+        this.onExhausted = deps.onExhausted;
         this.setTimeoutFn =
             deps.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms) as unknown);
         this.clearTimeoutFn =
@@ -146,6 +159,21 @@ export class ReconnectPolicy {
         );
     }
 
+    statusFor(key: string): {
+        attempts: number;
+        scheduled: boolean;
+        inFlight: boolean;
+        exhausted: boolean;
+    } {
+        const entry = this.entries.get(key);
+        return {
+            attempts: entry?.attempts ?? 0,
+            scheduled: entry?.state === 'scheduled',
+            inFlight: entry?.state === 'inflight',
+            exhausted: entry?.state === 'exhausted',
+        };
+    }
+
     pendingKeys(): string[] {
         return [...this.entries.values()]
             .filter((entry) => entry.state !== 'exhausted')
@@ -180,15 +208,18 @@ export class ReconnectPolicy {
     }
 
     /**
-     * Start (or restart) one bounded cycle for `key`. Returns false when the
-     * policy is globally/per-peer suppressed or this key already has a timer.
+     * Start (or restart) one bounded cycle for `key`, or go on with one that
+     * waits for proof. Returns false when the policy is globally/per-peer
+     * suppressed or no timer can be set for this key.
      */
-    schedule(key: string, target: ReconnectTarget): boolean {
+    schedule(
+        key: string,
+        target: ReconnectTarget,
+        options: { firstDelayMs?: number } = {},
+    ): boolean {
         if (this.globalSuppression !== null || this.peerSuppression.has(key)) return false;
-        // One cycle per key. A fresh loss notification while that cycle is
-        // scheduled, in flight, or exhausted must not renew the allowance;
-        // only a confirmed success or explicit reset() may do that.
-        if (this.entries.has(key)) return false;
+        const existing = this.entries.get(key);
+        if (existing !== undefined) return this.resume(existing);
 
         const entry: ReconnectEntry = {
             key,
@@ -198,9 +229,38 @@ export class ReconnectPolicy {
             token: this.nextToken(),
         };
         this.entries.set(key, entry);
-        this.arm(entry, RECONNECT_DELAYS_MS[0] as number);
+        this.arm(entry, options.firstDelayMs ?? (RECONNECT_DELAYS_MS[0] as number));
         this.notify();
         return true;
+    }
+
+    /**
+     * One cycle per key. A fresh loss notification while that cycle is
+     * scheduled, in flight, or exhausted must not renew the allowance; only a
+     * confirmed success or explicit reset() may do that.
+     */
+    private resume(entry: ReconnectEntry): boolean {
+        if (entry.state === 'inflight') entry.lost = true;
+        if (entry.state !== 'waiting') return false;
+        return this.next(entry);
+    }
+
+    /** After a failed attempt: the next timer, or the end of the cycle. */
+    private next(entry: ReconnectEntry): boolean {
+        const armed = entry.attempts < this.maxAttempts;
+        if (armed) this.arm(entry, RECONNECT_DELAYS_MS[entry.attempts] as number);
+        else entry.state = 'exhausted';
+        this.notify();
+        if (!armed) this.reportExhausted(entry);
+        return armed;
+    }
+
+    private reportExhausted(entry: ReconnectEntry): void {
+        try {
+            this.onExhausted?.(entry.key, entry.target);
+        } catch {
+            // A subscriber must not break recovery state.
+        }
     }
 
     /** A confirmed recovery resets the key's attempts and clears its suppression. */
@@ -285,6 +345,7 @@ export class ReconnectPolicy {
         entry.timer = undefined;
         entry.state = 'inflight';
         entry.attempts += 1;
+        entry.lost = false;
         this.notify();
         const attempt: ReconnectAttempt = {
             key: entry.key,
@@ -293,28 +354,33 @@ export class ReconnectPolicy {
             token: entry.token,
         };
 
-        let success = false;
-        try {
-            const outcome = this.onAttempt === undefined ? true : await this.onAttempt(attempt);
-            success = outcome !== false;
-        } catch {
-            success = false;
-        }
+        const outcome = await this.run(attempt);
 
         // A cancel/suppress/success during the async handler invalidates this
         // entry. A late callback must never arm another timer.
         if (this.entries.get(entry.key) !== entry || entry.token !== token) return;
+        this.settle(entry, outcome);
+    }
 
-        if (success) {
+    private async run(attempt: ReconnectAttempt): Promise<ReconnectOutcome> {
+        try {
+            return this.onAttempt === undefined ? true : await this.onAttempt(attempt);
+        } catch {
+            return false;
+        }
+    }
+
+    private settle(entry: ReconnectEntry, outcome: ReconnectOutcome): void {
+        if (outcome === true) {
             this.noteSuccess(entry.key);
             return;
         }
-        if (entry.attempts < this.maxAttempts) {
-            this.arm(entry, RECONNECT_DELAYS_MS[entry.attempts] as number);
-        } else {
-            entry.state = 'exhausted';
+        if (outcome === 'unproven' && entry.lost !== true) {
+            entry.state = 'waiting';
+            this.notify();
+            return;
         }
-        this.notify();
+        this.next(entry);
     }
 
     private clearEntryTimer(entry: ReconnectEntry): void {

@@ -1,0 +1,8 @@
+
+me.nagaev.veles.sharing.BluetoothStateReceiverTest:.
+
+Time: 0.868
+
+OK (1 test)
+
+

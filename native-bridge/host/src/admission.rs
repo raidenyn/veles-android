@@ -497,39 +497,44 @@ impl AdmissionGate {
                 self.emit_event(state, event);
                 Push::Accepted
             }
-            Phase::Pending => match &event {
-                BackendEvent::Fragment { bytes, .. } => {
-                    if state.data_events >= STAGED_DATA_EVENTS_MAX
-                        || state.data_bytes + bytes.len() > STAGED_DATA_BYTES_MAX
-                    {
-                        // Stream bytes cannot be dropped and followed by later bytes.
-                        state.overflowed = true;
-                        return Push::Failed;
-                    }
+            Phase::Pending => Self::stage(state, event),
+        }
+    }
+
+    /// Stages one event of a gate that is not open yet, within the staging bounds.
+    fn stage(state: &mut State, event: BackendEvent) -> Push {
+        match &event {
+            BackendEvent::Fragment { bytes, .. } => {
+                if state.data_events >= STAGED_DATA_EVENTS_MAX
+                    || state.data_bytes + bytes.len() > STAGED_DATA_BYTES_MAX
+                {
+                    // Stream bytes cannot be dropped and followed by later bytes.
+                    state.overflowed = true;
+                    return Push::Failed;
+                }
+                state.data_events += 1;
+                state.data_bytes += bytes.len();
+                state.staged.push(event);
+                Push::Accepted
+            }
+            BackendEvent::Advertisement { .. } => {
+                if state.data_events < STAGED_DATA_EVENTS_MAX {
                     state.data_events += 1;
-                    state.data_bytes += bytes.len();
                     state.staged.push(event);
                     Push::Accepted
+                } else {
+                    Push::Dropped
                 }
-                BackendEvent::Advertisement { .. } => {
-                    if state.data_events < STAGED_DATA_EVENTS_MAX {
-                        state.data_events += 1;
-                        state.staged.push(event);
-                        Push::Accepted
-                    } else {
-                        Push::Dropped
-                    }
+            }
+            _ => {
+                if state.control_events >= STAGED_CONTROL_EVENTS_MAX {
+                    state.overflowed = true;
+                    return Push::Failed;
                 }
-                _ => {
-                    if state.control_events >= STAGED_CONTROL_EVENTS_MAX {
-                        state.overflowed = true;
-                        return Push::Failed;
-                    }
-                    state.control_events += 1;
-                    state.staged.push(event);
-                    Push::Accepted
-                }
-            },
+                state.control_events += 1;
+                state.staged.push(event);
+                Push::Accepted
+            }
         }
     }
 

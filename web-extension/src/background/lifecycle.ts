@@ -14,7 +14,8 @@ export interface LifecycleApi {
         set(items: Record<string, unknown>): Promise<void>;
     };
     getTab(id: number): Promise<{ frozen?: boolean; discarded?: boolean }>;
-    badge(tabId: number, text: string): Promise<void>;
+    /** A generation of this tab ended. Its synchronous part must take effect at once. */
+    ended(tabId: number): Promise<void>;
     token(): string;
 }
 
@@ -66,7 +67,7 @@ export class LifecycleCoordinator {
                 });
                 if (epoch !== this.epoch(id)) return null;
                 this.revoked.delete(id);
-                await this.api.badge(id, '');
+                await this.api.ended(id);
                 return epoch === this.epoch(id) ? token : null;
             } catch {
                 return null;
@@ -94,11 +95,10 @@ export class LifecycleCoordinator {
         // Revocation is synchronous, before any outstanding browser/storage await.
         this.epochs.set(id, this.epoch(id) + 1);
         this.revoked.add(id);
-        // Do not wait for a stale queued status/storage operation to finish.
-        void this.api.badge(id, '').catch(() => undefined);
+        // Do not wait for a stale queued storage operation to finish.
+        void this.api.ended(id).catch(() => undefined);
         return this.serialize(async () => {
             await this.api.storage.set({ [this.key(id)]: null });
-            await this.api.badge(id, '');
         });
     }
 
@@ -111,17 +111,7 @@ export class LifecycleCoordinator {
             this.epochs.set(id, this.epoch(id) + 1);
             this.revoked.add(id);
             await this.api.storage.set({ [this.key(id)]: null });
-            await this.api.badge(id, '');
-            return true;
-        });
-    }
-
-    status(token: unknown, sender: LifecycleSender, connected: boolean): Promise<boolean> {
-        return this.serialize(async () => {
-            const id = this.tabId(sender);
-            if (id === null) return false;
-            if (!(await this.valid(token, sender))) return false;
-            await this.api.badge(id, connected ? 'ON' : '');
+            await this.api.ended(id);
             return true;
         });
     }

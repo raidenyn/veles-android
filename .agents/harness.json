@@ -1,22 +1,90 @@
 {
   "hook-runtime": {},
+  "rule-engine": {
+    "rules": ["harness-read-only", "conductor-run"],
+    "stops": ["superspec-finalize-pending", "conductor-phase-open"]
+  },
   "verify-gate": {
-    "command": ["python3", "-I", "scripts/verify_gate.py"],
     "base": "origin/master",
     "taskFiles": ["openspec/changes/*/tasks.md"],
-    "editFiles": [
-      "**/*.py",
-      "**/*.json",
-      "**/*.sh",
-      "**/*.rs",
-      "**/*.js",
-      "**/*.mjs",
-      "**/*.cjs",
-      "web-extension/**/*.ts",
-      "web-extension/**/*.tsx",
-      "native-bridge/**/*.ts",
-      "native-bridge/**/*.tsx"
-    ],
-    "timeoutSeconds": 1740
+    "gates": {
+      "turn-end": {
+        "timeoutSeconds": 1740,
+        "commands": [
+          { "id": "task-gate", "command": ["python3", "-I", "scripts/verify_gate.py"] }
+        ]
+      },
+      "task-end": {
+        "timeoutSeconds": 3600,
+        "commands": [
+          {
+            "id": "push-gate",
+            "command": ["python3", "-I", "scripts/verify_gate.py", "--push"],
+            "dependsOn": ["task-gate"]
+          }
+        ]
+      }
+    }
+  },
+  "commits": {
+    "types": ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"],
+    "scope": "[a-z0-9][a-z0-9./-]*",
+    "headerMax": 100,
+    "titleMax": 100,
+    "squashSuffix": true,
+    "breakingNeedsBang": true,
+    "blankSecondLine": true,
+    "pass": ["^Merge ", "^Revert \"", "^fixup! ", "^squash! ", "^amend! "]
+  },
+  "instruction-files": {
+    "root": {
+      "cap": 40,
+      "lines": [
+        "> **Run your agent from the repository root.** Scoped rules in `.agents/rules/` load only from there."
+      ]
+    },
+    "nodes": {
+      "paths": [
+        "android",
+        "web-extension",
+        "rust",
+        "protocol",
+        "native-bridge",
+        "native-bridge/host",
+        "native-bridge/installer",
+        "native-bridge/installer/macos",
+        "native-bridge/installer/windows",
+        "verify",
+        "scripts",
+        "docs"
+      ],
+      "cap": 40,
+      "lines": [
+        "> **Run your agent from the repository root.** Scoped rules in `.agents/rules/` load only from there; if you started in this folder, read this folder's rule files listed below by hand.",
+        "## Rules"
+      ]
+    },
+    "claudeMd": "none",
+    "legacy": {
+      "CLAUDE.local.md": "agent guidance lives in AGENTS.md",
+      "CONTRIBUTION.md": "the file is CONTRIBUTING.md",
+      ".opencode/": "remove the legacy agent tooling path",
+      ".claude/commands/": "remove the legacy agent tooling path"
+    },
+    "rules": {
+      "dir": ".agents/rules",
+      "cap": 24000,
+      "repoCap": 4096,
+      "alwaysOn": ["repo-cognitive-complexity.md", "repo-no-time-based-tests.md", "repo-project-board.md", "repo-signing-keys.md"],
+      "moved": {
+        "repo-conventional-commits.md": ".agents/hooked-rules/repo-commit-types.md",
+        "repo-pre-push-checks.md": ".agents/hooked-rules/repo-pre-push-checks.md",
+        "repo-real-device-testing.md": ".agents/hooked-rules/repo-real-device-testing.md"
+      }
+    },
+    "links": {
+      "rules": true,
+      "skills": true
+    }
   }
 }

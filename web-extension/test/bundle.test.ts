@@ -43,8 +43,11 @@ describe('dist/ contents (post-build artifact)', () => {
         expect(connectorModules).toHaveLength(1);
         const chunkBases = [
             'clipboard',
+            // The bounds of one event, shared by the clipboard helper and the decoders.
+            'event-bounds',
+            // The service worker's ownership module shares this chunk with the stored codes.
+            'history-store',
             'modulepreload-polyfill',
-            'ownership',
             'pairing-panel',
             'probe',
             'repository',
@@ -101,6 +104,11 @@ describe('dist/ contents (post-build artifact)', () => {
         const background = readFileSync(join(DIST, 'background.js'), 'utf8');
         expect(background).not.toContain(asset);
         expect(background).not.toContain('veles_crypto');
+        const imports = [...background.matchAll(/from\s*"\.\/(chunks\/[^"]+)"/g)];
+        expect(imports.length).toBeGreaterThan(0);
+        for (const [, chunk] of imports) {
+            expect(readFileSync(join(DIST, chunk), 'utf8'), chunk).not.toContain('veles_crypto');
+        }
     });
 
     it('dist/manifest.json matches the canonical generator exactly', () => {
@@ -135,6 +143,8 @@ describe('guard bundle excludes the debug probe', () => {
         // The development-only multi-event pull (OTP-12 D9). The literal marker is embedded in
         // the dev probe chunk; the guard build must never carry it.
         'veles-debug-pullAll',
+        // The record trace of the development probe: hashes of protected records.
+        'veles-debug-trace',
         // OTP-10 pairing panel surface (D5). The panel chunk is a dynamic import behind
         // the build-time `__VELES_CHANNEL__` guard, so the production build folds it
         // away entirely; these strings prove a regression would be caught.
@@ -175,6 +185,14 @@ describe('guard bundle excludes the debug probe', () => {
         const manifest = JSON.parse(readFileSync(join(GUARD, 'manifest.json'), 'utf8'));
         expect(manifest.manifest_version).toBe(3);
         expect(walk(GUARD)).toContain('background.js');
+    });
+
+    it('offers pairing on the production page', () => {
+        const texts = walk(GUARD).filter((file) => /\.(html|js)$/.test(file));
+        const offering = texts.filter((file) =>
+            readFileSync(join(GUARD, file), 'utf8').includes('Pair a phone'),
+        );
+        expect(offering).toContain('connector.html');
     });
 
     it('contains none of the debug hook or synthetic probe strings', () => {

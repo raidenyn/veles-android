@@ -1,0 +1,39 @@
+13:56:20 inbound ready
+13:56:27 inbound connected connection=22405d3335105502
+13:56:27 outbound send_queued connection=22405d3335105502 bytes=106
+13:56:27 inbound sent connection=22405d3335105502
+13:56:27 inbound message connection=22405d3335105502 bytes=106
+13:56:27 inbound message connection=22405d3335105502 bytes=68
+13:56:27 outbound send_queued connection=22405d3335105502 bytes=68
+13:56:27 inbound sent connection=22405d3335105502
+13:56:27 outbound send_queued connection=22405d3335105502 bytes=72
+13:56:28 inbound sent connection=22405d3335105502
+13:56:28 inbound message connection=22405d3335105502 bytes=72
+13:56:28 outbound send_queued connection=22405d3335105502 bytes=39
+13:56:28 inbound sent connection=22405d3335105502
+13:56:28 inbound message connection=22405d3335105502 bytes=265
+13:56:28 outbound send_queued connection=22405d3335105502 bytes=71
+13:56:28 inbound message connection=22405d3335105502 bytes=41
+13:56:28 inbound sent connection=22405d3335105502
+13:56:28 outbound send_queued connection=22405d3335105502 bytes=71
+13:56:28 inbound sent connection=22405d3335105502
+13:56:28 outbound send_queued connection=22405d3335105502 bytes=71
+13:56:28 inbound sent connection=22405d3335105502
+13:57:28 inbound message connection=22405d3335105502 bytes=39
+13:57:28 outbound send_queued connection=22405d3335105502 bytes=39
+13:57:28 inbound sent connection=22405d3335105502
+13:58:28 inbound message connection=22405d3335105502 bytes=39
+13:58:28 outbound send_queued connection=22405d3335105502 bytes=39
+13:58:28 inbound sent connection=22405d3335105502
+13:58:51 inbound message connection=22405d3335105502 bytes=114
+13:58:51 outbound send_queued connection=22405d3335105502 bytes=71
+13:58:51 inbound sent connection=22405d3335105502
+13:59:11 inbound message connection=22405d3335105502 bytes=114
+13:59:11 outbound send_queued connection=22405d3335105502 bytes=71
+13:59:11 inbound sent connection=22405d3335105502
+13:59:24 inbound message connection=22405d3335105502 bytes=114
+13:59:24 outbound send_queued connection=22405d3335105502 bytes=71
+13:59:24 inbound sent connection=22405d3335105502
+13:59:47 inbound message connection=22405d3335105502 bytes=114
+13:59:47 outbound send_queued connection=22405d3335105502 bytes=71
+13:59:47 inbound sent connection=22405d3335105502

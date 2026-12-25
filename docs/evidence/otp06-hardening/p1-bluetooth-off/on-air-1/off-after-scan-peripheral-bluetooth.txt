@@ -1,0 +1,209 @@
+  enabled: false
+  state: BLE_ON
+GATT Advertiser Map
+
+  last 5 advertising:
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 03:51:07
+        └Stop time                                      : 12-24 03:51:59
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 03:52:53
+        └Stop time                                      : 12-24 04:03:03
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:03:03
+        └Stop time                                      : 12-24 04:12:20
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 04:12:49
+        └Stop time                                      : 12-24 04:13:19
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:12:21
+        └Stop time                                      : 12-24 04:13:20
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+
+GATT Client Map
+  Entries: 0
+
+GATT Server Map
+  Entries: 0
+
+GATT Handle Map
+  Entries: 0
+  Requests: 0
+
+Connection Events:
+  None
+
+Bond Events: 
+  Total Number of events: 0
+
+Link Key Types:
+  <addr>
+    BR: AUTH_COMB_P_256
+    LE: LE_KEY_PENC LE_KEY_PID LE_KEY_LENC LE_KEY_LID
+
+AVRCP Native State:
+  Devices (0 / 5):
+
+A2DP State:
+  TxQueue:
+  Counts (enqueue/dequeue/readbuf)                        : 0 / 0 / 0
+  Last update time ago in ms (enqueue/dequeue/readbuf)    : 0 / 0 / 0
+  Frames per packet (total/max/ave)                       : 0 / 0 / 0
+  Counts (flushed/dropped/dropouts)                       : 0 / 0 / 0
+  Counts (max dropped)                                    : 0
+  Last update time ago in ms (flushed/dropped)            : 0 / 0
+  Counts (underflow)                                      : 0
+  Bytes (underflow)                                       : 0
+  Last update time ago in ms (underflow)                  : 0
+  Enqueue deviation counts (overdue/premature)            : 0 / 0
+  Enqueue overdue scheduling time in ms (total/max/ave)   : 0 / 0 / 0
+  Enqueue premature scheduling time in ms (total/max/ave) : 0 / 0 / 0
+  Dequeue deviation counts (overdue/premature)            : 0 / 0
+  Dequeue overdue scheduling time in ms (total/max/ave)   : 0 / 0 / 0
+  Dequeue premature scheduling time in ms (total/max/ave) : 0 / 0 / 0
+
+A2DP Peers State:
+  Source: active peer: null
+  Sink: active peer: null
+
+A2DP Source State: Disabled
+
+A2DP Sink State: Disabled
+
+BTA AV State:
+  State Machine State: INIT
+  SDP A2DP source handle: 0
+  SDP A2DP sink handle: 0
+  Features: 0x865b
+  SDP handle: 0
+  Disabling: false
+  SCO occupied: false
+  Connected audio channels: 0
+  Connected audio channels mask: 0x0
+  Registered audio channels mask: 0x0
+  Connected LCBs mask: 0x0
+  Offload start pending handle: 0
+  Offload started handle: 0
+
+AVDTP Stack State:
+  AVDTP signalling L2CAP channel MTU: 672
+
+Socket Events: 
+  Time        	Address          	State             	Role              	Channel   	Type     	ServerName
+  04:12:20.680	<addr>	STATE_LISTENING   	ROLE_LISTEN      	-2         	RFCOMM	
+  04:12:20.681	<addr>	STATE_LISTENING   	ROLE_LISTEN      	19         	RFCOMM	
+  04:12:20.682	<addr>	STATE_LISTENING   	ROLE_LISTEN      	-2         	L2CAP	
+  04:12:20.682	<addr>	STATE_LISTENING   	ROLE_LISTEN      	4101         	L2CAP	
+  04:12:20.685	<addr>	STATE_LISTENING   	ROLE_LISTEN      	-2         	RFCOMM	
+  04:12:20.686	<addr>	STATE_LISTENING   	ROLE_LISTEN      	20         	RFCOMM	
+  04:12:21.194	<addr>	STATE_LISTENING   	ROLE_LISTEN      	-2         	L2CAP_LE	
+  04:12:21.195	<addr>	STATE_LISTENING   	ROLE_LISTEN      	135         	L2CAP_LE	
+  04:13:19.771	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	17         	RFCOMM	
+  04:13:19.774	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	4099         	L2CAP	
+  04:13:19.774	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	19         	RFCOMM	
+  04:13:19.775	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	4101         	L2CAP	
+  04:13:19.786	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	18         	RFCOMM	
+  04:13:19.786	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	4097         	L2CAP	
+  04:13:19.791	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	20         	RFCOMM	
+  04:13:20.259	<addr>	STATE_DISCONNECTED   	ROLE_LISTEN      	135         	L2CAP_LE	
+
+
+AVRCP Target Service not started

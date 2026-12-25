@@ -1,29 +1,17 @@
+import { PhoneSide } from '../session/phone-side';
 import { IDBFactory } from 'fake-indexeddb';
 
 import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../src/connector';
 import { ConnectorController } from '../../src/connector/controller';
 import { SessionManager } from '../../src/connector/sessions';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
+import type { AutomaticCopyPorts } from '../../src/connector/automatic-copy';
+import type { HistoryPorts } from '../../src/delivery/history-mirror';
+import { ActivationEngine } from '../../src/pairing/activation';
 import { normalizeLowS } from '../../src/session/ecdsa';
 import type { ApplicationHandler, ClientEngineDeps } from '../../src/session/engine';
-import {
-    decodeFrame,
-    decodeSignatureFrame,
-    encodeFrame,
-    encodeSignatureFrame,
-} from '../../src/session/frames';
-import { decodeHello } from '../../src/session/hello';
-import { requireValidPoint } from '../../src/session/p256';
-import { openRecord, sealRecord, type OpenedRecord } from '../../src/session/record';
-import {
-    confirmation,
-    confirmInput,
-    deriveKeyMaterial,
-    importKeys,
-    rbase as reconnectRbase,
-    type ReconnectKeys,
-} from '../../src/session/schedule';
-import { Direction, FrameType, RecordType, Role } from '../../src/session/wire';
+import { decodeFrame } from '../../src/session/frames';
+import { FrameType, RecordType } from '../../src/session/wire';
 import { IndexedDbIdentityStore, type StoredIdentity } from '../../src/trust/identity';
 import {
     bytes,
@@ -68,6 +56,20 @@ export class SessionClock {
         if (typeof handle === 'number') this.tasks.delete(handle);
     };
 
+    /** Runs once for each `advance` that passes its period. */
+    readonly setInterval = (fn: () => void, ms: number): number => {
+        const id = this.nextId;
+        this.nextId += 1;
+        const run = (): void => {
+            this.tasks.set(id, { due: this.value + ms, run });
+            fn();
+        };
+        this.tasks.set(id, { due: this.value + ms, run });
+        return id;
+    };
+
+    readonly clearInterval = (handle: unknown): void => this.clearTimeout(handle);
+
     advance(ms: number): void {
         this.value += ms;
         for (const [id, task] of [...this.tasks]) {
@@ -83,6 +85,20 @@ export class SessionClock {
     }
 }
 
+/**
+ * The clock's timers without the delay of 0 ms, which is what starts the connect of the
+ * remembered phones: tests about other things then see no connect by itself.
+ */
+export function manualTimers(clock: Pick<SessionClock, 'setTimeout' | 'clearTimeout'>): {
+    setTimeout: (fn: () => void, ms: number) => number;
+    clearTimeout: (handle: unknown) => void;
+} {
+    return {
+        setTimeout: (fn, ms) => (ms === 0 ? 0 : clock.setTimeout(fn, ms)),
+        clearTimeout: clock.clearTimeout,
+    };
+}
+
 // Shared scripted-phone harness for the connector session tests.
 //
 // The harness never supplies a second authentication verifier: the one
@@ -91,13 +107,43 @@ export class SessionClock {
 // The phone half uses the production codecs so a successful handshake proves
 // the real transcript, key schedule and confirmation checks.
 
+// Web Crypto resolves on the libuv thread pool, so how many turns a handshake or record open takes
+// depends on machine load. Count the calls in flight, so `flush` can wait for them.
+let pendingCrypto = 0;
+const subtle = globalThis.crypto.subtle;
+for (const name of [
+    'decrypt',
+    'deriveBits',
+    'deriveKey',
+    'digest',
+    'encrypt',
+    'exportKey',
+    'generateKey',
+    'importKey',
+    'sign',
+    'verify',
+] as const) {
+    const original = (subtle[name] as (...args: unknown[]) => Promise<unknown>).bind(subtle);
+    Object.defineProperty(subtle, name, {
+        configurable: true,
+        writable: true,
+        value: (...args: unknown[]) => {
+            pendingCrypto += 1;
+            return original(...args).finally(() => {
+                pendingCrypto -= 1;
+            });
+        },
+    });
+}
+
+/** Runs until `times` turns in a row pass with no Web Crypto call in flight. */
 export async function flush(times = 10): Promise<void> {
-    // Web Crypto resolves on the libuv thread pool, so a pure microtask flush
-    // cannot observe a completed handshake or record open. Interleave real
+    // A pure microtask flush cannot observe a completed handshake or record open. Interleave real
     // macrotasks (the injected connector clock is unaffected).
-    for (let index = 0; index < times; index += 1) {
+    for (let quiet = 0; quiet < times; ) {
         for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        quiet = pendingCrypto === 0 ? quiet + 1 : 0;
     }
 }
 
@@ -113,7 +159,10 @@ export interface TestTrust {
     repository: ChromeTrustRepository;
     keys: IndexedDbIdentityStore;
     identity: StoredIdentity;
+    /** `unreadable` lasts until the snapshot is written or dropped, as a reset does. */
+    faults: TrustFaults;
     bindVerifier(verifier: AuthenticationVerifier): void;
+    bindStoreFailure(sink: () => void): void;
     addPeer(
         phone: TestPhone,
         options?: { state?: TrustState; hint?: string; label?: string },
@@ -123,7 +172,13 @@ export interface TestTrust {
     clone(): TestTrust;
 }
 
+export interface TrustFaults {
+    unreadable: boolean;
+    unwritable: boolean;
+}
+
 interface TrustStorage {
+    faults: TrustFaults;
     keys: IndexedDbIdentityStore;
     identity: StoredIdentity;
     read(): TrustSnapshot | undefined;
@@ -143,16 +198,23 @@ async function createTrustStorage(clock: { now(): number }): Promise<TrustStorag
         peers: [],
     };
     let chain: Promise<unknown> = Promise.resolve();
+    const faults: TrustFaults = { unreadable: false, unwritable: false };
+    const change = (next: TrustSnapshot | undefined): void => {
+        if (faults.unwritable) throw new Error('durable write failed');
+        faults.unreadable = false;
+        snapshot = next;
+    };
     return {
+        faults,
         keys,
         identity,
         clock,
         read: () => (snapshot === undefined ? undefined : structuredClone(snapshot)),
         async write(next) {
-            snapshot = structuredClone(next);
+            change(structuredClone(next));
         },
         async clear() {
-            snapshot = undefined;
+            change(undefined);
         },
         lock: async <T>(operation: () => Promise<T>): Promise<T> => {
             const result = chain.then(operation);
@@ -166,12 +228,15 @@ async function createTrustStorage(clock: { now(): number }): Promise<TrustStorag
 }
 
 function buildTrust(storage: TrustStorage): TestTrust {
+    const owner = crypto.randomUUID();
     const holder: { verifier: AuthenticationVerifier } = {
         verifier: async () => false,
     };
+    const failures: { sink: () => void } = { sink: () => undefined };
     const local = {
         restrict: async (): Promise<void> => undefined,
-        read: async (): Promise<unknown> => storage.read(),
+        read: async (): Promise<unknown> =>
+            storage.faults.unreadable ? { version: 99 } : storage.read(),
         write: async (next: TrustSnapshot): Promise<void> => storage.write(next),
         clear: (): Promise<void> => storage.clear(),
     };
@@ -182,14 +247,19 @@ function buildTrust(storage: TrustStorage): TestTrust {
         (peer, stage, proof) => holder.verifier(peer, stage, proof),
         storage.clock.now,
         () => 10_000,
-        { id: crypto.randomUUID(), isAlive: async () => true },
+        { id: owner, isAlive: async () => true },
+        () => failures.sink(),
     );
     return {
         repository,
+        faults: storage.faults,
         keys: storage.keys,
         identity: storage.identity,
         bindVerifier(verifier) {
             holder.verifier = verifier;
+        },
+        bindStoreFailure(sink) {
+            failures.sink = sink;
         },
         async addPeer(phone, options = {}) {
             const peerId = hexOf(phone.installationId);
@@ -205,8 +275,9 @@ function buildTrust(storage: TrustStorage): TestTrust {
                 state: options.state ?? 'active',
                 createdAtMillis: 1_000,
                 lastSeenMillis: null,
-                pendingContext: null,
-                pendingSince: null,
+                // The repository rejects a pending record without its owner and time.
+                pendingContext: options.state === 'pending' ? owner : null,
+                pendingSince: options.state === 'pending' ? storage.clock.now() : null,
                 ...(options.hint === undefined ? {} : { platformHint: options.hint }),
             });
             await storage.write(snapshot);
@@ -232,7 +303,7 @@ export function sessionEngineDeps(
     trust: TestTrust,
     clock: { now(): number },
     localInstallationId: Uint8Array,
-    options: { handler?: ApplicationHandler } = {},
+    options: { handler?: ApplicationHandler; recoveryKeys?: boolean } = {},
 ): (handle: string, peerId: string) => ClientEngineDeps {
     return (_handle, peerId) => ({
         localInstallationId,
@@ -242,7 +313,14 @@ export function sessionEngineDeps(
             const peers = await trust.repository.peers();
             const peer = peers.find((candidate) => candidate.installationId === id);
             if (peer === undefined) return undefined;
-            return { publicKey: bytes(peer.publicKey, 65), state: peer.state };
+            return {
+                publicKey: bytes(peer.publicKey, 65),
+                state: peer.state,
+                // The public `ET` persisted with the record binds the recovery keys.
+                ...(options.recoveryKeys === true
+                    ? { et: bytes(peer.enrollmentTranscript, 32) }
+                    : {}),
+            };
         },
         upgradeMirror: (id, proof) => trust.repository.confirm(id, 'phone_active', proof),
         now: clock.now,
@@ -263,117 +341,7 @@ export function sessionEngineDeps(
     });
 }
 
-/** The scripted phone half of one reconnect, using the production codecs. */
-export class PhoneSide {
-    private transcript: Uint8Array | null = null;
-    private phoneSignature: Uint8Array | null = null;
-    private clientSignature: Uint8Array | null = null;
-    private sessionKeys: ReconnectKeys | null = null;
-    private confirmInputBytes: Uint8Array | null = null;
-
-    constructor(readonly phone: TestPhone) {}
-
-    get keys(): ReconnectKeys {
-        if (this.sessionKeys === null) throw new Error('phone keys are not derived yet');
-        return this.sessionKeys;
-    }
-
-    get prefix(): Uint8Array {
-        return this.keys.sessionId.slice(0, 8);
-    }
-
-    async acceptClientHello(
-        payload: Uint8Array,
-        et: Uint8Array | null = null,
-    ): Promise<Uint8Array> {
-        const clientHello = decodeHello(payload, Role.CLIENT);
-        this.transcript = reconnectRbase(this.phone.helloPayload(), payload);
-        const clientPoint = await requireValidPoint(clientHello.ephemeralPublicKey);
-        const shared = new Uint8Array(
-            await crypto.subtle.deriveBits(
-                { name: 'ECDH', public: clientPoint },
-                this.phone.ephemeral.privateKey,
-                256,
-            ),
-        );
-        const material = await deriveKeyMaterial(shared, this.phone.nonce, clientHello.nonce, et);
-        this.sessionKeys = await importKeys(material);
-        material.c2pKey.fill(0);
-        material.p2cKey.fill(0);
-        shared.fill(0);
-        return encodeFrame(FrameType.RECONNECT_HELLO, this.phone.helloPayload());
-    }
-
-    async signatureFrame(): Promise<Uint8Array> {
-        if (this.transcript === null) throw new Error('no client hello');
-        this.phoneSignature = await this.phone.sign(this.transcript);
-        return encodeFrame(
-            FrameType.RECONNECT_SIGNATURE,
-            encodeSignatureFrame({ role: Role.PHONE, signature: this.phoneSignature }),
-        );
-    }
-
-    async acceptClientSignature(payload: Uint8Array): Promise<void> {
-        if (this.transcript === null || this.phoneSignature === null) {
-            throw new Error('phone signature is not sent yet');
-        }
-        this.clientSignature = decodeSignatureFrame(payload, Role.CLIENT).signature;
-        this.confirmInputBytes = await confirmInput(
-            this.transcript,
-            this.phoneSignature,
-            this.clientSignature,
-        );
-    }
-
-    async confirmFrame(
-        peerState: number = PEER_STATE_ACTIVE,
-        options: { confirmation?: Uint8Array } = {},
-    ): Promise<Uint8Array> {
-        if (this.confirmInputBytes === null) throw new Error('no client signature');
-        const hash =
-            options.confirmation ??
-            (await confirmation(this.keys.phoneConfirmKey, this.confirmInputBytes));
-        const body = new Uint8Array(33);
-        body.set(hash, 0);
-        body[32] = peerState;
-        return sealRecord(
-            this.keys.p2cKey,
-            this.keys.p2cPrefix,
-            this.prefix,
-            Direction.PHONE_TO_CLIENT,
-            RecordType.RECONNECT_CONFIRM,
-            0n,
-            body,
-        );
-    }
-
-    async applicationFrame(
-        type: number,
-        sequence: bigint,
-        body: Uint8Array = new Uint8Array(0),
-    ): Promise<Uint8Array> {
-        return sealRecord(
-            this.keys.p2cKey,
-            this.keys.p2cPrefix,
-            this.prefix,
-            Direction.PHONE_TO_CLIENT,
-            type,
-            sequence,
-            body,
-        );
-    }
-
-    async openClientRecord(record: Uint8Array, sequence: bigint): Promise<OpenedRecord> {
-        return openRecord(
-            this.keys.c2pKey,
-            this.keys.c2pPrefix,
-            this.prefix,
-            Direction.CLIENT_TO_PHONE,
-            sequence,
-            record,
-        );
-    }
-}
+export { PhoneSide };
 
 export interface PostedSend {
     requestId: string;
@@ -593,9 +561,59 @@ export async function answerHandshake(
     return side;
 }
 
+export interface PullAnswer {
+    connectionHandle?: string;
+    /** The answer record; by default `pull_events` with no event. */
+    type?: number;
+    body?: Uint8Array;
+    /** The phone's application sequence of the answer. */
+    sequence?: bigint;
+    /** The client's application sequence of the request. */
+    clientSequence?: bigint;
+}
+
+/** Acknowledges the posted `pull_request` and emits the phone's answer to it. */
+export async function answerPull(
+    context: TestController,
+    side: PhoneSide,
+    answer: PullAnswer = {},
+): Promise<PostedSend> {
+    const port = context.currentPort();
+    const request = await nextSend(port);
+    const opened = await side.openClientRecord(request.bytes, answer.clientSequence ?? 1n);
+    if (opened.type !== RecordType.PULL_REQUEST) {
+        throw new Error(`expected a pull request, got record type ${opened.type}`);
+    }
+    await ackSend(port, request);
+    await emitRecord(
+        port,
+        answer.connectionHandle ?? HANDLE_CONNECTION,
+        await side.applicationFrame(
+            answer.type ?? RecordType.PULL_EVENTS,
+            answer.sequence ?? 1n,
+            answer.body ?? Uint8Array.of(0),
+        ),
+    );
+    await flush();
+    return request;
+}
+
 export class TestView implements ConnectorView {
     readonly models: ConnectorViewModel[] = [];
     private listener: ((action: ConnectorAction) => void) | null = null;
+    private codeListener: ((code: string) => void) | null = null;
+
+    onPairingCode(listener: (code: string) => void): () => void {
+        this.codeListener = listener;
+        return () => {
+            if (this.codeListener === listener) this.codeListener = null;
+        };
+    }
+
+    /** What the view reports when a code is submitted on the page. */
+    typeCode(code: string): void {
+        this.codeListener?.(code);
+    }
 
     render(viewModel: ConnectorViewModel): void {
         this.models.push(viewModel);
@@ -635,6 +653,19 @@ export interface AppFixtureOptions {
     hint?: string;
     handler?: ApplicationHandler;
     extraPhones?: number;
+    /** Labels of the extra phones, in order. */
+    extraLabels?: string[];
+    /** Addresses of the extra phones, in order. */
+    extraHints?: string[];
+    /** The live 0 ms timer, so that remembered phones connect by themselves. */
+    automatic?: boolean;
+    /** The stored history of the page; none by default. */
+    codes?: HistoryPorts;
+    copyText?: (text: string) => Promise<void>;
+    /** The setting and the helper of automatic copy; none by default, so it is off. */
+    automaticCopy?: AutomaticCopyPorts;
+    /** Wires the production activation exchange, for a phone whose pairing did not finish. */
+    activation?: boolean;
 }
 
 export async function createAppFixture(options: AppFixtureOptions = {}): Promise<AppFixture> {
@@ -653,7 +684,8 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         const other = await TestPhone.create();
         const otherId = await trust.addPeer(other, {
             state: options.state ?? 'active',
-            label: `Second phone ${index + 1}`,
+            label: options.extraLabels?.[index] ?? `Second phone ${index + 1}`,
+            hint: options.extraHints?.[index],
         });
         extra.push({ phone: other, peerId: otherId });
     }
@@ -661,20 +693,31 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
     const app = new ConnectorApp({
         controller: context.controller,
         view,
-        setTimeout: context.clock.setTimeout,
-        clearTimeout: context.clock.clearTimeout,
+        ...(options.automatic === true
+            ? { setTimeout: context.clock.setTimeout, clearTimeout: context.clock.clearTimeout }
+            : manualTimers(context.clock)),
+        setInterval: context.clock.setInterval,
+        clearInterval: context.clock.clearInterval,
+        ...(options.codes === undefined ? {} : { codes: options.codes }),
+        ...(options.copyText === undefined ? {} : { copyText: options.copyText }),
+        ...(options.automaticCopy === undefined ? {} : { automaticCopy: options.automaticCopy }),
+        monotonic: context.clock.now,
+        wall: context.clock.now,
         session: {
-            createRepository(verifier) {
+            createRepository(verifier, _proofs, onStoreFailure) {
                 trust.bindVerifier(verifier);
+                if (onStoreFailure !== undefined) trust.bindStoreFailure(onStoreFailure);
                 return trust.repository;
             },
-            createEngineDeps(handle, peer, localInstallationId) {
-                return sessionEngineDeps(
-                    trust,
-                    context.clock,
-                    localInstallationId,
-                    options.handler === undefined ? {} : { handler: options.handler },
-                )(handle, peer);
+            createEngineDeps(handle, peer, localInstallationId, repository, proofs) {
+                const handler =
+                    options.activation === true
+                        ? new ActivationEngine({ trust: repository, proofs })
+                        : options.handler;
+                return sessionEngineDeps(trust, context.clock, localInstallationId, {
+                    ...(handler === undefined ? {} : { handler }),
+                    recoveryKeys: options.activation === true,
+                })(handle, peer);
             },
         },
     });

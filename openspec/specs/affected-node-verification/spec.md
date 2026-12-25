@@ -1,7 +1,7 @@
 # affected-node-verification Specification
 
 ## Purpose
-Run a change's own checks locally: select the affected nodes from the component map, plan each node's checks and related tests with generated outputs produced first, probe the machine's tools and report with actionable fixes, keep the command table in sync with the node docs, and share one machine tool config across worktrees. The result classification (PASS, FAIL and NOT RUN) is shared by the task gate, the branch gate and the Claude Code Stop hook; the hook adds its own JSON output contract and always exits 0.
+Run a change's own checks locally: select the affected nodes from the component map, plan each node's checks and related tests with generated outputs produced first, probe the machine's tools and report with actionable fixes, keep the command table in sync with the node docs, and share one machine tool config across worktrees. The result classification (PASS, FAIL and NOT RUN) is shared by the task gate, the branch gate and the verify gate's commands. This capability also defines the push check, whose pass on a clean checkout opens the push gate.
 
 ## Requirements
 
@@ -12,8 +12,8 @@ MUST run the **task gate**: each selected node's `check` commands plus only the 
 files. With `--branch` it MUST run the **branch gate**: each selected node's `check` commands plus all of its
 `test` commands. Neither gate may run a `device` or `platform` command; such commands MUST be reported as expected
 `NOT RUN`, and a changed file with no related test MUST be reported as a `tests: none related` note. It MUST NOT offer a mode that runs nodes the selection did not
-select. It MUST accept `--base <sha>`, `--list` (alias `--dry-run`), `--hook claude`, `config set <key> <value>`
-and `config show`.
+select. It MUST accept `--base <sha>`, `--list` (alias `--dry-run`), `config set <key> <value>`
+and `config show`, and no hook mode. A run by hand MUST NOT write a proof for the push gate.
 
 #### Scenario: Task gate narrows tests
 - **WHEN** a branch changes `scripts/components.py` and the default mode runs
@@ -34,6 +34,10 @@ and `config show`.
 #### Scenario: Dry run with a selection error
 - **WHEN** `verify.py --list` runs and the base cannot be resolved
 - **THEN** it exits 2 with the fix and prints no plan
+
+#### Scenario: Former hook mode
+- **WHEN** `verify.py --hook claude` runs
+- **THEN** it exits 2 with a usage error
 
 ### Requirement: Selection follows the component map and the working tree
 The command SHALL select nodes by applying `components.owner_nodes` from `scripts/components.py` to the union of
@@ -72,8 +76,11 @@ component map. Each command MUST have an id, a kind (`check`, `test`, `device` o
 inside the repository, an argv list run without a shell, its requirements,
 and either its declared `inputs` or `"reuse": false`; `platform` commands MUST name their platforms and CI job.
 A command that executes any test MUST be a `test`, except that a test needing a device or emulator MUST be a
-`device` command and a step that runs only on macOS or Windows MUST be a `platform` command. Shared producers of generated outputs and named requirements
-MUST be declared once and referenced by id. A command or producer MUST NOT carry a `doc` field and a node MUST NOT carry
+`device` command and a step that runs only on macOS or Windows MUST be a `platform` command. A slow check that CI runs MAY be a `test`
+without `related`, which leaves it to the branch gate and CI: Android lint, the release hook guard and the
+supply-chain check are such commands. Shared producers of generated outputs and named requirements
+MUST be declared once and referenced by id. A command of the task gate whose result is known to depend on a file that the
+component map does not give to its node MUST declare that file in its `inputs`; an undeclared one is a documented known limit. A command or producer MUST NOT carry a `doc` field and a node MUST NOT carry
 an `excluded` list: the table is the single source of the commands it runs, and the verifier MUST reject either key as
 a table error naming it. The verifier MUST refuse to run with an invalid table, naming the
 problem. The initial table MUST cover, in the branch gate, every Linux-runnable test that CI runs for a node,
@@ -84,6 +91,10 @@ build-contract suite; every CI step the gates leave out MUST be listed in
 #### Scenario: Mixed Gradle task is a test
 - **WHEN** the table classifies `./gradlew bridgeTest`, which depends on Rust format and lint tasks
 - **THEN** it is a `test`, and `bridgeInstall bridgeFormat bridgeLint bridgeTypecheck` are `check` entries split from the same documented line
+
+#### Scenario: Slow check left to CI
+- **WHEN** the `android` node is selected in the task gate
+- **THEN** `lintDebug` and `:app:releaseHookGuard` do not run and the node lists `NOT RUN (branch gate only: ...)` for each, while `verify.py --branch` runs both
 
 #### Scenario: Extension branch inventory
 - **WHEN** `verify.py --branch --list` runs with `web-extension` selected
@@ -142,8 +153,8 @@ timed out, else `NOT RUN` when any was unexpectedly not run, and its details MUS
 - **THEN** the extension is `FAIL` naming `rust.wasm`, its format and lint checks still ran, and typecheck and the tests that need the package did not run
 
 #### Scenario: Mixed failure and skip
-- **WHEN** the `android` node's Gradle lint check is `NOT RUN` because no JDK 21 is found, and its raw-`Log` guard check, which needs no JDK, then fails
-- **THEN** the node is `FAIL`, its details still list the lint check as `NOT RUN` with its fix, and the command exits 1
+- **WHEN** the `android` node's detekt check is `NOT RUN` because no JDK 21 is found, and its raw-`Log` guard check, which needs no JDK, then fails
+- **THEN** the node is `FAIL`, its details still list the detekt check as `NOT RUN` with its fix, and the command exits 1
 
 #### Scenario: Rebuilt between consumers
 - **WHEN** the unit suite rebuilds `web-extension/dist/` and the bundle suite runs next in `--branch`
@@ -232,7 +243,7 @@ shell fenced blocks are read; a block's working directory is the repository root
 `<dir>`" sentence of its section names another, and a `cd` line changes it for the following lines.
 
 #### Scenario: Doc repeats a check
-- **WHEN** `android/AGENTS.md` documents `./gradlew spotlessCheck detekt lintDebug` under "Run from `android/`" and each task is a `check` entry run from `android/`
+- **WHEN** `android/AGENTS.md` documents `./gradlew spotlessCheck detekt lintDebug` under "Run from `android/`" and each task is a `check` or `test` entry run from `android/`
 - **THEN** the agent-file check fails with "`./gradlew spotlessCheck detekt lintDebug` is run by verify.py (&lt;entry ids>); remove it from the doc"
 
 #### Scenario: Targeted line allowed
@@ -255,48 +266,42 @@ shell fenced blocks are read; a block's working directory is the repository root
 - **WHEN** `scripts/AGENTS.md` documents `./gradlew installGitCliff` and the table neither runs nor excludes it
 - **THEN** the check passes
 
-### Requirement: A complete branch run writes a branch pass
-A manual run of either gate (`scripts/verify.py` or `scripts/verify.py --branch`, not the Stop hook) SHALL write the
-branch-pass record `build/verify/branch-pass.json` of its worktree only after a **complete** run: exit code 0; no `--deadline` and no `--base` argument; no step reported as not reached; and
-`git status --porcelain` empty with the same HEAD both before selection and after the last step. The record MUST be
-version 1 JSON holding the HEAD commit, the merge base it diffed against and the selected nodes, and MUST hold no
-time. Every manual run of either gate MUST delete an existing record right after it takes the run lock, so only a
-complete run leaves one; a run that does not get the lock MUST leave the record alone. The Stop hook's run (the task
-gate with remembered passes) MUST NOT write or delete it, and a manual task-gate run MUST never read a
-remembered pass. One module, `scripts/branch_pass.py` (standard library only,
-Python 3.8+), MUST own the record's path, format, writer and check, and both the verifier and the hooked-rules engine
-MUST use it. Its check MUST, for a working directory, resolve the worktree, read the record, and pass only when the
-record's HEAD equals `git rev-parse HEAD` and its base equals `git merge-base origin/master HEAD` there; every other
-outcome, including a git failure or an unreadable record, MUST fail with a message naming what differs.
+### Requirement: The push check runs on a clean checkout
+`python3 -I scripts/verify_gate.py --push` SHALL be the command that the push proof stands on. It MUST refuse a checkout
+with a staged, modified or untracked file: exit 2 at once, start no check, and say to commit or remove the changes.
+Otherwise it MUST run the task gate for the diff against the merge base with `origin/master`, reusing remembered
+passes that still match, and exit with that gate's result.
 
-#### Scenario: Complete run
-- **WHEN** `verify.py` or `verify.py --branch` exits 0 on a clean tree with no `--base` or `--deadline` and HEAD unchanged
-- **THEN** `build/verify/branch-pass.json` names that HEAD and base, and the check in that worktree passes
+The refusal is needed because the verify gate records the content a command passed on and accepts a later commit with
+the same content, while some checks read only tracked files.
 
-#### Scenario: Task-gate pass with skipped tests
-- **WHEN** a manual `verify.py` run exits 0 on a clean tree and its plan reported a test as `NOT RUN (branch gate only: ...)` or `tests: none related`
-- **THEN** the run is complete and the record is written
+The command MUST stop at its own deadline: the `task-end` limit less the `turn-end` limit less 60 seconds. A run cut
+short, a contended run and an unexpected `NOT RUN` MUST fail.
 
-#### Scenario: Incomplete run
-- **WHEN** a run that took the run lock exits 1 or 2, was given `--deadline` or `--base`, left a step not reached, started or ended with a dirty tree, or HEAD changed during it
-- **THEN** no record exists afterwards, and the check fails with "no branch pass"
+#### Scenario: Clean checkout
+- **WHEN** the checkout is clean and every planned step passes
+- **THEN** the command exits 0, and `run task-end` leaves the proof for HEAD
 
-#### Scenario: Failing task-gate run drops an old pass
-- **WHEN** a complete `--branch` run wrote a record for HEAD and a manual `verify.py` run on the same HEAD then exits 1
-- **THEN** no record exists afterwards
+#### Scenario: Untracked file
+- **WHEN** a new file is not committed and `run task-end` runs
+- **THEN** the push check exits 2 without starting a check, and after the commit the next `run task-end` runs it
 
-#### Scenario: Hook run leaves the record alone
-- **WHEN** a record exists and the Stop hook's task-gate run passes or fails
-- **THEN** the record is byte-for-byte unchanged
+#### Scenario: Remembered pass is not enough
+- **WHEN** a node passed while a new file that selects it was untracked, the file is then committed, and the push check runs
+- **THEN** the node's commands run
 
-#### Scenario: Contended run keeps a pass
-- **WHEN** a complete run wrote a record and a second manual run of either gate then exits 2 with "verification already running"
-- **THEN** the record is unchanged
+#### Scenario: Remembered pass is reused
+- **WHEN** an affected node has a remembered pass that still matches and the push check runs on a clean checkout
+- **THEN** the node's commands do not run and it is reported as `PASS (remembered)`
 
-#### Scenario: New commit after the pass
-- **WHEN** a record exists for commit A and HEAD is now B
-- **THEN** the check fails with a message naming both short hashes
+#### Scenario: Skipped tests
+- **WHEN** every planned step passes and the plan also reports a test as `NOT RUN (branch gate only: ...)` or `tests: none related`
+- **THEN** the command exits 0
 
-#### Scenario: Base moved
-- **WHEN** the record's base differs from the current merge base with `origin/master`
-- **THEN** the check fails naming the base
+#### Scenario: Tree changes during the wait
+- **WHEN** the run lock is held, a file is edited during the wait, and the lock is then released
+- **THEN** the push check refuses the checkout
+
+#### Scenario: Message-only amend
+- **WHEN** a proof exists, only the commit message is amended, and `run task-end` runs again
+- **THEN** no check starts and the proof names the new HEAD

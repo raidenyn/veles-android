@@ -9,7 +9,6 @@
         ]
       }
     },
-    "./scripts/opencode-hooked-rules",
     "./.agents/harness/hook-runtime/opencode"
   ]
 }

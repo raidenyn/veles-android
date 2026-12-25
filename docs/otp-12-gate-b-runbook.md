@@ -38,8 +38,8 @@ separate adjudication records a verdict, which is outside this tooling.
 
 `<applicationId>` is `me.nagaev.veles.debug` for a plain debug build (`me.nagaev.veles.otp23`
 for the OTP-23 fixture build). The sharing service is not exported: enable and stop it from the
-Home screen's "Device sharing transport" card (`Enable transport` / `Stop`) or the foreground
-notification's `Stop` action, never with `am startservice`.
+Connections screen's `Share with paired devices` switch (opened from the Home "Desktop Sharing"
+card) or the foreground notification's `Stop sharing` action, never with `am startservice`.
 
 ```bash
 APP=me.nagaev.veles.debug
@@ -55,7 +55,7 @@ adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SEED -n "$R" --es lifetim
 # Schedule the push; the timing rule accepts only a 1200-second delay.
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SCHEDULE_PUSH -n "$R" --es delay 1200
 
-# Cancel a pending push, or disarm the fixture (which returns it to probe mode).
+# Cancel a pending push, or disarm the fixture (which returns pulls to the production handler).
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_CANCEL_PUSH -n "$R"
 adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_DISARM -n "$R"
 
@@ -73,13 +73,17 @@ adb shell am start -n "$APP"/me.nagaev.veles.debugpairing.PairingDebugScreen
 Development-channel connector console (Chrome DevTools on the connector page, or the extension
 service worker's console; absent from production bundles):
 
+`pull()` and `pullAll()` use the connector's own pull, and `pull()` needs exactly one event. Both hooks
+hide the code, merchant and amount of an event that is not synthetic. Chrome also pulls once by itself
+after each connection, so a run counts that pull too.
+
 ```js
 await velesDebug.exportIdentity();
 await velesDebug.pull();        // exactly one event
 await velesDebug.pullAll();     // 0..5 events, acks each
 await velesDebug.connect(deviceHandle, peerId);
 await chrome.tabs.get(tabId);        // frozen, discarded, active, audible
-await chrome.action.getBadgeText({ tabId });
+await chrome.action.getBadgeText({});          // the number of live codes; global
 chrome.runtime.getContexts({});      // offscreen document / connector document alive?
 ```
 
@@ -194,6 +198,10 @@ malformed-record rejection, and the raw capture plus checksum catalog entry.
 
 **Rows.** `windows.A.push`, `macos.A.push`.
 
+An armed fixture holds the phone's real pushes back, so only synthetic records cross the session. The
+connector acknowledges a push and the probe only shows it. Every full session starts with a
+`phone_policy_state` report from the phone.
+
 **Steps.** 1. With a full session open and the fixture armed, schedule a push. 2. Confirm the
 fixture logs `scheduled` and, at fire time, `fired` with the destination session prefix. 3.
 Confirm the client decodes and acknowledges the pushed event. 4. Note the eviction rule: a push
@@ -247,8 +255,8 @@ evidence field.
 
 **Rows.** `windows.A.forced-freeze`, `macos.A.forced-freeze`.
 
-**Steps.** 1. With a connected full session, record the connector document id, the port
-generation and the per-tab badge. 2. Freeze the connector tab (`chrome://discards` → `Freeze`,
+**Steps.** 1. With a connected full session and at least one live code, record the connector
+document id, the port generation and the global badge. 2. Freeze the connector tab (`chrome://discards` → `Freeze`,
 or CDP `Page.setWebLifecycleState` with `frozen`). 3. Confirm the `chrome.tabs` frozen
 observation, the immediate badge and status clear, and the old port generation's invalidation
 before any queued event is sent. 4. Confirm the old port is closed and no host process remains.
@@ -256,7 +264,7 @@ before any queued event is sent. 4. Confirm the old port is closed and no host p
 expired records absent.
 
 **Commands.** `chrome://discards`; `await chrome.tabs.get(tabId)`; `await
-chrome.action.getBadgeText({tabId})`; `chrome.runtime.getContexts({})`; `tasklist | findstr
+chrome.action.getBadgeText({})`; `chrome.runtime.getContexts({})`; `tasklist | findstr
 veles-native-host` / `pgrep -fl veles-native-host`; `await velesDebug.pullAll()` after the
 reconnect; `adb logcat -v time -s VelesProbe`.
 
@@ -269,7 +277,8 @@ field.
 
 **Rows.** `windows.A.forced-discard`, `macos.A.forced-discard`.
 
-**Steps.** 1. With a connected full session, record the document id, port generation and badge.
+**Steps.** 1. With a connected full session and at least one live code, record the document id,
+port generation and global badge.
 2. Discard the connector tab (`chrome://discards` → `Discard`; `Page.setWebLifecycleState` with
 `frozen` then Chrome's discard). 3. Confirm the `chrome.tabs` discarded observation, the badge
 and status clear, the old generation invalidation before queued events, and old-port closure with
@@ -287,8 +296,8 @@ the new document id.
 
 **Rows.** `windows.A.connector-closure`, `macos.A.connector-closure`.
 
-**Steps.** 1. With a connected full session, note the connector document id, port generation and
-badge. 2. Close the connector tab. 3. Confirm the generation is invalidated, the badge is
+**Steps.** 1. With a connected full session and at least one live code, note the connector document
+id, port generation and global badge. 2. Close the connector tab. 3. Confirm the generation is invalidated, the badge is
 cleared, the native port is closed and no host process remains. 4. Reopen the connector and
 confirm no queued event is replayed.
 
@@ -439,22 +448,22 @@ with its classification, never rounded.
 confirm five records with the same ids. 2. Wait 150 seconds (controller clock, no sleeping in a
 test) and pull again; exactly three records remain, with the same ids and remaining lifetimes
 between 150 and 450 seconds. 3. Push after five pulled records to observe the client's eviction
-of one record. 4. Stop the sharing service from the foreground notification's `Stop` action and
+of one record. 4. Stop the sharing service from the foreground notification's `Stop sharing` action and
 run a seed: with no sharing service running the controller is absent, so the seed is refused and
 logged with `reason=host`. 5. Restart the app process and enable the transport; the fixture is
-unarmed and in probe mode. A pull is then answered by the ordinary probe (`pull answered=probe`)
-instead of the five fixture records, and a `schedule_push` is refused with `reason=unarmed`
+unarmed. A pull is then answered by the production handler (`pull answered=buffer`) with the phone's
+real recent events, or none, instead of the five fixture records, and a `schedule_push` is refused with `reason=unarmed`
 because a schedule requires an armed fixture. 6. Seed again; the seed succeeds and arms the
 fixture, and a pull then returns the five new records.
 
 **Commands.** The seed broadcast with `--es lifetimes 60,120,300,600,600`; `await
 velesDebug.pullAll()`; `adb shell am broadcast -a me.nagaev.veles.debug.GATE_B_SCHEDULE_PUSH -n
-"$R" --es delay 60`; the notification's `Stop` action; `adb shell am force-stop "$APP"` and the
-Home card's `Enable transport` to restart; `adb logcat -v time -s VelesProbe` (`seeded`,
-`disarmed`, `pull answered=probe`, `refused` lines).
+"$R" --es delay 60`; the notification's `Stop sharing` action; `adb shell am force-stop "$APP"` and the
+Connections screen's `Share with paired devices` switch to restart; `adb logcat -v time -s VelesProbe` (`seeded`,
+`disarmed`, `pull answered=buffer`, `refused` lines).
 
 **Record.** Both pull counts, the ids and remaining lifetimes, the expired-omitted count, the
-eviction observation, the no-service seed refusal (`reason=host`), the post-restart probe-answered
+eviction observation, the no-service seed refusal (`reason=host`), the post-restart buffer-answered
 pull and the `reason=unarmed` schedule refusal, the reseed and its pull counts, the controller
 timestamps, and the raw captures with the checksum catalog.
 

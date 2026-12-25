@@ -1,0 +1,19 @@
+{
+  "limit": 15,
+  "near": 11,
+  "timeLimit": 120,
+  "rulesVersion": 1,
+  "extensions": {
+    "kotlin": [".kt", ".kts"],
+    "script": [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"],
+    "python": [".py"],
+    "rust": [".rs"]
+  },
+  "excludes": [
+    ".agents/harness/",
+    "native-bridge/feasibility/",
+    "native-bridge/host/vendor/",
+    "docs/",
+    "openspec/"
+  ]
+}

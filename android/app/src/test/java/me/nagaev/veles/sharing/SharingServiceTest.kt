@@ -2,16 +2,20 @@ package me.nagaev.veles.sharing
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.trust.ActivationStep
 import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.InstallationTrustRepository
@@ -207,6 +211,146 @@ class SharingServiceTest {
         override suspend fun resetIdentity() = Unit
     }
 
+    @Test fun runningServiceIsAttachedAndDetached() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        assertNotNull(SharingRuntime.live.value)
+
+        service.onGattState(SharingAvailability.Failed)
+
+        assertNull(SharingRuntime.live.value)
+    }
+
+    @Test fun serviceStopEndsAnOpenWindow() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        val control = SharingRuntime.live.value!!.pairing
+        assertTrue(control.start())
+        assertNotNull(control.code())
+
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        assertNull(control.code())
+    }
+
+    @Test fun resetDuringStartRefreshesTheIdentity() = runTest {
+        val trust = SequencedTrust()
+        val identities = LocalIdentity(trust)
+        val before = SharingRuntime.resets
+        identities.warm()
+
+        identities.refreshAfterReset(before)
+        assertEquals("01".repeat(16), TrustEncoding.hex(identities.current()))
+        assertEquals("nothing is read again without a reset", 1, trust.loads)
+
+        SharingRuntime.resetEnded()
+        identities.refreshAfterReset(before)
+        assertEquals("02".repeat(16), TrustEncoding.hex(identities.current()))
+    }
+
+    @Test fun aFailedRefreshAfterAResetLeavesTheCacheCold() = runTest {
+        val trust = SequencedTrust()
+        val identities = LocalIdentity(trust)
+        val before = SharingRuntime.resets
+        identities.warm()
+        SharingRuntime.resetEnded()
+        trust.failure = TrustStoreException()
+
+        identities.refreshAfterReset(before)
+
+        assertArrayEquals(ByteArray(0), identities.currentOrEmpty())
+    }
+
+    private class SequencedTrust(private val delegate: RecoveringTrust = RecoveringTrust()) : InstallationTrustRepository by delegate {
+        var loads = 0
+            private set
+        var failure: Exception? = null
+
+        override suspend fun identity(): InstallationIdentity {
+            failure?.let { throw it }
+            loads += 1
+            return InstallationIdentity("0$loads".repeat(16), "04".repeat(65))
+        }
+    }
+
+    @Test fun everyTrustWriteSignalsAChange() = runTest {
+        var failing = false
+        val writes = object : InstallationTrustRepository by RecoveringTrust() {
+            private fun write() {
+                if (failing) throw TrustStoreException()
+            }
+
+            override suspend fun addPending(peer: PendingPeer) = write()
+            override suspend fun confirm(peerId: String, step: ActivationStep, proof: ByteArray) = write()
+            override suspend fun revoke(peerId: String) = write()
+            override suspend fun markAuthenticated(peerId: String) = write()
+            override suspend fun resetIdentity() = write()
+        }
+        var changes = 0
+        val trust = ResettingTrust(writes, LocalIdentity(writes)) { changes += 1 }
+        val operations: List<suspend () -> Unit> = listOf(
+            { trust.addPending(PendingPeer("aa", "bb", "label", 1, "cc")) },
+            { trust.confirm("aa", ActivationStep.COMMIT, ByteArray(0)) },
+            { trust.revoke("aa") },
+            { trust.markAuthenticated("aa") },
+            { trust.resetIdentity() },
+        )
+
+        operations.forEachIndexed { index, operation ->
+            operation()
+            assertEquals(index + 1, changes)
+        }
+        trust.peers()
+        trust.identity()
+        assertEquals(operations.size, changes)
+
+        failing = true
+        operations.forEach { runCatching { it() } }
+        assertEquals(operations.size, changes)
+    }
+
+    @Test fun notificationOpensConnections() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val intent = shadowOf(sharingNotification(app, 0).contentIntent).savedIntent
+
+        assertEquals(PermissionsActivity.ACTION_OPEN_CONNECTIONS, intent.action)
+        assertEquals(PermissionsActivity::class.java.name, intent.component?.className)
+        val flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        assertEquals(flags, intent.flags and flags)
+    }
+
+    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+
+    @Test fun notificationTextHasOnlyTheCount() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        mapOf(0 to "No devices connected", 1 to "1 device connected", 3 to "3 devices connected").forEach { (count, text) ->
+            val notification = sharingNotification(app, count)
+            assertEquals(text, notification.text())
+            assertEquals("Desktop Sharing is on", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        }
+    }
+
+    @Test fun repeatedStartKeepsTheCount() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        service.connected = 1
+
+        service.onStartCommand(null, 0, 2)
+
+        assertEquals("1 device connected", shadowOf(service).lastForegroundNotification.text())
+    }
+
+    @Test fun noNotificationAfterStop() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        SharingRuntime.changed()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertNull(shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(204))
+    }
+
     @Test fun enabledIntentSurvivesUnavailableRestorationWithoutClaimingAdvertising() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE, false)
@@ -236,6 +380,30 @@ class SharingServiceTest {
         assertEquals(SharingAvailability.Disabled, SharingState.availability.value)
         assertFalse(service.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("enabled", true))
         controller.destroy()
+    }
+
+    @Test fun `stop reports disabled to the delivery listener`() {
+        val controller = Robolectric.buildService(SharingService::class.java).create().also { started += it }
+        val service = controller.get()
+        val calls = mutableListOf<Boolean>()
+        SharingState.setEnabled(service, true)
+        SharingState.bind(service) { calls += it }
+
+        service.onStartCommand(Intent(service, SharingService::class.java).setAction(SharingService.STOP), 0, 1)
+
+        assertEquals(listOf(true, false), calls)
+    }
+
+    @Test fun `bluetooth loss keeps sharing enabled`() {
+        val context = singleAdvertisementPhone()
+        val calls = mutableListOf<Boolean>()
+        SharingState.bind(context) { calls += it }
+        val service = startedService()
+
+        service.onGattState(SharingAvailability.BluetoothOff)
+
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+        assertFalse(calls.toString(), false in calls)
     }
 
     @Test fun disabledProcessRestorationDoesNotAdvertise() {
@@ -268,6 +436,7 @@ class SharingServiceTest {
         started.clear()
         val context = ApplicationProvider.getApplicationContext<Context>()
         SharingState.update(SharingAvailability.Disabled)
+        SharingState.bind(context) {}
         SharingState.setEnabled(context, false)
     }
 
@@ -316,5 +485,94 @@ class SharingServiceTest {
 
         retried.onGattState(SharingAvailability.Advertising)
         assertEquals(SharingAvailability.Advertising, SharingState.availability.value)
+    }
+
+    @Test fun bluetoothStateReceiverIsNotExported() {
+        val app = singleAdvertisementPhone()
+        startedService()
+        val wrapper = shadowOf(app).registeredReceivers.single { it.intentFilter.hasAction(BluetoothAdapter.ACTION_STATE_CHANGED) }
+        assertEquals(Context.RECEIVER_NOT_EXPORTED, wrapper.flags and (Context.RECEIVER_EXPORTED or Context.RECEIVER_NOT_EXPORTED))
+    }
+
+    @Test fun bluetoothOffBroadcastStopsTheService() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_OFF)
+
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertNull(shadowOf(service).lastForegroundNotification)
+    }
+
+    /** The stack drops an advertising stop sent while the adapter is still turning off. */
+    @Test fun bluetoothTurningOffWaitsForOffBeforeStopping() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        val adapter = shadowOf(app.getSystemService(BluetoothManager::class.java).adapter)
+        val turningOff = Intent(BluetoothAdapter.ACTION_STATE_CHANGED)
+            .putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_TURNING_OFF)
+
+        adapter.setState(BluetoothAdapter.STATE_TURNING_OFF)
+        app.sendBroadcast(turningOff)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+
+        adapter.setState(BluetoothAdapter.STATE_OFF)
+        app.sendBroadcast(Intent(turningOff).putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
+
+    private fun adapterState(app: Application, state: Int) {
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(state)
+    }
+
+    private fun broadcastState(app: Application, state: Int) {
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, state))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Test fun stopWhileTurningOffFinishesAtOffAsDisabled() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        adapterState(app, BluetoothAdapter.STATE_TURNING_OFF)
+
+        service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        assertFalse(app.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("enabled", true))
+        adapterState(app, BluetoothAdapter.STATE_OFF)
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.Disabled, SharingState.availability.value)
+    }
+
+    @Test fun serverFailureWhileTurningOffFinishesAtOffAsBluetoothOff() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+        adapterState(app, BluetoothAdapter.STATE_TURNING_OFF)
+
+        service.onGattState(SharingAvailability.Unsupported)
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        adapterState(app, BluetoothAdapter.STATE_OFF)
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+    }
+
+    @Test fun offBroadcastDeliveredAfterBluetoothIsBackStillEndsTheService() {
+        val app = singleAdvertisementPhone()
+        val service = startedService()
+
+        broadcastState(app, BluetoothAdapter.STATE_OFF)
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
     }
 }

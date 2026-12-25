@@ -1,0 +1,11 @@
+2026-12-25T13:14:45.588Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T13:14:45.590Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T13:14:45.594Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T13:14:46.097Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T13:14:56.174Z | phone ne2215: PEER_TRACE_START --es run b7-revoked-run-1 | trace started run=b7-revoked-run-1
+2026-12-25T13:14:56.289Z | phone oneplus6t: PEER_TRACE_START --es run b7-revoked-run-1 | trace started run=b7-revoked-run-1
+2026-12-25T13:14:56.290Z | pc: startTrace | 
+2026-12-25T13:14:56.293Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T13:15:41.469Z | pc row 9A2B F8EC 7AC8 connected | NO after 45000 ms
+2026-12-25T13:15:41.469Z | script error | setup: ne2215 did not connect
+2026-12-25T13:15:47Z | setup failure | the warm-up kept a row that still showed the dead link from before the sharing restart

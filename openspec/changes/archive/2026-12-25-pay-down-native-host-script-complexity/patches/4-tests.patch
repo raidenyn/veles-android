@@ -1,0 +1,735 @@
+diff --git a/native-bridge/host/scripts/test_build_contract.py b/native-bridge/host/scripts/test_build_contract.py
+index dac9b96..e304a0c 100644
+--- a/native-bridge/host/scripts/test_build_contract.py
++++ b/native-bridge/host/scripts/test_build_contract.py
+@@ -69,22 +69,20 @@ def task_body(code, name):
+ # --------------------------------------------------------------------------- checkers
+ 
+ 
+-def check_gradle(gradle, clean_script, toolchain_toml):
++def check_gradle_references(code):
++    """The production graph never touches the scaffold, Node, npm or Tauri."""
+     errors = []
+-    block = host_block(gradle)
+-    if block is None:
+-        return ["build.gradle.kts has no delimited OTP-24 production host section"]
+-    code = strip_kotlin_comments(block)
+-    for name in TASKS:
+-        if task_body(code, name) is None:
+-            errors.append("task %s is not registered" % name)
+-    # The production graph never touches the scaffold, Node, npm or Tauri.
+     for forbidden in ("tauri", "npm", "node", "src-tauri", "bridgeInstall", "bridgeBuild",
+                       "bridgeBundle", "bridgePackage", "bridgeHostBinary", "veles-native-bridge",
+                       "bridgeRustToolchainCheck", "bridgeNodeCheck"):
+         if re.search(r"(?i)(?<![\w])%s(?![\w])" % re.escape(forbidden), code):
+             errors.append("production host section references %r" % forbidden)
+-    # Every cargo build/lint/test invocation is locked; fmt has no lockfile semantics.
++    return errors
++
++
++def check_gradle_cargo(code):
++    """Every cargo build/lint/test invocation is locked; fmt has no lockfile semantics."""
++    errors = []
+     for name in ("bridgeHostLint", "bridgeHostTest", "bridgeHostBuild"):
+         body = task_body(code, name)
+         if body is None:
+@@ -96,42 +94,74 @@ def check_gradle(gradle, clean_script, toolchain_toml):
+     fmt = task_body(code, "bridgeHostFormat")
+     if fmt is not None and '"fmt"' not in fmt:
+         errors.append("bridgeHostFormat does not run cargo fmt")
+-    # CARGO_TARGET_DIR (declared once) and every output stay under the Gradle build dir.
++    return errors
++
++
++def check_gradle_outputs(code):
++    """CARGO_TARGET_DIR (declared once) and every output stay under the Gradle build dir."""
++    errors = []
+     target = re.search(r"val productionHostTargetDir\s*=\s*([^\n]+)", code)
+     if not target or "layout.buildDirectory" not in target.group(1):
+         errors.append("productionHostTargetDir is not under layout.buildDirectory")
+     output = re.search(r"val productionHostOutputDir\s*=\s*([^\n]+)", code)
+     if not output or "layout.buildDirectory" not in output.group(1) or "native-bridge/host" not in output.group(1):
+         errors.append("productionHostOutputDir is not build/native-bridge/host")
++    return errors
++
++
++def check_gradle_build_task(build):
++    errors = []
++    for need in ('"build"', '"--release"', '"--bin"', '"veles-native-host"'):
++        if need not in build:
++            errors.append("bridgeHostBuild missing %s" % need)
++    for forbidden in ("test-driver", "--all-features", "--features", "--examples", "--all-targets",
++                      "--workspace", "host-test-driver"):
++        if forbidden in build:
++            errors.append("bridgeHostBuild must not use %s" % forbidden)
++    if "setExecutable(true" not in build:
++        errors.append("bridgeHostBuild does not keep the staged executable runnable")
++    if "SHA256SUMS" not in build:
++        errors.append("bridgeHostBuild does not emit SHA256SUMS")
++    if "isFile" not in build and "exists()" not in build:
++        errors.append("bridgeHostBuild does not reject a missing production executable")
++    if "host-test-driver" in build:
++        errors.append("bridgeHostBuild references the test driver")
++    return errors
++
++
++def check_clean_contract(gradle, clean_script):
++    """Gradle removes and assert-clean asserts the source-tree leftovers."""
++    errors = []
++    clean = gradle.split('tasks.named<Delete>("clean")', 1)
++    if len(clean) != 2 or "native-bridge/host/target" not in clean[1] or "native-bridge/host/build" not in clean[1]:
++        errors.append("root clean does not delete native-bridge/host/target and native-bridge/host/build")
++    for path in ("native-bridge/host/target", "native-bridge/host/build", "build/native-bridge"):
++        if path not in clean_script:
++            errors.append("assert-clean.sh does not assert %s" % path)
++    return errors
++
++
++def check_gradle(gradle, clean_script, toolchain_toml):
++    errors = []
++    block = host_block(gradle)
++    if block is None:
++        return ["build.gradle.kts has no delimited OTP-24 production host section"]
++    code = strip_kotlin_comments(block)
++    for name in TASKS:
++        if task_body(code, name) is None:
++            errors.append("task %s is not registered" % name)
++    errors += check_gradle_references(code)
++    errors += check_gradle_cargo(code)
++    errors += check_gradle_outputs(code)
+     build = task_body(code, "bridgeHostBuild")
+     if build is not None:
+-        for need in ('"build"', '"--release"', '"--bin"', '"veles-native-host"'):
+-            if need not in build:
+-                errors.append("bridgeHostBuild missing %s" % need)
+-        for forbidden in ("test-driver", "--all-features", "--features", "--examples", "--all-targets",
+-                          "--workspace", "host-test-driver"):
+-            if forbidden in build:
+-                errors.append("bridgeHostBuild must not use %s" % forbidden)
+-        if "setExecutable(true" not in build:
+-            errors.append("bridgeHostBuild does not keep the staged executable runnable")
+-        if "SHA256SUMS" not in build:
+-            errors.append("bridgeHostBuild does not emit SHA256SUMS")
+-        if "isFile" not in build and "exists()" not in build:
+-            errors.append("bridgeHostBuild does not reject a missing production executable")
+-        if "host-test-driver" in build:
+-            errors.append("bridgeHostBuild references the test driver")
++        errors += check_gradle_build_task(build)
+     check = task_body(code, "bridgeHostToolchainCheck")
+     if check is not None and "1.98.0" not in check:
+         errors.append("bridgeHostToolchainCheck does not pin Rust 1.98.0")
+     if 'channel = "1.98.0"' not in toolchain_toml:
+         errors.append("native-bridge/host/rust-toolchain.toml is not pinned to 1.98.0")
+-    # Clean contract: Gradle removes and assert-clean asserts the source-tree leftovers.
+-    clean = gradle.split('tasks.named<Delete>("clean")', 1)
+-    if len(clean) != 2 or "native-bridge/host/target" not in clean[1] or "native-bridge/host/build" not in clean[1]:
+-        errors.append("root clean does not delete native-bridge/host/target and native-bridge/host/build")
+-    for path in ("native-bridge/host/target", "native-bridge/host/build", "build/native-bridge"):
+-        if path not in clean_script:
+-            errors.append("assert-clean.sh does not assert %s" % path)
++    errors += check_clean_contract(gradle, clean_script)
+     # Existing scaffold aggregation stays untouched: `check` may add the host, never replace.
+     if "bridgeRustTest" not in gradle:
+         errors.append("scaffold bridge tasks were removed")
+@@ -160,32 +190,18 @@ def job_runner(body):
+     return match.group(1) if match else None
+ 
+ 
+-def check_host_workflow(source):
+-    """check-native-host.yml: the `native-host` CI node (lint, unit-tests per OS, build-contract, compile)."""
++def check_action_pins(source):
+     errors = []
+-    # Explanatory full-line comments may name the scaffold; only executable YAML is checked.
+-    source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+-    if "workflow_call:" not in source:
+-        errors.append("check-native-host.yml is not reusable")
+-    if not re.search(r"commit-sha:\s*\n\s*required:\s*true", source):
+-        errors.append("commit-sha input is not required")
+-    for runner in ("ubuntu-latest", "windows-2025", "macos-26"):
+-        if "runs-on: %s" % runner not in source:
+-            errors.append("no job on %s" % runner)
+-    if "DEVELOPER_DIR: /Applications/Xcode_26.6.app" not in source or "17F113" not in source:
+-        errors.append("macOS job does not use the repository Xcode pin")
+-    # `bridgeInstall` is the scaffold's npm install task; the OTP-25 installer checks belong to check-installer.yml.
+-    if re.search(r"(?i)tauri|npm|setup-node|node-version|bridgeInstall(?![A-Za-z])|bridgePackage|bridgeBundle|bridgeBuild\b", source):
+-        errors.append("host workflow uses Tauri/Node/npm or the scaffold tasks")
+-    if "bridgeInstaller" in source:
+-        errors.append("installer checks belong to check-installer.yml, not the native-host node")
+-    if "needs:" in source:
+-        errors.append("host workflow must not chain jobs")
+     for line in source.splitlines():
+         stripped = line.strip().lstrip("- ")
+         if stripped.startswith("uses:") and not SHA_PINNED_USE.search(stripped):
+             errors.append("unpinned action: %s" % stripped)
+-    jobs = workflow_jobs(source)
++    return errors
++
++
++def check_host_jobs(source, jobs):
++    """Which job runs which host task, and on which platform."""
++    errors = []
+     # Every host check task runs on all three platforms (clippy and tests only see the cfg-gated adapters
+     # on their native OS), each platform at most once.
+     for task in ("bridgeHostToolchainCheck", "bridgeHostFormat", "bridgeHostLint", "bridgeHostTest"):
+@@ -205,7 +221,12 @@ def check_host_workflow(source):
+         errors.append("build-contract does not run the host build-contract suite")
+     if source.count("test_build_contract.py") != 1:
+         errors.append("the host build-contract suite must run exactly once")
+-    # Distinct artifacts; never the scaffold installer names.
++    return errors
++
++
++def check_host_artifacts(source, macos):
++    """The uploaded artifacts: distinct names, never the scaffold installer names."""
++    errors = []
+     for need in ("name: native-host-windows", "name: native-host-macos"):
+         if need not in source:
+             errors.append("missing artifact %s" % need)
+@@ -219,11 +240,38 @@ def check_host_workflow(source):
+                  "build/native-bridge/host-archive/veles-native-host-macos.tar.gz.sha256"):
+         if path not in source:
+             errors.append("artifact path %s missing" % path)
+-    macos = jobs.get("compile-macos", "")
+     if re.search(r"^\s+build/native-bridge/host/veles-native-host\s*$", macos, re.M):
+         errors.append("macOS job uploads the bare executable (upload drops the exec bit); use the tar archive")
+     if "package-macos-artifact.sh" not in macos:
+         errors.append("macOS job does not package the tar via package-macos-artifact.sh")
++    return errors
++
++
++def check_host_workflow(source):
++    """check-native-host.yml: the `native-host` CI node (lint, unit-tests per OS, build-contract, compile)."""
++    errors = []
++    # Explanatory full-line comments may name the scaffold; only executable YAML is checked.
++    source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
++    if "workflow_call:" not in source:
++        errors.append("check-native-host.yml is not reusable")
++    if not re.search(r"commit-sha:\s*\n\s*required:\s*true", source):
++        errors.append("commit-sha input is not required")
++    for runner in ("ubuntu-latest", "windows-2025", "macos-26"):
++        if "runs-on: %s" % runner not in source:
++            errors.append("no job on %s" % runner)
++    if "DEVELOPER_DIR: /Applications/Xcode_26.6.app" not in source or "17F113" not in source:
++        errors.append("macOS job does not use the repository Xcode pin")
++    # `bridgeInstall` is the scaffold's npm install task; the OTP-25 installer checks belong to check-installer.yml.
++    if re.search(r"(?i)tauri|npm|setup-node|node-version|bridgeInstall(?![A-Za-z])|bridgePackage|bridgeBundle|bridgeBuild\b", source):
++        errors.append("host workflow uses Tauri/Node/npm or the scaffold tasks")
++    if "bridgeInstaller" in source:
++        errors.append("installer checks belong to check-installer.yml, not the native-host node")
++    if "needs:" in source:
++        errors.append("host workflow must not chain jobs")
++    errors += check_action_pins(source)
++    jobs = workflow_jobs(source)
++    errors += check_host_jobs(source, jobs)
++    errors += check_host_artifacts(source, jobs.get("compile-macos", ""))
+     if "if-no-files-found: error" not in source:
+         errors.append("artifact upload does not fail on missing files")
+     if "secrets" in source:
+@@ -281,24 +329,36 @@ def sha256(path):
+ MANIFEST_EXCLUDED = {"VELES-MANIFEST.sha256", "VELES-PATCH.diff", "VELES-PATCH.md"}
+ 
+ 
+-def check_vendor_manifest(vendor):
+-    """Complete reviewed file-and-hash manifest: no edit, addition or deletion anywhere."""
+-    errors = []
+-    listing = Path(vendor) / "VELES-MANIFEST.sha256"
+-    if not listing.is_file():
+-        return ["VELES-MANIFEST.sha256 is missing"]
++def read_vendor_manifest(listing, errors):
++    """{name: digest} of the reviewed manifest; an invalid entry is added to `errors`."""
+     expected = {}
+     for line in listing.read_text(encoding="utf-8").splitlines():
+         digest, _, name = line.partition("  ")
+         if not re.fullmatch(r"[0-9a-f]{64}", digest) or not name or name in expected or name in MANIFEST_EXCLUDED:
+             errors.append("invalid manifest entry: %r" % line)
+         expected[name] = digest
++    return expected
++
++
++def hash_vendored_files(vendor, errors):
++    """{name: digest} of the files on disk; a non-regular entry is added to `errors`."""
+     actual = {}
+     for path in sorted(Path(vendor).rglob("*")):
+         if path.is_symlink() or (path.exists() and not path.is_file() and not path.is_dir()):
+             errors.append("non-regular vendored entry %s" % path)
+         elif path.is_file() and path.relative_to(vendor).as_posix() not in MANIFEST_EXCLUDED:
+             actual[path.relative_to(vendor).as_posix()] = sha256(path)
++    return actual
++
++
++def check_vendor_manifest(vendor):
++    """Complete reviewed file-and-hash manifest: no edit, addition or deletion anywhere."""
++    errors = []
++    listing = Path(vendor) / "VELES-MANIFEST.sha256"
++    if not listing.is_file():
++        return ["VELES-MANIFEST.sha256 is missing"]
++    expected = read_vendor_manifest(listing, errors)
++    actual = hash_vendored_files(vendor, errors)
+     for name in sorted(set(actual) - set(expected)):
+         errors.append("unexpected vendored file %s" % name)
+     for name in sorted(set(expected) - set(actual)):
+@@ -309,20 +369,11 @@ def check_vendor_manifest(vendor):
+     return errors
+ 
+ 
+-def check_vendored_patch():
++def check_reverse_patch(pristine):
++    """Reverse-applying the recorded diff must reproduce the recorded pristine hashes."""
+     errors = []
+-    notes = (VENDOR / "VELES-PATCH.md").read_text(encoding="utf-8")
+-    rows = re.findall(r"`(src/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`", notes)
+-    recorded = {path: patched for path, _, patched in rows}
+-    pristine = {path: original for path, original, _ in rows}
+-    if set(recorded) != {"src/lib.rs", "src/corebluetooth/characteristic.rs"}:
+-        errors.append("VELES-PATCH.md does not record exactly the two patched files")
+-    for path, digest in recorded.items():
+-        if sha256(VENDOR / path) != digest:
+-            errors.append("%s differs from the recorded patched hash" % path)
+-    # Reverse-applying the recorded diff must reproduce the recorded pristine hashes.
+     with tempfile.TemporaryDirectory() as work:
+-        for path in recorded:
++        for path in pristine:
+             target = Path(work) / path
+             target.parent.mkdir(parents=True, exist_ok=True)
+             target.write_bytes((VENDOR / path).read_bytes())
+@@ -334,12 +385,11 @@ def check_vendored_patch():
+             for path, digest in pristine.items():
+                 if sha256(Path(work) / path) != digest:
+                     errors.append("reverse-applied %s does not match the recorded pristine hash" % path)
+-    upstream = re.search(r"upstream crate sha256 `([0-9a-f]{64})`", notes)
+-    feasibility = (ROOT / "native-bridge" / "feasibility" / "Cargo.lock").read_text(encoding="utf-8")
+-    locked = re.search(r'name = "bluest"\nversion = "0\.6\.9"\nsource = "registry[^"]*"\nchecksum = "([0-9a-f]{64})"', feasibility)
+-    if not upstream or not locked or upstream.group(1) != locked.group(1):
+-        errors.append("VELES-PATCH.md does not record the crates.io checksum that the reviewed lockfile pins")
+-    errors += check_vendor_manifest(VENDOR)
++    return errors
++
++
++def check_vendored_crate():
++    errors = []
+     manifest = (VENDOR / "Cargo.toml").read_text(encoding="utf-8")
+     if 'license = "BSD-2-Clause OR Apache-2.0"' not in manifest:
+         errors.append("vendored bluest licence expression changed")
+@@ -348,6 +398,11 @@ def check_vendored_patch():
+             errors.append("vendored bluest is missing %s" % licence)
+     if re.search(r"(?m)^build\s*=\s*(?!false)\S", manifest):
+         errors.append("vendored bluest declares a build script")
++    return errors
++
++
++def check_host_uses_vendored_crate():
++    errors = []
+     host_manifest = (HOST / "Cargo.toml").read_text(encoding="utf-8")
+     if 'bluest = { path = "vendor/bluest" }' not in host_manifest:
+         errors.append("host Cargo.toml does not patch bluest from vendor/bluest")
+@@ -358,6 +413,29 @@ def check_vendored_patch():
+     return errors
+ 
+ 
++def check_vendored_patch():
++    errors = []
++    notes = (VENDOR / "VELES-PATCH.md").read_text(encoding="utf-8")
++    rows = re.findall(r"`(src/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`", notes)
++    recorded = {path: patched for path, _, patched in rows}
++    pristine = {path: original for path, original, _ in rows}
++    if set(recorded) != {"src/lib.rs", "src/corebluetooth/characteristic.rs"}:
++        errors.append("VELES-PATCH.md does not record exactly the two patched files")
++    for path, digest in recorded.items():
++        if sha256(VENDOR / path) != digest:
++            errors.append("%s differs from the recorded patched hash" % path)
++    errors += check_reverse_patch(pristine)
++    upstream = re.search(r"upstream crate sha256 `([0-9a-f]{64})`", notes)
++    feasibility = (ROOT / "native-bridge" / "feasibility" / "Cargo.lock").read_text(encoding="utf-8")
++    locked = re.search(r'name = "bluest"\nversion = "0\.6\.9"\nsource = "registry[^"]*"\nchecksum = "([0-9a-f]{64})"', feasibility)
++    if not upstream or not locked or upstream.group(1) != locked.group(1):
++        errors.append("VELES-PATCH.md does not record the crates.io checksum that the reviewed lockfile pins")
++    errors += check_vendor_manifest(VENDOR)
++    errors += check_vendored_crate()
++    errors += check_host_uses_vendored_crate()
++    return errors
++
++
+ def check_docs(claude_md, repro_md, readme):
+     errors = []
+     for name, text, tasks in (
+diff --git a/native-bridge/host/scripts/test_evidence.py b/native-bridge/host/scripts/test_evidence.py
+index 224ae58..d06630f 100644
+--- a/native-bridge/host/scripts/test_evidence.py
++++ b/native-bridge/host/scripts/test_evidence.py
+@@ -111,72 +111,113 @@ def seal(run):
+         write(run / "adjudication.json", json.dumps(adj, indent=2))
+ 
+ 
+-def build_valid_run(run, case):
+-    """A complete synthetic run for `case`; the shape the validator is specified to accept."""
+-    plat = case["platform"]
+-    chrome_case = case["requires_chrome"]
++def synthetic_captures(run, case):
+     caps = []
+     for kind in ("host_events", "process"):
+         caps.append(capture(run, f"{kind}", kind, f"synthetic {kind} capture\n"))
+-    if chrome_case:
++    if case["requires_chrome"]:
+         caps.append(capture(run, "chrome_cdp", "chrome_cdp", "synthetic cdp capture\n"))
+         caps.append(capture(run, "hygiene", "hygiene", "synthetic hygiene capture\n"))
+     if case["phones"] != "none":
+         caps.append(capture(run, "phone_telemetry", "phone_telemetry", "synthetic phone telemetry\n"))
+-    cap_names = {c["name"]: c for c in caps}
+-    ref = "hygiene" if chrome_case else "process"
++    return caps
+ 
+-    actions = []
+-    for i, name in enumerate(case["required_actions"]):
+-        actions.append({"seq": i + 1, "name": name, "started_at": ts(10 + i * 2), "ended_at": ts(11 + i * 2), "result": "ok"})
+-    last = ts(10 + len(actions) * 2)
+ 
+-    slots = [] if case["phones"] == "none" else list(case["phones"])
++def synthetic_phones(slots):
+     phones = []
+     for s in slots:
+         phones.append({"slot": s, "source_hash": H("phone-" + s), "apk_sha256": H("apk"), "apk_cert_sha256": H("cert"),
+                        "fixture_version": "synthetic-1", "clock_offset_ms": 12.0, "clock_uncertainty_ms": 40.0,
+                        "clock_source": "synthetic-validator-fixture"})
++    return phones
+ 
+-    controls = [{"name": n, "result": "pass", "evidence_ref": ref} for n in case["required_controls"]]
+-    observations = [{"name": n, "result": "none_observed", "evidence_ref": "hygiene"} for n in case["observations"]]
+ 
++def synthetic_callbacks(case):
+     callbacks = [{"seq": 1, "source": "host", "code": "ready", "t": ts(12)}]
+     rc = case.get("required_callbacks")
+     if rc:
+         callbacks.append({"seq": 2, "source": "host", "code": rc["any_of_codes"][0], "native_code": "synthetic-0x1",
+                           "classification": "radio_unavailable", "recoverability": "retryable", "t": ts(14)})
++    return callbacks
++
++
++def synthetic_transfers(case, slots):
++    """(links, transfers, receipts, rejections) of a case with record sizes; all empty for another case."""
++    links, transfers, receipts, rejections = [], [], [], []
++    if not case.get("sizes"):
++        return links, transfers, receipts, rejections
++    link_table = MAC_LINKS if case["platform"] == "macos" else LINKS
++    for s in slots:
++        capacity, payload = link_table[s]
++        links.append({"slot": s, "capacity": capacity, "payload_budget": payload, "capture_ref": "host_events"})
++        for entry in case["sizes"]["accept"]:
++            size = independent_resolve(entry, payload)
++            d = H(f"{s}-{entry}-{size}")
++            transfers.append({"slot": s, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": d,
++                              "received_sha256": d, "outcome": "ok"})
++            receipts.append({"slot": s, "source_hash": H("phone-" + s), "size": size, "sha256": d,
++                             "phone_time": ts(20), "host_time": ts(20)})
++    for size in case["sizes"]["reject_without_writes"]:
++        rejections.append({"size": size, "error_code": "oversize_record" if size else "invalid_request", "gatt_writes": 0})
++    return links, transfers, receipts, rejections
++
++
++def synthetic_pending(spec):
++    """The disposition of the pending request that the case's rule asks for."""
++    if spec["mode"] == "eof_unobservable":
++        return {"mode": spec["mode"], "trigger": spec["trigger"], "per_request_outcome": "unknown",
++                "host_correlated_cancellation_claimed": False, "capture_ref": "host_events",
++                "reason": "abrupt EOF: the connector is detached and Chrome owns the pipe; no per-request terminal event is observable"}
++    code, stage = spec["terminal_error"][0]
++    pending = {"mode": spec["mode"], "trigger": spec["trigger"], "request_id": "r-armed", "armed_pending_proven": True,
++               "terminal": {"type": "error", "request_id": "r-armed", "code": code, "stage": stage, "synthesized": False},
++               "capture_ref": "host_events"}
++    if spec["ordering"] == "terminal_error_before_shutdown_complete":
++        pending["terminal_before_shutdown_complete"] = True
++    return pending
++
++
++def add_chrome_blocks(run, manifest, plat):
++    """The test manifest file and the blocks of run.json that only a Chrome case has."""
++    tm = {"kind": "test_manifest", "name": "test-manifest.json"}
++    content = json.dumps({"name": "me.nagaev.veles.bridge.test", "path": manifest["binary"]["path"], "type": "stdio",
++                          "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]})
++    write(run / "test-manifest.json", content)
++    manifest["test_manifest"] = {"path": "test-manifest.json", "sha256": sha(content.encode()),
++                                 "host_sha256": manifest["binary"]["sha256"], "allowed_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
++                                 "scope": "test_only_not_production_registration"}
++    manifest["chrome"] = {"version": "synthetic-1", "channel": "stable", "path": "/abs/chrome", "sha256": H("chrome"),
++                          "profile": {"disposable": True, "is_default_profile": False},
++                          "launch_args_sha256": H("args"), "extension_id": "abcdefghijklmnopabcdefghijklmnop",
++                          "extension_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
++                          "provenance": {"source": "synthetic-validator-fixture", "recorded_at": ts(5), "capture_ref": "chrome_cdp"}}
++    if plat == "windows":
++        manifest["wrapper_exception"] = {"used": False, "scope": "windows_chrome_never_visible_wrapper_only"}
++
++
++def build_valid_run(run, case):
++    """A complete synthetic run for `case`; the shape the validator is specified to accept."""
++    plat = case["platform"]
++    chrome_case = case["requires_chrome"]
++    caps = synthetic_captures(run, case)
++    cap_names = {c["name"]: c for c in caps}
++    ref = "hygiene" if chrome_case else "process"
++
++    actions = []
++    for i, name in enumerate(case["required_actions"]):
++        actions.append({"seq": i + 1, "name": name, "started_at": ts(10 + i * 2), "ended_at": ts(11 + i * 2), "result": "ok"})
++    last = ts(10 + len(actions) * 2)
++
++    slots = [] if case["phones"] == "none" else list(case["phones"])
++    phones = synthetic_phones(slots)
++
++    controls = [{"name": n, "result": "pass", "evidence_ref": ref} for n in case["required_controls"]]
++    observations = [{"name": n, "result": "none_observed", "evidence_ref": "hygiene"} for n in case["observations"]]
+ 
+-    transfers, rejections, receipts, links = [], [], [], []
+-    link_table = MAC_LINKS if plat == "macos" else LINKS
+-    if case.get("sizes"):
+-        for s in slots:
+-            capacity, payload = link_table[s]
+-            links.append({"slot": s, "capacity": capacity, "payload_budget": payload, "capture_ref": "host_events"})
+-            for entry in case["sizes"]["accept"]:
+-                size = independent_resolve(entry, payload)
+-                d = H(f"{s}-{entry}-{size}")
+-                transfers.append({"slot": s, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": d,
+-                                  "received_sha256": d, "outcome": "ok"})
+-                receipts.append({"slot": s, "source_hash": H("phone-" + s), "size": size, "sha256": d,
+-                                 "phone_time": ts(20), "host_time": ts(20)})
+-        for size in case["sizes"]["reject_without_writes"]:
+-            rejections.append({"size": size, "error_code": "oversize_record" if size else "invalid_request", "gatt_writes": 0})
++    links, transfers, receipts, rejections = synthetic_transfers(case, slots)
+ 
+     process = {"exit_code": (case.get("expected_exit_codes") or [0])[0], "exited_at": last, "wrapper_exit_code": None}
+-    pending = None
+     spec = case.get("pending_request_handling")
+-    if spec and spec["mode"] == "eof_unobservable":
+-        pending = {"mode": spec["mode"], "trigger": spec["trigger"], "per_request_outcome": "unknown",
+-                   "host_correlated_cancellation_claimed": False, "capture_ref": "host_events",
+-                   "reason": "abrupt EOF: the connector is detached and Chrome owns the pipe; no per-request terminal event is observable"}
+-    elif spec:
+-        code, stage = spec["terminal_error"][0]
+-        pending = {"mode": spec["mode"], "trigger": spec["trigger"], "request_id": "r-armed", "armed_pending_proven": True,
+-                   "terminal": {"type": "error", "request_id": "r-armed", "code": code, "stage": stage, "synthesized": False},
+-                   "capture_ref": "host_events"}
+-        if spec["ordering"] == "terminal_error_before_shutdown_complete":
+-            pending["terminal_before_shutdown_complete"] = True
+ 
+     manifest = {
+         "schema": "veles-otp24-physical-evidence/1",
+@@ -198,7 +239,7 @@ def build_valid_run(run, case):
+         "account": {"kind": "standard", "id_sha256": H("account")},
+         "phones": phones,
+         "actions": actions,
+-        "callbacks": callbacks,
++        "callbacks": synthetic_callbacks(case),
+         "controls": controls,
+         "observations": observations,
+         "links": links,
+@@ -210,23 +251,10 @@ def build_valid_run(run, case):
+         "failed_setups": [],
+         "adjudication": {"path": "adjudication.json"},
+     }
+-    if pending is not None:
+-        manifest["pending_request_handling"] = pending
++    if spec:
++        manifest["pending_request_handling"] = synthetic_pending(spec)
+     if chrome_case:
+-        tm = {"kind": "test_manifest", "name": "test-manifest.json"}
+-        content = json.dumps({"name": "me.nagaev.veles.bridge.test", "path": manifest["binary"]["path"], "type": "stdio",
+-                              "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]})
+-        write(run / "test-manifest.json", content)
+-        manifest["test_manifest"] = {"path": "test-manifest.json", "sha256": sha(content.encode()),
+-                                     "host_sha256": manifest["binary"]["sha256"], "allowed_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+-                                     "scope": "test_only_not_production_registration"}
+-        manifest["chrome"] = {"version": "synthetic-1", "channel": "stable", "path": "/abs/chrome", "sha256": H("chrome"),
+-                              "profile": {"disposable": True, "is_default_profile": False},
+-                              "launch_args_sha256": H("args"), "extension_id": "abcdefghijklmnopabcdefghijklmnop",
+-                              "extension_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+-                              "provenance": {"source": "synthetic-validator-fixture", "recorded_at": ts(5), "capture_ref": "chrome_cdp"}}
+-        if plat == "windows":
+-            manifest["wrapper_exception"] = {"used": False, "scope": "windows_chrome_never_visible_wrapper_only"}
++        add_chrome_blocks(run, manifest, plat)
+     write(run / "run.json", json.dumps(manifest, indent=2))
+     adj = {"adjudicator": "reviewer-synthetic", "at": ts(40), "verdict": "PASS", "reasons": ["synthetic fixture"],
+            "run_manifest_sha256": "", "separate_from_operator": True,
+diff --git a/native-bridge/host/scripts/test_rig.py b/native-bridge/host/scripts/test_rig.py
+index 9b4414c..b92d507 100644
+--- a/native-bridge/host/scripts/test_rig.py
++++ b/native-bridge/host/scripts/test_rig.py
+@@ -24,6 +24,7 @@ from test_driver import (AutoPhaseChrome, CASES, EXT_ID, HOST_NAME, ORIGIN, Reco
+ PKG = R.DEFAULT_PACKAGE
+ SERIALS = {"A": "SERIALAAAA1", "B": "SERIALBBBB2"}
+ SKEW = 5000
++UNMODELLED = object()  # a part of the World does not know the expression
+ 
+ 
+ def cert_of(apk):
+@@ -123,16 +124,29 @@ class World:
+ 
+     def js(self, expr):
+         self.js_log.append(expr)
++        for model in (self._js_page, self._js_armed, self._js_scan, self._js_connect, self._js_send):
++            answer = model(expr)
++            if answer is not UNMODELLED:
++                return answer
++        raise AssertionError(f"unmodelled js {expr[:80]}")
++
++    def _js_page(self, expr):
+         if expr == "velesAcceptance.closePort()":
+             self.port_open = False
+             if self.armed == "pending":  # the connector synthesizes this itself: it is NOT in the host log
+-                self.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
+-                self.pending = []
++                self.synthesize_port_closed()
+             return None
+         if expr == "typeof window.velesAcceptance === 'object'":
+             return self.page_alive
+         if expr == "velesAcceptance.completionLog()":
+             return list(self.log)
++        return UNMODELLED
++
++    def synthesize_port_closed(self):
++        self.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
++        self.pending = []
++
++    def _js_armed(self, expr):
+         if expr == "window.__armedS.settled":
+             return self.armed != "pending"
+         if "window.__armedA = " in expr:
+@@ -144,14 +158,11 @@ class World:
+             return self.port_open
+         if expr.endswith("snapshot()"):
+             return {"portOpen": self.port_open, "pending": list(self.pending), "disconnect": None}
++        return UNMODELLED
++
++    def _js_scan(self, expr):
+         if "startScan(" in expr:
+-            if self.scan_error or self.condition:
+-                return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
+-            for s in self.order:
+-                if self.phones[s]["ready"]:
+-                    self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
+-                                        "orphan_correlated": False})
+-            return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
++            return self._start_scan()
+         if "disconnectDevice(" in expr:
+             self.disconnected = getattr(self, "disconnected", []) + [expr]
+             return {"type": "disconnected"}
+@@ -160,32 +171,50 @@ class World:
+         if "drainEvents()" in expr:
+             out, self.events = self.events, []
+             return out
++        return UNMODELLED
++
++    def _start_scan(self):
++        if self.scan_error or self.condition:
++            return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
++        for s in self.order:
++            if self.phones[s]["ready"]:
++                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
++                                    "orphan_correlated": False})
++        return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
++
++    def _js_connect(self, expr):
+         m = re.search(r'connectDevice\(\{device_handle: "([^"]+)"\}\)', expr)
+-        if m:
+-            slot = m.group(1).split("-")[1]
+-            conn = f"conn-{slot}"
+-            self.conn_slot[conn] = slot
+-            self.phones[slot]["states"].append({"epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of(slot)] + list(self.foreign.get(slot, []))})
+-            return {"type": "connected", "connection_handle": conn}
++        if not m:
++            return UNMODELLED
++        slot = m.group(1).split("-")[1]
++        conn = f"conn-{slot}"
++        self.conn_slot[conn] = slot
++        self.phones[slot]["states"].append({"epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of(slot)] + list(self.foreign.get(slot, []))})
++        return {"type": "connected", "connection_handle": conn}
++
++    def _js_send(self, expr):
+         m = re.search(r'send\("([^"]+)", Uint8Array\.from\(atob\("([^"]*)"\)', expr)
+-        if m:
+-            conn, data = m.group(1), base64.b64decode(m.group(2))
+-            if len(data) == 0 or len(data) > 4096:
+-                return {"type": "error", "code": "invalid_request", "stage": "schema", "recoverability": "retryable"}
+-            slot = self.route.get(conn, self.conn_slot[conn])
+-            if self.corrupt:
+-                data = bytes([data[0] ^ 1]) + data[1:]
+-            if not self.drop:
+-                self.phone_record(slot, data)
+-                if self.dup:
+-                    self.phone_record(slot, data)
+-                if self.broadcast:
+-                    self.phone_record("A" if slot == "B" else "B", data)
+-            if len(data) >= 4:
+-                self.events.append({"at": "t", "message": {"type": "message", "connection_handle": conn, "record_length": R.b64len(len(data))},
+-                                    "orphan_correlated": False})
+-            return {"type": "sent", "connection_handle": conn}
+-        raise AssertionError(f"unmodelled js {expr[:80]}")
++        if not m:
++            return UNMODELLED
++        conn, data = m.group(1), base64.b64decode(m.group(2))
++        if len(data) == 0 or len(data) > 4096:
++            return {"type": "error", "code": "invalid_request", "stage": "schema", "recoverability": "retryable"}
++        slot = self.route.get(conn, self.conn_slot[conn])
++        if self.corrupt:
++            data = bytes([data[0] ^ 1]) + data[1:]
++        if not self.drop:
++            self._deliver(slot, data)
++        if len(data) >= 4:
++            self.events.append({"at": "t", "message": {"type": "message", "connection_handle": conn, "record_length": R.b64len(len(data))},
++                                "orphan_correlated": False})
++        return {"type": "sent", "connection_handle": conn}
++
++    def _deliver(self, slot, data):
++        self.phone_record(slot, data)
++        if self.dup:
++            self.phone_record(slot, data)
++        if self.broadcast:
++            self.phone_record("A" if slot == "B" else "B", data)
+ 
+ 
+ class WorldChrome(AutoPhaseChrome):
+@@ -199,28 +228,31 @@ class WorldChrome(AutoPhaseChrome):
+         if "hello()" in expr or ("connect(" in expr and "connectDevice" not in expr):
+             return super().js(session, expr, timeout)
+         if expr == "velesAcceptance.closePort()":
+-            for s_ in ("A", "B"):  # the host sees EOF and exits, which releases both BLE links
+-                if self.world.phones[s_]["states"][-1]["peers"]:
+-                    self.world.release(s_)
++            self._release_links()  # the host sees EOF and exits, which releases both BLE links
+             return self.world.js(expr)
+         if "shutdown()" in expr:
+-            if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
+-                # product violation simulated: the host completes shutdown without any error for the pending request; the page's
+-                # connector then ends the request itself (synthesized, local, never logged)
+-                self.world.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
+-                self.world.pending = []
+-            elif self.world.armed == "pending":
+-                self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
+-            self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
+-            self.world.port_open = False
+-            for s in ("A", "B"):
+-                if self.world.phones[s]["states"][-1]["peers"]:
+-                    self.world.release(s)
+-            return {"type": "shutdown_complete"}
++            return self._shutdown()
+         if expr == "velesAcceptance.snapshot()" and not self.world.port_open:
+             return {"portOpen": False, "pending": [], "disconnect": {"at": "t", "message": None}}
+         return self.world.js(expr)
+ 
++    def _release_links(self):
++        for s in ("A", "B"):
++            if self.world.phones[s]["states"][-1]["peers"]:
++                self.world.release(s)
++
++    def _shutdown(self):
++        if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
++            # product violation simulated: the host completes shutdown without any error for the pending request; the page's
++            # connector then ends the request itself (synthesized, local, never logged)
++            self.world.synthesize_port_closed()
++        elif self.world.armed == "pending":
++            self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
++        self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
++        self.world.port_open = False
++        self._release_links()
++        return {"type": "shutdown_complete"}
++
+ 
+ class Conditions:
+     def __init__(self, world, verify=True):

@@ -1,0 +1,3 @@
+pid: 5681
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)

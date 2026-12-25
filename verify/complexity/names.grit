@@ -1,0 +1,26 @@
+engine biome(1.0)
+language js(typescript,jsx)
+
+or {
+  JsClassDeclaration(id=$i) as $n where { register_diagnostic(span=$n, message=`class $i`, severity="info") },
+  JsClassExpression() as $n where { register_diagnostic(span=$n, message="class", severity="info") },
+  TsModuleDeclaration(name=$i) as $n where { register_diagnostic(span=$n, message=`namespace $i`, severity="info") },
+  JsFunctionDeclaration(id=$i) as $n where { register_diagnostic(span=$n, message=`function $i`, severity="info") },
+  JsFunctionExportDefaultDeclaration() as $n where { register_diagnostic(span=$n, message="default", severity="info") },
+  JsFunctionExpression() as $n where { register_diagnostic(span=$n, message="anonymous", severity="info") },
+  JsArrowFunctionExpression() as $n where { register_diagnostic(span=$n, message="anonymous", severity="info") },
+  JsMethodClassMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsGetterClassMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsSetterClassMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsConstructorClassMember() as $n where { register_diagnostic(span=$n, message="constructor", severity="info") },
+  JsStaticInitializationBlockClassMember() as $n where { register_diagnostic(span=$n, message="static", severity="info") },
+  JsPropertyClassMember(name=$m) as $n where { register_diagnostic(span=$n, message=`binding $m`, severity="info") },
+  JsMethodObjectMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsGetterObjectMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsSetterObjectMember(name=$m) as $n where { register_diagnostic(span=$n, message=`function $m`, severity="info") },
+  JsPropertyObjectMember(name=$m) as $n where { register_diagnostic(span=$n, message=`binding $m`, severity="info") },
+  JsVariableDeclarator(id=$i) as $n where { register_diagnostic(span=$n, message=`binding $i`, severity="info") },
+  JsAssignmentExpression(left=$i) as $n where { register_diagnostic(span=$n, message=`binding $i`, severity="info") },
+  JsCallExpression(callee=$c) as $n where { register_diagnostic(span=$n, message=`call $c`, severity="info") },
+  JsNewExpression(callee=$c) as $n where { register_diagnostic(span=$n, message=`call $c`, severity="info") }
+}

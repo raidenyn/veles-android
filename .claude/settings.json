@@ -6,36 +6,16 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/agent_rules.py\" hook --format claude",
-            "timeout": 5
-          }
-        ]
-      },
-      {
         "hooks": [
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs\"",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
     ],
     "PostToolUse": [
-      {
-        "matcher": "Bash|Skill|Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/agent_rules.py\" hook --format claude",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "hooks": [
           {
@@ -51,15 +31,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/agent_rules.py\" hook --format claude",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs\"",
             "timeout": 10
           }
@@ -71,15 +42,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/agent_rules.py\" hook --format claude",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs\"",
             "timeout": 10
           }
@@ -87,15 +49,6 @@
       }
     ],
     "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/agent_rules.py\" hook --format claude",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "hooks": [
           {

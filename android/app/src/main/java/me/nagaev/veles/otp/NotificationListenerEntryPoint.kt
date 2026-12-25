@@ -8,7 +8,7 @@ import me.nagaev.veles.common.RedactionStateFlow
 import me.nagaev.veles.common.TestResultFlow
 import me.nagaev.veles.common.VelesLog
 import me.nagaev.veles.otp.config.BankHandlerRepository
-import me.nagaev.veles.otp.handlers.UserNotifierOtpMessageHandler
+import me.nagaev.veles.otp.handlers.OtpMessageHandler
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -17,7 +17,7 @@ interface NotificationListenerEntryPoint {
 
     fun bankHandlerRepository(): BankHandlerRepository
 
-    fun userNotifierOtpMessageHandler(): UserNotifierOtpMessageHandler
+    fun otpMessageHandler(): OtpMessageHandler
 
     fun otpClipboard(): OtpClipboard
 

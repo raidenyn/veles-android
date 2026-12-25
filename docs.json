@@ -68,7 +68,7 @@
               "docs/ci",
               "docs/releasing",
               "docs/reproducible-builds",
-              "docs/superspec-workflow",
+              "docs/project-board",
               "docs/decisions/2026-11-08-self-signed-completion-identity",
               "docs/decisions/2026-11-09-self-signed-macos-acceptance",
               "docs/rfcs/2026-08-21-otp-external-devices"
@@ -82,7 +82,9 @@
                 "pages": [
                   "docs/dev/specs/android-standalone-build",
                   "docs/dev/specs/ble-sharing-availability",
-                  "docs/dev/specs/sharing-card-copy"
+                  "docs/dev/specs/ble-transport-hardening",
+                  "docs/dev/specs/sharing-card-copy",
+                  "docs/dev/specs/connections-screen"
                 ]
               },
               {
@@ -98,6 +100,19 @@
                   "docs/dev/specs/trust-store-failure-recovery",
                   "docs/dev/specs/synthetic-session-probe",
                   "docs/dev/specs/pairing-debug-harness"
+                ]
+              },
+              {
+                "group": "OTP delivery",
+                "pages": [
+                  "docs/dev/specs/otp-delivery-buffer",
+                  "docs/dev/specs/otp-delivery-policy",
+                  "docs/dev/specs/otp-protected-pull",
+                  "docs/dev/specs/otp-protected-push",
+                  "docs/dev/specs/otp-chrome-history",
+                  "docs/dev/specs/otp-automatic-copy",
+                  "docs/dev/specs/multi-peer-isolation",
+                  "docs/dev/specs/chrome-connector-page"
                 ]
               },
               {
@@ -127,10 +142,8 @@
                 "pages": [
                   "docs/dev/specs/agent-guidance-layout",
                   "docs/dev/specs/openspec-skills-delivery",
-                  "docs/dev/specs/superspec-review-gate",
-                  "docs/dev/specs/superspec-closeout",
-                  "docs/dev/specs/superspec-tracker-intake",
-                  "docs/dev/specs/github-project-automation",
+                  "docs/dev/specs/superspec-workflow",
+                  "docs/dev/specs/project-board",
                   "docs/dev/specs/real-device-testing",
                   "docs/dev/specs/hooked-rule-delivery"
                 ]

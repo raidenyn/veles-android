@@ -11,7 +11,7 @@ records in memory. A seed command MUST create exactly five records with fresh ra
 merchant `Veles synthetic`, amount 100 at scale 2 and currency `XTS`, each with a fixed event id
 and a lifetime taken from a command argument list of five integers in 1..600 (default five values
 of 600). A list that is not exactly five values in range MUST be refused and MUST change nothing.
-Each record's receipt epoch MUST be the seed's wall-clock seconds. A seed MUST replace only the history, MUST arm the fixture and MUST NOT affect a scheduled push; a separate disarm command MUST return answering to the probe.
+Each record's receipt epoch MUST be the seed's wall-clock seconds. A seed MUST replace only the history, MUST arm the fixture and MUST NOT affect a scheduled push; a separate disarm command MUST return answering to the production pull handler.
 The fixture MUST NOT read notifications, `OtpMessage` data or the clipboard, MUST NOT persist
 across a process restart and MUST NOT serve as OTP-13's buffer.
 
@@ -33,9 +33,9 @@ across a process restart and MUST NOT serve as OTP-13's buffer.
 
 ### Requirement: One responder per pull
 While armed, the fixture MUST answer `pull_request` with one `pull_events` record, and the
-synthetic probe MUST NOT answer. The choice between probe and fixture MUST be made once per pull,
+production pull handler MUST NOT answer. The choice between them MUST be made once per pull,
 so a mode change during a pull never leaves a pull unanswered or answered twice. Disarm, a service
-stop or a process restart MUST return answering to the probe. The router MUST be absent when the installation identity is unavailable, as the probe is today, and MUST log which component answered each pull. `event_ack` MUST go to the component that owns the id: an ack for a fixture-pushed event is logged by the fixture and an unknown id is the OTP2-REC-032a no-op.
+stop or a process restart MUST return answering to the production pull handler. The router MUST be absent when the installation identity is unavailable, and MUST log which component answered each pull. `event_ack` MUST go to the component that owns the id: an ack for a fixture-pushed event is logged by the fixture and an unknown id is the OTP2-REC-032a no-op.
 
 #### Scenario: Two sessions, one reply each
 - **WHEN** two authenticated sessions each send `pull_request` while armed
@@ -51,7 +51,7 @@ stop or a process restart MUST return answering to the probe. The router MUST be
 
 #### Scenario: Disarm
 - **WHEN** the disarm command runs
-- **THEN** the next pull is answered by the probe and any scheduled push is cancelled
+- **THEN** the next pull is answered by the production pull handler and any scheduled push is cancelled
 
 ### Requirement: Per-record expiry
 Each record's expiry MUST be the seed's elapsed-realtime plus the record's lifetime. A pull MUST
@@ -159,3 +159,16 @@ Every fixture class, action string and wake-lock tag, and any debug-only exact-a
 #### Scenario: Release APK guard
 - **WHEN** the release guard inspects the minified APK
 - **THEN** no fixture class, action string, wake-lock tag or debug-only exact-alarm permission is present
+
+### Requirement: An armed fixture holds real pushes back
+While the fixture is armed, a debug phone MUST NOT push an event of the production buffer, neither a new one nor one that is
+already queued. The local notification and the buffer MUST stay unchanged. After a disarm, events that arrive later MUST be
+pushed again.
+
+#### Scenario: OTP during a fixture run
+- **WHEN** the fixture is armed, a computer is connected and a new OTP arrives
+- **THEN** the computer receives no push of it, and the phone shows its own notification
+
+#### Scenario: After a disarm
+- **WHEN** the fixture is disarmed and a new OTP arrives
+- **THEN** the computer receives its push

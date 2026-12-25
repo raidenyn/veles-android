@@ -1,0 +1,160 @@
+  enabled: true
+  state: ON
+  time since enabled: 00:03:18.416
+GATT Advertiser Map
+
+  last 5 advertising:
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 04:12:49
+        └Stop time                                      : 12-24 04:13:19
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:12:21
+        └Stop time                                      : 12-24 04:13:20
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 04:15:21
+        └Stop time                                      : 12-24 04:15:46
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:14:13
+        └Stop time                                      : 12-24 04:15:46
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+    me.nagaev.veles.otp23
+     Advertising ID                                     : 1
+      1:
+        └Start time                                     : 12-24 04:18:55
+        └Stop time                                      : 12-24 04:19:14
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : -7
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Uuids                                : 
+            [8e40000-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+  Total number of ongoing advertising                   : 1
+  Ongoing advertising:
+    com.google.uid.shared:10137
+     Tag                                                : nearby_presence
+     Advertising ID                                     : 0
+      1:
+        └Start time                                     : 12-24 04:18:46
+        └Elapsed time                                   : 197745ms
+        └Duration(10ms unit)                            : 0
+        └Maximum number of extended advertising events  : 0
+      └Advertising:
+        └Interval(0.625ms)                              : 160
+        └TX POWER(dbm)                                  : 1
+        └Primary Phy                                    : LE_1M
+        └Secondary Phy                                  : LE_1M
+        └Legacy                                         : true
+        └Anonymous                                      : false
+        └Connectable                                    : true
+        └Scannable                                      : true
+        └Advertise Data:
+          └Include Device Name                          : false
+          └Include Tx Power Level                       : false
+          └Service Data(UUID, length of data)           : 
+            [0000fcf1-xxxx-xxxx-xxxx-xxxxxxxxxxxx, 19]
+
+GATT Client Map
+  Entries: 0
+
+GATT Server Map
+  Entries: 1
+
+GATT Handle Map
+  Entries: 7
+  Requests: 1
+  81: [137] Service 0000fcf1-0000-1000-8000-00805f9b34fb, started true
+  81: [139]   Characteristic fe2c1237-8366-4814-8eb0-01de32100bea
+  81: [140]     Descriptor 00002902-0000-1000-8000-00805f9b34fb
+  81: [141] Service 0000fef3-0000-1000-8000-00805f9b34fb, started true
+  81: [143]   Characteristic 00000100-0004-1000-8000-001a11000102
+  81: [144]     Descriptor 00002902-0000-1000-8000-00805f9b34fb
+  81: [146]   Characteristic 00000100-0004-1000-8000-001a11000101
+

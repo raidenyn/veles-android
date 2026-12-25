@@ -34,15 +34,16 @@ agent-file check rejects an unpinned or unbounded entry.
 
 ## The verify gate
 
-The plugin runs no verifier. The turn-end verify runs from the agent harness hook runtime's own
-plugin, `./.agents/harness/hook-runtime/opencode` in `opencode.json`, which loads the verify gate; see
-"The verify gate" in `docs/verify.md`. Restart OpenCode after updating either tool: it loads plugins
-and handlers once per process.
+The plugin runs no verifier and delivers no hooked rule. Both come from the agent harness hook runtime's own
+plugin, `./.agents/harness/hook-runtime/opencode` in `opencode.json`; see "The verify gate" in
+`docs/verify.md` and `docs/hook-delivered-rules.md`. Restart OpenCode after updating either: it loads
+plugins and handlers once per process.
 
 ## Untrusted checkouts
 
-Any agent configuration in a checkout (`opencode.json`, `.claude/settings.json`, auto-discovered plugins
-and more) can make your tool install and run code, and this repository's hooks run a script on every
-shell command. Review an untrusted PR from a trusted checkout (its diff, not its working tree) or with a
+Any agent configuration in a checkout (`.claude/settings.json`, `opencode.json`, the copied tools in
+`.agents/harness/` with their settings in `.agents/harness.json`, auto-discovered plugins and more) can make
+your tool install and run code. This repository's hooks run code on every tool call, and the scripts the verify
+gate names at every turn end. Review an untrusted PR from a trusted checkout (its diff, not its working tree) or with a
 file viewer that is not an agent. Run an agent in it only after disabling all of that tool's project
 configuration; removing the known entries is not enough, since the checkout can add others.

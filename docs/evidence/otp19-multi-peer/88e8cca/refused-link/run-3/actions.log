@@ -1,0 +1,64 @@
+2026-12-25T14:52:18.560Z | start: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:52:18.560Z | start: profile1 rows | Phone / Connected / Received 1 recent code. / Disconnect / Refresh codes / Remove
+2026-12-25T14:52:18.561Z | start: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:52:18.562Z | start: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:52:18.562Z | start: profile2 rows | Phone / 1B88 83C1 D0BD / Connected / No recent codes on this phone. / Disconnect / Refresh codes / Remove / Phone / 897F 7B8C F5EF / Reconnecting… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T14:52:18.564Z | start: profile2 enabled buttons | Turn on automatic copy; Disconnect Phone, 1B88 83C1 D0BD; Refresh codes from Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Connect Phone, 897F 7B8C F5EF; Remove Phone, 897F 7B8C F5EF; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:52:20.680Z | start: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:52:23.188Z | start: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome
+2026-12-25T14:52:23.189Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:52:35.199Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:52:47.215Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:52:59.230Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:53:11.246Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:53:23.259Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:53:35.274Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:53:35.276Z | profile2: connected 897F 7B8C F5EF | false
+2026-12-25T14:53:40.281Z | after the refused connect: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:53:40.281Z | after the refused connect: profile1 rows | Phone / Connected / Received 1 recent code. / Disconnect / Refresh codes / Remove
+2026-12-25T14:53:40.283Z | after the refused connect: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:53:40.284Z | after the refused connect: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:53:40.284Z | after the refused connect: profile2 rows | Phone / 1B88 83C1 D0BD / Connected / No recent codes on this phone. / Disconnect / Refresh codes / Remove / Phone / 897F 7B8C F5EF / Connecting… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:53:40.285Z | after the refused connect: profile2 enabled buttons | Turn on automatic copy; Disconnect Phone, 1B88 83C1 D0BD; Refresh codes from Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:53:42.401Z | after the refused connect: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:53:44.827Z | after the refused connect: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome
+2026-12-25T14:53:44.829Z | profile2 stages | 14:52:35 inbound error code=connect_failed stage=access_denied14, 14:52:59 inbound error code=connect_failed stage=access_denied14, 14:53:23 inbound error code=connect_failed stage=access_denied14
+2026-12-25T14:53:44.927Z | phone oneplus6t: post code 308855 | 
+2026-12-25T14:53:52.937Z | oneplus6t: profile1 shows the code | false
+2026-12-25T14:53:52.938Z | oneplus6t: profile2 shows the code | true
+2026-12-25T14:53:52.987Z | phone ne2215: post code 888901 | 
+2026-12-25T14:54:00.996Z | ne2215: profile1 shows the code | true
+2026-12-25T14:54:00.997Z | ne2215: profile2 shows the code | false
+2026-12-25T14:54:00.999Z | profile2: search | false
+2026-12-25T14:54:06.005Z | search: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:54:06.005Z | search: profile1 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T14:54:06.007Z | search: profile1 enabled buttons | Copy code from Phone, just now; Copy code from Phone, 9 min ago; Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:06.008Z | search: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once.
+2026-12-25T14:54:06.008Z | search: profile2 rows | Phone / 1B88 83C1 D0BD / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 897F 7B8C F5EF / Searching… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:54:06.009Z | search: profile2 enabled buttons | Copy code from Phone, 1B88 83C1 D0BD; Turn on automatic copy; Disconnect Phone, 1B88 83C1 D0BD; Refresh codes from Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:08.092Z | search: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:54:10.532Z | search: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome
+2026-12-25T14:54:10.537Z | profile1: Disconnect | clicked
+2026-12-25T14:54:22.549Z | profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:54:22.549Z | profile1 disconnected: profile1 rows | Phone / Not connected / Connect / Remove
+2026-12-25T14:54:22.550Z | profile1 disconnected: profile1 enabled buttons | Copy code from Phone, just now; Copy code from Phone, 9 min ago; Turn on automatic copy; Connect Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:22.551Z | profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:54:22.551Z | profile1 disconnected: profile2 rows | Phone / 1B88 83C1 D0BD / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 897F 7B8C F5EF / Searching… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:54:22.553Z | profile1 disconnected: profile2 enabled buttons | Copy code from Phone, 1B88 83C1 D0BD; Turn on automatic copy; Disconnect Phone, 1B88 83C1 D0BD; Refresh codes from Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Search again; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:24.705Z | profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome / Chrome
+2026-12-25T14:54:27.130Z | profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome
+2026-12-25T14:54:27.131Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:54:39.146Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:54:51.154Z | profile2: connected 897F 7B8C F5EF | true
+2026-12-25T14:54:51.155Z | profile2 failure after the plain connect | 14:52:35 inbound error code=connect_failed stage=access_denied14, 14:52:59 inbound error code=connect_failed stage=access_denied14, 14:53:23 inbound error code=connect_failed stage=access_denied14
+2026-12-25T14:54:51.157Z | plain connect after profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:54:51.157Z | plain connect after profile1 disconnected: profile1 rows | Phone / Not connected / Connect / Remove
+2026-12-25T14:54:51.158Z | plain connect after profile1 disconnected: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Connect Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:51.159Z | plain connect after profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:54:51.159Z | plain connect after profile1 disconnected: profile2 rows | Phone / 1B88 83C1 D0BD / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 897F 7B8C F5EF / Connected / Received 2 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T14:54:51.160Z | plain connect after profile1 disconnected: profile2 enabled buttons | Copy code from Phone, 897F 7B8C F5EF; Copy code from Phone, 1B88 83C1 D0BD; Turn on automatic copy; Disconnect Phone, 1B88 83C1 D0BD; Refresh codes from Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Disconnect Phone, 897F 7B8C F5EF; Refresh codes from Phone, 897F 7B8C F5EF; Remove Phone, 897F 7B8C F5EF; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:54:53.271Z | plain connect after profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:54:55.638Z | plain connect after profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome
+2026-12-25T14:54:55.691Z | phone ne2215: post code 111591 | 
+2026-12-25T14:55:03.700Z | ne2215 last: profile1 shows the code | false
+2026-12-25T14:55:03.701Z | ne2215 last: profile2 shows the code | true

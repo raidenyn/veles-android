@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -35,10 +36,15 @@ internal class SharingGattServer(
     private val context: Context,
     private val onState: (SharingAvailability) -> Unit,
     private val listener: ConnectionListener,
+    /** True when a link is refused because the limit is reached; false when room is there again. */
+    private val onRefused: (Boolean) -> Unit = {},
 ) : SessionTransport {
     private val handler = Handler(Looper.getMainLooper())
     private val transport = GattTransport(SystemClock::elapsedRealtime)
     private val ingress = IngressBudget()
+
+    /** Copied callback values that wait for the main looper; [close] erases the ones never processed. */
+    private val pendingIngress = PendingIngress(ingress)
     private val admitted = ConcurrentHashMap.newKeySet<String>()
 
     /**
@@ -108,24 +114,6 @@ internal class SharingGattServer(
 
     private val stale = mutableMapOf<String, StaleCallbacks>()
 
-    /** Idempotent transfer of one GATT ingress slot from the callback to the record's owner. */
-    private class BoundedAdmission(
-        private val id: String,
-        private val budget: IngressBudget,
-    ) : RecordAdmission {
-        private val released = java.util.concurrent.atomic.AtomicBoolean(false)
-
-        override fun release() {
-            if (released.compareAndSet(false, true)) budget.release(id)
-        }
-    }
-
-    /** Inbound frames accepted but not yet processed; close() must report them as dropped, never silently. */
-    private data class QueuedInbound(val id: String, val bytes: Int)
-    private val inboundLock = Any()
-    private val queuedInbound = LinkedHashMap<Long, QueuedInbound>()
-    private var queuedSeq = 0L
-
     /** Peers whose malformed frame could not be queued (ingress saturated); one queued disconnect each. */
     private val overflowed = ConcurrentHashMap.newKeySet<String>()
     private val devices = mutableMapOf<String, BluetoothDevice>()
@@ -148,10 +136,19 @@ internal class SharingGattServer(
             ),
         )
     }
-    private val advertiser get() = manager.adapter?.bluetoothLeAdvertiser
+
+    /**
+     * Kept from the start: while the adapter turns off the platform returns no advertiser, but the
+     * advertisement stays registered when the radio remains on for scanning.
+     */
+    private var advertiser: BluetoothLeAdvertiser? = null
     private val advertising = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings) = post {
-            onState(SharingAvailability.Advertising)
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+            // Not through [post], which drops work of a closed server: a success that arrives after
+            // close() must still stop the advertisement this callback object started.
+            handler.post {
+                if (closed) stopAdvertisingQuietly() else guarded { onState(SharingAvailability.Advertising) }
+            }
         }
         override fun onStartFailure(errorCode: Int) = post { onState(advertiseFailureState(errorCode)) }
     }
@@ -164,28 +161,10 @@ internal class SharingGattServer(
             }
         }
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = post {
-            val id = device.address
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                remove(id)
+                remove(device.address)
             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                if (id in admitted) {
-                    // Repeated STATE_CONNECTED for a healthy admitted link: not a capacity refusal, so
-                    // it must neither cancel the link nor reset its setup state (#120 M3).
-                    return@post
-                }
-                overflowed.remove(id) // a stale entry must never outlive the link it was raised for
-                val serial = ++nextSerial
-                if (!transport.connect(id)) {
-                    server?.cancelConnection(device)
-                } else {
-                    devices[id] = device
-                    admitted.add(id)
-                    if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.connected(id)
-                    connectedAt[id] = SystemClock.elapsedRealtime()
-                    val gen = ConnectionGeneration(id, serial)
-                    synchronized(stateLock) { generations[id] = gen }
-                    listener.onConnected(gen)
-                }
+                admitLink(device)
             }
         }
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = post {
@@ -205,82 +184,25 @@ internal class SharingGattServer(
             offset: Int,
             value: ByteArray,
         ) {
-            if (BuildConfig.DEBUG) {
-                SyntheticTransportFixture.telemetry?.let { telemetry ->
-                    val header = if (value.size >= GattTransport.HEADER) {
-                        val index = value[0].toInt() and FRAME_INDEX_MASK
-                        val final = value[0].toInt() and FRAME_FINAL_FLAG != 0
-                        val transaction = value[1].toInt() and BYTE_MASK
-                        "index=$index;final=$final;transaction=$transaction"
-                    } else {
-                        "short"
-                    }
-                    val hash = if (value.size <= GattTransport.ATTRIBUTE_VALUE_MAX) SyntheticTransportFixture.sha256Hex(value) else null
-                    telemetry.inbound(device.address, "fragment_received", header, value.size, hash)
-                }
-            }
+            if (BuildConfig.DEBUG) reportFragmentReceived(device.address, value)
             // Never copy an oversized value. On the write characteristic it is a malformed frame
             // (OTP2-GAT-010) and must discard the peer's partial transactions in arrival order; any other
             // operation is rejected exactly like a normal invalid operation, without touching the transport.
             if (value.size > GattTransport.ATTRIBUTE_VALUE_MAX) {
-                val valid = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
+                val valid = isRecordWrite(characteristic, preparedWrite, responseNeeded, offset)
                 if (valid) postMalformed(device) else postUnsupported(device, requestId, responseNeeded)
                 return
             }
             val arrival = synchronized(stateLock) { generations[device.address] }
             postValue(device, value, trackReceived = BuildConfig.DEBUG && SyntheticTransportFixture.telemetry != null) { copy, admission ->
                 val id = device.address
-                val validOperation = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
-                var handedOff = false
+                val validOperation = isRecordWrite(characteristic, preparedWrite, responseNeeded, offset)
                 if (!validOperation || id !in ready || id !in subscribed) {
-                    if (BuildConfig.DEBUG) {
-                        SyntheticTransportFixture.telemetry?.inbound(
-                            id,
-                            "fragment_rejected",
-                            "invalid_operation_or_not_ready",
-                            copy.size,
-                            SyntheticTransportFixture.sha256Hex(copy),
-                        )
-                    }
-                    if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
-                } else if (arrival == null || synchronized(stateLock) { generations[id] } != arrival) {
-                    // An ended generation's queued fragment must never seed the next link's parser.
-                    if (BuildConfig.DEBUG) {
-                        SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "stale_generation", copy.size, null)
-                    }
+                    rejectFragment(device, requestId, responseNeeded, copy)
+                    false
                 } else {
-                    val result = transport.receive(id, copy)
-                    if (BuildConfig.DEBUG) {
-                        SyntheticTransportFixture.telemetry?.inbound(
-                            id,
-                            "fragment_processed",
-                            result.diagnostic,
-                            copy.size,
-                            SyntheticTransportFixture.sha256Hex(copy),
-                        )
-                    }
-                    if (result.disconnect) disconnect(id)
-                    result.record?.let { record ->
-                        val digest = if (BuildConfig.DEBUG) SyntheticTransportFixture.sha256Hex(record) else null
-                        if (BuildConfig.DEBUG) {
-                            SyntheticTransportFixture.telemetry?.inbound(id, "record_complete", null, record.size, digest)
-                        }
-                        // The callee owns a copy plus the ingress admission; the transport's
-                        // reassembled buffer is erased here.
-                        val owned = record.copyOf()
-                        record.fill(0)
-                        if (synchronized(stateLock) { generations[id] } == arrival) {
-                            listener.onRecord(arrival, owned, admission)
-                            handedOff = true
-                            if (BuildConfig.DEBUG) {
-                                SyntheticTransportFixture.telemetry?.inbound(id, "record_delegated", null, owned.size, digest)
-                            }
-                        } else {
-                            owned.fill(0)
-                        }
-                    }
+                    receiveFragment(id, arrival, copy, admission)
                 }
-                handedOff
             }
         }
         override fun onCharacteristicReadRequest(
@@ -332,16 +254,7 @@ internal class SharingGattServer(
                         copy.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ||
                             copy.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
                         )
-                if (valid) {
-                    if (copy.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
-                        if (subscribed.add(device.address) && BuildConfig.DEBUG) {
-                            SyntheticTransportFixture.telemetry?.subscribed(device.address)
-                            scheduleSyntheticPush(device.address)
-                        }
-                    } else {
-                        disconnect(device.address)
-                    }
-                }
+                if (valid) applySubscription(device.address, copy)
                 if (responseNeeded) {
                     server?.sendResponse(
                         device,
@@ -368,51 +281,22 @@ internal class SharingGattServer(
             if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.callback(device.address, status)
             val id = device.address
             val now = SystemClock.elapsedRealtime()
-            var staleAck: Boolean? = null
-            var completed: PendingSend? = null
-            var ignored = false
-            var failed = false
-            synchronized(stateLock) {
-                // One owed callback per ended generation. While any is outstanding the pump stays
-                // fenced, so a callback arriving here can never be mistaken for the live
-                // fragment's acknowledgement: it consumes exactly one owed callback instead.
-                staleAck = stale[id]?.consume(now)
-                if (staleAck == null) {
-                    if (flight == null) {
-                        // No fenced notification owns this address: a success acknowledges
-                        // nothing, while a failure still fails the current link closed.
-                        failed = status != BluetoothGatt.GATT_SUCCESS
-                        ignored = !failed
-                    } else if (inflight[id] !== flight || generations[id] != flight.gen) {
-                        // A duplicate callback, or one bound to a superseded fragment.
-                        ignored = true
-                    } else {
-                        inflight.remove(id)
-                        if (status == BluetoothGatt.GATT_SUCCESS) {
-                            if (transport.notificationComplete(id, true)) completed = completedRecordLocked(id)
-                        } else {
-                            failed = true
-                        }
-                    }
-                }
-            }
-            val consumed = staleAck
-            if (consumed != null) {
+            val outcome = synchronized(stateLock) { resolveNotificationLocked(id, status, flight, now) }
+            when (outcome) {
                 // Keep this link's flight: remove() then counts its outstanding callback, so a
                 // delayed ack for the closed replacement can never acknowledge the next
                 // generation's fragment. A callback inside its quarantine releases the pump; one
                 // that arrived too late fails the link closed.
-                if (consumed) pump(id) else disconnect(id)
-                return@post
+                is NotificationOutcome.Owed -> if (outcome.inQuarantine) pump(id) else disconnect(id)
+                NotificationOutcome.Ignored -> Unit
+                NotificationOutcome.Failed -> disconnect(id)
+                is NotificationOutcome.Acknowledged -> {
+                    val record = outcome.completed
+                    if (record?.token != null) listener.onSendComplete(record.gen, record.token, true)
+                    pump(id)
+                    finishCloseIfDrained(id)
+                }
             }
-            if (ignored) return@post
-            if (failed) {
-                disconnect(id)
-                return@post
-            }
-            completed?.let { record -> if (record.token != null) listener.onSendComplete(record.gen, record.token, true) }
-            pump(id)
-            finishCloseIfDrained(id)
         }
     }
     private val sweep = object : Runnable {
@@ -436,6 +320,144 @@ internal class SharingGattServer(
         }
     }
 
+    /** What one notification callback means for its address, decided under [stateLock]. */
+    private sealed interface NotificationOutcome {
+        /** The callback was owed by an ended generation. */
+        data class Owed(val inQuarantine: Boolean) : NotificationOutcome
+        data object Ignored : NotificationOutcome
+        data object Failed : NotificationOutcome
+
+        /** The live fragment was acknowledged; [completed] is set when it ended its record. */
+        data class Acknowledged(val completed: PendingSend?) : NotificationOutcome
+    }
+
+    /** Consumes the callback's bookkeeping; the caller holds [stateLock]. */
+    private fun resolveNotificationLocked(id: String, status: Int, flight: Flight?, now: Long): NotificationOutcome {
+        // One owed callback per ended generation. While any is outstanding the pump stays
+        // fenced, so a callback arriving here can never be mistaken for the live
+        // fragment's acknowledgement: it consumes exactly one owed callback instead.
+        val owed = stale[id]?.consume(now)
+        if (owed != null) return NotificationOutcome.Owed(owed)
+        if (flight != null) return resolveFlightLocked(id, status, flight)
+        // No fenced notification owns this address: a success acknowledges
+        // nothing, while a failure still fails the current link closed.
+        return if (status == BluetoothGatt.GATT_SUCCESS) NotificationOutcome.Ignored else NotificationOutcome.Failed
+    }
+
+    /** Resolves a callback bound to [flight]; the caller holds [stateLock]. */
+    private fun resolveFlightLocked(id: String, status: Int, flight: Flight): NotificationOutcome {
+        // A duplicate callback, or one bound to a superseded fragment.
+        if (inflight[id] !== flight || generations[id] != flight.gen) return NotificationOutcome.Ignored
+        inflight.remove(id)
+        if (status != BluetoothGatt.GATT_SUCCESS) return NotificationOutcome.Failed
+        val completed = if (transport.notificationComplete(id, true)) completedRecordLocked(id) else null
+        return NotificationOutcome.Acknowledged(completed)
+    }
+
+    private fun admitLink(device: BluetoothDevice) {
+        val id = device.address
+        // Repeated STATE_CONNECTED for a healthy admitted link: not a capacity refusal, so
+        // it must neither cancel the link nor reset its setup state (#120 M3).
+        if (id in admitted) return
+        overflowed.remove(id) // a stale entry must never outlive the link it was raised for
+        val serial = ++nextSerial
+        val occupied = if (BuildConfig.DEBUG) SyntheticTransportFixture.occupiedSlots else 0
+        if (!transport.connect(id, occupied)) {
+            server?.cancelConnection(device)
+            onRefused(true)
+            return
+        }
+        devices[id] = device
+        admitted.add(id)
+        if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.connected(id)
+        connectedAt[id] = SystemClock.elapsedRealtime()
+        val gen = ConnectionGeneration(id, serial)
+        synchronized(stateLock) { generations[id] = gen }
+        listener.onConnected(gen)
+    }
+
+    /** Applies a validated CCCD value: a repeated enable changes nothing, a disable ends the link. */
+    private fun applySubscription(id: String, value: ByteArray) {
+        if (!value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
+            disconnect(id)
+        } else if (subscribed.add(id) && BuildConfig.DEBUG) {
+            SyntheticTransportFixture.telemetry?.subscribed(id)
+            scheduleSyntheticPush(id)
+        }
+    }
+
+    /** The only write operation that may carry a record fragment. */
+    private fun isRecordWrite(
+        characteristic: BluetoothGattCharacteristic,
+        preparedWrite: Boolean,
+        responseNeeded: Boolean,
+        offset: Int,
+    ): Boolean = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
+
+    /** Answers a fragment that came by an invalid operation or before the link was ready. */
+    private fun rejectFragment(device: BluetoothDevice, requestId: Int, responseNeeded: Boolean, copy: ByteArray) {
+        if (BuildConfig.DEBUG) reportFragment(device.address, "fragment_rejected", "invalid_operation_or_not_ready", copy)
+        if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
+    }
+
+    /** Feeds one fragment to the transport; true when a completed record took over [admission]. */
+    private fun receiveFragment(id: String, arrival: ConnectionGeneration?, copy: ByteArray, admission: RecordAdmission): Boolean {
+        if (arrival == null || synchronized(stateLock) { generations[id] } != arrival) {
+            // An ended generation's queued fragment must never seed the next link's parser.
+            if (BuildConfig.DEBUG) {
+                SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "stale_generation", copy.size, null)
+            }
+            return false
+        }
+        val result = transport.receive(id, copy)
+        if (BuildConfig.DEBUG) reportFragment(id, "fragment_processed", result.diagnostic, copy)
+        if (result.disconnect) disconnect(id)
+        val record = result.record ?: return false
+        return delegateRecord(arrival, record, admission)
+    }
+
+    /** Hands a copy of [record] to the listener while [arrival] is live; erases the transport's buffer. */
+    private fun delegateRecord(arrival: ConnectionGeneration, record: ByteArray, admission: RecordAdmission): Boolean {
+        val id = arrival.address
+        val digest = if (BuildConfig.DEBUG) SyntheticTransportFixture.sha256Hex(record) else null
+        if (BuildConfig.DEBUG) {
+            SyntheticTransportFixture.telemetry?.inbound(id, "record_complete", null, record.size, digest)
+        }
+        // The callee owns a copy plus the ingress admission; the transport's
+        // reassembled buffer is erased here.
+        val owned = record.copyOf()
+        record.fill(0)
+        if (synchronized(stateLock) { generations[id] } != arrival) {
+            owned.fill(0)
+            return false
+        }
+        listener.onRecord(arrival, owned, admission)
+        if (BuildConfig.DEBUG) {
+            SyntheticTransportFixture.telemetry?.inbound(id, "record_delegated", null, owned.size, digest)
+        }
+        return true
+    }
+
+    /** Debug evidence only: callers guard it with [BuildConfig.DEBUG]. */
+    private fun reportFragment(id: String, kind: String, label: String, value: ByteArray) {
+        SyntheticTransportFixture.telemetry?.inbound(id, kind, label, value.size, SyntheticTransportFixture.sha256Hex(value))
+    }
+
+    /** Debug evidence only: callers guard it with [BuildConfig.DEBUG]. An oversized value is not hashed. */
+    private fun reportFragmentReceived(id: String, value: ByteArray) {
+        val telemetry = SyntheticTransportFixture.telemetry ?: return
+        val header = if (value.size >= GattTransport.HEADER) {
+            val index = value[0].toInt() and FRAME_INDEX_MASK
+            val final = value[0].toInt() and FRAME_FINAL_FLAG != 0
+            val transaction = value[1].toInt() and BYTE_MASK
+            "index=$index;final=$final;transaction=$transaction"
+        } else {
+            "short"
+        }
+        val hash = if (value.size <= GattTransport.ATTRIBUTE_VALUE_MAX) SyntheticTransportFixture.sha256Hex(value) else null
+        telemetry.inbound(id, "fragment_received", header, value.size, hash)
+    }
+
     fun start() {
         check(Looper.myLooper() == Looper.getMainLooper())
         server = manager.openGattServer(context, callbacks)
@@ -454,7 +476,8 @@ internal class SharingGattServer(
     }
 
     private fun startAdvertising() {
-        val advertising = advertiser
+        val advertising = manager.adapter?.bluetoothLeAdvertiser
+        advertiser = advertising
         if (advertising == null) {
             onState(SharingAvailability.Unsupported)
         } else {
@@ -596,15 +619,28 @@ internal class SharingGattServer(
 
     private fun post(block: () -> Unit) {
         handler.post {
-            if (!closed) {
-                try {
-                    block()
-                } catch (_: SecurityException) {
-                    onState(SharingAvailability.PermissionRequired)
-                } catch (_: IllegalStateException) {
-                    onState(SharingAvailability.Failed)
-                }
-            }
+            if (!closed) guarded(block)
+        }
+    }
+
+    private fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: SecurityException) {
+            onState(SharingAvailability.PermissionRequired)
+        } catch (_: IllegalStateException) {
+            onState(SharingAvailability.Failed)
+        }
+    }
+
+    /** Stops this server's own advertisement; the adapter may be off or the permission revoked. */
+    private fun stopAdvertisingQuietly() {
+        try {
+            advertiser?.stopAdvertising(advertising)
+        } catch (_: SecurityException) {
+            /* Permission revoked. */
+        } catch (_: IllegalStateException) {
+            /* The adapter is off. */
         }
     }
 
@@ -637,50 +673,38 @@ internal class SharingGattServer(
             }
             return
         }
-        if (!ingress.acquire(id)) {
-            if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
-            // The refused frame might be malformed (e.g. 183 bytes at MTU 185, or under 4 bytes); dropping it
-            // silently would let an old partial complete across it. Fail the peer closed instead. A dropped
-            // VALID frame loses its record and the session anyway (OTP2-ENC-004), so this only turns that
-            // silent loss into a bounded disconnect. No payload is copied for a refused admission.
-            failClosed(id)
-            return
+        when (val admitted = pendingIngress.admit(id, value, trackReceived)) {
+            PendingIngress.Admission.Closed -> {
+                if (BuildConfig.DEBUG && trackReceived) {
+                    SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "server_closed", value.size, null)
+                }
+            }
+            PendingIngress.Admission.OverLimit -> {
+                if (BuildConfig.DEBUG) {
+                    SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "ingress_limit", value.size, null)
+                }
+                // The refused frame might be malformed (e.g. 183 bytes at MTU 185, or under 4 bytes); dropping it
+                // silently would let an old partial complete across it. Fail the peer closed instead. A dropped
+                // VALID frame loses its record and the session anyway (OTP2-ENC-004), so this only turns that
+                // silent loss into a bounded disconnect. No payload is copied for a refused admission.
+                failClosed(id)
+            }
+            is PendingIngress.Admission.Accepted -> process(admitted.entry, block)
         }
-        val admission = BoundedAdmission(id, ingress)
-        val copy = value.copyOf()
-        val token = if (trackReceived) trackQueuedInbound(id, value.size) else null
-        if (trackReceived && token == null) {
-            copy.fill(0)
-            admission.release()
-            return
-        }
+    }
+
+    /** Runs [block] on the main looper unless [close] discards the entry first. */
+    private fun process(entry: PendingIngress.Entry, block: (ByteArray, RecordAdmission) -> Boolean) {
         post {
-            if (token != null) untrackQueuedInbound(token)
+            if (!pendingIngress.take(entry)) return@post
             var handedOff = false
             try {
-                handedOff = block(copy, admission)
+                handedOff = block(entry.bytes, entry.admission)
             } finally {
-                copy.fill(0)
-                if (!handedOff) admission.release()
+                entry.bytes.fill(0)
+                if (!handedOff) entry.admission.release()
             }
         }
-    }
-
-    private fun trackQueuedInbound(id: String, bytes: Int): Long? = synchronized(inboundLock) {
-        if (closed) {
-            if (BuildConfig.DEBUG) {
-                SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "server_closed", bytes, null)
-            }
-            null
-        } else {
-            val token = ++queuedSeq
-            queuedInbound[token] = QueuedInbound(id, bytes)
-            token
-        }
-    }
-
-    private fun untrackQueuedInbound(token: Long) {
-        synchronized(inboundLock) { queuedInbound.remove(token) }
     }
 
     /**
@@ -742,7 +766,7 @@ internal class SharingGattServer(
             removed to pending.remove(id)?.toList().orEmpty()
         }
         // Pending tokens are reported below, after the transport state is gone.
-        admitted.remove(id)
+        if (admitted.remove(id)) onRefused(false)
         overflowed.remove(id)
         devices.remove(id)
         subscribed.remove(id)
@@ -760,34 +784,19 @@ internal class SharingGattServer(
         if (device != null) server?.cancelConnection(device)
     }
     fun close() {
-        val dropped = if (BuildConfig.DEBUG) {
-            synchronized(inboundLock) {
-                closed = true
-                queuedInbound.values.toList().also { queuedInbound.clear() }
-            }
-        } else {
-            closed = true
-            emptyList()
-        }
+        closed = true
         handler.removeCallbacksAndMessages(null)
+        val dropped = pendingIngress.close()
         if (BuildConfig.DEBUG) {
             dropped.forEach { queued ->
-                SyntheticTransportFixture.telemetry?.inbound(
-                    queued.id,
-                    "fragment_dropped",
-                    "server_closed",
-                    queued.bytes,
-                    null,
-                )
+                SyntheticTransportFixture.telemetry?.inbound(queued.id, "fragment_dropped", "server_closed", queued.size, null)
             }
         }
-        ingress.close()
         admitted.clear()
+        onRefused(false)
         overflowed.clear()
         handler.removeCallbacksAndMessages(null)
-        try {
-            advertiser?.stopAdvertising(advertising)
-        } catch (_: SecurityException) { /* Permission revoked. */ }
+        stopAdvertisingQuietly()
         devices.keys.toList().forEach { id ->
             try {
                 disconnect(id)

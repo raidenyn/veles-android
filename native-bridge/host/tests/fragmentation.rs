@@ -300,6 +300,30 @@ fn out_of_order_and_stray_fragments_never_corrupt_live_transactions() {
 }
 
 #[test]
+fn a_lost_middle_fragment_delivers_nothing_and_the_next_record_still_arrives() {
+    let (mut r, budget) = reassembler(MIN_MTU);
+    let now = Instant::now();
+    let record = synthetic(2 * literal_payload(MIN_MTU) + 10, 1);
+    let frames = fragment(&record, link(MIN_MTU), 5).expect("fragments");
+    assert_eq!(frames.len(), 3);
+    assert_eq!(r.push(frames[0].as_slice(), now), PushOutcome::Incomplete);
+    assert_eq!(
+        r.push(frames[2].as_slice(), now),
+        PushOutcome::Discarded(DiscardReason::Order)
+    );
+    assert_eq!(budget.usage(), (0, 0));
+
+    let next = fragment(&record, link(MIN_MTU), 6).expect("fragments");
+    let outcome = next
+        .iter()
+        .map(|frame| r.push(frame.as_slice(), now))
+        .last();
+    assert!(
+        matches!(outcome, Some(PushOutcome::Complete(bytes)) if bytes.as_slice() == record.as_slice())
+    );
+}
+
+#[test]
 fn exact_size_rules_reject_every_off_by_one_at_mtu_517() {
     let p = 508usize;
     let m = MAX_MTU;
@@ -695,6 +719,102 @@ fn assert_outcome(outcome: PushOutcome, expect: &Expect, frames: &[Vec<u8>], lab
     }
 }
 
+fn frames_of(transaction: &serde_json::Value) -> Vec<Vec<u8>> {
+    transaction["fragments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| hex_decode(f.as_str().unwrap()))
+        .collect()
+}
+
+/// A fixture of the trace table: every frame's outcome and the ledger after each transaction.
+fn check_frozen_trace(id: &str, fixture: &serde_json::Value, tx_expectations: &[TxExpect]) {
+    let mtu = fixture["input"]["mtu"].as_u64().unwrap() as usize;
+    let (mut r, budget) = reassembler(mtu);
+    let now = Instant::now();
+    let transactions = fixture["input"]["transactions"].as_array().unwrap();
+    let expected = fixture["expected"]["transactions"].as_array().unwrap();
+    assert_eq!(
+        tx_expectations.len(),
+        transactions.len(),
+        "{id}: transaction count"
+    );
+    for (ti, transaction) in transactions.iter().enumerate() {
+        let (stage, per_frame, end_state) = tx_expectations[ti];
+        let want = &expected[ti];
+        if let Some(actual) = want.get("stage") {
+            assert_eq!(
+                actual.as_str().unwrap(),
+                stage,
+                "{id} tx{ti}: stage vocabulary"
+            );
+        } else {
+            assert_eq!(stage, "", "{id} tx{ti}: fixture has no stage field");
+        }
+        let frames = frames_of(transaction);
+        assert_eq!(
+            per_frame.len(),
+            frames.len(),
+            "{id} tx{ti}: frame trace length"
+        );
+        for (fi, frame) in frames.iter().enumerate() {
+            let outcome = r.push(frame, now);
+            assert_outcome(
+                outcome,
+                &per_frame[fi],
+                &frames,
+                &format!("{id} tx{ti} f{fi}"),
+            );
+        }
+        assert_eq!(
+            (r.incomplete(), budget.usage()),
+            (end_state.0, end_state),
+            "{id} tx{ti}: live-state ledger"
+        );
+    }
+}
+
+/// A fixture outside the trace table: one transaction that completes to the committed record.
+fn check_canonical_completion(id: &str, fixture: &serde_json::Value) {
+    let mtu = fixture["input"]["mtu"].as_u64().unwrap() as usize;
+    let (mut r, budget) = reassembler(mtu);
+    let now = Instant::now();
+    let transactions = fixture["input"]["transactions"].as_array().unwrap();
+    let expected = fixture["expected"]["transactions"].as_array().unwrap();
+    assert_eq!(
+        transactions.len(),
+        1,
+        "{id}: non-canonical fixture missing from the trace table"
+    );
+    assert_eq!(fixture["expected"]["accepted"], true, "{id}");
+    let want = &expected[0];
+    assert_eq!(want["completed"], true, "{id}: expected completion");
+    let frames = frames_of(&transactions[0]);
+    assert!(!frames.is_empty(), "{id}");
+    let last = frames.len() - 1;
+    for (fi, frame) in frames.iter().enumerate() {
+        let expect = if fi == last {
+            Expect::Complete(frames.len())
+        } else {
+            Expect::Incomplete
+        };
+        let outcome = r.push(frame, now);
+        assert_outcome(outcome, &expect, &frames, &format!("{id} f{fi}"));
+    }
+    let concatenated: Vec<u8> = frames.iter().flat_map(|f| f[4..].to_vec()).collect();
+    assert_eq!(
+        concatenated,
+        hex_decode(want["reassembled"].as_str().unwrap()),
+        "{id}: payloads equal the committed reassembled record"
+    );
+    assert_eq!(
+        (r.incomplete(), budget.usage()),
+        (0, (0, 0)),
+        "{id}: completion cleanup"
+    );
+}
+
 #[test]
 fn committed_fragmentation_fixtures_behave_as_specified() {
     let path = concat!(
@@ -1008,94 +1128,12 @@ fn committed_fragmentation_fixtures_behave_as_specified() {
     let mut classified = [0usize, 0]; // [trace-table, canonical completion]
     for fixture in fixtures {
         let id = fixture["id"].as_str().unwrap();
-        let mtu = fixture["input"]["mtu"].as_u64().unwrap() as usize;
-        let (mut r, budget) = reassembler(mtu);
-        let now = Instant::now();
-        let transactions = fixture["input"]["transactions"].as_array().unwrap();
-        let expected = fixture["expected"]["transactions"].as_array().unwrap();
         if let Some((_, tx_expectations)) = special.iter().find(|(fid, _)| *fid == id) {
             classified[0] += 1;
-            assert_eq!(
-                tx_expectations.len(),
-                transactions.len(),
-                "{id}: transaction count"
-            );
-            for (ti, transaction) in transactions.iter().enumerate() {
-                let (stage, per_frame, end_state) = tx_expectations[ti];
-                let want = &expected[ti];
-                if let Some(actual) = want.get("stage") {
-                    assert_eq!(
-                        actual.as_str().unwrap(),
-                        stage,
-                        "{id} tx{ti}: stage vocabulary"
-                    );
-                } else {
-                    assert_eq!(stage, "", "{id} tx{ti}: fixture has no stage field");
-                }
-                let frames: Vec<Vec<u8>> = transaction["fragments"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|f| hex_decode(f.as_str().unwrap()))
-                    .collect();
-                assert_eq!(
-                    per_frame.len(),
-                    frames.len(),
-                    "{id} tx{ti}: frame trace length"
-                );
-                for (fi, frame) in frames.iter().enumerate() {
-                    let outcome = r.push(frame, now);
-                    assert_outcome(
-                        outcome,
-                        &per_frame[fi],
-                        &frames,
-                        &format!("{id} tx{ti} f{fi}"),
-                    );
-                }
-                assert_eq!(
-                    (r.incomplete(), budget.usage()),
-                    (end_state.0, end_state),
-                    "{id} tx{ti}: live-state ledger"
-                );
-            }
+            check_frozen_trace(id, fixture, tx_expectations);
         } else {
             classified[1] += 1;
-            assert_eq!(
-                transactions.len(),
-                1,
-                "{id}: non-canonical fixture missing from the trace table"
-            );
-            assert_eq!(fixture["expected"]["accepted"], true, "{id}");
-            let want = &expected[0];
-            assert_eq!(want["completed"], true, "{id}: expected completion");
-            let frames: Vec<Vec<u8>> = transactions[0]["fragments"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|f| hex_decode(f.as_str().unwrap()))
-                .collect();
-            assert!(!frames.is_empty(), "{id}");
-            let last = frames.len() - 1;
-            for (fi, frame) in frames.iter().enumerate() {
-                let expect = if fi == last {
-                    Expect::Complete(frames.len())
-                } else {
-                    Expect::Incomplete
-                };
-                let outcome = r.push(frame, now);
-                assert_outcome(outcome, &expect, &frames, &format!("{id} f{fi}"));
-            }
-            let concatenated: Vec<u8> = frames.iter().flat_map(|f| f[4..].to_vec()).collect();
-            assert_eq!(
-                concatenated,
-                hex_decode(want["reassembled"].as_str().unwrap()),
-                "{id}: payloads equal the committed reassembled record"
-            );
-            assert_eq!(
-                (r.incomplete(), budget.usage()),
-                (0, (0, 0)),
-                "{id}: completion cleanup"
-            );
+            check_canonical_completion(id, fixture);
         }
     }
     assert_eq!(

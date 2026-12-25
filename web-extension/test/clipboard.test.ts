@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-    ClipboardCoordinator,
-    copySyntheticCode,
-    type ClipboardApi,
-} from '../src/background/clipboard';
+import { ClipboardCoordinator, copyCode, type ClipboardApi } from '../src/background/clipboard';
 
 function rig() {
     let valid = true;
     const operations: string[] = [];
+    const authorize = async () => valid;
     const api: ClipboardApi = {
-        authorize: async () => valid,
         create: async () => {
             operations.push('create');
         },
@@ -23,6 +19,7 @@ function rig() {
     };
     return {
         api,
+        authorize,
         operations,
         revoke: () => {
             valid = false;
@@ -31,7 +28,7 @@ function rig() {
     };
 }
 
-describe('synthetic clipboard coordinator', () => {
+describe('clipboard coordinator', () => {
     it('refuses helper execution admission after dispatch when the generation is revoked', async () => {
         const r = rig();
         let execute!: () => Promise<boolean>;
@@ -44,20 +41,28 @@ describe('synthetic clipboard coordinator', () => {
                     return copied;
                 };
             });
-        const pending = r.clipboard.copy('token', '012345', {});
+        const pending = r.clipboard.copy('012345', r.authorize);
         for (let i = 0; i < 10; i++) await Promise.resolve();
         r.revoke();
         expect(await execute()).toBe(false);
         expect(await pending).toEqual({ ok: false });
         expect(copied).toBe(false);
     });
-    it('rejects non-six-digit input and unauthorized senders without creating a helper', async () => {
+    it.each(['012345', '00A1B2', 'ก123', 'a'.repeat(16)])(
+        'copies the code %s unchanged',
+        async (code) => {
+            const r = rig();
+            expect(await r.clipboard.copy(code, r.authorize)).toEqual({ ok: true });
+            expect(r.operations).toContain(`write:${code}`);
+        },
+    );
+    it('rejects codes outside the protocol and refused requests without a helper', async () => {
         const r = rig();
-        for (const code of ['', '12345', '1234567', '１２３４５６', 'secret']) {
-            expect(await r.clipboard.copy('token', code, {})).toEqual({ ok: false });
+        for (const code of ['', 'a'.repeat(17), 'กกกกกก', '12\n34', 123456]) {
+            expect(await r.clipboard.copy(code, r.authorize)).toEqual({ ok: false });
         }
         r.revoke();
-        expect(await r.clipboard.copy('token', '012345', {})).toEqual({ ok: false });
+        expect(await r.clipboard.copy('012345', r.authorize)).toEqual({ ok: false });
         expect(r.operations).toEqual([]);
     });
 
@@ -65,8 +70,8 @@ describe('synthetic clipboard coordinator', () => {
         const r = rig();
         expect(
             await Promise.all([
-                r.clipboard.copy('token', '012345', {}),
-                r.clipboard.copy('token', '654321', {}),
+                r.clipboard.copy('012345', r.authorize),
+                r.clipboard.copy('654321', r.authorize),
             ]),
         ).toEqual([{ ok: true }, { ok: true }]);
         expect(r.operations).toEqual([
@@ -84,7 +89,7 @@ describe('synthetic clipboard coordinator', () => {
         r.api.create = async () => {
             r.revoke();
         };
-        expect(await r.clipboard.copy('token', '012345', {})).toEqual({ ok: false });
+        expect(await r.clipboard.copy('012345', r.authorize)).toEqual({ ok: false });
         expect(r.operations).toEqual(['close']);
     });
 
@@ -96,7 +101,7 @@ describe('synthetic clipboard coordinator', () => {
                 r.operations.push(stage);
                 throw new Error('denied');
             };
-            expect(await r.clipboard.copy('token', '012345', {})).toEqual({ ok: false });
+            expect(await r.clipboard.copy('012345', r.authorize)).toEqual({ ok: false });
             expect(r.operations.at(-1)).toBe('close');
         },
     );
@@ -108,8 +113,8 @@ describe('synthetic clipboard coordinator', () => {
             new Promise((resolve) => {
                 release = resolve;
             });
-        const requests = Array.from({ length: 16 }, () => r.clipboard.copy('token', '012345', {}));
-        expect(await r.clipboard.copy('token', '012345', {})).toEqual({ ok: false });
+        const requests = Array.from({ length: 16 }, () => r.clipboard.copy('012345', r.authorize));
+        expect(await r.clipboard.copy('012345', r.authorize)).toEqual({ ok: false });
         await Promise.resolve();
         await Promise.resolve();
         r.revoke();
@@ -140,7 +145,7 @@ describe('clipboard-only DOM operation', () => {
             },
             execCommand: () => success,
         };
-        expect(copySyntheticCode('012345', doc)).toBe(success);
+        expect(copyCode('012345', doc)).toBe(success);
         expect(input.value).toBe('');
         expect(removed).toBe(true);
     });
@@ -156,7 +161,7 @@ describe('clipboard-only DOM operation', () => {
             },
         };
         expect(
-            copySyntheticCode('012345', {
+            copyCode('012345', {
                 createElement: () => input,
                 body: {
                     appendChild() {

@@ -30,7 +30,14 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version-file: .java-version
@@ -69,7 +76,14 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version-file: .java-version
@@ -102,7 +116,14 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version-file: .java-version

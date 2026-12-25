@@ -1,0 +1,34 @@
+{
+  "case": "b5-orderly",
+  "clock": "page",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-b5-orderly-run-3.json"
+      ]
+    },
+    {
+      "name": "oneplus6t",
+      "label": "Phone",
+      "files": [
+        "phone-oneplus6t-b5-orderly-run-3.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0,
+  "fault": {
+    "page": "mac",
+    "phone": "oneplus6t",
+    "from_ms": 1798202593890,
+    "to_ms": 1798202613248
+  }
+}

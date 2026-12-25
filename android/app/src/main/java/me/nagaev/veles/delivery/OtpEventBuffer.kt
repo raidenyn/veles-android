@@ -1,0 +1,68 @@
+package me.nagaev.veles.delivery
+
+import me.nagaev.veles.otp.handlers.OtpMessage
+
+private const val MAX_EVENTS = 5
+private const val LIFETIME_MILLIS = 600_000L
+
+/** Under one whole second left counts as expired: the protocol forbids a delivered lifetime of 0. */
+private const val MIN_REMAINING_MILLIS = 1_000L
+
+internal enum class OfferResult { ADDED, DUPLICATE, REJECTED }
+
+/**
+ * At most five events for at most ten minutes, in memory only. Not thread-safe: the coordinator
+ * owns it and locks. Each operation reads the clock once and removes expired entries first.
+ */
+internal class OtpEventBuffer(private val clock: DeliveryClock, private val newId: () -> String) {
+    /** Deliberately not a data class: [source] would print its OTP. */
+    private class Entry(val event: OtpEvent, val source: OtpMessage, val receivedAt: Long) {
+        fun remaining(now: Long): Long = LIFETIME_MILLIS - (now - receivedAt)
+    }
+
+    private val entries = ArrayDeque<Entry>()
+
+    fun offer(message: OtpMessage): OfferResult {
+        val now = purgeNow()
+        val content = OtpEventContent.from(message) ?: return OfferResult.REJECTED
+        if (entries.any { it.source == message }) return OfferResult.DUPLICATE
+        if (entries.size >= MAX_EVENTS) entries.removeFirst()
+        entries.addLast(Entry(OtpEvent(newId(), clock.epochSeconds(), content), message, now))
+        return OfferResult.ADDED
+    }
+
+    /** Oldest first. */
+    fun live(): List<LiveOtpEvent> {
+        val now = purgeNow()
+        return entries.map { it.live(now) }
+    }
+
+    fun live(id: String): LiveOtpEvent? {
+        val now = purgeNow()
+        return entries.firstOrNull { it.event.id == id }?.live(now)
+    }
+
+    fun newestId(): String? = entries.lastOrNull()?.event?.id
+
+    /** Returns the number of events left. */
+    fun purge(): Int {
+        purgeNow()
+        return entries.size
+    }
+
+    /** The wait after which the oldest event is expired, at least 1; null when empty. */
+    fun millisToNextExpiry(): Long? {
+        val now = purgeNow()
+        return entries.firstOrNull()?.let { (it.remaining(now) - MIN_REMAINING_MILLIS + 1).coerceAtLeast(1) }
+    }
+
+    fun clear() = entries.clear()
+
+    private fun Entry.live(now: Long) = LiveOtpEvent(event, (remaining(now) / 1_000).toInt())
+
+    private fun purgeNow(): Long {
+        val now = clock.elapsedMillis()
+        entries.removeAll { it.remaining(now) < MIN_REMAINING_MILLIS }
+        return now
+    }
+}

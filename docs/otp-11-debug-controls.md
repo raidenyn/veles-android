@@ -34,9 +34,9 @@ commit. The observed-values section records what those screens showed.
 
    Build and host registration detail for a physical setup is in `docs/otp-10-physical-runs.md`.
 
-3. On the phone, open the app's Home screen and start Bluetooth sharing from the "Device sharing
-   transport" card: press `Enable transport` and grant the Bluetooth permissions, then wait until
-   the card reports it is available over Bluetooth. Every peer control on the debug screen needs
+3. On the phone, open the app, tap the "Desktop Sharing" card on Home, turn on `Share with paired
+   devices` and grant the Bluetooth permissions, then wait until the status reads "On. Paired
+   devices nearby can connect." Every peer control on the debug screen needs
    the running sharing service.
 
 4. Open the Android debug pairing screen (it is not launcher-visible):
@@ -85,6 +85,11 @@ Chrome pairing debug panel, mounted on the connector page:
 The trust status latches: once it reads `Re-pair required`, it stays there — even after sessions
 reconnect and work — until an identity reset (section 3) succeeds, and a failed reset leaves it at
 `Re-pair required`.
+
+Checks with several phones or computers have three more commands, described with their runbook in
+[Several phones and computers](otp-19-multi-peer.md):
+`me.nagaev.veles.debug.PEER_TRACE_START`, `me.nagaev.veles.debug.PEER_TRACE_SAVE` and
+`me.nagaev.veles.debug.OCCUPY_SLOTS`.
 
 ## 1. Revoke a peer (local removal)
 

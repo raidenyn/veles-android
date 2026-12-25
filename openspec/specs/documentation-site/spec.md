@@ -53,8 +53,8 @@ line MUST have one of the forms `!/path`, `/folder/*` or `!/folder/path`.
 
 ### Requirement: Published set
 The published files SHALL be exactly, apart from Mintlify's default ignores, `docs.json`, `BUILD.md`, the files under
-`docs/user/`, `docs/dev/` and `docs/assets/`, the pages `docs/ci.md`, `docs/releasing.md`,
-`docs/reproducible-builds.md` and `docs/superspec-workflow.md`, the files under `docs/decisions/` and
+`docs/user/`, `docs/dev/` and `docs/assets/`, the pages `docs/ci.md`, `docs/project-board.md`,
+`docs/releasing.md` and `docs/reproducible-builds.md`, the files under `docs/decisions/` and
 `docs/rfcs/`, and the files under `openspec/specs/`. Every other file MUST stay unpublished until the
 allowlist names it.
 
@@ -147,7 +147,7 @@ exactly `/openspec/specs/CAPABILITY/spec.md`, imported. `openspec/` files MUST N
 ### Requirement: Wrapper lifecycle
 A change that removes or renames a capability SHALL delete or rename its wrapper and navigation entry in the
 same change. A newly archived capability MAY lack a wrapper until a later change adds it; a change that archives
-a capability SHOULD add its wrapper in the closeout's documentation review, after the archive creates the spec.
+a capability SHOULD add its wrapper in the same pull request, after the archive creates the spec.
 
 #### Scenario: Newly archived capability
 - **WHEN** an archive adds a capability folder that has no wrapper yet

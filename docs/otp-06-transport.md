@@ -2,12 +2,12 @@
 
 ## Scope and operation
 
-The Home screen's **Device sharing transport** card requests Nearby devices
-permissions and starts the service from a visible action. The service immediately
+The **Connections** screen, which the Home **Desktop Sharing** card opens, requests
+Nearby devices permissions and starts the service from a visible action. The service immediately
 promotes itself to a `connectedDevice` foreground service. Starting with
 `startService` from the visible activity avoids an outstanding
 `startForegroundService` obligation if prerequisites disappear before promotion.
-The foreground notification opens Home and provides **Stop sharing**.
+The foreground notification opens Connections and provides **Stop sharing**.
 
 The enabled preference and actual availability are separate: an enabled but
 unavailable transport offers retry and disable. Android may restore a killed
@@ -17,7 +17,9 @@ automatic restart: reopen Home and retry. When the process later starts again
 with the preference still on and no service running, the card says that the
 Bluetooth service is not running and how to start it again; the restart stays
 manual. Disable clears intent and closes all advertising, links, queues and
-reassembly state. Capability/permission failures are explicit. There is no scan,
+reassembly state. For each link that means closing the GATT server and asking for a
+disconnect; the radio link to a central can outlive it while Bluetooth or its
+scan-only mode stays on (#208). Capability/permission failures are explicit. There is no scan,
 location, bonding, or network requirement.
 
 ## GATT contract
@@ -105,13 +107,8 @@ review. Its blocking findings were addressed:
   notification-failure isolation and rejected ingress, plus service and fixture
   coverage. A full platform/radio interruption matrix remains later-gate work.
 
-Deferred non-blocking review notes: use a non-exported system broadcast receiver;
-inbound callback copies removed during close are left to GC rather than explicitly
-zeroed (and the ingress comment rounds 65,792 bytes to 64 KiB); duplicate connected
-callbacks could cancel an existing link; CCCD-before-MTU is intentionally rejected;
-defensive advertising-stop on a late start callback; hardware two-client
-notification concurrency; stronger exact-permission and source-dependency guard
-tests. These do not add real OTP exposure at this synthetic-only stage.
+Deferred non-blocking review notes: tracked in issue #120 and closed or given an owner in
+[Follow-up hardening (#120)](#follow-up-hardening-120).
 
 ## OTP-23 follow-up (2026-10-26)
 
@@ -124,7 +121,27 @@ The physical desktop runs found one transport defect (the 514-byte notification 
   healthy link; capacity refusals still cancel only the refused client.
 - **#120 M4:** MTU-before-CCCD was observed on Windows and macOS and is kept; CCCD before MTU
   is still rejected and covered by a test.
-- Still deferred: M1, M2, M5, M6 (two *centrals* on one phone — two phones on one central does
-  not discharge it), M7, M8.
+- The remaining items are resolved in [Follow-up hardening (#120)](#follow-up-hardening-120).
 - Debug-only synthetic fixtures gained an opt-in unsolicited push for background-delivery
   validation; it is unreachable in release builds (inspection in the alignment document).
+
+## Follow-up hardening (#120)
+
+| Item | Resolution | Check | Owner of what remains |
+| -- | -- | -- | -- |
+| M1 receiver export and Bluetooth off | The Bluetooth state receiver is not exported; the service ends once the adapter is off, and its advertisement ends with it also when the radio stays on for scanning | `SharingServiceTest`, instrumented `BluetoothStateReceiverTest` | none |
+| M2 ingress cleanup | `PendingIngress` owns every copy that waits for the main looper; closing the server erases it and frees its slot. The payload bound is 8 × 16 × 512 = 65,536 bytes, excluding object overhead | `PendingIngressTest`, `IngressBudgetTest`, `SharingGattServerTest` | none |
+| M3 duplicate connected callback | Fixed in OTP-23 (#123) | `SharingGattServerTest` | none |
+| M4 CCCD/MTU ordering | MTU before CCCD kept, decided in OTP-23 (#123) | `SharingGattServerTest`, OTP-23 captures | none |
+| M5 late advertising success | A success reported after close stops that server's own advertisement and publishes nothing | `SharingGattServerTest` | stale callbacks on hardware: unit tests only |
+| M6 two centrals | Scoped synthetic baseline in OTP-23 (#123) | OTP-23 adjudications | protected repeats: #101, #102 |
+| M7 release permissions | `:app:releasePermissionGuard` compares the merged release manifest with an exact list | run with `:app:releaseHookGuard` | none |
+| M8 dependency boundary | `TransportBoundaryTest` holds the exact references between the transport packages and the rest of the app | JVM unit tests | the reviewed protected-delivery task edits its lists |
+| Native-central interop | Evidenced in OTP-23 (#123) | OTP-23 matrix | production host: #94, #102 |
+| Ninth-client refusal under real radio load | Not run | unit test of the refusal | #102, #101 |
+| Lifecycle and radio cases | Bluetooth off, permission loss, stop while starting and restoration ran on two phones and were accepted within the limits of the [adjudication](evidence/otp06-hardening/adjudication.md) | [evidence](evidence/otp06-hardening/) | the central's link surviving: #208; stale callbacks on hardware and repeats under protected load: #102 |
+
+**Changing the release permission list:** `releasePermissions` in `android/app/build.gradle.kts`
+names every permission of the merged release manifest. A library update that adds one fails the
+guard; find the declaring library in the manifest merger report before adding the name. Scan,
+location and internet permissions are never added.

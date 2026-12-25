@@ -1,0 +1,30 @@
+{
+  "case": "b5-orderly",
+  "links": [
+    {
+      "codes": [],
+      "in": 13,
+      "out": 16,
+      "page": "pc",
+      "peer": "peer-1",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "oneplus6t"
+    },
+    {
+      "codes": [],
+      "in": 12,
+      "out": 15,
+      "page": "pc",
+      "peer": "peer-1",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    }
+  ],
+  "overlap_ms": 261064,
+  "unlabelled_handles": [],
+  "unmatched_disturbed": 0,
+  "verdict": "pass",
+  "violations": []
+}

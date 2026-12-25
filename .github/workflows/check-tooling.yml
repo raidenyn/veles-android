@@ -1,8 +1,8 @@
 name: check-tooling
 
 # Tooling node of the CI component tree (ci.yml -> `tooling / unit-tests`): the workflow contracts (Node), the
-# agent harness tools' `check` (the copied files against their lock, and `.agents/harness.json`), and
-# the scripts/ tests (commit validator, component map, release planner) against the pinned git-cliff. The
+# agent harness tools' `check` (the copied files against their lock, and `.agents/harness.json`), the
+# behaviour tests of the hook-delivered rules (Node), and the scripts/ tests (commit rules, component map, release planner) against the pinned git-cliff. The
 # Python build-contract suites are owned by `native-host / build-contract` and `installer / scripts-tests`;
 # any workflow edit is a global path, so those nodes run too.
 
@@ -28,7 +28,14 @@ jobs:
         with:
           node-version: '26.8.1'
       - run: node --test verify/test/workflow-contracts.test.mjs
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version-file: .java-version
@@ -39,12 +46,24 @@ jobs:
         run: sh verify/check-root-aliases.sh --self-test
       - name: Test the MAC comparison guard
         run: node --test scripts/check-mac-comparisons.test.mjs
-      - name: Test the OpenCode hooked-rules plugin
-        run: node --test scripts/opencode-hooked-rules/index.test.mjs
       - name: Check the agent harness hook runtime copy and settings
         run: node .agents/harness/hook-runtime/cli.mjs check
       - name: Check the agent harness verify gate copy and settings
         run: node .agents/harness/verify-gate/cli.mjs check
+      - name: Check the agent harness commits copy and settings
+        run: node .agents/harness/commits/cli.mjs check
+      - name: Check the agent harness instruction-files copy and settings
+        run: node .agents/harness/instruction-files/cli.mjs check
+      - name: Check the agent harness rule engine copy and settings
+        run: node .agents/harness/rule-engine/cli.mjs check
+      - name: Check the agent harness hooked rules copy and settings
+        run: node .agents/harness/hooked-rules/cli.mjs check
+      - name: Check the agent harness superspec guards copy and settings
+        run: node .agents/harness/superspec-guards/cli.mjs check
+      - name: Check the agent harness conductor guards copy and settings
+        run: node .agents/harness/conductor-guards/cli.mjs check
+      - name: Test the hook-delivered rules through the hook entry
+        run: node --test scripts/hooked-rules.test.mjs
       - name: Assert system Python version
         run: python3 --version && python3 -c 'import sys; assert sys.version_info >= (3, 8), sys.version'
       - run: ./gradlew scriptsTest

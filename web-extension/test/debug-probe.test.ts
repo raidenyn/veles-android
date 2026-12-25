@@ -18,6 +18,7 @@ import {
     TestView,
     ackSend,
     answerHandshake,
+    answerPull,
     createTestController,
     createTestTrust,
     decodeRecordHeader,
@@ -140,6 +141,8 @@ async function connectAndAuthenticate(
         connectionHandle,
         ...(peerState === undefined ? {} : { peerState }),
     });
+    // A full session pulls as soon as it opens; a recovery session never does.
+    if (peerState === undefined) await answerPull(fixture, side, { connectionHandle });
     await connecting;
     return side;
 }
@@ -252,7 +255,7 @@ async function emitPullEvents(
     port: MockNativePort,
     side: PhoneSide,
     body: Uint8Array,
-    sequence = 1n,
+    sequence = 2n,
 ): Promise<void> {
     await emitRecord(
         port,
@@ -429,7 +432,7 @@ describe('development probe', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await fullSide.applicationFrame(RecordType.PULL_EVENTS, 1n, body),
+            await fullSide.applicationFrame(RecordType.PULL_EVENTS, 2n, body),
         );
         await expect(pulled).resolves.toMatchObject({ code: 'VAB12C' });
     });
@@ -465,7 +468,37 @@ describe('development probe', () => {
             'injectPeer',
             'pull',
             'pullAll',
+            'startTrace',
+            'trace',
         ]);
+    });
+
+    it('names no link of a session before a trace starts', async () => {
+        const fixture = await createProbeFixture();
+        const { port } = await openProbedFullSession(fixture);
+        const pulled = debugHook().pull();
+        await acknowledgePullRequest(port);
+
+        const trace = await debugHook().trace();
+
+        expect(trace.phones).toEqual({});
+        void pulled.catch(() => undefined);
+    });
+
+    it('traces the records of a session under the name of its phone', async () => {
+        const fixture = await createProbeFixture();
+        debugHook().startTrace();
+        const { port } = await openProbedFullSession(fixture);
+        const pulled = debugHook().pull();
+        await acknowledgePullRequest(port);
+
+        const trace = await debugHook().trace();
+
+        expect(trace.phones).toEqual({ [HANDLE_CONNECTION]: 'Veles debug peer' });
+        expect(new Set(trace.entries.map((entry) => entry.direction))).toEqual(
+            new Set(['in', 'out']),
+        );
+        void pulled.catch(() => undefined);
     });
 
     it('pull round trip shows matching marker in readout', async () => {
@@ -499,7 +532,7 @@ describe('development probe', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, body),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 2n, body),
         );
 
         const event = await pulled;
@@ -514,7 +547,7 @@ describe('development probe', () => {
         expect(readoutText(fixture)).toContain(hex(side.prefix));
 
         const ack = await nextSend(port);
-        const opened = await side.openClientRecord(ack.bytes, 2n);
+        const opened = await side.openClientRecord(ack.bytes, 3n);
         expect(opened.type).toBe(RecordType.EVENT_ACK);
         expect(hex(opened.body.slice(0, 16))).toBe(hex(fixture.phone.installationId));
         expect(hex(opened.body.slice(16))).toBe(hex(EVENT_ID));
@@ -554,7 +587,7 @@ describe('development probe', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, body),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 2n, body),
         );
 
         const event = await pulled;
@@ -597,7 +630,7 @@ describe('development probe', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, body),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 2n, body),
         );
 
         const event = await pulled;
@@ -606,7 +639,7 @@ describe('development probe', () => {
         expect(fixture.document.findReadout()?.hidden ?? true).toBe(true);
 
         const ack = await nextSend(port);
-        const opened = await side.openClientRecord(ack.bytes, 2n);
+        const opened = await side.openClientRecord(ack.bytes, 3n);
         expect(opened.type).toBe(RecordType.EVENT_ACK);
         expect(hex(opened.body.slice(16))).toBe(hex(EVENT_ID));
         await ackSend(port, ack);
@@ -643,7 +676,7 @@ describe('development probe', () => {
         await emitRecord(
             port,
             HANDLE_CONNECTION,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, body),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 2n, body),
         );
 
         const disconnect = await port.nextPosted();
@@ -694,7 +727,7 @@ describe('development probe multi-event pull', () => {
         // One ack per event, in record order, each carrying its own event id.
         for (const [index, event] of events.entries()) {
             const ack = await nextSend(port);
-            const opened = await side.openClientRecord(ack.bytes, 2n + BigInt(index));
+            const opened = await side.openClientRecord(ack.bytes, 3n + BigInt(index));
             expect(opened.type).toBe(RecordType.EVENT_ACK);
             expect(hex(opened.body.slice(0, 16))).toBe(hex(fixture.phone.installationId));
             expect(hex(opened.body.slice(16))).toBe(event.eventId);
@@ -722,7 +755,7 @@ describe('development probe multi-event pull', () => {
         const second = debugHook().pullAll();
         await acknowledgePullRequest(port);
         // Answer the queued request with its own empty record so nothing stays pending.
-        await emitPullEvents(port, side, pullEventsBody([]), 2n);
+        await emitPullEvents(port, side, pullEventsBody([]), 3n);
 
         await expect(second).resolves.toEqual([]);
         // No acknowledgement for either empty record: no send follows the second request.
@@ -812,18 +845,96 @@ describe('development probe multi-event pull', () => {
         await expectRejectedRecord(fixture, pulled, port, sendsAfterRequest);
     });
 
-    it('pull_still_requires_exactly_one_event', async () => {
+    it.each([0, 2])('pull_still_requires_exactly_one_event: %i', async (count) => {
         const fixture = await createProbeFixture();
         const { side, port } = await openProbedFullSession(fixture);
 
         const pulled = debugHook().pull();
-        const sendsAfterRequest = await acknowledgePullRequest(port);
+        const rejected = expect(pulled).rejects.toThrow(`expected exactly one event, got ${count}`);
+        await acknowledgePullRequest(port);
         await emitPullEvents(
             port,
             side,
-            pullEventsBody([syntheticEvent(fixture, 1), syntheticEvent(fixture, 2)]),
+            pullEventsBody([1, 2].slice(0, count).map((index) => syntheticEvent(fixture, index))),
+        );
+        for (let index = 0; index < count; index += 1) await ackSend(port, await nextSend(port));
+        await rejected;
+
+        expect(fixture.app.sessions?.authenticatedSessions()).toHaveLength(1);
+    });
+
+    it.each([
+        ['unlocked_only', 0],
+        ['display_on', 1],
+    ])('a blocked answer rejects both hooks: %s', async (name, policy) => {
+        const fixture = await createProbeFixture();
+        const { side, port } = await openProbedFullSession(fixture);
+
+        for (const [index, hook] of [debugHook().pull, debugHook().pullAll].entries()) {
+            const rejected = expect(hook()).rejects.toThrow(name);
+            await acknowledgePullRequest(port);
+            await emitRecord(
+                port,
+                HANDLE_CONNECTION,
+                await side.applicationFrame(
+                    RecordType.PHONE_POLICY_STATE,
+                    2n + BigInt(index),
+                    Uint8Array.of(policy, 0x08),
+                ),
+            );
+            await rejected;
+        }
+    });
+
+    it('observes a pushed synthetic event after the one acknowledgement', async () => {
+        const fixture = await createProbeFixture();
+        const { side, port } = await openProbedFullSession(fixture);
+        const sendsBefore = postedSends(port, HANDLE_CONNECTION).length;
+
+        await emitRecord(
+            port,
+            HANDLE_CONNECTION,
+            await side.applicationFrame(RecordType.PUSH_EVENT, 2n, syntheticEvent(fixture, 1)),
+        );
+        await ackSend(port, await nextSend(port));
+        await flush();
+
+        expect(postedSends(port, HANDLE_CONNECTION)).toHaveLength(sendsBefore + 1);
+        expect(readoutText(fixture)).toContain('VAB1C');
+    });
+
+    it('returns a real event without its content', async () => {
+        const fixture = await createProbeFixture();
+        const { side, port } = await openProbedFullSession(fixture);
+
+        const pulled = debugHook().pull();
+        await acknowledgePullRequest(port);
+        await emitPullEvents(
+            port,
+            side,
+            pullEventsBody([
+                encodeEvent({
+                    phoneInstallationId: hex(fixture.phone.installationId),
+                    eventId: EVENT_ID,
+                    receiptEpochSeconds: 1_700_000_000n,
+                    remainingLifetime: 600,
+                    code: '424242',
+                    merchant: 'Zebra Shop',
+                    amountMagnitude: 100n,
+                    amountScale: 2,
+                    currency: 'THB',
+                }),
+            ]),
         );
 
-        await expectRejectedRecord(fixture, pulled, port, sendsAfterRequest);
+        await expect(pulled).resolves.toMatchObject({
+            eventId: hex(EVENT_ID),
+            remainingLifetime: 600,
+            code: '[redacted]',
+            merchant: '[redacted]',
+            amountMagnitude: 0n,
+        });
+        expect(readoutText(fixture)).toBe('');
+        await ackSend(port, await nextSend(port));
     });
 });

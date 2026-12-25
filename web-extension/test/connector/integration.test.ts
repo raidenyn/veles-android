@@ -33,6 +33,7 @@ import {
     answerHandshake,
     connectForSession,
     createAppFixture,
+    manualTimers,
     createManagerFixture,
     createTestTrust,
     deferred,
@@ -276,8 +277,7 @@ describe('OTP-07 integration — host negotiation and visible failures', () => {
             controller: context.controller,
             view,
             trustSource: { activePeers },
-            setTimeout: context.clock.setTimeout,
-            clearTimeout: context.clock.clearTimeout,
+            ...manualTimers(context.clock),
         });
 
         const started = app.start();
@@ -286,7 +286,7 @@ describe('OTP-07 integration — host negotiation and visible failures', () => {
         await started;
 
         expect(view.last.guidance?.kind).toBe('missing_host');
-        expect(view.last.guidance?.message).toContain('Install the compatible Veles');
+        expect(view.last.guidance?.message).toContain('available for Windows and macOS only');
         expect(view.last.controls.ble).toBe(false);
         expect(view.last.controls.search.enabled).toBe(false);
         expect(view.last.controls.reconnect).toMatchObject({ label: 'Retry', enabled: true });
@@ -299,8 +299,7 @@ describe('OTP-07 integration — host negotiation and visible failures', () => {
             controller: context.controller,
             view,
             trustSource: { activePeers: async () => [] },
-            setTimeout: context.clock.setTimeout,
-            clearTimeout: context.clock.clearTimeout,
+            ...manualTimers(context.clock),
         });
 
         const started = app.start();
@@ -329,8 +328,7 @@ describe('OTP-25 Task 12 — host compatibility and registration identity', () =
             controller: context.controller,
             view,
             trustSource: { activePeers: async () => [] },
-            setTimeout: context.clock.setTimeout,
-            clearTimeout: context.clock.clearTimeout,
+            ...manualTimers(context.clock),
         });
         const started = app.start();
         const posted = await context.currentPort().nextPosted();
@@ -353,8 +351,7 @@ describe('OTP-25 Task 12 — host compatibility and registration identity', () =
             controller: context.controller,
             view,
             trustSource: { activePeers: async () => [] },
-            setTimeout: context.clock.setTimeout,
-            clearTimeout: context.clock.clearTimeout,
+            ...manualTimers(context.clock),
         });
         const started = app.start();
         const posted = await context.currentPort().nextPosted();
@@ -410,8 +407,7 @@ describe('OTP-25 Task 12 — host compatibility and registration identity', () =
             controller: context.controller,
             view,
             trustSource: { activePeers: async () => [] },
-            setTimeout: context.clock.setTimeout,
-            clearTimeout: context.clock.clearTimeout,
+            ...manualTimers(context.clock),
         });
         const started = app.start();
         await context.currentPort().nextPosted();
@@ -922,7 +918,8 @@ describe('OTP-07 integration — request identity lifetime', () => {
         );
         expect((await survivor).ok).toBe(true);
         expect(context.controller.isOpen()).toBe(true);
-    });
+        // 4096 real round trips: seconds of work, more than the default limit on a busy machine.
+    }, 30_000);
 });
 
 describe('OTP-07 integration — independent outgoing envelope oracle', () => {
@@ -1024,10 +1021,12 @@ describe('OTP-09 integration — serialized authenticated sessions', () => {
         expect((await second.trust.peers())[0]?.state).toBe('active');
         expect(deliveries).toEqual([]);
 
+        // The client's opening pull is on the wire first; the record below answers it.
+        await ackSend(second.currentPort(), await nextSend(second.currentPort()));
         await emitRecord(
             second.currentPort(),
             HANDLE_CONNECTION_2,
-            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.of(1)),
+            await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.of(0)),
         );
         await flush();
         expect(deliveries).toEqual([RecordType.PULL_EVENTS]);
@@ -1136,7 +1135,7 @@ describe('OTP-09 integration — serialized authenticated sessions', () => {
         await failed;
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await flush();
-        expect(fixture.view.last.error?.code).toBe('authentication_failed');
+        expect(fixture.app.phoneFacts()[0]?.failure?.failure.code).toBe('authentication_failed');
         const unchanged = (await fixture.trust.peers())[0];
         expect(unchanged?.lastSeenMillis).toBeNull();
         expect(unchanged?.platformHint).toBeUndefined();

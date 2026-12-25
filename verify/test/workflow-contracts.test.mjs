@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +37,23 @@ const ACTION_PINS = {
   'actions/upload-pages-artifact': { sha: '7b1f4a764d45c48632c6b24a0339c27f5614fb0b', version: 'v4' },
   'actions/deploy-pages': { sha: 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e', version: 'v4' },
 };
+
+const SETUP_JAVA = 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5';
+
+// Azul Zulu first; Eclipse Temurin only when Zulu failed. Written out in each job: a local action would
+// run code from the checked-out commit in the release builders.
+const JDK_STEPS = `      - id: zulu
+        continue-on-error: true
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+`;
 
 function escapeRegexp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -664,7 +681,7 @@ test('host check workflow runs the installer format, lint and tests on all three
 
 const COMPONENT_MAP = JSON.parse(await readFile(new URL('.github/components.json', root), 'utf8'));
 const CI_NODES = Object.keys(COMPONENT_MAP.nodes);
-const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native-host', 'installer', 'bridge-scaffold', 'tooling', 'docs'];
+const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native-host', 'installer', 'bridge-scaffold', 'tooling', 'docs', 'complexity'];
 
 // Every command ci.yml and build-native-host.yml ran before the component split. Each must run in exactly
 // one check-*.yml (per owner: the host build-contract suite in native-host, the installer suites through
@@ -771,7 +788,10 @@ function assertComponentCi(source, nodes) {
   assert.ok(guard, 'ci.yml must define commit-guard');
   assert.match(guard, /^    if: github\.event_name == 'push'\s*$/m, 'commit-guard runs on pushes only');
   assert.match(guard, /git rev-list "\$BEFORE\.\.\$AFTER"/, 'commit-guard must validate every pushed commit');
-  assert.match(guard, /python3 -I scripts\/commitlint\.py --message "\$message"/, 'commit-guard must use the shared validator');
+  assert.match(guard, /if ! node \.agents\/harness\/commits\/cli\.mjs lint --title "\$message"; then/, 'commit-guard must use the shared validator in title mode');
+  assertPinnedNode(guard, 'commit-guard');
+  assertStepsCanFail(guard, 'commit-guard');
+  assert.doesNotMatch(guard, /commitlint|cli\.mjs lint --(?:file|range)/, 'commit-guard must not use another validator or mode');
   const ok = jobs['ci-ok'];
   assert.ok(ok, 'ci.yml must define ci-ok');
   assert.match(ok, /^    if: always\(\)\s*$/m, 'ci-ok must always run');
@@ -780,7 +800,7 @@ function assertComponentCi(source, nodes) {
   assert.match(ok, /CHANGES_RESULT: \$\{\{ needs\.changes\.result \}\}/, 'ci-ok must read the changes result');
   assert.match(ok, /if \[ "\$CHANGES_RESULT" != success \]/, 'ci-ok must fail when changes did not succeed');
   assert.match(ok, /RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}/, 'ci-ok must read every needed result');
-  assert.match(ok, /failure\|cancelled\)/, 'ci-ok must fail on failure or cancelled');
+  assert.match(ok, /success\|skipped\) ;;/, 'ci-ok must accept only success and skipped');
 }
 
 test('ci.yml calls one change-gated check workflow per component node and gates on ci-ok', async () => {
@@ -1060,16 +1080,21 @@ function assertCiOkContract(source) {
   assert.equal(verdict('success', 'success skipped success'), 0, 'skipped needs must not fail ci-ok');
   assert.equal(verdict('success', 'failure'), 1, 'a failed need must fail ci-ok');
   assert.equal(verdict('success', 'cancelled'), 1, 'a cancelled need must fail ci-ok');
+  // GitHub reports `abandoned` when a needed job never got a runner; a result it adds later must not pass either.
+  assert.equal(verdict('success', 'success abandoned success'), 1, 'a need that never ran must fail ci-ok');
+  assert.equal(verdict('success', 'success later-result'), 1, 'an unknown result must fail ci-ok');
   assert.equal(verdict('failure', 'success skipped'), 1, 'a failed changes job must fail ci-ok');
   assert.equal(verdict('cancelled', 'success'), 1, 'a cancelled changes job must fail ci-ok');
 }
 
-test('ci-ok accepts skipped needs and rejects failure and cancelled', async () => {
+test('ci-ok accepts only succeeded and skipped needs', async () => {
   const source = await workflow('ci.yml');
   assertCiOkContract(source);
   const mutations = {
-    'cancelled accepted': (text) => text.replace('failure|cancelled)', 'failure)'),
-    'failure accepted': (text) => text.replace('failure|cancelled)', 'cancelled)'),
+    'cancelled accepted': (text) => text.replace('success|skipped)', 'success|skipped|cancelled)'),
+    'failure accepted': (text) => text.replace('success|skipped)', 'success|skipped|failure)'),
+    'only known failures rejected': (text) => text.replace('success|skipped) ;;', '').replace('              *)', '              failure|cancelled)'),
+    'skipped rejected': (text) => text.replace('success|skipped)', 'success)'),
     'changes result ignored': (text) => text.replace('if [ "$CHANGES_RESULT" != success ]', 'if false'),
   };
   for (const [label, mutate] of Object.entries(mutations)) {
@@ -1288,6 +1313,36 @@ function assertNoPrTextInRun(source, name) {
   }
 }
 
+// The one Node setup the harness tools run on in CI: the same commit and version everywhere.
+const PINNED_NODE_STEP = "      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with:\n          node-version: '26.8.1'\n";
+
+function assertPinnedNode(block, name) {
+  assert.ok(block.includes(PINNED_NODE_STEP), `${name} must set up the pinned Node`);
+  assert.equal(block.match(/uses: \S*setup-node@/g).length, 1, `${name} must set up the pinned Node once`);
+}
+
+// A check that may fail without failing its job, or that runs in another shell, is no check.
+function assertStepsCanFail(block, name) {
+  // The Zulu attempt may fail: the Temurin step after it then runs, and its failure ends the job.
+  assert.doesNotMatch(block.replaceAll(JDK_STEPS, ''), /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
+}
+
+// The text of a workflow's one block-scalar `run:` step, dedented as the runner hands it to bash.
+function blockScript(source) {
+  const [header, ...lines] = runCommands(source).join('\n').split('\n');
+  assert.equal(header, '|', 'the step must be one block-scalar script');
+  const indent = /^ */.exec(lines[0])[0].length;
+  return `${lines.map((line) => line.slice(indent)).join('\n').trimEnd()}\n`;
+}
+
+// The base commit's tool is the only validator; `--title` accepts no git-generated subject.
+const PR_TITLE_SCRIPT = `message="$PR_TITLE"
+if [ -n "$PR_BODY" ]; then
+  message="$(printf '%s\\n\\n%s' "$PR_TITLE" "$PR_BODY")"
+fi
+node .agents/harness/commits/cli.mjs lint --title "$message"
+`;
+
 function assertPrTitleWorkflow(source) {
   assert.match(prWorkflowOnBlock(source), new RegExp(`^  pull_request:\\n    types: ${escapeRegexp(PR_TITLE_EVENTS)}\\n?$`), 'pr-title must trigger on exactly opened, edited, reopened, synchronize');
   assert.deepEqual(prWorkflowPermissions(source), ['contents: read'], 'pr-title must be read-only');
@@ -1296,23 +1351,21 @@ function assertPrTitleWorkflow(source) {
   const job = jobs['pr-title'];
   assert.match(job, /^    name: pr-title\s*$/m, 'the required check is pr-title');
   assert.doesNotMatch(job, /^    if:/m, 'pr-title must not skip any event');
+  // Only the base commit is checked out, and nothing is fetched: no code from the PR head can judge the PR.
+  assert.equal(job.match(/uses: actions\/checkout@/g).length, 1, 'pr-title must check out once');
   assert.match(job, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/, 'pr-title must check out the base commit');
+  const executable = executableYaml(job);
+  assert.doesNotMatch(executable, /pull_request\.head|github\.sha|head_ref|HEAD_SHA|\bgit\b/, 'pr-title must not read the PR head');
+  assertPinnedNode(job, 'pr-title');
   assertNoPrTextInRun(source, 'pr-title.yml');
-  // Title AND body (the future squash commit) reach the validator together, as a file (no argv size limit).
-  const validate = steps(job).map((step) => step.join('\n')).filter((step) => step.includes('"$VALIDATOR"'));
-  assert.equal(validate.length, 1, 'pr-title must run the validator in exactly one step');
-  const [step] = validate;
-  assert.match(step, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/, 'the title must come from env');
-  assert.match(step, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/, 'the body must come from env');
-  const run = runCommands(step).join('\n');
-  assert.match(run, /message_file="\$RUNNER_TEMP\/pr-message\.txt"/, 'the message must be written under RUNNER_TEMP');
-  assert.match(run, /printf '%s\\n' "\$PR_TITLE" > "\$message_file"/, 'the title must start the validated message');
-  assert.match(run, /printf '\\n%s\\n' "\$PR_BODY" >> "\$message_file"/, 'the body must follow the title after a blank line');
-  assert.match(run, /python3 -I "\$VALIDATOR" --file "\$message_file"/, 'pr-title must validate the written title and body');
-  assert.match(job, /if \[ -f scripts\/commitlint\.py \]/, 'the base validator is preferred');
-  assert.match(job, /git show "\$HEAD_SHA:scripts\/commitlint\.py" > "\$RUNNER_TEMP\/commitlint\.py"/, 'bootstrap fallback reads the head validator');
-  assert.match(job, /::warning::bootstrap: validator taken from the PR head/, 'bootstrap fallback must warn');
-  assert.doesNotMatch(job, /--allow-git-generated/, 'pr-title must not accept git-generated subjects');
+  // Title AND body (the future squash commit) reach the validator together.
+  assert.equal(steps(job).filter((step) => runCommands(step.join('\n')).length > 0).length, 1, 'pr-title must have exactly one run step');
+  assert.match(job, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/, 'the title must come from env');
+  assert.match(job, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/, 'the body must come from env');
+  const run = blockScript(executable);
+  assert.equal(run, PR_TITLE_SCRIPT, 'pr-title must run exactly the reviewed script');
+  assertStepsCanFail(executableYaml(source), 'pr-title');
+  assert.doesNotMatch(executable, /\brepository:/, 'pr-title must check out this repository');
 }
 
 test('pr-title validates the PR title and body from env with the base validator', async () => {
@@ -1320,20 +1373,100 @@ test('pr-title validates the PR title and body from env with the base validator'
   assertPrTitleWorkflow(source);
   assertActionsPinned(source, 'pr-title.yml');
   const mutations = {
-    'title interpolated into run': (text) => text.replace('printf \'%s\\n\' "$PR_TITLE"', 'printf \'%s\\n\' "${{ github.event.pull_request.title }}"'),
-    'body not validated': (text) => text.replace(/^ *if \[ -n "\$PR_BODY" \]; then\n *printf[^\n]*\n *fi\n/m, ''),
+    'title interpolated into run': (text) => text.replace('message="$PR_TITLE"', 'message="${{ github.event.pull_request.title }}"'),
+    'body not validated': (text) => text.replace(/^ *if \[ -n "\$PR_BODY" \]; then\n[^\n]*\n *fi\n/m, ''),
     'body env dropped': (text) => text.replace('          PR_BODY: ${{ github.event.pull_request.body }}\n', ''),
-    'title only on argv': (text) => text.replace('--file "$message_file"', '--message "$PR_TITLE"'),
+    'title only': (text) => text.replace('lint --title "$message"', 'lint --title "$PR_TITLE"'),
+    'a second validator branch': (text) => text.replace('          node .agents/harness/commits/cli.mjs lint --title "$message"\n', '          if [ -f .agents/harness/commits/cli.mjs ]; then\n            node .agents/harness/commits/cli.mjs lint --title "$message"\n          else\n            python3 -I scripts/commitlint.py --message "$message"\n          fi\n'),
     'head checkout': (text) => text.replace('ref: ${{ github.event.pull_request.base.sha }}', 'ref: ${{ github.event.pull_request.head.sha }}'),
+    'validator fetched from the head': (text) => text.replace('          message="$PR_TITLE"\n', '          git fetch --no-tags --depth=1 origin "$HEAD_SHA"\n          message="$PR_TITLE"\n'),
+    'second checkout': (text) => text.replace('      - name: Validate', '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n      - name: Validate'),
     'missing edited': (text) => text.replace(PR_TITLE_EVENTS, '[opened, reopened, synchronize]'),
-    'silent bootstrap': (text) => text.replace('::warning::bootstrap: validator taken from the PR head', 'bootstrap'),
     'write permission': (text) => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: write'),
-    'git-generated accepted': (text) => text.replace('--file "$message_file"', '--allow-git-generated --file "$message_file"'),
+    'git-generated accepted by the tool': (text) => text.replace('lint --title "$message"', 'lint --file "$message"'),
+    'Node not set up': (text) => text.replace(PINNED_NODE_STEP, ''),
+    'validator downloaded': (text) => text.replace('          message="$PR_TITLE"\n', '          curl -o .agents/harness/commits/cli.mjs https://example.invalid/cli.mjs\n          message="$PR_TITLE"\n'),
+    'another repository': (text) => text.replace('          ref: ${{', '          repository: example/fork\n          ref: ${{'),
+    'another shell': (text) => text.replace('        run: |\n', '        shell: true {0}\n        run: |\n'),
+    'failing step ignored': (text) => text.replace('        run: |\n', '        continue-on-error: true\n        run: |\n'),
+    'failing job ignored': (text) => text.replace('    runs-on:', '    continue-on-error: true\n    runs-on:'),
   };
   for (const [label, mutate] of Object.entries(mutations)) {
     const mutated = mutate(source);
     assert.notEqual(mutated, source, `mutation "${label}" must change pr-title.yml`);
     assert.throws(() => assertPrTitleWorkflow(mutated), `the contract must reject "${label}"`);
+  }
+});
+
+test('the pr-title script judges title and body with the tool of the base commit', async (t) => {
+  const source = await workflow('pr-title.yml');
+  const script = blockScript(executableYaml(source));
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const base = (name) => {
+    const dir = mkdtempSync(join(tmpdir(), `veles-pr-title-${name}-`));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  };
+  const run = (cwd, title, body = '') => spawnSync('bash', ['-e', '-c', script], { cwd, env: { ...process.env, PR_TITLE: title, PR_BODY: body }, encoding: 'utf8' });
+
+  const current = base('current');
+  mkdirSync(join(current, '.agents/harness'), { recursive: true });
+  cpSync(join(root, '.agents/harness/commits'), join(current, '.agents/harness/commits'), { recursive: true });
+  cpSync(join(root, '.agents/harness.json'), join(current, '.agents/harness.json'));
+  const cases = [
+    ['fix(installer): handle missing registry key', '', 0],
+    ['feat(protocol)!: v2 frames', 'BREAKING CHANGE: v1 removed', 0],
+    ['feat: a', 'line one\r\nline two\r\n', 0],
+    ['feat: `touch pwned` $(touch pwned)', '$(touch pwned)', 0],
+    ['Update installer', '', 1],
+    ['Update installer', 'a body', 1],
+    ['feat(protocol): v2 frames', 'BREAKING CHANGE: v1 removed', 1],
+    ['feat(protocol): v2 frames', 'text\r\n\r\nBREAKING CHANGE: v1 removed\r\n', 1],
+    ['Revert "feat: a"', '', 1],
+    ['fixup! feat: a', '', 1],
+  ];
+  for (const [title, body, status] of cases) {
+    const result = run(current, title, body);
+    assert.equal(result.status, status, `${JSON.stringify([title, body])}: ${result.stdout}${result.stderr}`);
+  }
+  assert.throws(() => lstatSync(join(current, 'pwned')), 'PR text must never be executed');
+
+  assert.notEqual(run(base('without-the-tool'), 'feat: a').status, 0, 'a base without the tool must fail');
+});
+
+test('the commit-guard script fails on a bad pushed commit and names it', async (t) => {
+  const script = blockScript(workflowJobBlocks(executableYaml(await workflow('ci.yml')))['commit-guard']);
+  const dir = mkdtempSync(join(tmpdir(), 'veles-commit-guard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[name];
+  const git = (...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (message) => {
+    git('commit', '-q', '--allow-empty', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  cpSync(join(repository, '.agents/harness/commits'), join(dir, '.agents/harness/commits'), { recursive: true });
+  cpSync(join(repository, '.agents/harness.json'), join(dir, '.agents/harness.json'));
+  git('init', '-q');
+  const run = (before, after) => spawnSync('bash', ['-e', '-c', script], { cwd: dir, env: { ...env, BEFORE: before, AFTER: after }, encoding: 'utf8' });
+
+  const first = commit('chore: start');
+  const good = commit('feat: a');
+  const bad = commit('wip');
+  const last = commit('fix: b');
+  assert.equal(run(first, good).status, 0, 'good commits pass');
+  const failed = run(first, last);
+  assert.equal(failed.status, 1, 'a bad commit before a good one must fail the guard');
+  const annotations = failed.stdout.split('\n').filter((line) => line.startsWith('::error::'));
+  assert.deepEqual(annotations, [`::error::commit ${bad} is not a Conventional Commit: wip`]);
+  // A new branch or a rewritten one has no usable range: only the pushed head is judged.
+  for (const before of ['0'.repeat(40), 'f'.repeat(40), '']) {
+    assert.equal(run(before, last).status, 0, `before ${JSON.stringify(before)}`);
+    assert.equal(run(before, bad).status, 1, `before ${JSON.stringify(before)}`);
   }
 });
 
@@ -1352,7 +1485,7 @@ test('the remote-code scan scopes exist and cover the CI, tooling and hook sourc
   const { REMOTE_CODE_SCOPES, missingScopes } = await import(new URL('verify/check-remote-code.mjs', root));
   assert.deepEqual(await missingScopes(repository, REMOTE_CODE_SCOPES), [], 'every remote-code scope must exist');
   assert.deepEqual(await missingScopes(repository, ['web-extension/manifest.json']), ['web-extension/manifest.json'], 'a missing scope must be reported');
-  for (const scope of ['.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml', '.github/workflows/ci.yml', '.github/workflows/pr-title.yml', '.github/workflows/project-flow.yml', 'scripts', 'scripts/project_flow.py', '.githooks', 'web-extension/vite.config.ts']) {
+  for (const scope of ['.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml', '.github/workflows/check-complexity.yml', '.github/workflows/ci.yml', '.github/workflows/pr-title.yml', 'scripts', '.githooks', 'web-extension/vite.config.ts']) {
     assert.ok(REMOTE_CODE_SCOPES.includes(scope), `the remote-code scan must cover ${scope}`);
   }
   for (const scope of ['.github/workflows/build-native-host.yml', 'web-extension/manifest.json', 'docs/checks/', '.github/workflows/check-docs.yml']) {
@@ -1360,290 +1493,41 @@ test('the remote-code scan scopes exist and cover the CI, tooling and hook sourc
   }
 });
 
-// project-flow.yml (design D8): reconciles the GitHub Project from facts on GitHub. pull_request_target
-// hands the job the PROJECT_TOKEN secret, so the job may only ever run the default branch's code, never
-// the PR's; it triggers on no `edited` event, and a guard skips every other step until both PROJECT_URL
-// and PROJECT_TOKEN are set. The job enters the environment named in .github/project-flow.json by its
-// plain name, so the secret and the variable resolve from there (scripts/tests checks the two agree).
-const PROJECT_FLOW_FILE = 'project-flow.yml';
-const PROJECT_FLOW_ENVIRONMENT = 'project-actions';
-const PROJECT_FLOW_EVENTS = {
-  issues: ['closed', 'reopened', 'labeled', 'unlabeled', 'assigned', 'unassigned'],
-  pull_request_target: ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'closed'],
-};
-const PROJECT_FLOW_GATE = "steps.guard.outputs.configured == 'true'";
-const DEFAULT_BRANCH_REF = '${{ github.event.repository.default_branch }}';
-const PROJECT_FLOW_SYNC = 'python3 -I scripts/project_flow.py sync --mode action --repo "$GITHUB_REPOSITORY" --project "$PROJECT_URL"';
+const COMPLEXITY_COMMANDS = [
+  'python3 -I verify/complexity/cli.py install',
+  'python3 -m unittest discover -s verify/complexity/tests -v',
+  'python3 -I verify/complexity/cli.py check --full --require-base',
+];
 
-// The steps of a job block, each as its text (step-level keys sit at column 8).
-function jobStepTexts(jobBlock) {
-  const lines = jobBlock.split('\n');
-  const start = lines.findIndex((line) => /^    steps:\s*$/.test(line));
-  assert.notEqual(start, -1, 'the job must declare steps');
-  const result = [];
-  for (const line of lines.slice(start + 1)) {
-    if (line.trim() && !line.startsWith('      ')) break;
-    if (/^      - /.test(line)) result.push([]);
-    if (result.length > 0) result[result.length - 1].push(line);
-  }
-  return result.map((step) => step.join('\n'));
+function assertComplexityCheck(source) {
+  const executable = executableYaml(source);
+  const block = workflowJobBlocks(executable).check;
+  assert.ok(block, 'check-complexity.yml must define the check job');
+  assert.match(block, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n\s+with:\n\s+ref: \$\{\{ inputs\.commit-sha \}\}\n\s+fetch-depth: 0\n/, 'the check needs the full history');
+  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: zulu\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
+  const runs = shellCommands(executable).map((command) => command.trim()).filter((command) => command.startsWith('python3'));
+  assert.deepEqual(runs, COMPLEXITY_COMMANDS, 'install, the tests, then the full check');
+  assertStepsCanFail(executable, 'check-complexity.yml');
+  assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
 }
 
-function stepKey(step, key) {
-  return step.match(new RegExp(`^(?:      - |        )${escapeRegexp(key)}:[ \\t]*(.*)$`, 'm'))?.[1].trim() ?? null;
-}
-
-// A step-level block mapping (env: or with:) as { key: value } with its values verbatim.
-function stepBlock(step, key) {
-  const lines = step.split('\n');
-  const start = lines.findIndex((line) => new RegExp(`^(?:      - |        )${escapeRegexp(key)}:\\s*$`).test(line));
-  if (start === -1) return null;
-  const entries = {};
-  for (const line of lines.slice(start + 1)) {
-    if (line.trim() && !line.startsWith('          ')) break;
-    const entry = mappingEntry(line);
-    if (entry && entry.indent === 10) entries[entry.key] = entry.value.trim();
-  }
-  return entries;
-}
-
-// The literal block `run: |` script of a step, dedented, exactly as the runner would execute it.
-function stepRunScript(step) {
-  const lines = step.split('\n');
-  const start = lines.findIndex((line) => /^(?:      - |        )run: \|\s*$/.test(line));
-  assert.notEqual(start, -1, 'the step must use a literal block run script');
-  const body = [];
-  for (const line of lines.slice(start + 1)) {
-    if (line.trim() && !line.startsWith('          ')) break;
-    body.push(line.slice(10));
-  }
-  return `${body.join('\n').trimEnd()}\n`;
-}
-
-// Every actions/checkout step pins the default branch and drops the token from .git/config.
-function assertDefaultBranchCheckouts(source, name) {
-  const checkouts = steps(source).filter((step) => stepUses(step).some((value) => /^actions\/checkout@/.test(value)));
-  assert.ok(checkouts.length > 0, `${name} must check out the default branch`);
-  for (const step of checkouts) {
-    const text = step.join('\n');
-    const withBlock = stepBlock(text, 'with') ?? {};
-    assert.equal(withBlock.ref, DEFAULT_BRANCH_REF, `${name} must check out ref: ${DEFAULT_BRANCH_REF}`);
-    assert.equal(withBlock['persist-credentials'], 'false', `${name} must check out with persist-credentials: false`);
-  }
-}
-
-function runBash(script, env) {
-  const directory = mkdtempSync(join(tmpdir(), 'project-flow-step-'));
-  try {
-    const scriptFile = join(directory, 'step.sh');
-    writeFileSync(scriptFile, script);
-    const files = {};
-    for (const [key, value] of Object.entries(env)) {
-      if (value !== '<file>') continue;
-      files[key] = join(directory, key);
-      writeFileSync(files[key], '');
-    }
-    // The runner's default shell for `run:` on Linux is `bash -e {0}`.
-    const result = spawnSync('bash', ['-e', scriptFile], { env: { PATH: process.env.PATH, ...env, ...files }, encoding: 'utf8' });
-    const contents = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, readFileSync(path, 'utf8')]));
-    return { status: result.status, stdout: result.stdout, files: contents };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-// Executes the guard script four times: configured only when both the URL and the token exist.
-function assertGuardBehaviour(script) {
-  for (const [url, token, expected] of [['', 'false', 'false'], ['https://github.com/orgs/example/projects/1', 'false', 'false'], ['', 'true', 'false'], ['https://github.com/orgs/example/projects/1', 'true', 'true']]) {
-    const label = `PROJECT_URL ${url ? 'set' : 'empty'}, HAS_TOKEN ${token}`;
-    const result = runBash(script, { PROJECT_URL: url, HAS_TOKEN: token, GITHUB_OUTPUT: '<file>' });
-    assert.equal(result.status, 0, `the guard must succeed with ${label}`);
-    assert.equal(result.files.GITHUB_OUTPUT, `configured=${expected}\n`, `the guard must write configured=${expected} with ${label}`);
-    if (expected === 'false') assert.match(result.stdout, /^::notice::project-flow not configured$/m, `the guard must print the not-configured notice with ${label}`);
-    else assert.doesNotMatch(result.stdout, /not configured/, `the guard must not print the notice with ${label}`);
-  }
-}
-
-// Executes the sync script against a fake python3 that also prints a workflow command: the command is
-// exact; its output reaches the log only between `::stop-commands::<token>` and `::<token>::`, with a
-// fresh random token each run; the summary gets a heading and the output inside a four-backtick fence;
-// and the step exits with sync's exit code.
-function assertSyncBehaviour(script) {
-  const directory = mkdtempSync(join(tmpdir(), 'project-flow-bin-'));
-  try {
-    const fake = join(directory, 'python3');
-    writeFileSync(fake, '#!/bin/sh\nprintf \'argv:%s\\n::error::injected\\n\' "$*"\nexit "$FAKE_EXIT"\n');
-    chmodSync(fake, 0o755);
-    const project = 'https://github.com/orgs/example/projects/1';
-    const argv = `argv:-I scripts/project_flow.py sync --mode action --repo example/repo --project ${project}`;
-    const tokens = new Set();
-    for (const exit of [0, 1, 3]) {
-      const result = runBash(script, { PATH: `${directory}:${process.env.PATH}`, FAKE_EXIT: String(exit), GITHUB_REPOSITORY: 'example/repo', PROJECT_URL: project, GH_TOKEN: 'token', GITHUB_STEP_SUMMARY: '<file>' });
-      const lines = result.stdout.split('\n');
-      const start = lines.findIndex((line) => /^::stop-commands::[0-9a-f]{32}$/.test(line));
-      assert.ok(start !== -1, 'sync output must be wrapped in ::stop-commands:: with a 32-hex-digit token');
-      const token = lines[start].slice('::stop-commands::'.length);
-      const end = lines.indexOf(`::${token}::`);
-      assert.ok(end > lines.indexOf(argv) && lines.indexOf(argv) > start && lines.indexOf('::error::injected') < end, 'sync output must sit between ::stop-commands:: and the resume line ::<token>::');
-      tokens.add(token);
-      assert.equal(result.status, exit, `the sync step must exit ${exit} when sync exits ${exit}`);
-      const summary = result.files.GITHUB_STEP_SUMMARY;
-      assert.match(summary, /^## /, 'the job summary must start with a heading');
-      assert.ok(summary.includes(`\n\`\`\`\`text\n${argv}\n::error::injected\n\`\`\`\`\n`), 'the summary must carry the sync output of the exact action-mode command inside a four-backtick fence');
-    }
-    assert.equal(tokens.size, 3, 'the stop-commands token must be random on every run');
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-// Exactly one schedule entry, and it fires once a day: one numeric minute and hour, every other field `*`.
-function assertDailySchedule(on, name) {
-  const crons = [...on.matchAll(/^\s*-\s*cron:\s*(.*)$/gm)].map((match) => match[1]);
-  assert.equal(crons.length, 1, `${name} must declare exactly one schedule`);
-  const daily = crons[0].match(/^'([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* \*'$/);
-  assert.ok(daily, `${name} must run its schedule once a day ('M H * * *'), not ${crons[0]}`);
-}
-
-function assertProjectFlowWorkflow(source) {
-  const name = PROJECT_FLOW_FILE;
-  const on = prWorkflowOnBlock(source);
-  assert.deepEqual(on.split('\n').map(mappingEntry).filter((entry) => entry?.indent === 2).map((entry) => entry.key), ['issues', 'pull_request_target', 'schedule', 'workflow_dispatch'], `${name} must trigger on exactly issues, pull_request_target, schedule and workflow_dispatch`);
-  for (const [event, types] of Object.entries(PROJECT_FLOW_EVENTS)) {
-    assert.match(on, new RegExp(`^  ${event}:\\n    types: ${escapeRegexp(`[${types.join(', ')}]`)}$`, 'm'), `${name} must trigger on ${event} types exactly [${types.join(', ')}]`);
-  }
-  assertDailySchedule(on, name);
-  assert.doesNotMatch(on, /\bedited\b/, `${name} must not trigger on edited`);
-  assert.deepEqual(prWorkflowPermissions(source), ['contents: read'], `${name} must be read-only at workflow scope`);
-  assert.match(source, /^concurrency:\n  group: project-flow\n  cancel-in-progress: false$/m, `${name} must run in one group that never cancels a reconciliation`);
-  assertActionsPinned(source, name);
-  assertDefaultBranchCheckouts(source, name);
-  assert.doesNotMatch(source, /head\.(?:sha|ref)\b|github\.head_ref|refs\/pull\//, `${name} must never name the PR head`);
-  assert.doesNotMatch(executableYaml(source), /git fetch/, `${name} must not fetch any other ref`);
-  assert.deepEqual([...new Set([...source.matchAll(/\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((match) => match[1]))], ['PROJECT_TOKEN'], `${name} must reference only the PROJECT_TOKEN secret`);
-  assert.doesNotMatch(executableYaml(source), /secrets:\s*inherit/, `${name} must not inherit secrets`);
-  for (const command of runCommands(source)) {
-    assert.doesNotMatch(command, /\$\{\{/, `${name} run scripts must take every value from env, never from an expression`);
-    assert.doesNotMatch(command, /\b(?:pip3?|npm|apt(?:-get)?|brew|cargo)\s+(?:ci|install)\b|-m\s+pip\b/, `${name} must install nothing`);
-  }
-  const jobs = workflowJobBlocks(source);
-  assert.deepEqual(Object.keys(jobs), ['project-flow'], `${name} must define exactly one job`);
-  const job = jobs['project-flow'];
-  assert.equal(jobRunner(job), 'ubuntu-latest', `${name} must run on ubuntu-latest`);
-  assert.match(job, /^    timeout-minutes: \d+\s*$/m, `${name} must bound the job with timeout-minutes`);
-  assert.doesNotMatch(job, /^    (?:if|needs|permissions):/m, `${name} must not skip events, depend on jobs or widen permissions`);
-  const environments = [...executableYaml(source).matchAll(/^(\s*)environment:(.*)$/gm)].map((match) => [match[1].length, match[2].trim()]);
-  assert.deepEqual(environments.map(([indent]) => indent), [4], `${name} must declare exactly one environment, at job level`);
-  assert.equal(environments[0][1], PROJECT_FLOW_ENVIRONMENT, `${name} must enter the environment ${PROJECT_FLOW_ENVIRONMENT} by its plain name`);
-  const stepTexts = jobStepTexts(job);
-  const guardIndex = stepTexts.findIndex((step) => stepKey(step, 'id') === 'guard');
-  assert.equal(guardIndex, 0, `${name} must run the guard first, before it needs any repository file`);
-  const guard = stepTexts[guardIndex];
-  assert.equal(stepKey(guard, 'uses'), null, 'the guard must not run an action');
-  assert.deepEqual(stepBlock(guard, 'env'), { PROJECT_URL: '${{ vars.PROJECT_URL }}', HAS_TOKEN: "${{ secrets.PROJECT_TOKEN != '' }}" }, 'the guard must read only the PROJECT_URL variable and whether PROJECT_TOKEN is set');
-  assertGuardBehaviour(stepRunScript(guard));
-  const later = stepTexts.slice(guardIndex + 1);
-  assert.ok(later.length >= 2, `${name} must check out and sync after the guard`);
-  for (const step of later) {
-    assert.equal(stepKey(step, 'if'), PROJECT_FLOW_GATE, `every ${name} step after the guard must be gated on ${PROJECT_FLOW_GATE}`);
-  }
-  const syncs = later.filter((step) => step.includes('scripts/project_flow.py'));
-  assert.equal(syncs.length, 1, `${name} must run sync in exactly one step`);
-  const [sync] = syncs;
-  assert.deepEqual(stepBlock(sync, 'env'), { GH_TOKEN: '${{ secrets.PROJECT_TOKEN }}', PROJECT_URL: '${{ vars.PROJECT_URL }}' }, 'sync must receive the token and the project URL through env only');
-  const script = stepRunScript(sync);
-  assert.ok(script.includes(PROJECT_FLOW_SYNC), `sync must run: ${PROJECT_FLOW_SYNC}`);
-  assert.match(script, /tee -a "\$GITHUB_STEP_SUMMARY"/, 'sync output must be teed to the job summary');
-  assertSyncBehaviour(script);
-}
-
-test('project-flow workflow reconciles on safe events only', async () => {
-  const source = await workflow(PROJECT_FLOW_FILE);
-  assertProjectFlowWorkflow(source);
-  // Not a required check and not part of the CI graph.
-  assert.doesNotMatch(await workflow('ci.yml'), /project-flow/, 'ci.yml must not call or need project-flow');
-  const prTypes = `[${PROJECT_FLOW_EVENTS.pull_request_target.join(', ')}]`;
-  const issueTypes = `[${PROJECT_FLOW_EVENTS.issues.join(', ')}]`;
-  const gate = `if: ${PROJECT_FLOW_GATE}`;
-  // label: [mutation, the start of the assertion message it must fail with]
+test('complexity runs its tests and the full check on the full history', async () => {
+  const source = await workflow('check-complexity.yml');
+  assertComplexityCheck(source);
   const mutations = {
-    'edited PR trigger': [(text) => text.replace(prTypes, prTypes.replace('opened,', 'opened, edited,')), `${PROJECT_FLOW_FILE} must trigger on pull_request_target types exactly`],
-    'edited issue trigger': [(text) => text.replace(issueTypes, issueTypes.replace(']', ', edited]')), `${PROJECT_FLOW_FILE} must trigger on issues types exactly`],
-    'synchronize PR trigger': [(text) => text.replace(prTypes, prTypes.replace(']', ', synchronize]')), `${PROJECT_FLOW_FILE} must trigger on pull_request_target types exactly`],
-    'dropped PR trigger type': [(text) => text.replace(prTypes, prTypes.replace(', converted_to_draft', '')), `${PROJECT_FLOW_FILE} must trigger on pull_request_target types exactly`],
-    'pull_request trigger': [(text) => text.replace('  pull_request_target:\n', '  pull_request:\n'), `${PROJECT_FLOW_FILE} must trigger on exactly issues, pull_request_target, schedule and workflow_dispatch`],
-    'push trigger': [(text) => text.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n'), `${PROJECT_FLOW_FILE} must trigger on exactly issues, pull_request_target, schedule and workflow_dispatch`],
-    'hourly schedule': [(text) => text.replace(/    - cron: '[^'\n]+'\n/, "    - cron: '0 * * * *'\n"), `${PROJECT_FLOW_FILE} must run its schedule once a day`],
-    'weekly schedule': [(text) => text.replace(/    - cron: '[^'\n]+'\n/, "    - cron: '23 4 * * 1'\n"), `${PROJECT_FLOW_FILE} must run its schedule once a day`],
-    'two schedules': [(text) => text.replace(/(    - cron: '[^'\n]+'\n)/, "$1    - cron: '0 12 * * *'\n"), `${PROJECT_FLOW_FILE} must declare exactly one schedule`],
-    'head sha checkout': [(text) => text.replace(`ref: ${DEFAULT_BRANCH_REF}`, 'ref: ${{ github.event.pull_request.head.sha }}'), `${PROJECT_FLOW_FILE} must check out ref: ${DEFAULT_BRANCH_REF}`],
-    'github.sha checkout': [(text) => text.replace(`ref: ${DEFAULT_BRANCH_REF}`, 'ref: ${{ github.sha }}'), `${PROJECT_FLOW_FILE} must check out ref: ${DEFAULT_BRANCH_REF}`],
-    'missing ref': [(text) => text.replace(`          ref: ${DEFAULT_BRANCH_REF}\n`, ''), `${PROJECT_FLOW_FILE} must check out ref: ${DEFAULT_BRANCH_REF}`],
-    'persisted credentials': [(text) => text.replace('persist-credentials: false', 'persist-credentials: true'), `${PROJECT_FLOW_FILE} must check out with persist-credentials: false`],
-    'unpinned checkout': [(text) => text.replace(/actions\/checkout@[0-9a-f]{40} # v7/, 'actions/checkout@v7'), `${PROJECT_FLOW_FILE} uses "actions/checkout@v7" which must be`],
-    'PR head fetch': [(text) => text.replace('          set -o pipefail\n', '          set -o pipefail\n          git fetch origin "refs/pull/1/head"\n'), `${PROJECT_FLOW_FILE} must never name the PR head`],
-    'second secret': [(text) => text.replace('          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}\n', '          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}\n          OTHER: ${{ secrets.OTHER_TOKEN }}\n'), `${PROJECT_FLOW_FILE} must reference only the PROJECT_TOKEN secret`],
-    'GITHUB_TOKEN as the write token': [(text) => text.replace('GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}', 'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}'), `${PROJECT_FLOW_FILE} must reference only the PROJECT_TOKEN secret`],
-    'project URL interpolated into run': [(text) => text.replace('--project "$PROJECT_URL"', '--project "${{ vars.PROJECT_URL }}"'), `${PROJECT_FLOW_FILE} run scripts must take every value from env, never from an expression`],
-    'write permission': [(text) => text.replace('permissions:\n  contents: read', 'permissions:\n  contents: write'), `${PROJECT_FLOW_FILE} must be read-only at workflow scope`],
-    'cancelling concurrency': [(text) => text.replace('cancel-in-progress: false', 'cancel-in-progress: true'), `${PROJECT_FLOW_FILE} must run in one group that never cancels a reconciliation`],
-    'pip install': [(text) => text.replace('          set -o pipefail\n', '          set -o pipefail\n          pip install requests\n'), `${PROJECT_FLOW_FILE} must install nothing`],
-    'npm install': [(text) => text.replace('          set -o pipefail\n', '          set -o pipefail\n          npm ci\n'), `${PROJECT_FLOW_FILE} must install nothing`],
-    'apt install': [(text) => text.replace('          set -o pipefail\n', '          set -o pipefail\n          sudo apt-get install -y jq\n'), `${PROJECT_FLOW_FILE} must install nothing`],
-    'ungated checkout': [(text) => text.replace(`        ${gate}\n        uses: actions/checkout`, '        uses: actions/checkout'), `every ${PROJECT_FLOW_FILE} step after the guard must be gated on ${PROJECT_FLOW_GATE}`],
-    'ungated sync': [(text) => text.replace(`        ${gate}\n        env:\n          GH_TOKEN`, '        env:\n          GH_TOKEN'), `every ${PROJECT_FLOW_FILE} step after the guard must be gated on ${PROJECT_FLOW_GATE}`],
-    'guard accepts URL only': [(text) => text.replace('[ -n "$PROJECT_URL" ] && [ "$HAS_TOKEN" = "true" ]', '[ -n "$PROJECT_URL" ]'), `the guard must write configured=false with PROJECT_URL set, HAS_TOKEN false`],
-    'guard accepts token only': [(text) => text.replace('[ -n "$PROJECT_URL" ] && [ "$HAS_TOKEN" = "true" ]', '[ "$HAS_TOKEN" = "true" ]'), `the guard must write configured=false with PROJECT_URL empty, HAS_TOKEN true`],
-    'guard accepts either': [(text) => text.replace('[ -n "$PROJECT_URL" ] && [ "$HAS_TOKEN" = "true" ]', '[ -n "$PROJECT_URL" ] || [ "$HAS_TOKEN" = "true" ]'), `the guard must write configured=false with PROJECT_URL set, HAS_TOKEN false`],
-    'silent guard': [(text) => text.replace('::notice::project-flow not configured', 'skipped'), `the guard must print the not-configured notice with PROJECT_URL empty, HAS_TOKEN false`],
-    'agent mode': [(text) => text.replace('--mode action', '--mode agent'), `sync must run: ${PROJECT_FLOW_SYNC}`],
-    'no summary': [(text) => text.replace(' | tee -a "$GITHUB_STEP_SUMMARY"', ''), `sync output must be teed to the job summary`],
-    'no stop-commands': [(text) => text.replace('          echo "::stop-commands::$token"\n', ''), 'sync output must be wrapped in ::stop-commands::'],
-    'commands never resumed': [(text) => text.replace('          echo "::$token::"\n', ''), 'sync output must sit between ::stop-commands:: and the resume line'],
-    'resumed before sync': [(text) => text.replace('          echo "::$token::"\n', '').replace('          status=0\n', '          echo "::$token::"\n          status=0\n'), 'sync output must sit between ::stop-commands:: and the resume line'],
-    'fixed token': [(text) => text.replace('token=$(openssl rand -hex 16)', 'token=0123456789abcdef0123456789abcdef'), 'the stop-commands token must be random on every run'],
-    'three-backtick fence': [(text) => text.replace(/````/g, '```'), 'the summary must carry the sync output of the exact action-mode command inside a four-backtick fence'],
-    'swallowed failure': [(text) => text.replace('exit "$status"', 'exit 0'), `the sync step must exit 1 when sync exits 1`],
-    'job-level skip': [(text) => text.replace('    runs-on: ubuntu-latest\n', "    if: github.event_name != 'issues'\n    runs-on: ubuntu-latest\n"), `${PROJECT_FLOW_FILE} must not skip events, depend on jobs or widen permissions`],
-    'no environment': [(text) => text.replace(`    environment: ${PROJECT_FLOW_ENVIRONMENT}\n`, ''), `${PROJECT_FLOW_FILE} must declare exactly one environment, at job level`],
-    'step-level environment': [(text) => text.replace(`    environment: ${PROJECT_FLOW_ENVIRONMENT}\n`, '').replace('        id: guard\n', `        id: guard\n        environment: ${PROJECT_FLOW_ENVIRONMENT}\n`), `${PROJECT_FLOW_FILE} must declare exactly one environment, at job level`],
-    'expression environment': [(text) => text.replace(`    environment: ${PROJECT_FLOW_ENVIRONMENT}\n`, "    environment: ${{ github.event_name == 'schedule' && 'project-actions' || 'other' }}\n"), `${PROJECT_FLOW_FILE} must enter the environment ${PROJECT_FLOW_ENVIRONMENT} by its plain name`],
-    'mapping environment': [(text) => text.replace(`    environment: ${PROJECT_FLOW_ENVIRONMENT}\n`, `    environment:\n      name: ${PROJECT_FLOW_ENVIRONMENT}\n`), `${PROJECT_FLOW_FILE} must enter the environment ${PROJECT_FLOW_ENVIRONMENT} by its plain name`],
-    'other environment': [(text) => text.replace(`    environment: ${PROJECT_FLOW_ENVIRONMENT}\n`, '    environment: release-publish\n'), `${PROJECT_FLOW_FILE} must enter the environment ${PROJECT_FLOW_ENVIRONMENT} by its plain name`],
-    'no timeout': [(text) => text.replace(/^    timeout-minutes: \d+\n/m, ''), `${PROJECT_FLOW_FILE} must bound the job with timeout-minutes`],
+    'no full history': (text) => text.replace('          fetch-depth: 0\n', ''),
+    'no --full': (text) => text.replace(' --full', ''),
+    'no --require-base': (text) => text.replace(' --require-base', ''),
+    'ignored failure': (text) => text.replace('      - run: python3 -I verify/complexity/cli.py check', '      - continue-on-error: true\n        run: python3 -I verify/complexity/cli.py check'),
   };
-  for (const [label, [mutate, reason]] of Object.entries(mutations)) {
+  for (const command of COMPLEXITY_COMMANDS) {
+    mutations[`no ${command}`] = (text) => text.replace(`      - run: ${command}\n`, '');
+  }
+  for (const [label, mutate] of Object.entries(mutations)) {
     const mutated = mutate(source);
-    assert.notEqual(mutated, source, `mutation "${label}" must change ${PROJECT_FLOW_FILE}`);
-    assert.throws(() => assertProjectFlowWorkflow(mutated), { name: 'AssertionError', message: new RegExp(`^${escapeRegexp(reason)}`) }, `the project-flow contract must reject "${label}" because: ${reason}`);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-complexity.yml`);
+    assert.throws(() => assertComplexityCheck(mutated), `the contract must reject ${label}`);
   }
-});
-
-test('the default-branch checkout check rejects every other ref', () => {
-  const checkout = (withLines) => `jobs:\n  a:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n        with:\n${withLines}`;
-  assert.doesNotThrow(() => assertDefaultBranchCheckouts(checkout(`          ref: ${DEFAULT_BRANCH_REF}\n          persist-credentials: false\n`), 'fixture'));
-  for (const [label, withLines] of Object.entries({
-    'missing ref': '          persist-credentials: false\n',
-    'github.sha': '          ref: ${{ github.sha }}\n          persist-credentials: false\n',
-    'github.ref': '          ref: ${{ github.ref }}\n          persist-credentials: false\n',
-    'PR head sha': '          ref: ${{ github.event.pull_request.head.sha }}\n          persist-credentials: false\n',
-    'persisted credentials': `          ref: ${DEFAULT_BRANCH_REF}\n`,
-  })) {
-    assert.throws(() => assertDefaultBranchCheckouts(checkout(withLines), 'fixture'), /must check out/, `the checkout check must reject ${label}`);
-  }
-  assert.throws(() => assertDefaultBranchCheckouts('jobs:\n  a:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n', 'fixture'), /must check out ref/, 'a checkout without with: must be rejected');
-});
-
-test('the daily schedule check rejects every other cadence', () => {
-  const on = (cron) => `  schedule:\n    - cron: '${cron}'\n  workflow_dispatch:`;
-  for (const cron of ['23 4 * * *', '0 0 * * *', '59 23 * * *']) {
-    assert.doesNotThrow(() => assertDailySchedule(on(cron), 'fixture'), `${cron} is daily`);
-  }
-  for (const cron of ['0 * * * *', '*/30 4 * * *', '0 */6 * * *', '0 4,16 * * *', '0 4 * * 1', '0 4 1 * *', '0 4 * 1 *', '60 4 * * *', '0 24 * * *', '0 4 * * *  ']) {
-    assert.throws(() => assertDailySchedule(on(cron), 'fixture'), /once a day/, `the schedule check must reject '${cron}'`);
-  }
-  assert.throws(() => assertDailySchedule(`${on('0 4 * * *')}\n    - cron: '0 16 * * *'`, 'fixture'), /exactly one/, 'two schedules must be rejected');
-  assert.throws(() => assertDailySchedule('  workflow_dispatch:', 'fixture'), /exactly one/, 'a missing schedule must be rejected');
 });
 
 // publish-release.yml (design D4): the only release-producing workflow. It absorbed the retired
@@ -3780,6 +3664,59 @@ function assertToolingAliasSteps(source) {
   }
 }
 
+function assertHarnessChecks(source, tools) {
+  assertStepsCanFail(executableYaml(source), 'check-tooling.yml');
+  assert.doesNotMatch(executableYaml(source).replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+  const commands = shellCommands(executableYaml(source)).map((command) => command.trim());
+  for (const tool of tools) {
+    const expected = `node .agents/harness/${tool}/cli.mjs check`;
+    assert.equal(commands.filter((command) => command === expected).length, 1, `tooling must run "${expected}" exactly once`);
+  }
+}
+
+test('tooling checks every installed agent harness tool', async () => {
+  const lock = JSON.parse(readFileSync(new URL('../../.agents/harness/lock.json', import.meta.url), 'utf8'));
+  const tools = Object.keys(lock.tools);
+  assert.ok(tools.length >= 7, 'the lock must list the installed tools');
+  const source = await workflow('check-tooling.yml');
+  assertHarnessChecks(source, tools);
+  assert.throws(() => assertHarnessChecks(source, [...tools, 'later-tool']), /later-tool/, 'a locked tool without a check step must fail');
+  for (const tool of tools) {
+    const mutated = source.replace(`        run: node .agents/harness/${tool}/cli.mjs check\n`, '');
+    assert.notEqual(mutated, source, `removing the ${tool} check must change check-tooling.yml`);
+    assert.throws(() => assertHarnessChecks(mutated, tools), `the contract must reject a missing ${tool} check`);
+    for (const key of ['if: false', 'continue-on-error: true']) {
+      const muted = source.replace(`        run: node .agents/harness/${tool}/cli.mjs check\n`, (line) => `        ${key}\n${line}`);
+      assert.notEqual(muted, source, `"${key}" must change check-tooling.yml`);
+      assert.throws(() => assertHarnessChecks(muted, tools), `the contract must reject "${key}" on the ${tool} check`);
+    }
+  }
+});
+
+const HOOKED_RULE_TESTS = 'node --test scripts/hooked-rules.test.mjs';
+
+test('tooling runs the behaviour tests of the hook-delivered rules', async () => {
+  const check = (source) => {
+    const executable = executableYaml(source);
+    assertStepsCanFail(executable, 'check-tooling.yml');
+    assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    const runs = shellCommands(executable).filter((command) => command.trim() === HOOKED_RULE_TESTS);
+    assert.equal(runs.length, 1, `tooling must run "${HOOKED_RULE_TESTS}" exactly once`);
+  };
+  const source = await workflow('check-tooling.yml');
+  check(source);
+  const line = `        run: ${HOOKED_RULE_TESTS}\n`;
+  for (const [label, replacement] of Object.entries({
+    'missing step': '',
+    'skipped step': `        if: false\n${line}`,
+    'ignored failure': `        continue-on-error: true\n${line}`,
+  })) {
+    const mutated = source.replace(line, replacement);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-tooling.yml`);
+    assert.throws(() => check(mutated), `the contract must reject a ${label}`);
+  }
+});
+
 test('tooling runs the alias check, its self-test and the MAC guard tests', async () => {
   const source = await workflow('check-tooling.yml');
   assertToolingAliasSteps(source);
@@ -3790,10 +3727,16 @@ test('tooling runs the alias check, its self-test and the MAC guard tests', asyn
   }
 });
 
-// The docs node is plain Python against the system interpreter: it installs nothing (no npm, pip,
-// Node, Java or Gradle setup) and downloads nothing. Every `run:` step must start with one of these
-// prefixes, so a registry install or a download cannot hide behind a docs check.
+// The docs node is plain Python against the system interpreter, plus three commands of the agent harness on
+// the pinned Node: the instruction-file lint, the rule check and the pointer-block check. It installs no package (no npm, pip, Java or Gradle setup) and
+// its commands download nothing. Every `run:` step must start with one of these prefixes or be exactly
+// one of the three, so a registry install or a download cannot hide behind a docs check.
 const DOCS_RUN_ALLOWLIST = ['python3 docs/checks/', 'python3 -m unittest'];
+const DOCS_HARNESS_COMMANDS = [
+  'node .agents/harness/instruction-files/cli.mjs lint',
+  'node .agents/harness/rule-engine/cli.mjs check',
+  'node .agents/harness/rule-engine/cli.mjs pointers --check',
+];
 
 function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.match(source, /^on:\n  workflow_call:\n/m, `${name} must be reusable`);
@@ -3805,34 +3748,46 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.doesNotMatch(source, /secrets\./, `${name} must not use secrets`);
 
   const executable = executableYaml(source);
+  assertStepsCanFail(executable, name);
   const jobs = workflowJobBlocks(executable);
   assert.deepEqual(Object.keys(jobs).sort(), ['agent-files', 'unit-tests'], `${name} must define the agent-file and unit-test jobs`);
   for (const [job, block] of Object.entries(jobs)) {
     assert.match(block, new RegExp(`^    name: ${escapeRegexp(job)}\\s*$`, 'm'), `${name} must report job ${job} as ${job}`);
     assert.match(block, /^    runs-on: ubuntu-latest\s*$/m, `${name} job ${job} must run on Linux`);
     assert.match(block, /ref: \$\{\{ inputs\.commit-sha \}\}/, `${name} job ${job} must check out the requested commit`);
-    assert.doesNotMatch(block, /strategy:|uses: actions\/setup-/, `${name} job ${job} must be a single plain job`);
+    assert.doesNotMatch(block, /strategy:/, `${name} job ${job} must be a single plain job`);
+    const setups = block.match(/uses: \S*\/setup-\S*/g) ?? [];
+    assert.equal(setups.length, job === 'agent-files' ? 1 : 0, `${name} job ${job} must be a single plain job; only agent-files sets up Node`);
   }
   // Allow-list: no dependency install and no download may appear as a docs command.
   const runs = runCommands(executable).map((command) => command.trim());
   for (const run of runs) {
-    assert.ok(DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest`);
+    assert.ok(DOCS_HARNESS_COMMANDS.includes(run) || DOCS_RUN_ALLOWLIST.some((prefix) => run.startsWith(prefix)), `${name} run command "${run}" must start with python3 docs/checks/ or python3 -m unittest, or be an agent harness check`);
   }
   assert.doesNotMatch(source, /^\s*environment:/m, `${name} must not enter any environment`);
   assert.doesNotMatch(executable, /\bgit push\b/, `${name} must not push`);
-  assert.equal(runs.length, 4, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests`);
+  assert.equal(runs.length, 7, `${name} must run exactly the offline guard, the agent-file check, the site guard and their tests, and the agent harness checks`);
   const agentFiles = jobs['agent-files'];
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_offline\.py --root \.$/m, `${name} must run the offline guard from the repository root`);
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_agent_files\.py --root \.$/m, `${name} must run the agent-file check from the repository root`);
+  assertPinnedNode(agentFiles, `${name} agent-files`);
+  assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, `${name} must not skip a check`);
+  for (const command of DOCS_HARNESS_COMMANDS) {
+    assert.equal(runs.filter((run) => run === command).length, 1, `${name} must run "${command}" exactly once`);
+    assert.ok(agentFiles.includes(`      - run: ${command}\n`), `${name} must run "${command}" in agent-files`);
+  }
   const offlineGuard = agentFiles.indexOf('      - run: python3 docs/checks/check_offline.py --root .');
   const agentFileCheck = agentFiles.indexOf('      - run: python3 docs/checks/check_agent_files.py --root .');
   assert.ok(offlineGuard !== -1 && agentFileCheck !== -1, `${name} must define both the offline guard and the agent-file check`);
   assert.ok(offlineGuard < agentFileCheck, `${name} must run the offline guard before the agent-file check`);
+  for (const command of DOCS_HARNESS_COMMANDS) {
+    assert.ok(offlineGuard < agentFiles.indexOf(`      - run: ${command}`), `${name} must run the offline guard before "${command}"`);
+  }
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_site\.py --root \.$/m, `${name} must run the documentation site guard from the repository root`);
   assert.match(jobs['unit-tests'], /^      - run: python3 -m unittest discover -s docs\/checks -p 'test_\*\.py' -v$/m, `${name} must run the agent-file check suite`);
 
-  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-node/, /setup-java/, /setup-gradle/]) {
-    assert.doesNotMatch(executable, forbidden, `${name} must stay plain Python (found ${forbidden})`);
+  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-gradle/]) {
+    assert.doesNotMatch(executable, forbidden, `${name} must install nothing but the pinned Node (found ${forbidden})`);
   }
 }
 
@@ -3888,6 +3843,33 @@ test('docs workflow runs only the offline guard, the agent-file check, the site 
   const offlineGuardArgs = source.replace('python3 docs/checks/check_offline.py --root .', 'python3 docs/checks/check_offline.py --root docs');
   assert.notEqual(offlineGuardArgs, source, 'the offline-guard-arguments mutation must change check-docs.yml');
   assert.throws(() => assertDocsCheckWorkflow(offlineGuardArgs), /offline guard from the repository root/);
+  const mutationsOf = (command) => {
+    const line = `      - run: ${command}\n`;
+    return {
+      'ignored failure': [(text) => text.replace(line, `${line}        continue-on-error: true\n`), /must fail when a step fails/],
+      'skipped command': [(text) => text.replace(line, `${line}        if: false\n`), /must not skip a check/],
+      'dropped command': [(text) => text.replace(line, ''), /exactly the offline guard/],
+      'other arguments': [(text) => text.replace(line, `      - run: ${command} --repo docs\n`), /must start with python3/],
+      'another Node script': [(text) => text.replace(line, '      - run: node scripts/check-mac-comparisons.mjs\n'), /must start with python3/],
+      'command before the offline guard': [(text) => text.replace(line, '').replace(offlineLine, line + offlineLine), /must run the offline guard before/],
+    };
+  };
+  const nodeSetup = PINNED_NODE_STEP;
+  const nodeMutations = {
+    'unpinned Node setup': [(text) => text.replace(/actions\/setup-node@\S+ # v6/, 'actions/setup-node@v6'), /pinned Node/],
+    'another Node version': [(text) => text.replace("node-version: '26.8.1'", "node-version: '24'"), /pinned Node/],
+    'Node in the unit-test job': [(text) => `${text}${nodeSetup}`, /only agent-files sets up Node/],
+    'Java setup': [(text) => text.replace(nodeSetup, `${nodeSetup}      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n`), /only agent-files sets up Node/],
+  };
+  const labelled = [
+    ...Object.entries(nodeMutations),
+    ...DOCS_HARNESS_COMMANDS.flatMap((command) => Object.entries(mutationsOf(command)).map(([label, mutation]) => [`${label}: ${command}`, mutation])),
+  ];
+  for (const [label, [mutate, expected]] of labelled) {
+    const mutated = mutate(source);
+    assert.notEqual(mutated, source, `mutation "${label}" must change check-docs.yml`);
+    assert.throws(() => assertDocsCheckWorkflow(mutated), expected, `the contract must reject "${label}"`);
+  }
   const environment = source.replace('  agent-files:\n', '  agent-files:\n    environment: docs\n');
   assert.notEqual(environment, source, 'the environment mutation must change check-docs.yml');
   assert.throws(() => assertDocsCheckWorkflow(environment), /must not enter any environment/);
@@ -3921,4 +3903,15 @@ test('build-android reads the relocated APK', async () => {
     assert.notEqual(mutated, source, `mutation "${label}" must change build-android.yml`);
     assert.throws(() => assertBuildAndroidArtifacts(mutated), `the contract must reject "${label}"`);
   }
+});
+
+test('every Java setup tries Azul Zulu first and Temurin only when Zulu fails', async () => {
+  let pairs = 0;
+  for (const name of await workflowFiles()) {
+    const source = await workflow(name);
+    const found = source.split(JDK_STEPS).length - 1;
+    assert.equal((source.match(/uses: actions\/setup-java@/g) ?? []).length, found * 2, `${name} must set up Java only by the Zulu and Temurin pair`);
+    pairs += found;
+  }
+  assert.ok(pairs > 0, 'the workflows must set up Java');
 });

@@ -179,6 +179,34 @@ def write_blocked_record(case, host, out, reasons):
     return manifest
 
 
+def print_cases(path):
+    for c in load_cases(path).values():
+        print(f"{c['id']}\t{c['kind']}\t{c['description']}")
+    return 0
+
+
+def report_matrix(path):
+    problems = check_matrix(path, MATRIX)
+    for p in problems:
+        print(p, file=sys.stderr)
+    print("matrix consistent" if not problems else "matrix INCONSISTENT")
+    return 0 if not problems else 1
+
+
+def host_problem(host, platform):
+    """Why `host` cannot be the production executable of a case on `platform`, or None."""
+    if not host.is_absolute():
+        return "--host must be an absolute path to the production executable"
+    if host.name not in PRODUCTION_NAMES:
+        return f"{host.name!r} is not the production host (veles-native-host[.exe]); the scaffold and test driver are not OTP-24 acceptance targets"
+    if host.is_symlink() or not host.is_file():
+        return f"{host} is not a regular file"
+    expected = "veles-native-host.exe" if platform == "windows" else "veles-native-host"
+    if host.name != expected:
+        return f"{host.name!r} does not match platform {platform} (expected {expected})"
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list", action="store_true")
@@ -189,15 +217,9 @@ def main(argv=None):
     ap.add_argument("--cases", default=str(CASES))
     args = ap.parse_args(argv)
     if args.list:
-        for c in load_cases(args.cases).values():
-            print(f"{c['id']}\t{c['kind']}\t{c['description']}")
-        return 0
+        return print_cases(args.cases)
     if args.check_matrix:
-        problems = check_matrix(args.cases, MATRIX)
-        for p in problems:
-            print(p, file=sys.stderr)
-        print("matrix consistent" if not problems else "matrix INCONSISTENT")
-        return 0 if not problems else 1
+        return report_matrix(args.cases)
     if not (args.case and args.host and args.output):
         return refuse("--case, --host and --output are required")
     cases = load_cases(args.cases)
@@ -205,15 +227,9 @@ def main(argv=None):
     if case is None:
         return refuse(f"unknown case {args.case!r}; see --list")
     host = Path(args.host)
-    if not host.is_absolute():
-        return refuse("--host must be an absolute path to the production executable")
-    if host.name not in PRODUCTION_NAMES:
-        return refuse(f"{host.name!r} is not the production host (veles-native-host[.exe]); the scaffold and test driver are not OTP-24 acceptance targets")
-    if host.is_symlink() or not host.is_file():
-        return refuse(f"{host} is not a regular file")
-    expected = "veles-native-host.exe" if case["platform"] == "windows" else "veles-native-host"
-    if host.name != expected:
-        return refuse(f"{host.name!r} does not match platform {case['platform']} (expected {expected})")
+    problem = host_problem(host, case["platform"])
+    if problem is not None:
+        return refuse(problem)
     out = Path(args.output).absolute()
     if out.exists():
         return refuse(f"{out} already exists; evidence is never overwritten")

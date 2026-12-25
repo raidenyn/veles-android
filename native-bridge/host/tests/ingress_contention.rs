@@ -58,6 +58,38 @@ fn seq_of(event: &BackendEvent) -> Option<(Token, u32)> {
     }
 }
 
+/// One link's producer: fragments and controls in sequence, at most [`WINDOW`] outstanding.
+fn produce_link_events(events: &BackendEvents, link: usize, credits: &AtomicUsize) {
+    let conn = link as Token + 1;
+    for seq in 0..EVENTS_PER_LINK {
+        while credits.load(Ordering::Acquire) >= WINDOW {
+            thread::yield_now();
+        }
+        credits.fetch_add(1, Ordering::AcqRel);
+        let event = if seq % 7 == 3 {
+            control_event(conn, seq)
+        } else {
+            fragment_event(conn, seq)
+        };
+        let status = events.emit(event);
+        if status == EmitStatus::Deferred {
+            DEFERRED.fetch_add(1, Ordering::Relaxed);
+        }
+        assert_ne!(
+            status,
+            EmitStatus::LockBusy,
+            "link {link} seq {seq}: contention must not reject"
+        );
+        assert!(
+            !matches!(
+                status,
+                EmitStatus::DataOverflow | EmitStatus::ControlOverflow
+            ),
+            "link {link} seq {seq}: {status:?}"
+        );
+    }
+}
+
 #[test]
 fn multi_producer_contention_loses_nothing_and_never_latches_a_host_failure() {
     let (events, receiver) = BackendEvents::new();
@@ -77,34 +109,7 @@ fn multi_producer_contention_loses_nothing_and_never_latches_a_host_failure() {
         let events = events.clone();
         let credits = Arc::clone(&credits);
         producers.push(thread::spawn(move || {
-            let conn = link as Token + 1;
-            for seq in 0..EVENTS_PER_LINK {
-                while credits[link].load(Ordering::Acquire) >= WINDOW {
-                    thread::yield_now();
-                }
-                credits[link].fetch_add(1, Ordering::AcqRel);
-                let event = if seq % 7 == 3 {
-                    control_event(conn, seq)
-                } else {
-                    fragment_event(conn, seq)
-                };
-                let status = events.emit(event);
-                if status == EmitStatus::Deferred {
-                    DEFERRED.fetch_add(1, Ordering::Relaxed);
-                }
-                assert_ne!(
-                    status,
-                    EmitStatus::LockBusy,
-                    "link {link} seq {seq}: contention must not reject"
-                );
-                assert!(
-                    !matches!(
-                        status,
-                        EmitStatus::DataOverflow | EmitStatus::ControlOverflow
-                    ),
-                    "link {link} seq {seq}: {status:?}"
-                );
-            }
+            produce_link_events(&events, link, &credits[link]);
         }));
     }
     // A lossy advertisement producer hammering the same lock.
@@ -172,6 +177,25 @@ fn multi_producer_contention_loses_nothing_and_never_latches_a_host_failure() {
     assert_eq!(receiver.data_usage().0, 0);
 }
 
+/// Emits `count` fragments of one link without waiting for credits.
+fn blast(events: &BackendEvents, conn: Token, count: u32) {
+    for seq in 0..count {
+        events.emit(fragment_event(conn, seq));
+        if seq % 16 == 15 {
+            thread::yield_now();
+        }
+    }
+}
+
+/// Counts one delivered fragment: the next of its link's gap-free prefix, before any loss.
+fn record_fragment(event: &BackendEvent, prefix: &mut [u32], lost: &[usize]) {
+    let (conn, seq) = seq_of(event).expect("fragments only");
+    let link = conn as usize - 1;
+    assert_eq!(lost[link], 0, "link {link}: data after LinkLost");
+    assert_eq!(seq, prefix[link], "link {link}: data behind a gap");
+    prefix[link] += 1;
+}
+
 /// Review follow-up #1 under real concurrency: producers blast unthrottled (so the per-link
 /// budgets genuinely overflow, on both the direct and the deferred path) while a slow
 /// consumer frees capacity in between. For every link the delivered fragments must be a
@@ -189,12 +213,7 @@ fn overflowing_links_deliver_a_gap_free_prefix_then_exactly_one_link_lost() {
         .map(|link| {
             let events = events.clone();
             thread::spawn(move || {
-                for seq in 0..BLAST {
-                    events.emit(fragment_event(link as Token + 1, seq));
-                    if seq % 16 == 15 {
-                        thread::yield_now();
-                    }
-                }
+                blast(&events, link as Token + 1, BLAST);
             })
         })
         .collect();
@@ -206,11 +225,7 @@ fn overflowing_links_deliver_a_gap_free_prefix_then_exactly_one_link_lost() {
             BackendPop::Event(BackendEvent::LinkLost { conn }) => lost[conn as usize - 1] += 1,
             BackendPop::Event(event) => {
                 idle = 0;
-                let (conn, seq) = seq_of(&event).expect("fragments only");
-                let link = conn as usize - 1;
-                assert_eq!(lost[link], 0, "link {link}: data after LinkLost");
-                assert_eq!(seq, prefix[link], "link {link}: data behind a gap");
-                prefix[link] += 1;
+                record_fragment(&event, &mut prefix, &lost);
             }
             BackendPop::Timeout => idle += 1,
         }
@@ -223,11 +238,7 @@ fn overflowing_links_deliver_a_gap_free_prefix_then_exactly_one_link_lost() {
         match event {
             BackendEvent::LinkLost { conn } => lost[conn as usize - 1] += 1,
             other => {
-                let (conn, seq) = seq_of(&other).unwrap();
-                let link = conn as usize - 1;
-                assert_eq!(lost[link], 0, "link {link}: data after LinkLost");
-                assert_eq!(seq, prefix[link], "link {link}: data behind a gap");
-                prefix[link] += 1;
+                record_fragment(&other, &mut prefix, &lost);
             }
         }
     }

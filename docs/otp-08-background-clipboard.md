@@ -11,23 +11,31 @@ references, suppresses late authorization results and disconnects once.
 
 The worker observes `tabs.onUpdated` frozen/discarded transitions,
 `tabs.onRemoved`, and the removed tab ID in `tabs.onReplaced`. Revocation is synchronous in memory, persists in session
-storage, and clears the tab diagnostic badge. The badge is diagnostic (`ON` for
-an available raw connection), not an authenticated peer or OTP indicator.
+storage, and clears the badge. The badge is global and shows the number of live
+codes while the connector page is alive. Received codes outlive the page: they
+stay in browser-session storage until they expire, and an alarm removes them.
 Document freeze/pagehide also invalidates locally before closing transport.
 Resume reloads the connector and negotiates a fresh host without replaying sends.
 
 The Diagnostics disclosure offers **Copy synthetic code** and **Arm one
 background copy**. The latter copies fixed synthetic code `012345` once on the
 next raw native message; it never interprets or copies that message's contents.
-There is no automatic-copy preference or real-OTP integration in OTP-08.
 
-The worker validates the exact sender, token, message fields and six ASCII digits,
-then serializes up to 16 pending copy operations. A clipboard-only offscreen
+Automatic copy uses the same path for received codes. The page sends
+`veles.clipboard.auto-copy`; the diagnostic test keeps `veles.clipboard.copy`.
+The worker reads the setting in local extension storage at each admission, so a
+request is refused when automatic copy was turned off before it was admitted.
+The diagnostic copy does not depend on the setting.
+
+The worker validates the exact sender, token, message fields and a code of 1 to
+16 bytes of UTF-8 without control characters, then serializes up to 16 pending
+copy operations. A clipboard-only offscreen
 document validates worker provenance, writes a temporary textarea via
 `execCommand('copy')`, erases/removes it in `finally`, and reports success or
 failure. The worker closes the helper after each immediate request, including
 failures. The helper has no native port, trust, history or session ownership.
-Copy failure updates the diagnostic status and does not close transport.
+A failed diagnostic copy updates the diagnostic status; a failed automatic copy is reported in the
+Automatic copy section and the tab title. Neither closes the transport.
 
 The helper requests a one-use, operation-correlated worker execution admission
 immediately before copying. Revoked requests still waiting in runtime messaging
@@ -39,8 +47,8 @@ terminal events before EOF. Request completion/timeouts cancel any envelope not
 yet posted through the asynchronous gate. Bootstrap lifecycle guards are installed
 before ownership/activation awaits; failed activation releases ownership.
 
-Required manifest changes: `offscreen` and `clipboardWrite` permissions in
-addition to `storage` and `nativeMessaging`; Chrome minimum 132 for the
+Required manifest changes: `offscreen`, `clipboardWrite` and `alarms`
+permissions in addition to `storage` and `nativeMessaging`; Chrome minimum 132 for the
 `frozen` transition API. CSP and host/tab permissions remain unchanged.
 
 ## Verification ledger (2026-11-04; physical acceptance recorded 2026-11-06)

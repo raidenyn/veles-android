@@ -1,0 +1,12 @@
+ 50 entries)
+11:05:23 local session_terminated code=port_closed connection=a5648a5031f9d4f7
+11:05:24 inbound ready
+11:05:30 inbound error code=connect_failed stage=access_denied
+11:05:32 inbound error code=connect_failed stage=access_denied
+11:05:36 inbound error code=connect_failed stage=access_denied
+Synthetic clipboard test
+
+Copies only the fixed test code 012345, never raw record contents.
+
+Copy synthetic code Arm one background copy
+

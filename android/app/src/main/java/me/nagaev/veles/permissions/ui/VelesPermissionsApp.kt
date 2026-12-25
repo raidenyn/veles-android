@@ -26,10 +26,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import me.nagaev.veles.common.ui.Routes
 import me.nagaev.veles.common.ui.VelesBottomBar
 import me.nagaev.veles.common.ui.theme.VelesTheme
 import me.nagaev.veles.common.ui.topLevelRoutes
+import me.nagaev.veles.connections.ConnectionsRoute
 import me.nagaev.veles.otp.config.ui.BankConfigEditScreen
 import me.nagaev.veles.otp.config.ui.BankConfigsScreen
 import me.nagaev.veles.otp.config.viewmodel.BankConfigEditViewModel
@@ -43,6 +46,7 @@ import me.nagaev.veles.testing.viewmodel.TestViewModel
 fun VelesPermissionsApp(
     permissionsState: PermissionsState,
     permissionsActions: PermissionsActions,
+    openConnections: Flow<Unit> = emptyFlow(),
 ) {
     VelesTheme {
         val navController = rememberNavController()
@@ -72,6 +76,7 @@ fun VelesPermissionsApp(
                 modifier = Modifier.padding(padding),
                 permissionsState = permissionsState,
                 permissionsActions = permissionsActions,
+                openConnections = openConnections,
             )
         }
     }
@@ -83,6 +88,7 @@ private fun VelesNavHost(
     modifier: Modifier,
     permissionsState: PermissionsState,
     permissionsActions: PermissionsActions,
+    openConnections: Flow<Unit>,
 ) {
     NavHost(
         navController = navController,
@@ -93,7 +99,11 @@ private fun VelesNavHost(
             PermissionsScreen(
                 state = permissionsState,
                 actions = permissionsActions,
+                onOpenConnections = { navController.navigate(Routes.CONNECTIONS) { launchSingleTop = true } },
             )
+        }
+        composable(Routes.CONNECTIONS) {
+            ConnectionsRoute(onBack = { navController.popBackStack() })
         }
         composable(Routes.TEST) {
             val testViewModel: TestViewModel = hiltViewModel()
@@ -178,6 +188,17 @@ private fun VelesNavHost(
                 onSave = vm::save,
                 onNavigateBack = { navController.popBackStack() },
             )
+        }
+    }
+    // After NavHost, which gives the controller its graph.
+    LaunchedEffect(openConnections) {
+        openConnections.collect {
+            if (navController.currentDestination?.route != Routes.CONNECTIONS) {
+                navController.navigate(Routes.CONNECTIONS) {
+                    popUpTo(navController.graph.findStartDestination().id)
+                    launchSingleTop = true
+                }
+            }
         }
     }
 }

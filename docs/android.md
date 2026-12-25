@@ -18,8 +18,10 @@ Incoming notification
   → NotificationListener (NotificationListenerService)
       → CompositeMessageHandler
           → RegexMessageHandler (one per bank, configs loaded from Room DB)
-              → UserNotifierOtpMessageHandler — posts simplified notification
-                  → CopyDataReceiver (BroadcastReceiver) — copies OTP to clipboard on tap
+              → DeliveringOtpMessageHandler — local path first, then desktop delivery
+                  → UserNotifierOtpMessageHandler — posts simplified notification
+                      → CopyDataReceiver (BroadcastReceiver) — copies OTP to clipboard on tap
+                  → DesktopDeliveryCoordinator — buffers the OTP while sharing is enabled
 ```
 
 If a handler returns `ACCEPTED`, the original notification is cancelled and the chain stops. Otherwise
@@ -28,6 +30,60 @@ If a handler returns `ACCEPTED`, the original notification is cancelled and the 
 `NotificationListener` accepts injected `MessageHandler` and `NotificationStatePreferences` via its
 constructor (defaulting to production instances), which enables mocking in tests without an Android
 runtime.
+
+A failure in the desktop path is logged by its class name and changes nothing on the phone.
+
+### Desktop delivery buffer
+
+While sharing is enabled, `delivery/DesktopDeliveryCoordinator` keeps matched OTPs for a paired desktop.
+A paired computer can pull them over the protected session; `delivery/OtpPullHandler` answers each pull
+in one of three ways:
+
+- **Events:** the live events, or none, when the policy allows the transfer.
+- **Blocked:** a `phone_policy_state` record with the policy and the phone state, and no event.
+- **Disabled:** the session is closed while sharing is disabled.
+
+A pull and an acknowledgement remove nothing from the buffer, so a lost answer is repaired by the next
+pull. Gate B is still open; the owner allows release builds to pair and send codes before it is accepted, as
+the app is not used or published yet.
+
+A new event is also pushed, without a request, to every full session that is open at that moment and that
+the policy allows. `delivery/PushFanOut` keeps one `PushSession` per session, so a slow or dead computer
+holds back no other:
+
+- The session's queue holds event ids only, at most 16, with one unanswered push at a time.
+- Policy, phone state and expiry are read again directly before the record is encrypted, inside the
+  session's own step. A `phone_policy_state` report precedes the first push and every change of policy or
+  phone state.
+- An `event_ack` settles the push. Without one within 10 seconds the phone sends it again, at most three
+  times, and then drops it. The session stays open.
+- A lost push or acknowledgement breaks the record sequence: the side that receives the next record ends
+  the session. The phone's end does not drop the Bluetooth link, so the computer also ends a session on a
+  repeated push, on a refresh that stays unanswered after an acknowledgement, and after 180 seconds of
+  silence. It then reconnects, and its pull brings the events that are still live.
+- A removal of the computer waits until no push of its session is unanswered.
+
+- **Limits:** at most five events, each for at most ten minutes, in memory only. A full buffer drops the
+  oldest event, and the same message offered again is not added.
+- **Cleared** when sharing is disabled and when the process ends. Bluetooth being off keeps it.
+- **Policies**, stored as `delivery_policy` in the settings: `UNLOCKED_ONLY` (default; display on and
+  unlocked), `DISPLAY_ON` and `ALWAYS`.
+- **Checked before each transfer:** `recentEvents()` and `event(id)` read the policy and the phone state
+  at the moment of the request and answer `Disabled`, `Blocked` or `Eligible`.
+
+Debug builds have two shell-only commands: `me.nagaev.veles.debug.DELIVERY_STATUS` and
+`me.nagaev.veles.debug.DELIVERY_POLICY` (string extra `policy`: `unlocked_only`, `display_on` or
+`always`). Their results hold no code, merchant or amount.
+
+```bash
+adb shell am broadcast -n me.nagaev.veles.debug/me.nagaev.veles.debugprobe.DeliveryDebugReceiver \
+  -a me.nagaev.veles.debug.DELIVERY_STATUS
+```
+
+To test a loss on real hardware, `me.nagaev.veles.debug.DROP_NEXT` (string extra `record`: `push` or `ack`),
+sent to the same receiver, loses exactly one outbound `push_event` or inbound `event_ack`. It reads only the
+plain record header and reports success to the sender. It is refused until sharing was first switched on; after
+sharing is switched off again it is still accepted and drops the first matching record of the next session.
 
 ### Bank Handler Configuration
 
@@ -98,6 +154,9 @@ entirely in-app:
 | `otp/` | `NotificationListener` service, `CopyDataReceiver` |
 | `otp/handlers/` | `MessageHandler` / `OtpMessageHandler` interfaces, `RegexMessageHandler`, `CompositeMessageHandler`, `UserNotifierOtpMessageHandler` |
 | `otp/config/` | `BankHandlerConfig` (Room entity), `BankHandlerConfigDao`, `BankHandlerDatabase` (with seed), `BankHandlerRepository` |
+| `connections/` | `ConnectionsRoute`, `ConnectionsScreen`, `ConnectionsViewModel`, `ConnectionsState` |
+| `sharing/` | `SharingService`, `SharingState`, the Home `SharingCard`, and the `DesktopSharing` facade over the running service |
+| `delivery/` | `DesktopDeliveryCoordinator`, `OtpEventBuffer`, `DeliveryPolicy`, `PhoneStateSource`, `DeliveringOtpMessageHandler` |
 | `pairing/` | OTP-10 SPAKE2 pairing window, admission, `PairingExecution`, enrollment session and activation |
 | `permissions/` | `PermissionsActivity` launcher |
 | `permissions/services/` | `PermissionProvider` per type (`ACCESS_NOTIFICATIONS`, `SEND_NOTIFICATIONS`, `RECEIVE_SENSITIVE_NOTIFICATIONS`), `SensitiveNotificationsStatus`, `CompanionAssociationService`, `SensitiveNotificationPermissionProvider`, `IntentSenderLauncher` |
@@ -111,9 +170,26 @@ entirely in-app:
 `VelesPermissionsApp` wraps a Compose `NavHost` in a `Scaffold` with a persistent bottom `NavigationBar`
 (`VelesBottomBar` in `common/ui/`) with three destinations: `permissions` (Home, start), `bank-configs`
 (Templates), and `test` (Test). `bank-config-edit?id={id}` is a full-screen route that hides the bottom
-bar. The theme is a static emerald/gold brand palette (`Colors.kt`/`Theme.kt`) derived from the launcher
+bar, and so is `connections`, opened by the Home Desktop Sharing card and by the sharing notification
+(`PermissionsActivity.ACTION_OPEN_CONNECTIONS`). The theme is a static emerald/gold brand palette (`Colors.kt`/`Theme.kt`) derived from the launcher
 icon; Material You dynamic color is intentionally not used. The gold "success" accent is mapped onto
 `colorScheme.tertiary`.
+
+### Connections
+
+The Connections screen turns sharing on and off, pairs and removes devices, resets unreadable trust and
+sets the delivery policy. The Home card only summarises the state and opens it.
+
+The screen reaches the transport only through `sharing/DesktopSharing`; `TransportBoundaryTest` lists what
+it may import. The facade uses the running service when there is one (`SharingRuntime.live`), and
+otherwise an offline coordinator, so devices can be listed and removed while sharing is off.
+`SharingRuntime.changes` is a counter: whoever changes something the screen shows bumps it, and the screen
+reads again. Reads never bump it. A pairing code is read only for on-screen text, and the window is secured
+against screenshots while it shows.
+
+A phone holds at most eight connections. While another device was refused, the screen says: "8
+devices are connected, the most that Veles supports. Another device was refused. Disconnect one to
+connect it." See [Several phones and computers](otp-19-multi-peer.md).
 
 ### Testing Approach
 

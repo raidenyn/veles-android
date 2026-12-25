@@ -1,7 +1,7 @@
 # ble-sharing-availability Specification
 
 ## Purpose
-When the Android Device sharing transport may start, and how its published availability is derived: from the device prerequisites (Bluetooth LE, permissions, an adapter that is on) and from the result of the real BLE advertising attempt, never from the controller's multi-advertisement flag. It also fixes how an advertising failure ends the sharing service and how a later Start retries it.
+When the Android Desktop Sharing transport may start, and how its published availability is derived: from the device prerequisites (Bluetooth LE, permissions, an adapter that is on) and from the result of the real BLE advertising attempt, never from the controller's multi-advertisement flag. It also fixes how an advertising failure ends the sharing service and how a later Start retries it, and when the prerequisite is checked again while the Home or Connections screen is visible.
 
 ## Requirements
 
@@ -43,7 +43,8 @@ The real BLE advertising attempt of the current, still-open GATT server MUST dec
 advertising is possible. A successful start
 MUST publish `Advertising`. A start failure with `ADVERTISE_FAILED_FEATURE_UNSUPPORTED` MUST publish
 `Unsupported`. Every other start-failure code, including unknown codes, MUST publish `Failed`. When
-the adapter provides no LE advertiser, the phone MUST publish `Unsupported`.
+the adapter provides no LE advertiser, the phone MUST publish `Unsupported`. A successful start that
+is reported after its GATT server closed MUST stop that server's advertisement.
 
 #### Scenario: Controller cannot advertise
 - **WHEN** the advertising start fails with `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`
@@ -61,7 +62,14 @@ the adapter provides no LE advertiser, the phone MUST publish `Unsupported`.
 
 #### Scenario: Callback after the server closed
 - **WHEN** an advertising success or failure callback arrives after the GATT server was closed
-- **THEN** it is ignored and the published availability does not change
+- **THEN** the published availability does not change, and a success also stops the advertisement of
+  the closed server
+
+#### Scenario: Late success while a new server runs
+- **WHEN** the service was stopped during its advertising start, a new server started, and the
+  success of the first server arrives
+- **THEN** only the first server's advertisement is stopped, and the new server's advertisement and
+  availability do not change
 
 #### Scenario: No advertiser
 - **WHEN** the GATT service is added but the adapter returns no LE advertiser
@@ -78,3 +86,37 @@ service again, without leftover state from the failed attempt.
   requests Start again while every prerequisite still passes and no other startup failure occurs
 - **THEN** the first service publishes `Unsupported` and stops, the new start publishes `Starting`
   in the foreground, and a later successful advertising start publishes `Advertising`
+
+### Requirement: Blocked states are checked again
+While the Home or the Connections screen is visible, the phone MUST check the sharing prerequisite again when the
+screen returns to the front and when the Bluetooth adapter state changes. While the availability is `Starting` or
+`Advertising` the check MUST change nothing. The check MUST NOT start sharing or change the preference.
+
+#### Scenario: Bluetooth is back on
+- **WHEN** the availability is `BluetoothOff`, Bluetooth is turned on and the screen is visible
+- **THEN** the availability becomes `Disabled` and sharing does not start by itself
+
+#### Scenario: Permission granted in the settings
+- **WHEN** the availability is `PermissionRequired` and the user returns after granting the permission
+- **THEN** the availability becomes `Disabled`
+
+#### Scenario: Running
+- **WHEN** the availability is `Starting` or `Advertising`
+- **THEN** the check changes nothing
+
+### Requirement: Result of the repeated check
+A failing prerequisite MUST be published when sharing is enabled or a blocked state (`PermissionRequired`,
+`BluetoothOff`, `Unsupported`) is already published. When no prerequisite fails, `PermissionRequired` and
+`BluetoothOff` MUST become `Disabled`, and `Unsupported` and `Failed` MUST stay.
+
+#### Scenario: One problem replaced by another
+- **WHEN** the availability is `PermissionRequired`, the permission is granted and Bluetooth is off
+- **THEN** the availability becomes `BluetoothOff`
+
+#### Scenario: Sharing never used
+- **WHEN** sharing is not enabled, the availability is `Disabled` and Bluetooth is off
+- **THEN** the availability stays `Disabled`
+
+#### Scenario: Result of a real attempt
+- **WHEN** the availability is `Unsupported` or `Failed` after an advertising attempt and no prerequisite fails
+- **THEN** it does not change

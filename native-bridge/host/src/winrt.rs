@@ -80,8 +80,8 @@ use windows::Devices::Bluetooth::Advertisement::{
 };
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattCharacteristicProperties,
-    GattClientCharacteristicConfigurationDescriptorValue, GattCommunicationStatus, GattSession,
-    GattValueChangedEventArgs, GattWriteOption,
+    GattClientCharacteristicConfigurationDescriptorValue, GattCommunicationStatus,
+    GattDeviceService, GattSession, GattValueChangedEventArgs, GattWriteOption,
 };
 use windows::Devices::Bluetooth::{
     BluetoothAdapter, BluetoothAddressType, BluetoothCacheMode, BluetoothConnectionStatus,
@@ -380,6 +380,15 @@ fn prepare_scan(
         watch.stop();
         return Err(scan_failure());
     }
+    await_scan_start(watch, cancelled, &stop_error)
+}
+
+/// Waits until the watcher runs; stops it and reports the failure when it does not.
+fn await_scan_start(
+    watch: ScanWatch,
+    cancelled: &AtomicBool,
+    stop_error: &AtomicI32,
+) -> Result<ScanWatch, Failure> {
     let started_at = Instant::now();
     loop {
         match watch.watcher.Status() {
@@ -392,7 +401,7 @@ fn prepare_scan(
                     bluetooth_error(code)
                 };
                 watch.stop();
-                return Err(failure.unwrap_or_else(scan_failure));
+                return Err(failure.unwrap_or(Failure::new("scan_start", false)));
             }
             _ => {}
         }
@@ -553,6 +562,50 @@ impl LinkShared {
     }
 }
 
+/// Waits until the session reports an MTU of at least [`MIN_MTU`]; the result is at most [`MAX_MTU`].
+fn await_usable_mtu(session: &GattSession, cancel: &AtomicBool) -> Result<usize, Failure> {
+    let mtu_deadline = Instant::now() + MTU_WAIT;
+    loop {
+        let mtu = usize::from(session.MaxPduSize().unwrap_or(0));
+        if mtu >= MIN_MTU {
+            return Ok(mtu.min(MAX_MTU));
+        }
+        if cancel.load(Ordering::SeqCst) || Instant::now() >= mtu_deadline {
+            return Err(Failure::new("mtu_too_small", false));
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Discovers one characteristic of the service and checks that it has the `needed` properties.
+fn find_characteristic(
+    service: &GattDeviceService,
+    uuid: &str,
+    needed: GattCharacteristicProperties,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<GattCharacteristic, Failure> {
+    let op = service
+        .GetCharacteristicsForUuidWithCacheModeAsync(guid(uuid), BluetoothCacheMode::Uncached)
+        .map_err(|_| Failure::new("gatt_profile", false))?;
+    let result = wait(op, cancel, deadline).map_err(|e| wait_failure(e, "gatt_profile"))?;
+    if let Some(failure) = gatt_status(result.Status().map_or(2, |s| s.0), "gatt_profile") {
+        return Err(failure);
+    }
+    let found = result
+        .Characteristics()
+        .ok()
+        .and_then(|list| list.GetAt(0).ok())
+        .ok_or(Failure::new("gatt_profile", false))?;
+    let properties = found
+        .CharacteristicProperties()
+        .map_err(|_| Failure::new("gatt_profile", false))?;
+    if !properties.contains(needed) {
+        return Err(Failure::new("gatt_profile", false));
+    }
+    Ok(found)
+}
+
 fn set_up_link(hint: &str, shared: &Arc<LinkShared>) -> Result<(Link, usize), Failure> {
     let cancel: &AtomicBool = &shared.cancel;
     let deadline = Instant::now() + SETUP_BUDGET;
@@ -620,47 +673,23 @@ fn set_up_link(hint: &str, shared: &Arc<LinkShared>) -> Result<(Link, usize), Fa
 
     // MTU first (OTP-06: the phone refuses CCCD before its MTU callback). Windows normally
     // exchanges on connect; wait for a usable value, never subscribe below the floor.
-    let mtu_deadline = Instant::now() + MTU_WAIT;
-    let mtu = loop {
-        let mtu = usize::from(session.MaxPduSize().unwrap_or(0));
-        if mtu >= MIN_MTU {
-            break mtu.min(MAX_MTU);
-        }
-        if cancel.load(Ordering::SeqCst) || Instant::now() >= mtu_deadline {
-            return Err(Failure::new("mtu_too_small", false));
-        }
-        thread::sleep(Duration::from_millis(25));
-    };
+    let mtu = await_usable_mtu(&session, cancel)?;
     shared.announced_mtu.store(mtu, Ordering::SeqCst);
 
-    let characteristic = |uuid: &str,
-                          needed: GattCharacteristicProperties|
-     -> Result<GattCharacteristic, Failure> {
-        let op = service
-            .GetCharacteristicsForUuidWithCacheModeAsync(guid(uuid), BluetoothCacheMode::Uncached)
-            .map_err(|_| Failure::new("gatt_profile", false))?;
-        let result = wait(op, cancel, deadline).map_err(|e| wait_failure(e, "gatt_profile"))?;
-        if let Some(failure) = gatt_status(result.Status().map_or(2, |s| s.0), "gatt_profile") {
-            return Err(failure);
-        }
-        let found = result
-            .Characteristics()
-            .ok()
-            .and_then(|list| list.GetAt(0).ok())
-            .ok_or(Failure::new("gatt_profile", false))?;
-        let properties = found
-            .CharacteristicProperties()
-            .map_err(|_| Failure::new("gatt_profile", false))?;
-        if !properties.contains(needed) {
-            return Err(Failure::new("gatt_profile", false));
-        }
-        Ok(found)
-    };
-    let write = characteristic(
+    let write = find_characteristic(
+        &service,
         WRITE_UUID,
         GattCharacteristicProperties::WriteWithoutResponse,
+        cancel,
+        deadline,
     )?;
-    let notify = characteristic(NOTIFY_UUID, GattCharacteristicProperties::Notify)?;
+    let notify = find_characteristic(
+        &service,
+        NOTIFY_UUID,
+        GattCharacteristicProperties::Notify,
+        cancel,
+        deadline,
+    )?;
 
     // Handler first, then CCCD, so the first notification cannot be missed. The callback only
     // copies one bounded fragment and hands it to the link's admission gate: staged behind
@@ -816,7 +845,6 @@ fn run_link(
     commands: &Receiver<Command>,
     queued: &AtomicUsize,
 ) {
-    let events = &shared.events;
     let conn = shared.conn;
     let (link, mtu) = match set_up_link(hint, shared) {
         Ok(ok) => ok,
@@ -875,26 +903,7 @@ fn run_link(
                 if shared.cancel.load(Ordering::SeqCst) {
                     break;
                 }
-                let outcome = if poisoned {
-                    Err(Failure::new("write", false))
-                } else {
-                    write_all(&link, &frames, &shared.cancel)
-                };
-                match outcome {
-                    Ok(()) => {
-                        events.emit(BackendEvent::WriteDone { conn, send });
-                    }
-                    Err(failure) => {
-                        poisoned = true;
-                        if !shared.cancel.load(Ordering::SeqCst) {
-                            events.emit(BackendEvent::WriteFailed {
-                                conn,
-                                send,
-                                failure,
-                            });
-                        }
-                    }
-                }
+                poisoned = write_batch(&link, shared, send, &frames, poisoned);
             }
         }
         if shared.cancel.load(Ordering::SeqCst) {
@@ -903,6 +912,39 @@ fn run_link(
     }
     // Late callbacks are dropped from here on; `link` then unsubscribes and closes.
     shared.gate.abort();
+}
+
+/// Writes one batch, or refuses it on a poisoned link, and reports the result. Returns whether the
+/// link is poisoned from now on.
+fn write_batch(
+    link: &Link,
+    shared: &LinkShared,
+    send: Token,
+    frames: &[Payload],
+    poisoned: bool,
+) -> bool {
+    let conn = shared.conn;
+    let outcome = if poisoned {
+        Err(Failure::new("write", false))
+    } else {
+        write_all(link, frames, &shared.cancel)
+    };
+    match outcome {
+        Ok(()) => {
+            shared.events.emit(BackendEvent::WriteDone { conn, send });
+            poisoned
+        }
+        Err(failure) => {
+            if !shared.cancel.load(Ordering::SeqCst) {
+                shared.events.emit(BackendEvent::WriteFailed {
+                    conn,
+                    send,
+                    failure,
+                });
+            }
+            true
+        }
+    }
 }
 
 /// Submits every frame in order without response and checks each native result; the batch

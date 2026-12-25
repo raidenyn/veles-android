@@ -17,8 +17,12 @@ import me.nagaev.veles.debugprobe.GateBPushScheduler
 import me.nagaev.veles.debugprobe.ProbeSession
 import me.nagaev.veles.debugprobe.ProbeSessions
 import me.nagaev.veles.debugprobe.StepTimer
-import me.nagaev.veles.debugprobe.SyntheticProbeHandler
 import me.nagaev.veles.debugprobe.WakeResource
+import me.nagaev.veles.delivery.DeliveryDecision
+import me.nagaev.veles.delivery.DeliveryPolicy
+import me.nagaev.veles.delivery.OtpPullHandler
+import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.session.loopback.LoopbackIdentity
 import me.nagaev.veles.session.loopback.LoopbackOutput
 import me.nagaev.veles.session.loopback.classCode
@@ -95,13 +99,19 @@ private class GateBLoopback(
         random = { size -> ByteArray(size).also(random::nextBytes) },
         log = log,
     )
-    private val probe = SyntheticProbeHandler(
-        localInstallationId = phone.installationId.copyOf(),
-        clock = { FIXED_WALL_MILLIS },
-        random = { size -> ByteArray(size).also(random::nextBytes) },
+
+    /** Production delivery with an empty buffer; the journey pulls only while the fixture is armed. */
+    private val delivery = OtpPullHandler(
+        installationId = { phone.installationId.copyOf() },
+        recent = { DeliveryDecision.Eligible(DeliveryPolicy.ALWAYS, PhoneState(true, true), emptyList()) },
+        observer = object : PullObserver {
+            override fun acknowledged(sessionId: String, eventId: String) = Unit
+
+            override fun blocked(sessionId: String) = Unit
+        },
         log = log,
     )
-    private val router = GateBPullRouter(probe = probe, fixture = fixture, log = log)
+    private val router = GateBPullRouter(delivery = delivery, fixture = fixture, log = log)
     private val engineLock = Mutex()
     private val openSessions = mutableListOf<ProbeSession>()
     private val sessions = LoopbackProbeSessions()

@@ -209,4 +209,18 @@ describe('native callback generation boundary', () => {
         expect(r.closes()).toBe(1);
         expect(r.emitted).toEqual([]);
     });
+    it('fails closed when a listener throws', async () => {
+        const r = rig();
+        r.gated.onMessage.addListener(() => {
+            throw new Error('listener');
+        });
+        r.receive({ type: 'first' });
+        r.receive({ type: 'second' });
+        await tick();
+        r.pending.shift()?.(true);
+        await tick();
+        expect(r.emitted).toEqual([{ type: 'first' }]);
+        expect(r.closes()).toBe(1);
+        expect(r.losses()).toBe(1);
+    });
 });

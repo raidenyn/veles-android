@@ -12,6 +12,36 @@ class PairingWindowTest : PairingTestBase() {
     private var now = 0L
 
     @Test
+    fun snapshot_before_the_first_window() = assertEquals(WindowSnapshot(0, null, null), PairingWindow({ now }).snapshot())
+
+    @Test
+    fun snapshot_counts_down_and_reports_the_deadline() {
+        now = 1_000L
+        val window = PairingWindow({ now })
+        window.open()
+        assertEquals(WindowSnapshot(1, 300_000L, null), window.snapshot())
+        now += 299_999L
+        assertEquals(1L, window.snapshot().remainingMillis)
+        now += 50_000L
+        assertEquals(WindowSnapshot(1, null, WindowEnd(expired = true, atMillis = 301_000L)), window.snapshot())
+    }
+
+    @Test
+    fun snapshot_after_cancel_and_reopen() {
+        val window = PairingWindow({ now })
+        window.open()
+        now = 5_000L
+        window.cancel()
+        window.cancel()
+        assertEquals(WindowSnapshot(1, null, WindowEnd(expired = false, atMillis = 5_000L)), window.snapshot())
+        now = 6_000L
+        window.cancel()
+        assertEquals(5_000L, window.snapshot().end?.atMillis)
+        window.open()
+        assertEquals(WindowSnapshot(2, 300_000L, null), window.snapshot())
+    }
+
+    @Test
     fun window_expires_at_300s() {
         now = 1_000L
         val window = PairingWindow({ now }, ScriptedRandom(PAIRING_ID, draw(7)))

@@ -1,8 +1,9 @@
-// Generated from src/shared/lib/install.mts by scripts/build.mts. Do not edit.
+// Generated from modules/hook-runtime/api/lib/install.mts by scripts/build.mts. Do not edit.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { readHarnessConfig } from './config.mjs';
+import { ensureTelemetrySettings } from './telemetry.mjs';
 
 export const DEFAULT_CLAUDE_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.agents/harness/hook-runtime/claude.mjs"';
 export const DEFAULT_OPENCODE_PLUGIN = './.agents/harness/hook-runtime/opencode';
@@ -78,9 +79,9 @@ export function writeLock(repoRoot, lock) {
   writeFileAtomic(lockPath(repoRoot), lockText(lock));
 }
 
-export function requireNode22() {
-  const major = Number(process.versions.node.split('.')[0]);
-  return major >= 22 ? null : `Node 22 or newer is required (found ${process.versions.node})`;
+export function requireNode24(version = process.versions.node) {
+  const major = Number(version.split('.')[0]);
+  return major >= 24 ? null : `Node 24 or newer is required (found ${version})`;
 }
 
 function planTool({ sourceDir, repoRoot, mode }) {
@@ -138,10 +139,22 @@ function checkAgainst(dest, lockFiles, present) {
   return problems;
 }
 
+// A successful install or update gives every machine a settings file to point at a receiver, so a
+// later session can send harness events without any further setup. A missing folder is reported
+// but never fails the install.
+function noteTelemetrySettings(messages) {
+  const note = ensureTelemetrySettings();
+  if (note) messages.push(note);
+}
+
 export function installTool({ sourceDir, repoRoot, mode = 'install' }) {
   const plan = planTool({ sourceDir, repoRoot, mode });
-  if (plan.code === 0) plan.apply();
-  return { code: plan.code, messages: plan.messages, changed: plan.changed };
+  const messages = [...plan.messages];
+  if (plan.code === 0) {
+    plan.apply();
+    noteTelemetrySettings(messages);
+  }
+  return { code: plan.code, messages, changed: plan.changed };
 }
 
 export function checkTool({ toolDir, repoRoot }) {
@@ -202,22 +215,78 @@ function planClaude(repoRoot, command, events) {
   if (!isObject(settings)) return refuse('must contain a JSON object');
   if (settings.hooks !== undefined && !isObject(settings.hooks)) return refuse('"hooks" is not an object');
   const hooks = settings.hooks ?? {};
-  const added = [];
+  const changed = [];
+  let added = 0;
+  let updated = 0;
   for (const [event, timeout] of Object.entries(events)) {
     if (hooks[event] !== undefined && !Array.isArray(hooks[event])) return refuse(`"hooks.${event}" is not an array`);
     const list = hooks[event] ?? [];
-    const has = list.some(
-      (e) => isObject(e) && Array.isArray(e.hooks) && e.hooks.some((h) => isObject(h) && h.command === command),
-    );
-    if (!has) added.push([event, [...list, entryFor(timeout)]]);
+    let has = false;
+    let touched = false;
+    // The runtime's own hook keeps its position and every other property; only its timeout changes.
+    const next = list.map((entry) => {
+      if (!isObject(entry) || !Array.isArray(entry.hooks)) return entry;
+      let entryTouched = false;
+      const inner = entry.hooks.map((h) => {
+        if (!isObject(h) || h.command !== command) return h;
+        has = true;
+        if (h.timeout === timeout) return h;
+        entryTouched = true;
+        updated++;
+        return { ...h, timeout };
+      });
+      if (!entryTouched) return entry;
+      touched = true;
+      return { ...entry, hooks: inner };
+    });
+    if (!has) {
+      next.push(entryFor(timeout));
+      added++;
+      touched = true;
+    }
+    if (touched) changed.push([event, next]);
   }
-  if (!added.length) return { code: 0, messages: [], write: null };
-  const next = { ...settings, hooks: { ...hooks, ...Object.fromEntries(added) } };
+  if (!changed.length) return { code: 0, messages: [], write: null };
+  const next = { ...settings, hooks: { ...hooks, ...Object.fromEntries(changed) } };
+  const messages = [];
+  if (added) messages.push(`added ${added} hook entries to ${file}`);
+  if (updated) messages.push(`updated ${updated} hook timeouts in ${file}`);
   return {
     code: 0,
-    messages: [`added ${added.length} hook entries to ${file}`],
+    messages,
     write: () => writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`),
   };
+}
+
+const CLAUDE_TIMEOUT_FIX = 'run node .agents/harness/hook-runtime/cli.mjs update';
+
+function ownHooks(list, command) {
+  const own = [];
+  if (!Array.isArray(list)) return own;
+  for (const entry of list)
+    if (isObject(entry) && Array.isArray(entry.hooks))
+      for (const h of entry.hooks) if (isObject(h) && h.command === command) own.push(h);
+  return own;
+}
+
+function timeoutIssue(event, expected, own) {
+  const wrong = own.find((h) => h.timeout !== expected);
+  if (own.length && !wrong) return null;
+  const found = wrong && wrong.timeout !== undefined ? String(wrong.timeout) : 'missing';
+  return `.claude/settings.json: hooks.${event} timeout is ${found}, expected ${expected}; ${CLAUDE_TIMEOUT_FIX}`;
+}
+
+export function claudeTimeoutIssues(repoRoot, command, events) {
+  const read = readJsonFile(join(repoRoot, '.claude', 'settings.json'));
+  if (!read.exists) return [];
+  if (read.error) return [".claude/settings.json: cannot parse; fix it or add the runtime's entries by hand"];
+  const hooks = isObject(read.value) && isObject(read.value.hooks) ? read.value.hooks : {};
+  const issues = [];
+  for (const [event, expected] of Object.entries(events)) {
+    const issue = timeoutIssue(event, expected, ownHooks(hooks[event], command));
+    if (issue) issues.push(issue);
+  }
+  return issues;
 }
 
 function planOpencode(repoRoot, pluginPath) {
@@ -283,5 +352,6 @@ export function installHookRuntime({
   if (opencode.write) opencode.write();
   tool.apply();
   for (const p of plans) messages.push(...p.messages);
+  noteTelemetrySettings(messages);
   return { code: 0, messages, changed: tool.changed || Boolean(claude.write || opencode.write) };
 }

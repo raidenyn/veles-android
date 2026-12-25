@@ -25,7 +25,7 @@ The repository SHALL provide a root `AGENTS.md` that states what Veles is, lists
 - **THEN** the agent-file check fails
 
 ### Requirement: One AGENTS.md per node and platform folder
-Each of `android/`, `web-extension/`, `rust/`, `protocol/`, `native-bridge/`, `native-bridge/host/`, `native-bridge/installer/`, `native-bridge/installer/macos/`, `native-bridge/installer/windows/`, `verify/`, `scripts/` and `docs/` SHALL contain an `AGENTS.md` holding that scope's purpose, commands, constraints, links to the `docs/` page(s) that hold its architecture and procedures, its `## Rules` section, the start-at-root notice this capability requires, any content another capability pins to that file (the `(schema version v5)` text and the short hook-delivered-rules section in `docs/AGENTS.md`), and the tokens a CI gate requires (for example the host task and artifact names in `native-bridge/host/AGENTS.md`). It MUST NOT hold other narrative, and MUST NOT exceed 40 lines. Its commands MUST be only those the verifier does not run as a `check` or `test` (build, release, device, platform, producer and targeted lines); a command the verifier runs MUST NOT be repeated there or in a rule it lists (capability `affected-node-verification`, The table cannot drift from the docs). `rust/AGENTS.md` and `protocol/AGENTS.md` MUST state that Android CI also runs for their changes. `native-bridge/AGENTS.md` MUST hold only scaffold content and state that Tauri is not the approved production path.
+Each of `android/`, `web-extension/`, `rust/`, `protocol/`, `native-bridge/`, `native-bridge/host/`, `native-bridge/installer/`, `native-bridge/installer/macos/`, `native-bridge/installer/windows/`, `verify/`, `scripts/` and `docs/` SHALL contain an `AGENTS.md` holding that scope's purpose, commands, constraints, links to the `docs/` page(s) that hold its architecture and procedures, its `## Rules` section, the start-at-root notice this capability requires, any content another capability pins to that file (the short hook-delivered-rules section in `docs/AGENTS.md`), and the tokens a CI gate requires (for example the host task and artifact names in `native-bridge/host/AGENTS.md`). It MUST NOT hold other narrative, and MUST NOT exceed 40 lines. Its commands MUST be only those the verifier does not run as a `check` or `test` (build, release, device, platform, producer and targeted lines); a command the verifier runs MUST NOT be repeated there or in a rule it lists (capability `affected-node-verification`, The table cannot drift from the docs). `rust/AGENTS.md` and `protocol/AGENTS.md` MUST state that Android CI also runs for their changes. `native-bridge/AGENTS.md` MUST hold only scaffold content and state that Tauri is not the approved production path.
 
 #### Scenario: Android-only content
 - **WHEN** an agent reads the guidance for `web-extension/`
@@ -33,7 +33,7 @@ Each of `android/`, `web-extension/`, `rust/`, `protocol/`, `native-bridge/`, `n
 
 #### Scenario: Android lint rule
 - **WHEN** an agent works under `android/`
-- **THEN** `android/AGENTS.md` lists no lint rule and documents neither `./gradlew spotlessCheck detekt lintDebug` nor the source-guard scripts; those remain `check` commands of the `android` node in `scripts/verify-commands.json`, so both gates run them, and `.agents/rules/android-lint-before-push.md` does not exist
+- **THEN** `android/AGENTS.md` lists no lint rule and documents neither `./gradlew spotlessCheck detekt lintDebug` nor the source-guard scripts; those remain commands of the `android` node in `scripts/verify-commands.json` (both gates run them, except `lintDebug`, which the branch gate and CI run), and `.agents/rules/android-lint-before-push.md` does not exist
 
 #### Scenario: Raw Log guard keeps its behaviour
 - **WHEN** `android/scripts/check-raw-log.sh` runs from the repository root
@@ -86,7 +86,7 @@ The repository SHALL NOT contain `CONTRIBUTION.md`, `.opencode/` or `.claude/com
 - **THEN** only `CONTRIBUTING.md` exists
 
 ### Requirement: Rules live in .agents/rules, scoped by path
-The repository SHALL keep every always-on and path-scoped rule as one concern per file in a single flat directory `.agents/rules/` (no subdirectories), named `<scope>-<topic>.md` where `<scope>` is `repo` or a node or platform id, each at most 24,000 bytes and each `repo-*` rule at most 4,096 bytes (the always-on context budget; the target is 2 KB), with frontmatter keys limited to `trigger`, `globs` and `paths`. A `repo-*` rule MUST have frontmatter `trigger: always_on` and MUST NOT have `globs` or `paths`. A node rule MUST have `trigger: glob`, `globs` and `paths` as identical, non-empty YAML lists of patterns under the scope's folder (`android/**`, `web-extension/**`, `rust/**`, `protocol/**`, `native-bridge/**`, `native-bridge/host/**`, `native-bridge/installer/**`, `native-bridge/installer/macos/**`, `native-bridge/installer/windows/**`, `verify/**`, `scripts/**`, `docs/**` for the scopes of the same names; no brace expansion and no `..` path segment), so that an agent loads it only after reading or editing a file in a listed folder. A rule consumed by several sibling nodes MUST be named for their narrowest common parent scope and list only the exact consuming patterns (for example `native-bridge-<topic>.md` with `native-bridge/installer/macos/**` and `native-bridge/host/**`), so an unrelated sibling such as `native-bridge/installer/windows/**` does not load it. Hook-delivered rules are not rules of this directory: they live in `.agents/hooked-rules/` as the `hooked-rule-delivery` capability defines, and the size, key and frontmatter requirements of this requirement apply only to `.agents/rules/`. The always-on `repo-*` rules in `.agents/rules/` MUST be exactly three: no time-based unit tests (no sleeps or wall-clock dependence, inject a clock) (`repo-no-time-based-tests.md`); tracker intake and board status (`repo-tracker-intake.md`); and never regenerate, replace or commit signing keys, with details left to the node files (`repo-signing-keys.md`). The root `AGENTS.md` MUST list all three. Five `repo-*` rules are hook-delivered rules in `.agents/hooked-rules/` (capability `hooked-rule-delivery`), next to `repo-commit-types.md`: before pushing, a complete `python3 -I scripts/verify.py` (task gate) run for HEAD, which the push gate requires, without platform specifics (`repo-pre-push-checks.md`); real-environment testing (`repo-real-device-testing.md`, capability `real-device-testing`); and three rules for the superspec workflow, one concern each: the reviewer roster (`repo-review-models.md`), the review gate and apply stop (`repo-superspec-review-gate.md`) and the closeout (`repo-superspec-closeout.md`). The four superspec workflow rules (those three and tracker intake) MUST each state only non-negotiable steps and, where they have procedure detail, MUST open with an instruction to read the named section of `docs/superspec-workflow.md` before acting; the closeout rule MAY put its apply-to-finalize lead paragraph (capability `superspec-closeout`) before that instruction. A node rule MUST NOT repeat a command the verifier runs, and `.agents/rules/android-lint-before-push.md` MUST NOT exist. `scripts-verify-commands.md` MUST carry the guidance for editing `scripts/verify-commands.json`, scoped to that file only, and point to `docs/verify.md`. Each node `AGENTS.md` MUST list its rule files. `.claude/rules` MUST be a symlink to `.agents/rules`.
+The repository SHALL keep every always-on and path-scoped rule as one concern per file in a single flat directory `.agents/rules/` (no subdirectories), named `<scope>-<topic>.md` where `<scope>` is `repo` or a node or platform id, each at most 24,000 bytes and each `repo-*` rule at most 4,096 bytes (the always-on context budget; the target is 2 KB), with frontmatter keys limited to `trigger`, `globs` and `paths`. A `repo-*` rule MUST have frontmatter `trigger: always_on` and MUST NOT have `globs` or `paths`. A node rule MUST have `trigger: glob`, `globs` and `paths` as identical, non-empty YAML lists of patterns under the scope's folder (`android/**`, `web-extension/**`, `rust/**`, `protocol/**`, `native-bridge/**`, `native-bridge/host/**`, `native-bridge/installer/**`, `native-bridge/installer/macos/**`, `native-bridge/installer/windows/**`, `verify/**`, `scripts/**`, `docs/**` for the scopes of the same names; no brace expansion and no `..` path segment), so that an agent loads it only after reading or editing a file in a listed folder. A rule consumed by several sibling nodes MUST be named for their narrowest common parent scope and list only the exact consuming patterns (for example `native-bridge-<topic>.md` with `native-bridge/installer/macos/**` and `native-bridge/host/**`), so an unrelated sibling such as `native-bridge/installer/windows/**` does not load it. Hook-delivered rules are not rules of this directory: they live in `.agents/hooked-rules/` as the `hooked-rule-delivery` capability defines, and the size, key and frontmatter requirements of this requirement apply only to `.agents/rules/`. The always-on `repo-*` rules in `.agents/rules/` MUST be exactly four: the cognitive complexity limit (`repo-cognitive-complexity.md`, capability `cognitive-complexity-limit`); no time-based unit tests (no sleeps or wall-clock dependence, inject a clock) (`repo-no-time-based-tests.md`); who writes the project board (`repo-project-board.md`); and never regenerate, replace or commit signing keys, with details left to the node files (`repo-signing-keys.md`). The root `AGENTS.md` MUST list all four. Four `repo-*` rules and one `superspec-*` rule are hook-delivered rules in `.agents/hooked-rules/` (capability `hooked-rule-delivery`): the commit types (`repo-commit-types.md`); before pushing, a pass of the verify gate's `task-end` level for HEAD, which the push gate requires, without platform specifics (`repo-pre-push-checks.md`); real-environment testing (`repo-real-device-testing.md`, capability `real-device-testing`); what the default branch adds to the ship flow (`repo-ship-flow.md`, capability `superspec-workflow`); and the reminder of the superspec workflow (`superspec-reminder.md`). The scope `superspec` MUST NOT be used in `.agents/rules/`. The project-board rule and the ship rule MUST state only non-negotiable steps, and the project-board rule MUST link `docs/project-board.md` for the rest. A node rule MUST NOT repeat a command the verifier runs, and `.agents/rules/android-lint-before-push.md` MUST NOT exist. `scripts-verify-commands.md` MUST carry the guidance for editing `scripts/verify-commands.json`, scoped to that file only, and point to `docs/verify.md`. Each node `AGENTS.md` MUST list its rule files. `.claude/rules` MUST be a symlink to `.agents/rules`.
 
 #### Scenario: Repo-wide rule frontmatter
 - **WHEN** a `repo-*` rule in `.agents/rules/` lacks `trigger: always_on` or has `globs` or `paths`, or any rule in `.agents/rules/` is over 24,000 bytes, a `repo-*` rule there is over 4,096 bytes, or any rule is in a subdirectory of `.agents/rules/`
@@ -105,16 +105,16 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 - **THEN** the agent-file check reports one size finding for it, not two
 
 #### Scenario: Workflow rules listed
-- **WHEN** the root `AGENTS.md` omits the always-on tracker-intake rule or another of the three always-on `repo-*` rules, the pointer block lacks a line for one of the three hooked workflow rules, or `.agents/rules/` holds a `repo-*` rule other than those three
+- **WHEN** the root `AGENTS.md` omits the always-on project-board rule or another of the four always-on `repo-*` rules, the pointer block lacks a line for the ship rule or the reminder, or `.agents/rules/` holds a `repo-*` rule other than those four
 - **THEN** the agent-file check fails and names the rule
 
 #### Scenario: Moved rule left behind
-- **WHEN** `.agents/rules/repo-superspec-closeout.md`, `repo-superspec-review-gate.md`, `repo-review-models.md`, `repo-real-device-testing.md` or `repo-pre-push-checks.md` exists
+- **WHEN** `.agents/rules/repo-real-device-testing.md` or `.agents/rules/repo-pre-push-checks.md` exists
 - **THEN** the agent-file check fails, because the rule lives in `.agents/hooked-rules/`
 
 #### Scenario: Procedure pointer
-- **WHEN** one of the three workflow rules other than the roster (closeout and review gate in `.agents/hooked-rules/`, tracker intake in `.agents/rules/`) lacks the instruction to read its section of `docs/superspec-workflow.md` at its opening (for the closeout, right after its lead paragraph)
-- **THEN** the plan's verification (a grep for that opening sentence) fails
+- **WHEN** the project-board rule does not link `docs/project-board.md`, or that page does not exist
+- **THEN** the plan's verification (a grep for the link) fails
 
 #### Scenario: Node rule frontmatter
 - **WHEN** `native-bridge-test-app-tcc.md` has `globs` and `paths` that differ, include a brace expansion, include a `..` segment, or list a pattern outside the scope's folder
@@ -146,7 +146,7 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 
 #### Scenario: Repo rules always present
 - **WHEN** an agent starts a session in the repository and has read no file
-- **THEN** the three `repo-*` rules in `.agents/rules/` are in its context, and no file under `.agents/hooked-rules/` is
+- **THEN** the four `repo-*` rules in `.agents/rules/` are in its context, and no file under `.agents/hooked-rules/` is
 
 #### Scenario: Rules reach each tool
 - **WHEN** each of Claude Code, OpenCode and Antigravity runs the scoping scenarios above
@@ -154,7 +154,7 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 
 #### Scenario: Pre-push rule has no platform detail
 - **WHEN** `.agents/hooked-rules/repo-pre-push-checks.md` is read
-- **THEN** it names no Gradle, Cargo or npm command, tells the agent to commit first and run `python3 -I scripts/verify.py` in the background and wait for it, and holds no by-hand fallback to node checks
+- **THEN** it names no Gradle, Cargo or npm command, tells the agent to commit first and run `node .agents/harness/verify-gate/cli.mjs run task-end` in the background and wait for it, and holds no by-hand fallback to node checks
 
 #### Scenario: Real-device rule listed
 - **WHEN** `.agents/hooked-rules/repo-real-device-testing.md` exists and the root pointer block has no line for it
@@ -169,14 +169,14 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 - **THEN** `.agents/rules/scripts-verify-commands.md` is in its context, describes the one-way duplicate check, `scripts/AGENTS.md` lists it, and it points to `docs/verify.md`; reading other files under `scripts/` does not load it
 
 ### Requirement: OpenCode scoped rules use a range-bounded, allow-listed plugin
-`opencode.json` SHALL contain only the keys `$schema` and `plugins`, and `plugins` SHALL contain exactly three entries: the local hooked-rules plugin in `scripts/opencode-hooked-rules/` (declared with the local-entry syntax that the `hooked-rule-delivery` verification records), the agent harness hook runtime's local plugin `./.agents/harness/hook-runtime/opencode`, and the package `opencode-rules` constrained to the supported range `>=2.0.0 <3` (a caret or inequality range that admits no version below 2.0.0 or at 3.0.0 and above), never `latest`, `*`, an exact pin, or any range crossing the major bound, with `additionalRuleDirectories` containing `.agents/rules`. The root `AGENTS.md` and `CONTRIBUTING.md` MUST state that OpenCode users need the `opencode-rules` plugin at the range pinned in `opencode.json` for scoped rules to be delivered, without repeating the range. `docs/AGENTS.md` MUST state the same requirement in one sentence and link `docs/opencode-rules.md`, which MUST hold the install, update and untrusted-checkout guidance without repeating the range. The qualified plugin range and OpenCode version MUST be recorded where the system-level qualification keeps them; the plugin's installation, package-integrity and transitive-dependency policy and per-version regression tests are outside this change. A `.github/CODEOWNERS` entry MUST name an owner for `opencode.json`, `.claude/`, `.mcp.json` when present, `.agents/`, `**/AGENTS.md`, `/docs/superspec-workflow.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/schemas/`, `/scripts/agent_rules.py` and `/scripts/opencode-hooked-rules/` (the instruction files agents follow and the code their tools run automatically; the entries for `/docs/superspec-workflow.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/schemas/`, `/scripts/agent_rules.py` and `/scripts/opencode-hooked-rules/` MUST name the same owner as the existing agent-guidance entries, which review checks and the agent-file check does not), and contributor guidance MUST tell reviewers not to launch agents in an untrusted PR checkout, or to disable project configuration, before reading those files. If the plugin cannot be used, the root `AGENTS.md` and the node files MUST still make the rule files discoverable.
+`opencode.json` SHALL contain only the keys `$schema` and `plugins`, and `plugins` SHALL contain exactly two entries: the agent harness hook runtime's local plugin `./.agents/harness/hook-runtime/opencode`, and the package `opencode-rules` constrained to the supported range `>=2.0.0 <3` (a caret or inequality range that admits no version below 2.0.0 or at 3.0.0 and above), never `latest`, `*`, an exact pin, or any range crossing the major bound, with `additionalRuleDirectories` containing `.agents/rules`. The root `AGENTS.md` and `CONTRIBUTING.md` MUST state that OpenCode users need the `opencode-rules` plugin at the range pinned in `opencode.json` for scoped rules to be delivered, without repeating the range. `docs/AGENTS.md` MUST state the same requirement in one sentence and link `docs/opencode-rules.md`, which MUST hold the install, update and untrusted-checkout guidance without repeating the range. The qualified plugin range and OpenCode version MUST be recorded where the system-level qualification keeps them; the plugin's installation, package-integrity and transitive-dependency policy and per-version regression tests are outside this change. A `.github/CODEOWNERS` entry MUST name an owner for `opencode.json`, `.claude/`, `.mcp.json` when present, `.agents/`, `**/AGENTS.md`, `/docs/project-board.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/decision-policy.md` and `/openspec/schemas/` (the instruction files agents follow and the code their tools run automatically; the entries for `/docs/project-board.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/decision-policy.md` and `/openspec/schemas/` MUST name the same owner as the existing agent-guidance entries, which review checks and the agent-file check does not), and contributor guidance MUST tell reviewers not to launch agents in an untrusted PR checkout, or to disable project configuration, before reading those files. If the plugin cannot be used, the root `AGENTS.md` and the node files MUST still make the rule files discoverable.
 
 #### Scenario: Plugin requirement documented
 - **WHEN** the root `AGENTS.md` or `CONTRIBUTING.md` does not mention `opencode-rules` as an OpenCode requirement, or `docs/AGENTS.md` lacks the one-sentence statement and link, or `docs/opencode-rules.md` lacks the install, update and untrusted-checkout guidance
 - **THEN** the agent-file check or review fails, and no document repeats the pinned range
 
 #### Scenario: Supported range accepted
-- **WHEN** `opencode.json` lists `opencode-rules@>=2.0.0 <3` or `opencode-rules@^2.0.0`, the local hooked-rules plugin and the hook runtime's plugin, and nothing else
+- **WHEN** `opencode.json` lists `opencode-rules@>=2.0.0 <3` or `opencode-rules@^2.0.0` and the hook runtime's plugin, and nothing else
 - **THEN** the agent-file check passes
 
 #### Scenario: Unpinned or out-of-range plugin
@@ -184,7 +184,7 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 - **THEN** the agent-file check fails
 
 #### Scenario: Additional plugin or key
-- **WHEN** `opencode.json` adds a plugin other than `opencode-rules`, the local hooked-rules plugin and the hook runtime's plugin, an MCP server, a command or any key other than `$schema` and `plugins`
+- **WHEN** `opencode.json` adds a plugin other than `opencode-rules` and the hook runtime's plugin, such as the former `./scripts/opencode-hooked-rules`, an MCP server, a command or any key other than `$schema` and `plugins`
 - **THEN** the agent-file check fails
 
 #### Scenario: Rule directory configured
@@ -192,7 +192,7 @@ The repository SHALL keep every always-on and path-scoped rule as one concern pe
 - **THEN** the agent-file check fails
 
 #### Scenario: Code-owner coverage
-- **WHEN** `.github/CODEOWNERS` lacks an entry for `opencode.json`, `.claude/`, `.agents/`, `**/AGENTS.md`, `/docs/superspec-workflow.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/schemas/`, `/scripts/agent_rules.py` or `/scripts/opencode-hooked-rules/`
+- **WHEN** `.github/CODEOWNERS` lacks an entry for `opencode.json`, `.claude/`, `.agents/`, `**/AGENTS.md`, `/docs/project-board.md`, `/docs/agent-guidance.md`, `/docs/openspec-workflow.md`, `/docs/opencode-rules.md`, `/openspec/config.yaml`, `/openspec/decision-policy.md` or `/openspec/schemas/`
 - **THEN** the agent-file check fails
 
 #### Scenario: Plugin unavailable
@@ -263,23 +263,74 @@ The layout SHALL be verified in Claude Code, OpenCode and Antigravity, each exer
 - **THEN** contributor guidance explains that `AGENTS.md` is not read and how to fix it
 
 ### Requirement: The agent-file check enforces the layout
-`docs/checks/check_agent_files.py` SHALL be a standard-library Python script, run by the `docs` node, that fails on each machine-enforceable invariant of this capability and of `openspec-skills-delivery`: the 40-line cap on the root and every tracked nested `AGENTS.md`; the node-file and rule-file lists; the legacy files and directories; rule naming, size (24,000 bytes, and 4,096 bytes for `repo-*` rules), key set, per-kind frontmatter and scope patterns; the symlink and skill-parity checks, reading the expected skill list from `docs/openspec-skills.md`; the `opencode.json` allow-list; the `.agents/hooked-rules/` file format (through the parser imported from `scripts/agent_rules.py`), body size, regex validity, stop-predicate and proof names, and the `requires`/`exempt` constraints; pointer-block freshness; the delivery budget of the `hooked-rule-delivery` capability; the three always-on `repo-*` rules; the Claude Code hook wiring in `.claude/settings.json` (each of the five hooks with its exact matcher, no `SubagentStop` hook, the exact engine command and the 5-second timeout, and in `Stop` only the verify command after it with the 1,800-second timeout; that the engine never emits an `allow` decision is tested through the engine's own output and the host verification, not through this check); the `opencode-rules` requirement mention in the root `AGENTS.md` and `CONTRIBUTING.md`; CODEOWNERS coverage; the start-at-root notice in every `AGENTS.md`; and that every tracked nested `AGENTS.md` that the `docs` node does not already own exclusively (all except `docs/AGENTS.md` and `native-bridge/AGENTS.md`) has its `global-overrides` entry in `.github/components.json`; that `scripts/verify-commands.json` has its `global-overrides` entry selecting exactly `docs` and `tooling`; and the command-table duplicate check of the `affected-node-verification` capability, in the sibling module `docs/checks/verify_table.py`. It MUST NOT be expected to verify behaviour in the three tools, content preservation, or generated-skill content, which verification and review cover. Every enforced invariant MUST have a positive and a negative test under the same node. The line-cap tests MUST cover the root and a nested file at 40 and 41 lines, and the size tests MUST share one fixture builder and cover each cap at its boundary (the cap passes, the cap plus one byte fails), using a node-scoped rule for the 24,000-byte cap, and the fixture MUST also list the rule in its node's `AGENTS.md` so the tests assert a single finding. The check MUST scan tracked and untracked-but-not-ignored files so that a nested `CLAUDE.md` is caught while ignored build and vendor trees are not.
+The agent-file check SHALL be these four commands:
+
+- `node .agents/harness/instruction-files/cli.mjs lint`;
+- `node .agents/harness/rule-engine/cli.mjs check`;
+- `node .agents/harness/rule-engine/cli.mjs pointers --check`;
+- `python3 docs/checks/check_agent_files.py --root .`.
+
+All of them run in the `docs` node in CI and as `check` entries of that node in `scripts/verify-commands.json`, and "the
+agent-file check fails" in any capability means that one of them fails.
+Together they MUST fail on each machine-enforceable invariant of this capability and of `openspec-skills-delivery`, and
+each invariant MUST have exactly one owner.
+
+**`instruction-files lint`**, an agent harness tool configured only by the `instruction-files` section of
+`.agents/harness.json`, owns:
+
+- the 40-line cap on the root and every tracked nested `AGENTS.md`;
+- the start-at-root notice in every `AGENTS.md`, and the `## Rules` section of every nested one;
+- the required node files and their agreement with the root node map;
+- the legacy files and directories, and any `CLAUDE.md`;
+- rule naming, the flat directory, size (24,000 bytes, and 4,096 bytes for `repo-*` rules), key set, per-kind
+  frontmatter, scope patterns, and the listing of each rule by its scope's `AGENTS.md`;
+- the four always-on `repo-*` rules, and the rules that moved to `.agents/hooked-rules/`;
+- the `.claude/rules` link, one link per skill, and no entry in `.claude/skills/` without a skill.
+
+**`rule-engine check` and `pointers --check`**, commands of an agent harness tool, own the format of the files in
+`.agents/hooked-rules/`, their regexes, proof and stop names, the `rule-engine` settings, and the freshness of the
+pointer block.
+
+**`docs/checks/check_agent_files.py`**, a standard-library Python script, owns:
+
+- that `.claude/settings.json` is a regular file;
+- the agreement of the `openspec-*` skills with the list in `docs/openspec-skills.md`;
+- the `opencode.json` allow-list, and the `opencode-rules` mention in the root `AGENTS.md` and `CONTRIBUTING.md`;
+- CODEOWNERS coverage;
+- that every tracked nested `AGENTS.md` that the `docs` node does not already own exclusively (all except
+  `docs/AGENTS.md` and `native-bridge/AGENTS.md`) has its `global-overrides` entry in `.github/components.json`, and
+  that `scripts/verify-commands.json` has its entry selecting exactly `docs` and `tooling`;
+- the command-table duplicate check of the `affected-node-verification` capability, in the sibling module
+  `docs/checks/verify_table.py`;
+- the file names of `.agents/hooked-rules/`, their scopes and the flat folder;
+- the Claude Code hook wiring in `.claude/settings.json`, as the `hooked-rule-delivery` capability defines it.
+
+The check MUST NOT be expected to verify behaviour in the three tools, content preservation, or generated-skill content,
+which verification and review cover. It MUST scan tracked and untracked-but-not-ignored files so that a nested
+`CLAUDE.md` is caught while ignored build and vendor trees are not.
+
+**Tests.** Every enforced invariant, except the Windows warning for a link that is a text file (the tool's upstream suite
+covers it, because the lint takes no platform option), MUST have a positive and a negative test: those of the lint in `scripts/tests/`,
+run against the real settings, and those of the script in `docs/checks/`. The format rules of the rule engine are tested
+upstream; veles tests its own rules (capability `hooked-rule-delivery`). The line-cap tests MUST cover the root and a
+nested file at 40 and 41 lines, and the size tests MUST cover each cap at its boundary (the cap passes, the cap plus one
+byte fails) and assert a single finding. Because an empty settings section passes the tools' own checks, a test in
+`docs/checks/` MUST pin the exact values of the `instruction-files`, `commits`, `rule-engine` and `verify-gate` sections
+and MUST fail when the node
+folders in the settings differ from the script's node list.
 
 #### Scenario: Negative tests
-- **WHEN** the check's tests run
-- **THEN** there is a failing case for each enforced invariant, including: a nested `CLAUDE.md`, a reappearing `.claude/commands/`, a missing node file, an unlisted nested `AGENTS.md`, an over-long root file, an over-long nested file, a rule in a subdirectory, an unknown frontmatter key, a `repo-*` rule with `globs`, mismatched `globs` and `paths`, a rule not listed by its node, an unpinned or extra plugin in `opencode.json`, a `repo-*` rule over 4,096 bytes, missing CODEOWNERS coverage (including for each of the procedure doc, `docs/agent-guidance.md`, `docs/openspec-workflow.md`, `docs/opencode-rules.md`, `openspec/config.yaml` and `openspec/schemas/`), a missing start-at-root notice, a nested `AGENTS.md` without a `global-overrides` entry, a wrong symlink, a skill without its link, an invalid hooked rule (unknown key, duplicate key, `[]` list, bad regex, no trigger, a body over 4,096 bytes), a stale pointer block, a missing Claude Code hook (the `Stop` hook included), a wired `SubagentStop` hook, a wrong hook matcher or command, a missing timeout, an unknown stop predicate, a trigger over the delivery budget, a moved rule left in `.agents/rules/`, a missing local OpenCode plugin entry, a plugin range repeated in `docs/AGENTS.md`, `docs/agent-guidance.md` or `docs/opencode-rules.md`, missing CODEOWNERS coverage of `/scripts/agent_rules.py` or `/scripts/opencode-hooked-rules/`, a `Stop` entry without the verify command or with a third command, a missing or wrong `scripts/verify-commands.json` override, each duplicate-check finding, an unknown proof name, `requires` without `gates`, `exempt` without `requires`, and a leftover `doc` or `excluded` key in the table
+- **WHEN** the tests of the lint's settings and of the script run
+- **THEN** there is a failing case for each enforced invariant, including: a nested `CLAUDE.md`, a reappearing `.claude/commands/`, a missing node file, an unlisted nested `AGENTS.md`, an over-long root file, an over-long nested file, a rule in a subdirectory, an unknown frontmatter key, a `repo-*` rule with `globs`, mismatched `globs` and `paths`, a rule not listed by its node, an unpinned or extra plugin in `opencode.json`, a `repo-*` rule over 4,096 bytes, missing CODEOWNERS coverage (including for each of `docs/project-board.md`, `docs/agent-guidance.md`, `docs/openspec-workflow.md`, `docs/opencode-rules.md`, `openspec/config.yaml` and `openspec/schemas/`), a missing start-at-root notice, a nested `AGENTS.md` without a `global-overrides` entry, a wrong symlink, a symlinked `.claude/settings.json`, a skill without its link, a missing documented skill, a hooked rule with a bad scope or in a subfolder, a stale pointer block, a missing Claude Code hook, a second hook entry or command, a hook matcher, a wrong command or timeout, a moved rule left in `.agents/rules/`, a missing OpenCode plugin entry of the hook runtime, a plugin range repeated in `docs/AGENTS.md`, `docs/agent-guidance.md` or `docs/opencode-rules.md`, a missing or wrong `scripts/verify-commands.json` override, each duplicate-check finding, and a leftover `doc` or `excluded` key in the table
 
 #### Scenario: Clean tree
 - **WHEN** the check runs on the migrated tree
 - **THEN** it passes with no line-count finding
 
-### Requirement: The procedure doc exists and the rules cite real sections
-`docs/superspec-workflow.md` SHALL exist and have the headings *Reviewer brief*, *Review passes and caps*, *Revision binding*, *Escalation*, *Next task*, *tracker.md*, *Closeout* and *Monitoring*. It MUST name no model and no concrete project, and its opening paragraph MUST name each workflow rule by its current path. The rules MUST be read from `.agents/hooked-rules/` for the review gate and the closeout and from `.agents/rules/` for tracker intake. The review-gate rule MUST cite the sections *Reviewer brief*, *Review passes and caps*, *Revision binding* and *Escalation*, the tracker-intake rule *Next task* and *tracker.md*, and the closeout rule *Closeout* and *Monitoring*; every section a rule cites MUST exist.
+#### Scenario: Settings loosened
+- **WHEN** a change raises a cap, drops a notice, a node folder or a rule from the `instruction-files` section, or empties it
+- **THEN** the test that pins the section fails
 
-#### Scenario: Cited section missing
-- **WHEN** a rule cites a section that `docs/superspec-workflow.md` does not have
-- **THEN** the plan's verification (a grep over the rules and the doc's headings) fails
-
-#### Scenario: Doc names a model
-- **WHEN** `docs/superspec-workflow.md` names a model or a concrete project
-- **THEN** the plan's verification fails
+#### Scenario: AGENTS.md-only edit
+- **WHEN** a pull request changes only `rust/AGENTS.md`
+- **THEN** the `docs` node runs all commands of the check, and `tooling` does not run for it

@@ -75,7 +75,7 @@ export interface RevocationCoordinatorDeps {
     sessions: SessionManager;
     /** The status sink; the fail-closed action reports the one "re-pair required" value. */
     onStatus?: (status: TrustStatus) => void;
-    /** The OTP-history cleanup extension point; it has no consumer until OTP-13. */
+    /** The OTP-history cleanup extension point: the connector drops that phone's events. */
     historyCleanup?: (peerId: string) => void;
 }
 
@@ -244,16 +244,14 @@ class ChromeRevocationCoordinator implements RevocationCoordinator, RemovalOpera
     }
 
     /**
-     * The OTP-history extension point: it has no consumer yet and never fails a removal. A
-     * consumer runs after the removal's already-committed delete, so everything it throws is
+     * The OTP-history extension point: it never fails a removal. The consumer runs after the removal's already-committed delete, so everything it throws is
      * isolated here.
      */
     private cleanupHistory(peerId: string): void {
         try {
             this.historyCleanup(peerId);
         } catch {
-            // OTP-13 registers the first consumer; nothing it throws may fail a removal whose
-            // record is already deleted.
+            // Nothing the consumer throws may fail a removal whose record is already deleted.
         }
     }
 }

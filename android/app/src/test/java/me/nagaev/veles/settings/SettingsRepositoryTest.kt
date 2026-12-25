@@ -5,7 +5,9 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.settings.proto.VelesSettings
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,6 +52,52 @@ class SettingsRepositoryTest {
 
         assertTrue(repository.isAutoCopyEnabled())
         assertTrue(repository.autoCopyEnabled.first())
+    }
+
+    @Test
+    fun `delivery policy defaults to unlocked only`() = runTest {
+        assertEquals(DeliveryPolicy.UNLOCKED_ONLY, SettingsRepository(testStore()).currentDeliveryPolicy())
+    }
+
+    @Test
+    fun `delivery policy persists`() = runTest {
+        val file = tempFolder.newFile("settings.policy.pb")
+        val repository = SettingsRepository(
+            DataStoreFactory.create(serializer = SettingsSerializer, produceFile = { file }),
+        )
+
+        DeliveryPolicy.entries.forEach { policy ->
+            repository.setDeliveryPolicy(policy)
+
+            // Read back from the file itself, not from the store's in-memory cache.
+            val written = file.inputStream().use { SettingsSerializer.readFrom(it) }
+            assertEquals(policy.ordinal, written.deliveryPolicyValue)
+            assertEquals(policy, repository.currentDeliveryPolicy())
+            assertEquals(policy, repository.deliveryPolicy.first())
+        }
+    }
+
+    @Test
+    fun `unreadable settings mean unlocked only`() = runTest {
+        assertEquals(DeliveryPolicy.UNLOCKED_ONLY, SettingsRepository(unreadableStore()).currentDeliveryPolicy())
+    }
+
+    @Test
+    fun `unknown policy number means unlocked only`() = runTest {
+        val store = testStore()
+        store.updateData { it.toBuilder().setDeliveryPolicyValue(99).build() }
+
+        assertEquals(DeliveryPolicy.UNLOCKED_ONLY, SettingsRepository(store).currentDeliveryPolicy())
+    }
+
+    @Test
+    fun `setting the policy keeps auto-copy`() = runTest {
+        val repository = SettingsRepository(testStore())
+        repository.setAutoCopyEnabled(true)
+
+        repository.setDeliveryPolicy(DeliveryPolicy.ALWAYS)
+
+        assertTrue(repository.isAutoCopyEnabled())
     }
 
     private fun testStore(): DataStore<VelesSettings> = DataStoreFactory.create(

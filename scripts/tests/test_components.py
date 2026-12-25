@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -38,9 +39,13 @@ def tracked(path):
 
 
 def git(cwd, *args):
+    # git sets these for a hook, an alias or `rebase --exec`: they would point the fixture's commits
+    # at the repository the suite is run from.
+    outer = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX")
+    env = {name: value for name, value in os.environ.items() if name not in outer}
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        cwd=cwd, check=True, stdout=subprocess.PIPE, universal_newlines=True,
+        cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, universal_newlines=True,
     ).stdout.strip()
 
 
@@ -162,21 +167,6 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual({n for n, v in a.items() if v}, {"android", "installer", "tooling"})
         self.assertEqual(unaccounted([path], CMAP), [])
 
-    def test_project_flow_files_select_tooling(self):
-        expected = {
-            # tooling alone: check-tooling.yml runs verify/test/workflow-contracts.test.mjs, which pins the
-            # workflow's secrets, environment, permissions and triggers.
-            ".github/workflows/project-flow.yml": {"tooling"},
-            ".github/project-flow.json": {"tooling"},
-        }
-        for path, nodes in expected.items():
-            with self.subTest(path=path):
-                self.assertEqual(sorted(CMAP["global-overrides"][path]), sorted(nodes))
-                self.assertEqual(owner_nodes(path, CMAP), nodes)
-                a = affected([path], CMAP)
-                self.assertEqual({n for n, v in a.items() if v}, nodes)
-                self.assertEqual(unaccounted([path], CMAP), [])
-
     def test_verify_table_only_selects_tooling_and_docs(self):
         # The drift check's table: the docs check and the scripts suites both own it.
         path = "scripts/verify-commands.json"
@@ -198,6 +188,23 @@ class SelectionTest(unittest.TestCase):
                 self.assertIsNone(owner_nodes(path, CMAP))
                 self.assertTrue(all(affected([path], CMAP).values()), path)
                 self.assertEqual(unaccounted([path], CMAP), [])
+
+    def test_hooked_rule_and_engine_copy_select_docs_and_tooling(self):
+        # The docs node checks a rule's format and pointer; the tooling node runs its behaviour tests.
+        for path in (".agents/hooked-rules/repo-commit-types.md",
+                     ".agents/harness/rule-engine/handler.mjs"):
+            with self.subTest(path=path):
+                self.assertEqual(owner_nodes(path, CMAP), {"tooling", "docs"})
+                selected = {node for node, value in affected([path], CMAP).items() if value}
+                self.assertEqual(selected, {"tooling", "docs"})
+                self.assertEqual(unaccounted([path], CMAP), [])
+
+    def test_harness_files_select_tooling_and_docs(self):
+        # `tooling` runs each tool's `check`; `docs` runs the instruction-file lint with the settings.
+        for path in (".agents/harness.json", ".agents/harness/lock.json",
+                     ".agents/harness/commits/cli.mjs"):
+            with self.subTest(path=path):
+                self.assertEqual(owner_nodes(path, CMAP), {"docs", "tooling"})
 
     def test_root_build_file_selects_every_node_but_android_and_docs(self):
         for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties"):
@@ -256,7 +263,6 @@ class SelectionTest(unittest.TestCase):
             "docs/AGENTS.md",
             "openspec/changes/x/spec.md",
             "AGENTS.md",
-            ".agents/hooked-rules/repo-commit-types.md",
             ".claude/settings.json",
             "opencode.json",
             ".gitattributes",
@@ -277,8 +283,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(owner_nodes("build.gradle.kts", CMAP), NODES - {"android", "docs"})
         self.assertIsNone(owner_nodes("gradle/wrapper/gradle-wrapper.properties", CMAP))
         self.assertIsNone(owner_nodes("newdir/x", CMAP))
-        self.assertEqual(owner_nodes("native-bridge/host/src/lib.rs", CMAP), {"native-host", "protocol", "supply-chain"})
-        self.assertEqual(owner_nodes("scripts/components.py", CMAP), {"tooling"})
+        self.assertEqual(owner_nodes("native-bridge/host/src/lib.rs", CMAP), {"native-host", "protocol", "supply-chain", "complexity"})
+        self.assertEqual(owner_nodes("scripts/components.py", CMAP), {"tooling", "complexity"})
 
     def test_components_json_edit_selects_tooling_and_docs(self):
         path = ".github/components.json"
@@ -302,11 +308,11 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(unaccounted([".editorconfig"], CMAP), [])
         # Android has its own android/.editorconfig, covered by the android/ path.
         self.assertNotIn(".editorconfig", CMAP["nodes"]["android"]["ci-paths"])
-        self.assertEqual(owner_nodes("android/.editorconfig", CMAP), {"android", "protocol"})
+        self.assertEqual(owner_nodes("android/.editorconfig", CMAP), {"android", "protocol", "complexity"})
 
     def test_android_detekt_selects_android_and_protocol(self):
         a = affected(["android/config/detekt/detekt.yml"], CMAP)
-        self.assertEqual({n for n, v in a.items() if v}, {"android", "protocol"})
+        self.assertEqual({n for n, v in a.items() if v}, {"android", "protocol", "complexity"})
         self.assertEqual(unaccounted(["android/config/detekt/detekt.yml"], CMAP), [])
 
     def test_migration_pr_deleted_app_files_are_accounted(self):
@@ -388,14 +394,15 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(listing)
         for path in listing:
             with self.subTest(path=path):
-                self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling"})
+                self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling", "complexity"})
                 self.assertEqual(unaccounted([path], CMAP), [])
 
     def test_verify_files_select_supply_chain(self):
         listing = [
             path
             for path in tracked("verify")
-            if not path.startswith("verify/test/") and path != "verify/AGENTS.md"
+            if not path.startswith("verify/test/")
+            and path not in ("verify/AGENTS.md", "verify/complexity/baseline.tsv")
         ]
         self.assertTrue(listing)
         for path in listing:
@@ -407,41 +414,40 @@ class SelectionTest(unittest.TestCase):
     def test_new_verify_file_is_unaccounted(self):
         self.assertEqual(unaccounted(["verify/new-check.mjs"], CMAP), ["verify/new-check.mjs"])
 
+    def test_complexity_baseline_selects_only_complexity(self):
+        path = "verify/complexity/baseline.tsv"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"complexity"})
+        self.assertEqual(unaccounted([path], CMAP), [])
+
+    def test_complexity_code_selects_complexity_and_supply_chain(self):
+        path = "verify/complexity/cli.py"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"complexity", "supply-chain"})
+
+    def test_every_measured_file_selects_complexity(self):
+        config = json.loads(pathlib.Path(REPO, "verify/complexity/config.json").read_text())
+        extensions = tuple(e for found in config["extensions"].values() for e in found)
+        measured = [
+            path
+            for path in tracked(".")
+            if path.endswith(extensions) and not path.startswith(tuple(config["excludes"]))
+        ]
+        self.assertTrue(measured)
+        for path in measured:
+            with self.subTest(path=path):
+                selected = affected([path], CMAP)
+                self.assertTrue(selected["complexity"], path)
+
+    def test_feasibility_sources_select_nothing(self):
+        path = "native-bridge/feasibility/src/main.rs"
+        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, set())
+
     def test_installer_boundary_suite_selects_tooling(self):
         path = "native-bridge/installer/scripts/test_build_contract.py"
         self.assertEqual(
             {n for n, v in affected([path], CMAP).items() if v},
-            {"installer", "protocol", "supply-chain", "tooling"},
+            {"installer", "protocol", "supply-chain", "tooling", "complexity"},
         )
         self.assertEqual(unaccounted([path], CMAP), [])
-
-    def test_engine_only_selects_tooling_docs(self):
-        path = "scripts/agent_rules.py"
-        self.assertEqual(sorted(CMAP["global-overrides"][path]), ["docs", "tooling"])
-        self.assertEqual(owner_nodes(path, CMAP), {"tooling", "docs"})
-        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling", "docs"})
-        self.assertEqual(unaccounted([path], CMAP), [])
-
-    def test_each_plugin_file_selects_tooling_docs(self):
-        # The list comes from git, so a new tracked file without an override fails here.
-        listing = subprocess.run(
-            ["git", "ls-files", "scripts/opencode-hooked-rules/"],
-            cwd=REPO, check=True, stdout=subprocess.PIPE, universal_newlines=True,
-        ).stdout.split()
-        self.assertTrue(listing)
-        for path in listing:
-            with self.subTest(path=path):
-                self.assertEqual(sorted(CMAP["global-overrides"].get(path, [])), ["docs", "tooling"])
-                self.assertEqual(owner_nodes(path, CMAP), {"tooling", "docs"})
-                self.assertEqual(
-                    {n for n, v in affected([path], CMAP).items() if v}, {"tooling", "docs"}
-                )
-                self.assertEqual(unaccounted([path], CMAP), [])
-
-    def test_engine_tests_stay_tooling_only(self):
-        path = "scripts/tests/test_agent_rules.py"
-        self.assertNotIn(path, CMAP["global-overrides"])
-        self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"tooling"})
 
     def test_agent_files_with_code_select_both(self):
         files = ["android/AGENTS.md", "android/app/src/main/Foo.kt"]

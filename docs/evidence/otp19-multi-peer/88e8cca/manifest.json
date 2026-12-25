@@ -1,0 +1,50 @@
+{
+  "task": "OTP-19 multi-peer isolation, physical checks",
+  "android": {
+    "package": "me.nagaev.veles.otp23",
+    "versionCode": 1,
+    "versionName": "unknown",
+    "signer_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9 (test fixture key)"
+  },
+  "phones": {
+    "ne2215": {
+      "model": "NE2215",
+      "android": "15",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    },
+    "oneplus6t": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005"
+    }
+  },
+  "chrome": "Chrome for Testing 159.0.8154.112 on both",
+  "profile_kind": "dedicated test profiles without any account",
+  "how_actions_were_driven": [
+    "page buttons were clicked by script over the Chrome DevTools protocol",
+    "phone taps, notifications and process signals were sent with adb",
+    "codes are new synthetic six-digit numbers"
+  ],
+  "removed_from_the_records": [
+    "phone serial numbers (now ne2215, oneplus6t)",
+    "address suffixes of the device lists (now device-N)"
+  ],
+  "date": "2026-12-25",
+  "commit": "88e8cca (the extension only; app and Windows host as in ../d777bc8)",
+  "why": "a Windows access_denied of one phone disabled Connect and the search for every phone; these runs check the fix",
+  "computers": {
+    "windows": "Windows 11 Pro 26H2 build 26300.10251, Qualcomm FastConnect 7800"
+  },
+  "hashes_sha256": {
+    "android_apk": "4beb8ace4a52e11fc40398b4a2a1854ac95224cf9acf5ec87116367eea63b935",
+    "windows_host": "eae727aa4d2963860c4cf655ec40605a13895af67e1111dc289bba935be273a9",
+    "extension_folder_listing": "4c6d731ced2b415e4f5270c8bc4541475666d066330e26f66b0f937b2290cd34"
+  },
+  "kept": "pairing fingerprints of the test pairings, which were removed afterwards",
+  "deviations_and_observations": [
+    "no phone or page trace was taken, so the evaluator does not apply; the records are page text, phone screen text and page diagnostics",
+    "refused-link run-3: two Chrome profiles on Windows; the second holds both phones and the first holds the NE2215, and Windows reports access_denied to the second",
+    "a6-fixed: after its host was killed the page recovered by itself in about 8 s; Windows refused no connect, so these two runs do not exercise the fix",
+    "folders ending in -failed-setup are kept failed attempts; the reason ends their actions.log"
+  ]
+}

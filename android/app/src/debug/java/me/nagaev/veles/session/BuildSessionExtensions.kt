@@ -23,10 +23,13 @@ import me.nagaev.veles.debugprobe.NoSessions
 import me.nagaev.veles.debugprobe.PROBE_TAG
 import me.nagaev.veles.debugprobe.PowerManagerWakeResource
 import me.nagaev.veles.debugprobe.ProbeReceiver
+import me.nagaev.veles.debugprobe.RecordFaults
 import me.nagaev.veles.debugprobe.SessionProbeSessions
-import me.nagaev.veles.debugprobe.SyntheticProbeHandler
+import me.nagaev.veles.debugprobe.SyntheticEventSource
+import me.nagaev.veles.sharing.ConnectionListener
 import me.nagaev.veles.sharing.PairingEndpoint
 import me.nagaev.veles.sharing.SessionHost
+import me.nagaev.veles.sharing.SessionTransport
 import me.nagaev.veles.trust.ActivationVerifier
 import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.PeerRevocationCoordinator
@@ -43,25 +46,25 @@ internal val debugRejectAllVerifier: ActivationVerifier = ActivationVerifier { _
 
 /**
  * The pure composition branch behind [BuildSessionExtensions.applicationHandler] (OTP-12 design
- * D5): with an identity it builds the synthetic probe and the Gate B fixture from the same
+ * D5): with an identity it builds the synthetic event source and the Gate B fixture from the same
  * installation id, publishes both to [DebugProbeRuntime] and returns the pull router that picks
- * exactly one responder per pull. Without an identity it returns null and builds nothing, as the
- * probe is absent today.
+ * exactly one responder per pull. Without an identity it builds nothing and returns [delivery].
  *
  * Every side effect is injected so the branch can be exercised without Android, Hilt or
  * Robolectric; only the defaults touch the platform clocks and OS randomness.
  */
 internal fun buildDebugHandler(
     identity: InstallationIdentity?,
+    delivery: ApplicationHandler,
     log: (String) -> Unit,
     elapsed: ElapsedClock = ElapsedClock { SystemClock.elapsedRealtime() },
     clock: () -> Long = System::currentTimeMillis,
     wallMillis: () -> Long = System::currentTimeMillis,
     random: (Int) -> ByteArray = { size -> ProbeReceiver.randomBytes(size) },
-): ApplicationHandler? {
-    if (identity == null) return null
+): ApplicationHandler {
+    if (identity == null) return delivery
     val installationId = TrustEncoding.bytes(identity.installationId)
-    val probe = SyntheticProbeHandler(
+    val source = SyntheticEventSource(
         localInstallationId = installationId,
         clock = clock,
         random = random,
@@ -74,29 +77,29 @@ internal fun buildDebugHandler(
         random = random,
         log = log,
     )
-    DebugProbeRuntime.eventSource = probe
+    DebugProbeRuntime.eventSource = source
     DebugProbeRuntime.fixture = fixture
     // The adb commands log refusal timestamps from this same instance, never a second clock.
     DebugProbeRuntime.elapsed = elapsed
-    return GateBPullRouter(probe = probe, fixture = fixture, log = log)
+    return GateBPullRouter(delivery = delivery, fixture = fixture, log = log)
 }
 
 /**
- * Debug build type of the session extension point: the synthetic probe (design D5).
- * The release build type keeps the null handler and the no-op attach.
+ * Debug build type of the session extension point: the Gate B pull router around production
+ * delivery. The release build type passes delivery through and keeps the no-op attach.
  */
 object BuildSessionExtensions {
     /**
-     * The synthetic probe needs its own installation id. A store that cannot supply one (corrupt
-     * payload, missing identity) must not abort the service wiring: the probe handler is simply
-     * absent, while the production activation and removal handlers still run and the explicit
-     * reset stays reachable (OTP-11 design D6).
+     * The debug tools need the installation id. A store that cannot supply one (corrupt payload,
+     * missing identity) must not abort the service wiring: they are simply absent, while
+     * production delivery, activation and removal still run and the explicit reset stays
+     * reachable (OTP-11 design D6).
      *
-     * OTP-12: the Gate B fixture is built beside the probe, and the returned handler is the pull
+     * OTP-12: the Gate B fixture is built beside the event source, and the returned handler is the pull
      * router that picks one responder per pull. The application context is kept here so a later
      * fixture command never holds a shorter-lived context.
      */
-    fun applicationHandler(context: Context): ApplicationHandler? {
+    fun applicationHandler(context: Context, delivery: ApplicationHandler): ApplicationHandler {
         val logger = EntryPointAccessors.fromApplication(
             context.applicationContext,
             DebugProbeEntryPoint::class.java,
@@ -107,11 +110,27 @@ object BuildSessionExtensions {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: TrustException) {
-            return null
+            return delivery
         }
-        val handler = buildDebugHandler(identity, log = { line -> logger.d(PROBE_TAG, line) })
-        if (handler != null) DebugProbeRuntime.applicationContext = context.applicationContext
+        val handler = buildDebugHandler(identity, delivery, log = { line -> logger.d(PROBE_TAG, line) })
+        if (identity != null) DebugProbeRuntime.applicationContext = context.applicationContext
         return handler
+    }
+
+    /** An armed Gate B fixture holds real pushes back, so its evidence stays synthetic (OTP-15 design D8). */
+    fun pushAllowed(): Boolean = DebugProbeRuntime.fixture?.armed != true
+
+    /** `DROP_NEXT` loses one record between the session host and the radio. */
+    fun transport(context: Context, next: SessionTransport): SessionTransport = faults(context).transport(next)
+
+    fun listener(context: Context, next: ConnectionListener): ConnectionListener = faults(context).listener(next)
+
+    private fun faults(context: Context): RecordFaults = DebugProbeRuntime.faults ?: run {
+        val logger = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            DebugProbeEntryPoint::class.java,
+        ).velesLog()
+        RecordFaults { line -> logger.d(PROBE_TAG, line) }.also { DebugProbeRuntime.faults = it }
     }
 
     fun attach(host: SessionHost) {

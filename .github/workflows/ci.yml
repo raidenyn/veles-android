@@ -44,6 +44,7 @@ jobs:
       supply-chain: ${{ steps.select.outputs.supply-chain }}
       tooling: ${{ steps.select.outputs.tooling }}
       docs: ${{ steps.select.outputs.docs }}
+      complexity: ${{ steps.select.outputs.complexity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -177,6 +178,14 @@ jobs:
     with:
       commit-sha: ${{ github.sha }}
 
+  complexity:
+    name: complexity
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.complexity == 'true' }}
+    uses: ./.github/workflows/check-complexity.yml
+    with:
+      commit-sha: ${{ github.sha }}
+
   # Post-merge backstop for the PR title check: every commit pushed to master must be a Conventional
   # Commit. A new-branch push (all-zero before) or an unknown before validates only the pushed head.
   commit-guard:
@@ -187,6 +196,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.8.1'
       - name: Validate pushed commit messages
         env:
           BEFORE: ${{ github.event.before }}
@@ -200,7 +212,7 @@ jobs:
           fail=0
           for sha in $commits; do
             message="$(git log -1 --format=%B "$sha")"
-            if ! python3 -I scripts/commitlint.py --message "$message"; then
+            if ! node .agents/harness/commits/cli.mjs lint --title "$message"; then
               echo "::error::commit $sha is not a Conventional Commit: $(git log -1 --format=%s "$sha")"
               fail=1
             fi
@@ -210,7 +222,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, android, web-extension, installer, rust, protocol, native-host, bridge-scaffold, supply-chain, tooling, docs, commit-guard]
+    needs: [changes, android, web-extension, installer, rust, protocol, native-host, bridge-scaffold, supply-chain, tooling, docs, complexity, commit-guard]
     runs-on: ubuntu-latest
     steps:
       - name: Require every selected node to pass
@@ -224,7 +236,8 @@ jobs:
           fi
           for result in $RESULTS; do
             case "$result" in
-              failure|cancelled)
+              success|skipped) ;;
+              *)
                 echo "::error::a required job finished with $result"
                 exit 1
                 ;;

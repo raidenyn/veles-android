@@ -1,0 +1,31 @@
+{
+  "case": "a4-failed",
+  "clock": "phone",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-a4-failed-run-1.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "pc",
+      "file": "page-pc.json"
+    },
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0,
+  "fault": {
+    "page": "pc",
+    "phone": "ne2215",
+    "from_ms": 602535660,
+    "to_ms": 602545730
+  }
+}

@@ -1,0 +1,17 @@
+0870f0782f363e561e2b18da2d345726bf395d059ccde30dbbd5b2e02184d10d  ./a6-fixed/run-1/actions.log
+6d7a4405bd7231d3fdc020c53902834d0225656dd7a6941f731e7750242753f1  ./a6-fixed/run-1/diagnostics-profile1.txt
+3c0b1a05bb829077be77050c56f7fd59a95910541d83c94c394c9c05c3c8038c  ./a6-fixed/run-2/actions.log
+ee8d64db2cbad4229a7a78195fde88a285ec9d7e0ba9f2cef994fd57d3bb98e2  ./a6-fixed/run-2/diagnostics-profile1.txt
+8c414b18e7fece59db0d823f29c40f7cce6a09edbe61e65020e414874be54f37  ./manifest.json
+5152c5a46c613f5d5c84bde1ab75b43646a223a1b9ce649ae1f1d6a1ea76fe69  ./refused-link/run-1-failed-setup/actions.log
+397883bb92f2778b16d945910430f8a0d0008f8c3dd50cac8b3fd367bfaeeae6  ./refused-link/run-1-failed-setup/diagnostics-profile1.txt
+0535e5344a96292d1dec771c6c3af528b9c62700af09a349378b8f849f7b8227  ./refused-link/run-1-failed-setup/diagnostics-profile2.txt
+f7abc00ee507152e9ca494f349842b41af9b6f91b833b37796f7c10ff1301b08  ./refused-link/run-2-failed-setup/actions.log
+0bfd4e9ba58875379e41392206e025477314796a2a705bc975ee90c4ec6f251f  ./refused-link/run-2-failed-setup/diagnostics-profile1.txt
+5e0a9e6e996fb1c8bc7c2f5fbc88f2ec096cefc75262350d8f5360d2a560204e  ./refused-link/run-2-failed-setup/diagnostics-profile2.txt
+b078659f615c714299b91c1202291e45d26e3ebbb31d805732863be24126e929  ./refused-link/run-3/actions.log
+d78a205f4dac509880f5b4fd79d3ef4c2ea0d734f737d560da49945521e2ba13  ./refused-link/run-3/diagnostics-profile1.txt
+bbebfbcc1eb8e9d8f6132cdaa1cdbf4e528df837b8f9b6cf999d89f77947c2c7  ./refused-link/run-3/diagnostics-profile2.txt
+
+# adjudication
+6e3de3607c8f8eb959fe5789de2e6361e5452d5bd8fa8d5f609e67d03b7e1103  ./adjudication.md

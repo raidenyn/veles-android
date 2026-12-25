@@ -1,0 +1,3 @@
+pid: 4855
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  (nothing)

@@ -423,6 +423,30 @@ fn release_is_usable_inner(
     Ok(())
 }
 
+/// Require that a supplied package is exactly the recorded prior release.
+fn check_selected_package(
+    paths: &InstallPaths,
+    package: &AuthenticatedPackage,
+    prior: &PriorInstall,
+    current: &Receipt,
+) -> InstallResult<()> {
+    let descriptor = package.descriptor();
+    descriptor.validate()?;
+    if descriptor.target != paths.target() {
+        return Err(InstallFailure::new(FailureCode::UnsupportedTarget));
+    }
+    if descriptor.channel != paths.channel() {
+        return Err(origin_rejected());
+    }
+    if descriptor.version != prior.version
+        || descriptor.payload_id != prior.payload_id
+        || descriptor.parsed_version()? >= parse_version(&current.version)?
+    {
+        return Err(no_rollback());
+    }
+    Ok(())
+}
+
 /// Re-activate an already retained, verified immutable version (Task 7 rollback).
 ///
 /// The target version directory must already exist, verify file by file against
@@ -472,20 +496,7 @@ pub(crate) fn activate_retained(
     // A supplied package may select the retained prior release but is never the
     // carrier authority: identity only, and it must be the recorded prior.
     if let Some(package) = package {
-        let descriptor = package.descriptor();
-        descriptor.validate()?;
-        if descriptor.target != paths.target() {
-            return Err(InstallFailure::new(FailureCode::UnsupportedTarget));
-        }
-        if descriptor.channel != paths.channel() {
-            return Err(origin_rejected());
-        }
-        if descriptor.version != prior.version
-            || descriptor.payload_id != prior.payload_id
-            || descriptor.parsed_version()? >= parse_version(&current.version)?
-        {
-            return Err(no_rollback());
-        }
+        check_selected_package(paths, package, prior, &current)?;
     }
 
     let version_relative = paths.version_dir_relative(&version, prior.payload_id);
@@ -1098,6 +1109,48 @@ fn run_retained(
     Journal::clear(platform, paths)
 }
 
+/// The size of a retained file or link that still verifies against its claim.
+fn retained_leaf_size(paths: &InstallPaths, claim: &OwnedClaim) -> InstallResult<u64> {
+    // Damaged retained content is guidance, not `ForeignState`: the
+    // prior installation stays exactly as it is.
+    let entry = match OwnedEntry::from_claim(paths, claim) {
+        Ok(Some(entry)) => entry,
+        Ok(None) | Err(_) => return Err(no_rollback()),
+    };
+    let size = fs::symlink_metadata(entry.path().rendered())
+        .map_err(|_| no_rollback())?
+        .len();
+    Ok(size)
+}
+
+/// Re-verify one receipt claim of a retained version and return its journal claim.
+fn retained_claim(paths: &InstallPaths, claim: &OwnedClaim) -> InstallResult<JournalClaim> {
+    match claim.kind {
+        OwnedKind::File => {
+            let sha256 = claim.sha256.ok_or_else(no_rollback)?;
+            let size = retained_leaf_size(paths, claim)?;
+            Ok(JournalClaim::file(claim.path.clone(), sha256, size, false))
+        }
+        // A retained bundle link is re-verified against its exact target
+        // bytes and carried forward the same way.
+        OwnedKind::Symlink => {
+            let sha256 = claim.sha256.ok_or_else(no_rollback)?;
+            let size = retained_leaf_size(paths, claim)?;
+            Ok(JournalClaim::link(claim.path.clone(), sha256, size))
+        }
+        OwnedKind::Directory => {
+            match fs::symlink_metadata(paths.root().join(&claim.path)) {
+                Ok(metadata) if metadata.is_dir() => {
+                    ValidatedPath::new(paths, Path::new(&claim.path), PathKind::Directory)
+                        .map_err(|_| no_rollback())?;
+                }
+                _ => return Err(no_rollback()),
+            }
+            Ok(JournalClaim::directory(claim.path.clone()))
+        }
+    }
+}
+
 /// Verify a retained version directory against the retained inventory and
 /// return the claim set the transaction journals.
 ///
@@ -1176,44 +1229,7 @@ fn retained_claims(
         if !contains(&claim.path) {
             continue;
         }
-        match claim.kind {
-            OwnedKind::File => {
-                let sha256 = claim.sha256.ok_or_else(no_rollback)?;
-                // Damaged retained content is guidance, not `ForeignState`: the
-                // prior installation stays exactly as it is.
-                let entry = match OwnedEntry::from_claim(paths, claim) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) | Err(_) => return Err(no_rollback()),
-                };
-                let size = fs::symlink_metadata(entry.path().rendered())
-                    .map_err(|_| no_rollback())?
-                    .len();
-                claims.push(JournalClaim::file(claim.path.clone(), sha256, size, false));
-            }
-            // A retained bundle link is re-verified against its exact target
-            // bytes and carried forward the same way.
-            OwnedKind::Symlink => {
-                let sha256 = claim.sha256.ok_or_else(no_rollback)?;
-                let entry = match OwnedEntry::from_claim(paths, claim) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) | Err(_) => return Err(no_rollback()),
-                };
-                let size = fs::symlink_metadata(entry.path().rendered())
-                    .map_err(|_| no_rollback())?
-                    .len();
-                claims.push(JournalClaim::link(claim.path.clone(), sha256, size));
-            }
-            OwnedKind::Directory => {
-                match fs::symlink_metadata(paths.root().join(&claim.path)) {
-                    Ok(metadata) if metadata.is_dir() => {
-                        ValidatedPath::new(paths, Path::new(&claim.path), PathKind::Directory)
-                            .map_err(|_| no_rollback())?;
-                    }
-                    _ => return Err(no_rollback()),
-                }
-                claims.push(JournalClaim::directory(claim.path.clone()));
-            }
-        }
+        claims.push(retained_claim(paths, claim)?);
     }
     Ok(claims)
 }
@@ -1308,6 +1324,148 @@ pub fn recover(platform: &impl Platform, paths: &InstallPaths) -> InstallResult<
     })
 }
 
+/// Refuse a journal or receipt whose recorded history contradicts its operation.
+///
+/// The operation tags select which evidence a branch demands, so they are held to
+/// the history rather than trusted: the committed receipt of this very transaction
+/// carries the transaction's own operation, and a non-rollback transaction never
+/// completes over a history in which a newer release was replaced. Without both,
+/// retagging a rollback as an install would skip every replaced-release proof.
+///
+/// Neither is the receipt's NAME of its own release trusted. The journal's version,
+/// payload and carrier were authenticated against the signed carrier above; the
+/// receipt's `version` is a bare editable field that the history classification
+/// below compares every other version with. A committed receipt of this very
+/// transaction must therefore name exactly the release just authenticated, or an
+/// edited version could make a recorded downgrade look like a forward install.
+/// And whatever the receipt shows, the journal records the release this transaction
+/// replaced: a non-rollback transaction whose journal says it replaced a strictly
+/// newer release is a downgrade no install label can excuse. (An honest install
+/// never replaces a newer release; `install` refuses that before it journals.)
+fn check_recorded_history(
+    journal: &Journal,
+    committed_here: Option<&Receipt>,
+    descriptor: &ReleaseDescriptor,
+) -> InstallResult<()> {
+    let authenticated_version = descriptor.parsed_version()?;
+    if journal.operation != Operation::Rollback
+        && let Some(old_version) = journal.old_version.as_deref()
+        && parse_version(old_version)? > authenticated_version
+    {
+        return Err(recovery_required());
+    }
+    if let Some(committed) = committed_here {
+        if committed.operation != journal.operation
+            || committed.version != journal.version
+            || committed.payload_id != journal.payload_id
+            || committed.policy.carrier_sha256 != journal.policy.carrier_sha256
+        {
+            return Err(recovery_required());
+        }
+        if journal.operation != Operation::Rollback && receipt_replaced_a_newer_release(committed)?
+        {
+            return Err(recovery_required());
+        }
+    }
+    Ok(())
+}
+
+/// The policy a rollback without a committed receipt must journal.
+fn uncommitted_rollback_policy(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    journal: &Journal,
+    current: &Receipt,
+    descriptor: &ReleaseDescriptor,
+) -> InstallResult<ReleasePolicy> {
+    let target = current.prior.as_ref().ok_or_else(recovery_required)?;
+    if target.version != journal.version
+        || target.payload_id != journal.payload_id
+        || target.carrier_sha256 != journal.policy.carrier_sha256
+        || journal.old_payload_id != Some(current.payload_id)
+        || journal.old_version.as_deref() != Some(current.version.as_str())
+        || descriptor.parsed_version()? >= parse_version(&current.version)?
+    {
+        return Err(recovery_required());
+    }
+    // The operand is receipt state. Authenticate it against the signed
+    // carrier of the release still installed, so an edit that removes
+    // a restriction that release signs is not recomposed into a "valid"
+    // policy.
+    authenticate_enforced_policy(platform, paths, current)?;
+    effective_policy(
+        &current.release_policy,
+        &descriptor.policy,
+        Operation::Rollback,
+    )
+}
+
+/// Bound the policy of a committed rollback by the activated and the replaced release.
+fn check_committed_rollback(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    journal: &Journal,
+    committed: &Receipt,
+    descriptor: &ReleaseDescriptor,
+) -> InstallResult<()> {
+    if !is_no_broader_than(&committed.release_policy, &descriptor.policy) {
+        return Err(recovery_required());
+    }
+    // Composition evidence survives the commitment in the release the
+    // rollback replaced: it is the receipt's prior, its signed carrier stays
+    // retained, and the operand the composition started from was bounded by
+    // it. A restriction only that release signs therefore still binds.
+    let replaced = committed.prior.as_ref().ok_or_else(recovery_required)?;
+    if journal.old_version.as_deref() != Some(replaced.version.as_str())
+        || journal.old_payload_id != Some(replaced.payload_id)
+        || journal.old_carrier_sha256 != Some(replaced.carrier_sha256)
+    {
+        return Err(recovery_required());
+    }
+    // Two editable references agreeing with each other is not evidence. A
+    // rollback replaces a STRICTLY NEWER release, so a "replaced" release that
+    // is the activated target (same or older version, or the same carrier)
+    // can never have been replaced by this transaction: it would make the
+    // target its own policy evidence and leave the real replaced release's
+    // restrictions unestablished. Payload ids are deliberately not compared:
+    // distinct signed releases may carry byte-identical payloads, and the
+    // version ordering plus the carrier binding already separate them.
+    if parse_version(&replaced.version)? <= descriptor.parsed_version()?
+        || replaced.carrier_sha256 == journal.policy.carrier_sha256
+    {
+        return Err(recovery_required());
+    }
+    let replaced_evidence = authenticate_release_in_place(
+        platform,
+        paths,
+        &committed.ownership,
+        &replaced.version,
+        replaced.payload_id,
+        Some(replaced.carrier_sha256),
+        None,
+        None,
+        FailureCode::RecoveryRequired,
+    )?;
+    // The authenticated identity must be the release the journalled old
+    // registration manifest actually selected, and the receipt's recorded
+    // digest of that manifest must be the journal's.
+    if !old_manifest_selects_release(
+        paths,
+        journal.old_manifest.as_ref(),
+        replaced.manifest_sha256,
+        &replaced_evidence,
+    ) {
+        return Err(recovery_required());
+    }
+    if !is_no_broader_than(
+        &committed.release_policy,
+        &replaced_evidence.contents.descriptor.policy,
+    ) {
+        return Err(recovery_required());
+    }
+    Ok(())
+}
+
 /// Authenticate the staged (or committed) release before recovery completes it.
 ///
 /// A journal, a receipt and the files they claim are installer state: they are
@@ -1338,7 +1496,7 @@ fn authenticate_for_completion(
     // transaction, otherwise the journal's created set.
     let committed_here = match receipt {
         ReceiptState::Committed(receipt) if receipt.transaction_id == journal.transaction_id => {
-            Some(receipt)
+            Some(receipt.as_ref())
         }
         _ => None,
     };
@@ -1366,43 +1524,7 @@ fn authenticate_for_completion(
     // The effective policy is recomputed from authenticated evidence, never read
     // back from state. Journal and receipt are both installer state: that they agree
     // with each other proves nothing about what the signature covers.
-    //
-    // The operation tags select which evidence a branch demands, so they are held to
-    // the history rather than trusted: the committed receipt of this very transaction
-    // carries the transaction's own operation, and a non-rollback transaction never
-    // completes over a history in which a newer release was replaced. Without both,
-    // retagging a rollback as an install would skip every replaced-release proof.
-    //
-    // Neither is the receipt's NAME of its own release trusted. The journal's version,
-    // payload and carrier were authenticated against the signed carrier above; the
-    // receipt's `version` is a bare editable field that the history classification
-    // below compares every other version with. A committed receipt of this very
-    // transaction must therefore name exactly the release just authenticated, or an
-    // edited version could make a recorded downgrade look like a forward install.
-    // And whatever the receipt shows, the journal records the release this transaction
-    // replaced: a non-rollback transaction whose journal says it replaced a strictly
-    // newer release is a downgrade no install label can excuse. (An honest install
-    // never replaces a newer release; `install` refuses that before it journals.)
-    let authenticated_version = descriptor.parsed_version()?;
-    if journal.operation != Operation::Rollback
-        && let Some(old_version) = journal.old_version.as_deref()
-        && parse_version(old_version)? > authenticated_version
-    {
-        return Err(recovery_required());
-    }
-    if let Some(committed) = committed_here {
-        if committed.operation != journal.operation
-            || committed.version != journal.version
-            || committed.payload_id != journal.payload_id
-            || committed.policy.carrier_sha256 != journal.policy.carrier_sha256
-        {
-            return Err(recovery_required());
-        }
-        if journal.operation != Operation::Rollback && receipt_replaced_a_newer_release(committed)?
-        {
-            return Err(recovery_required());
-        }
-    }
+    check_recorded_history(journal, committed_here, descriptor)?;
     let expected_policy = match (journal.operation, committed_here, receipt) {
         // An install enforces exactly the incoming signed policy, whatever it was
         // composed against (`effective_policy(Install)` returns the incoming
@@ -1427,26 +1549,7 @@ fn authenticate_for_completion(
         // installation enforces, and the retained target must be the recorded prior
         // release of that installation, older than the one it replaces.
         (Operation::Rollback, None, ReceiptState::Committed(current)) => {
-            let target = current.prior.as_ref().ok_or_else(recovery_required)?;
-            if target.version != journal.version
-                || target.payload_id != journal.payload_id
-                || target.carrier_sha256 != journal.policy.carrier_sha256
-                || journal.old_payload_id != Some(current.payload_id)
-                || journal.old_version.as_deref() != Some(current.version.as_str())
-                || descriptor.parsed_version()? >= parse_version(&current.version)?
-            {
-                return Err(recovery_required());
-            }
-            // The operand is receipt state. Authenticate it against the signed
-            // carrier of the release still installed, so an edit that removes
-            // a restriction that release signs is not recomposed into a "valid"
-            // policy.
-            authenticate_enforced_policy(platform, paths, current)?;
-            effective_policy(
-                &current.release_policy,
-                &descriptor.policy,
-                Operation::Rollback,
-            )?
+            uncommitted_rollback_policy(platform, paths, journal, current, descriptor)?
         }
         // A rollback whose receipt is already committed: the policy it was composed
         // against was replaced by the commit, so it cannot be recomposed. What the
@@ -1455,61 +1558,7 @@ fn authenticate_for_completion(
         // descriptor carries, is not a policy any rollback of this release could
         // have produced. State that cannot be bounded fails closed.
         (Operation::Rollback, Some(committed), _) => {
-            if !is_no_broader_than(&committed.release_policy, &descriptor.policy) {
-                return Err(recovery_required());
-            }
-            // Composition evidence survives the commitment in the release the
-            // rollback replaced: it is the receipt's prior, its signed carrier stays
-            // retained, and the operand the composition started from was bounded by
-            // it. A restriction only that release signs therefore still binds.
-            let replaced = committed.prior.as_ref().ok_or_else(recovery_required)?;
-            if journal.old_version.as_deref() != Some(replaced.version.as_str())
-                || journal.old_payload_id != Some(replaced.payload_id)
-                || journal.old_carrier_sha256 != Some(replaced.carrier_sha256)
-            {
-                return Err(recovery_required());
-            }
-            // Two editable references agreeing with each other is not evidence. A
-            // rollback replaces a STRICTLY NEWER release, so a "replaced" release that
-            // is the activated target (same or older version, or the same carrier)
-            // can never have been replaced by this transaction: it would make the
-            // target its own policy evidence and leave the real replaced release's
-            // restrictions unestablished. Payload ids are deliberately not compared:
-            // distinct signed releases may carry byte-identical payloads, and the
-            // version ordering plus the carrier binding already separate them.
-            if parse_version(&replaced.version)? <= descriptor.parsed_version()?
-                || replaced.carrier_sha256 == journal.policy.carrier_sha256
-            {
-                return Err(recovery_required());
-            }
-            let replaced_evidence = authenticate_release_in_place(
-                platform,
-                paths,
-                &committed.ownership,
-                &replaced.version,
-                replaced.payload_id,
-                Some(replaced.carrier_sha256),
-                None,
-                None,
-                FailureCode::RecoveryRequired,
-            )?;
-            // The authenticated identity must be the release the journalled old
-            // registration manifest actually selected, and the receipt's recorded
-            // digest of that manifest must be the journal's.
-            if !old_manifest_selects_release(
-                paths,
-                journal.old_manifest.as_ref(),
-                replaced.manifest_sha256,
-                &replaced_evidence,
-            ) {
-                return Err(recovery_required());
-            }
-            if !is_no_broader_than(
-                &committed.release_policy,
-                &replaced_evidence.contents.descriptor.policy,
-            ) {
-                return Err(recovery_required());
-            }
+            check_committed_rollback(platform, paths, journal, committed, descriptor)?;
             committed.release_policy.clone()
         }
         // An upgrade whose previous receipt is gone, unreadable or unsupported
@@ -1879,19 +1928,10 @@ impl Plan {
             Err(_) => return Err(io_failure()),
         }
 
-        let mut directories = vec![version_relative.clone()];
+        let directories = payload_directories(package, &version_relative);
         let mut files = Vec::with_capacity(package.payload().len());
         let mut file_claims = Vec::with_capacity(package.payload().len());
         for source in package.payload() {
-            let parts: Vec<&str> = source.relative().split('/').collect();
-            let mut prefix = version_relative.clone();
-            for part in &parts[..parts.len() - 1] {
-                prefix.push('/');
-                prefix.push_str(part);
-                if !directories.contains(&prefix) {
-                    directories.push(prefix.clone());
-                }
-            }
             let relative = format!("{version_relative}/{}", source.relative());
             files.push(relative.clone());
             file_claims.push(JournalClaim::file(
@@ -1911,29 +1951,7 @@ impl Plan {
         let carrier_source = PackageSource::open(&package.package().path().join(carrier_name))
             .map_err(|_| invalid_package())?;
         let carrier_entries = carrier_entries_for(platform, &carrier_source, paths.target())?;
-        let mut carrier_claims = Vec::with_capacity(carrier_entries.len());
-        for entry in &carrier_entries {
-            let relative = carrier_entry_path(&carrier_relative, entry);
-            carrier_claims.push(match entry.kind() {
-                OwnedKind::File => JournalClaim::file(
-                    relative,
-                    entry.sha256().ok_or_else(invalid_package)?,
-                    entry.size(),
-                    true,
-                ),
-                OwnedKind::Directory => JournalClaim::directory(relative),
-                OwnedKind::Symlink => JournalClaim::link(
-                    relative,
-                    entry.sha256().ok_or_else(invalid_package)?,
-                    entry.size(),
-                ),
-            });
-        }
-        directories.sort_by(|left, right| {
-            path_depth(left)
-                .cmp(&path_depth(right))
-                .then_with(|| left.cmp(right))
-        });
+        let carrier_claims = carrier_claims(&carrier_relative, &carrier_entries)?;
         let inventory_relative = format!("{version_relative}/{PACKAGE_INVENTORY_FILE}");
         let sealed_relative = format!("{version_relative}/{SEALED_INVENTORY_FILE}");
         // Retain the authenticated carrier reference and API metadata inside the
@@ -1957,22 +1975,8 @@ impl Plan {
             ReceiptState::Unreadable => return Err(recovery_required()),
             ReceiptState::Unsupported => return Err(unsupported_state()),
         };
-        let live = platform.read_registration(paths)?;
-        let mut old_manifest = None;
-        let mut preimage = None;
-        if let Some(live) = live.as_ref() {
-            // No receipt means we never installed here; a receipt must still
-            // claim the live bytes, the host name, the owned scope and the
-            // listed file claim. Read-only.
-            let prior = prior.as_ref().ok_or_else(foreign_state)?;
-            claim_owned_registration(platform, paths, &prior.ownership)?;
-            let snapshot = ManifestSnapshot::new(live.manifest().to_vec())?;
-            if snapshot.sha256() != prior.manifest_sha256 {
-                return Err(foreign_state());
-            }
-            preimage = Some(registration_preimage(live, snapshot.sha256())?);
-            old_manifest = Some(snapshot);
-        }
+        let (old_manifest, preimage) =
+            owned_registration_snapshot(platform, paths, prior.as_ref())?;
         if let Some(prior) = prior.as_ref() {
             // Every path the last receipt owns must still verify before this
             // transaction carries it forward.
@@ -2182,6 +2186,156 @@ pub(crate) fn maintenance_retained_tail(paths: &InstallPaths, relative: &str) ->
     }
 }
 
+/// The version directory and every directory below it that holds a payload file,
+/// parents first.
+pub(crate) fn payload_directories(
+    package: &AuthenticatedPackage,
+    version_relative: &str,
+) -> Vec<String> {
+    let mut directories = vec![version_relative.to_owned()];
+    for source in package.payload() {
+        let parts: Vec<&str> = source.relative().split('/').collect();
+        let mut prefix = version_relative.to_owned();
+        for part in &parts[..parts.len() - 1] {
+            prefix.push('/');
+            prefix.push_str(part);
+            if !directories.contains(&prefix) {
+                directories.push(prefix.clone());
+            }
+        }
+    }
+    directories.sort_by(|left, right| {
+        path_depth(left)
+            .cmp(&path_depth(right))
+            .then_with(|| left.cmp(right))
+    });
+    directories
+}
+
+/// The journal claims of the carrier artifact installed at `carrier_relative`.
+fn carrier_claims(
+    carrier_relative: &str,
+    carrier_entries: &[CarrierEntry],
+) -> InstallResult<Vec<JournalClaim>> {
+    let mut carrier_claims = Vec::with_capacity(carrier_entries.len());
+    for entry in carrier_entries {
+        let relative = carrier_entry_path(carrier_relative, entry);
+        carrier_claims.push(match entry.kind() {
+            OwnedKind::File => JournalClaim::file(
+                relative,
+                entry.sha256().ok_or_else(invalid_package)?,
+                entry.size(),
+                true,
+            ),
+            OwnedKind::Directory => JournalClaim::directory(relative),
+            OwnedKind::Symlink => JournalClaim::link(
+                relative,
+                entry.sha256().ok_or_else(invalid_package)?,
+                entry.size(),
+            ),
+        });
+    }
+    Ok(carrier_claims)
+}
+
+/// The live registration an install replaces, captured only when the committed receipt
+/// owns it. Both values are `None` when nothing is registered.
+fn owned_registration_snapshot(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    prior: Option<&Receipt>,
+) -> InstallResult<(Option<ManifestSnapshot>, Option<RegistrationPreimage>)> {
+    let live = platform.read_registration(paths)?;
+    let mut old_manifest = None;
+    let mut preimage = None;
+    if let Some(live) = live.as_ref() {
+        // No receipt means we never installed here; a receipt must still
+        // claim the live bytes, the host name, the owned scope and the
+        // listed file claim. Read-only.
+        let prior = prior.ok_or_else(foreign_state)?;
+        claim_owned_registration(platform, paths, &prior.ownership)?;
+        let snapshot = ManifestSnapshot::new(live.manifest().to_vec())?;
+        if snapshot.sha256() != prior.manifest_sha256 {
+            return Err(foreign_state());
+        }
+        preimage = Some(registration_preimage(live, snapshot.sha256())?);
+        old_manifest = Some(snapshot);
+    }
+    Ok((old_manifest, preimage))
+}
+
+/// The owned preimage of one persistent maintenance destination, or `None` when the
+/// destination is absent.
+fn replaced_preimage(
+    paths: &InstallPaths,
+    prior: Option<&Receipt>,
+    relative: &str,
+    executable: bool,
+) -> InstallResult<Option<MaintenancePreimage>> {
+    let destination = paths.root().join(relative);
+    match fs::symlink_metadata(&destination) {
+        Ok(metadata) => {
+            if !metadata.is_file() {
+                return Err(unsafe_path());
+            }
+            let prior = prior.ok_or_else(foreign_state)?;
+            let claim = prior
+                .ownership
+                .owned
+                .iter()
+                .find(|claim| claim.kind == OwnedKind::File && claim.path == relative)
+                .ok_or_else(foreign_state)?;
+            let claimed = claim.sha256.ok_or_else(foreign_state)?;
+            let preimage = retained_preimage(paths, prior, relative, claimed, executable);
+            preimage.ok_or_else(recovery_required).map(Some)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(io_failure()),
+    }
+}
+
+/// The preimage is the retained copy of the release that published
+/// these bytes. It is selected by the exact claimed identity, never
+/// assumed to be the receipt's active version (a rollback keeps the
+/// newer maintenance assets while the older release is active).
+fn retained_preimage(
+    paths: &InstallPaths,
+    prior: &Receipt,
+    relative: &str,
+    claimed: Digest,
+    executable: bool,
+) -> Option<MaintenancePreimage> {
+    let suffix = format!("/{}", maintenance_retained_tail(paths, relative));
+    for candidate in &prior.ownership.owned {
+        if candidate.kind != OwnedKind::File
+            || candidate.sha256 != Some(claimed)
+            || !candidate.path.starts_with(&format!("{VERSIONS_DIR}/"))
+            || !candidate.path.ends_with(&suffix)
+        {
+            continue;
+        }
+        let absolute = paths.root().join(&candidate.path);
+        let Ok(retained) = fs::symlink_metadata(&absolute) else {
+            continue;
+        };
+        if !retained.is_file() {
+            continue;
+        }
+        let Ok(bytes) = read_no_follow(&absolute, retained.len()) else {
+            continue;
+        };
+        if bytes.len() as u64 == retained.len() && Digest::of(&bytes) == claimed {
+            return Some(MaintenancePreimage {
+                source: candidate.path.clone(),
+                sha256: claimed,
+                size: retained.len(),
+                executable,
+            });
+        }
+    }
+    None
+}
+
 /// Compute the persistent maintenance set and the owned preimage each replaced
 /// file is restored from.
 ///
@@ -2224,59 +2378,7 @@ fn maintenance_plan(
 
     let mut writes = Vec::with_capacity(candidates.len());
     for (relative, source, sha256, size, executable) in candidates {
-        let destination = paths.root().join(&relative);
-        let preimage = match fs::symlink_metadata(&destination) {
-            Ok(metadata) => {
-                if !metadata.is_file() {
-                    return Err(unsafe_path());
-                }
-                let prior = prior.ok_or_else(foreign_state)?;
-                let claim = prior
-                    .ownership
-                    .owned
-                    .iter()
-                    .find(|claim| claim.kind == OwnedKind::File && claim.path == relative)
-                    .ok_or_else(foreign_state)?;
-                let claimed = claim.sha256.ok_or_else(foreign_state)?;
-                // The preimage is the retained copy of the release that published
-                // these bytes. It is selected by the exact claimed identity, never
-                // assumed to be the receipt's active version (a rollback keeps the
-                // newer maintenance assets while the older release is active).
-                let suffix = format!("/{}", maintenance_retained_tail(paths, &relative));
-                let mut preimage = None;
-                for candidate in &prior.ownership.owned {
-                    if candidate.kind != OwnedKind::File
-                        || candidate.sha256 != Some(claimed)
-                        || !candidate.path.starts_with(&format!("{VERSIONS_DIR}/"))
-                        || !candidate.path.ends_with(&suffix)
-                    {
-                        continue;
-                    }
-                    let absolute = paths.root().join(&candidate.path);
-                    let Ok(retained) = fs::symlink_metadata(&absolute) else {
-                        continue;
-                    };
-                    if !retained.is_file() {
-                        continue;
-                    }
-                    let Ok(bytes) = read_no_follow(&absolute, retained.len()) else {
-                        continue;
-                    };
-                    if bytes.len() as u64 == retained.len() && Digest::of(&bytes) == claimed {
-                        preimage = Some(MaintenancePreimage {
-                            source: candidate.path.clone(),
-                            sha256: claimed,
-                            size: retained.len(),
-                            executable,
-                        });
-                        break;
-                    }
-                }
-                Some(preimage.ok_or_else(recovery_required)?)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(_) => return Err(io_failure()),
-        };
+        let preimage = replaced_preimage(paths, prior, &relative, executable)?;
         writes.push(MaintenanceWrite {
             relative,
             source,
@@ -2512,6 +2614,41 @@ fn publish_maintenance(
     Ok(())
 }
 
+/// The preimage derived from the committed receipt, with its bytes. The journal's record
+/// must agree with it.
+fn recorded_preimage(
+    paths: &InstallPaths,
+    prior: &Receipt,
+    destination: &str,
+    recorded: &MaintenancePreimage,
+) -> InstallResult<(MaintenancePreimage, Vec<u8>)> {
+    let derived = authenticated_maintenance_preimage(paths, prior, destination)?;
+    if derived.source != recorded.source
+        || derived.sha256 != recorded.sha256
+        || derived.size != recorded.size
+    {
+        return Err(recovery_required());
+    }
+    let bytes = read_no_follow(&paths.root().join(&derived.source), derived.size)
+        .map_err(|_| recovery_required())?;
+    if bytes.len() as u64 != derived.size || Digest::of(&bytes) != derived.sha256 {
+        return Err(recovery_required());
+    }
+    Ok((derived, bytes))
+}
+
+/// A replace never unlinks the destination, so it must still exist and be
+/// a regular file. Only the new published identity or the already-restored
+/// previous identity is ours to see here.
+fn replaced_file_metadata(destination: &Path) -> InstallResult<fs::Metadata> {
+    match fs::symlink_metadata(destination) {
+        Ok(metadata) if metadata.is_file() => Ok(metadata),
+        Ok(_) => Err(foreign_state()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(foreign_state()),
+        Err(_) => Err(io_failure()),
+    }
+}
+
 /// Restore every replaced persistent maintenance file from its retained preimage.
 ///
 /// Called on the failure/rollback path before this transaction's created assets
@@ -2541,31 +2678,10 @@ fn restore_maintenance_preimages(
         // receipt, and the preimage must be the retained copy of the identity
         // that receipt claims at this exact destination.
         let prior = prior.ok_or_else(recovery_required)?;
-        let derived = authenticated_maintenance_preimage(paths, prior, &publication.path)?;
-        if derived.source != recorded.source
-            || derived.sha256 != recorded.sha256
-            || derived.size != recorded.size
-        {
-            return Err(recovery_required());
-        }
-        let bytes = read_no_follow(&paths.root().join(&derived.source), derived.size)
-            .map_err(|_| recovery_required())?;
-        if bytes.len() as u64 != derived.size || Digest::of(&bytes) != derived.sha256 {
-            return Err(recovery_required());
-        }
+        let (derived, bytes) = recorded_preimage(paths, prior, &publication.path, recorded)?;
 
-        // A replace never unlinks the destination, so it must still exist and be
-        // a regular file. Only the new published identity or the already-restored
-        // previous identity is ours to see here.
         let destination = paths.root().join(&publication.path);
-        let metadata = match fs::symlink_metadata(&destination) {
-            Ok(metadata) if metadata.is_file() => metadata,
-            Ok(_) => return Err(foreign_state()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(foreign_state());
-            }
-            Err(_) => return Err(io_failure()),
-        };
+        let metadata = replaced_file_metadata(&destination)?;
         let matches = |expected_size: u64, expected: Digest| -> bool {
             metadata.len() == expected_size
                 && read_no_follow(&destination, expected_size)

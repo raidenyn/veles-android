@@ -2,7 +2,6 @@
 pointer: "Every commit subject and PR title is a Conventional Commit `type(scope): description`; the type guide is delivered when you apply or finalize a change and before `git commit`, `gh pr create` or `gh pr edit`; read this file at those moments if it was not."
 skills:
   - "openspec-apply-change"
-  - "opsx:apply"
 commands:
   - "\\bopenspec\\s+instructions\\s+finalize\\b"
 gates:
@@ -14,7 +13,8 @@ gates:
 Write every commit subject as a Conventional Commit: `type(scope): description`.
 Release tooling derives versions and changelogs from these subjects, so a non-conforming
 subject breaks a release. PR titles follow the same format. The scope and a `!` before the
-colon are optional (`type(scope)!: description`); `scripts/commitlint.py` is the only validator.
+colon are optional (`type(scope)!: description`); the agent harness `commits` tool
+(`.agents/harness/commits/`) is the only validator.
 
 Choose the type:
 

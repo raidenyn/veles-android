@@ -18,6 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -57,6 +58,7 @@ class SharingGattServerTest {
     private val callback = slot<BluetoothGattServerCallback>()
     private val service = slot<BluetoothGattService>()
     private val states = mutableListOf<SharingAvailability>()
+    private val refusals = mutableListOf<Boolean>()
     private var records = 0
     private var response = byteArrayOf(7)
     private var suppressReply = false
@@ -100,7 +102,7 @@ class SharingGattServerTest {
     }
 
     @Suppress("MaxLineLength") // ktlint keeps this expression body on one line.
-    private fun start(listener: ConnectionListener): SharingGattServer = SharingGattServer(context, states::add, listener).also { it.start() }
+    private fun start(listener: ConnectionListener): SharingGattServer = SharingGattServer(context, states::add, listener, refusals::add).also { it.start() }
 
     private fun admission(): RecordAdmission = RecordAdmission { }
 
@@ -305,6 +307,62 @@ class SharingGattServerTest {
         assertEquals(before, states)
     }
 
+    @Test fun lateSuccessStopsItsOwnAdvertisement() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 2) { advertiser.stopAdvertising(advertising) }
+        assertEquals(before, states)
+    }
+
+    /** The platform returns no advertiser while the adapter is turning off, yet the advertisement stays. */
+    @Test fun closeStopsItsAdvertisementWhenTheAdapterNoLongerReturnsAnAdvertiser() {
+        val advertising = advertisingCallback()
+        every { adapter.bluetoothLeAdvertiser } returns null
+
+        subject.close()
+
+        verify(exactly = 1) { advertiser.stopAdvertising(advertising) }
+    }
+
+    @Test fun lateSuccessLeavesTheNextServerAlone() {
+        val first = advertisingCallback()
+        subject.close()
+        subject = start(listener)
+        callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
+        flush()
+        val started = mutableListOf<AdvertiseCallback>()
+        verify { advertiser.startAdvertising(any(), any(), capture(started)) }
+        val second = started.last()
+        assertNotEquals(first, second)
+
+        first.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+        second.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+        flush()
+
+        verify(exactly = 0) { advertiser.stopAdvertising(second) }
+        assertEquals(SharingAvailability.Advertising, states.last())
+    }
+
+    @Test fun lateStopFailureIsIgnored() {
+        val advertising = advertisingCallback()
+        subject.close()
+        val before = states.toList()
+
+        for (failure in listOf(SecurityException(), IllegalStateException())) {
+            every { advertiser.stopAdvertising(any<AdvertiseCallback>()) } throws failure
+            advertising.onStartSuccess(mockk<AdvertiseSettings>(relaxed = true))
+            flush()
+        }
+
+        assertEquals(before, states)
+    }
+
     @Test fun nullAdvertiserReportsUnsupported() {
         every { adapter.bluetoothLeAdvertiser } returns null
         callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
@@ -321,6 +379,126 @@ class SharingGattServerTest {
         flush()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         verify { platform.cancelConnection(devices[0]) }
+        subject.close()
+    }
+
+    private fun connectOnly(device: BluetoothDevice) {
+        callback.captured.onConnectionStateChange(device, 0, BluetoothProfile.STATE_CONNECTED)
+        flush()
+    }
+
+    private fun drop(device: BluetoothDevice) {
+        callback.captured.onConnectionStateChange(device, 0, BluetoothProfile.STATE_DISCONNECTED)
+        flush()
+    }
+
+    private fun sendRecord(device: BluetoothDevice, transaction: Int = 1) {
+        val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
+        val value = byteArrayOf(0x80.toByte(), transaction.toByte(), 0, 1, 5)
+        callback.captured.onCharacteristicWriteRequest(device, 0, write, false, false, 0, value)
+        flush()
+    }
+
+    private fun acknowledge(device: BluetoothDevice) {
+        callback.captured.onNotificationSent(device, BluetoothGatt.GATT_SUCCESS)
+        flush()
+    }
+
+    private fun eightClients(): List<BluetoothDevice> = (0..7).map { device("$it").also { device -> subscribe(device) } }
+
+    @Test fun occupiedSlotsLetARealLinkBeTheRefusedOne() {
+        SyntheticTransportFixture.occupiedSlots = 7
+        try {
+            val first = device("0").also { subscribe(it) }
+            refusals.clear()
+
+            connectOnly(device("1"))
+            sendRecord(first)
+            acknowledge(first)
+
+            assertEquals(listOf(true), refusals)
+            assertEquals(1, connections.size)
+            assertEquals(1, records)
+        } finally {
+            SyntheticTransportFixture.occupiedSlots = 0
+        }
+    }
+
+    @Test fun eightClientsKeepWorkingWhileTheNinthIsRefused() {
+        val clients = eightClients()
+        refusals.clear()
+        val ninth = device("8")
+
+        connectOnly(ninth)
+
+        verify { platform.cancelConnection(ninth) }
+        assertEquals(listOf(true), refusals)
+        assertEquals(8, connections.size)
+        clients.forEach {
+            sendRecord(it)
+            acknowledge(it)
+        }
+        assertEquals(8, records)
+        clients.forEach {
+            verify(exactly = 1) { platform.notifyCharacteristicChanged(it, any(), any(), any()) }
+            verify(exactly = 0) { platform.cancelConnection(it) }
+        }
+        subject.close()
+    }
+
+    @Test fun aFreedSlotIsUsedAgain() {
+        val clients = eightClients()
+        val ninth = device("8")
+        connectOnly(ninth)
+
+        drop(clients[3])
+        assertEquals(false, refusals.last())
+        drop(ninth)
+        subscribe(ninth)
+        sendRecord(ninth)
+
+        assertEquals(9, connections.size)
+        assertEquals(1, records)
+        subject.close()
+    }
+
+    @Test fun repeatedRefusalsChangeNothing() {
+        eightClients()
+        refusals.clear()
+        val ninth = device("8")
+
+        repeat(3) {
+            connectOnly(ninth)
+            drop(ninth)
+        }
+
+        assertEquals(listOf(true, true, true), refusals)
+        assertEquals(emptyList<ConnectionGeneration>(), disconnections)
+        subject.close()
+    }
+
+    @Test fun closeEndsTheRefusal() {
+        eightClients()
+        connectOnly(device("8"))
+
+        subject.close()
+
+        assertEquals(false, refusals.last())
+    }
+
+    @Test fun aClientWithoutCallbacksHoldsBackNobody() {
+        val silent = device("0")
+        val other = device("1")
+        subscribe(silent)
+        subscribe(other)
+
+        sendRecord(silent)
+        sendRecord(other)
+        acknowledge(other)
+        sendRecord(other, transaction = 2)
+        acknowledge(other)
+
+        verify(exactly = 2) { platform.notifyCharacteristicChanged(other, any(), any(), any()) }
         subject.close()
     }
 
@@ -479,6 +657,69 @@ class SharingGattServerTest {
     private fun write(device: BluetoothDevice, value: ByteArray) {
         val characteristic = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
         callback.captured.onCharacteristicWriteRequest(device, 0, characteristic, false, false, 0, value)
+    }
+
+    private fun field(target: Any, name: String): Any {
+        val declared = target.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        return requireNotNull(declared.get(target))
+    }
+
+    private fun waitingEntries(): List<PendingIngress.Entry> {
+        val waiting = field(field(subject, "pendingIngress"), "waiting") as Set<*>
+        return waiting.filterIsInstance<PendingIngress.Entry>()
+    }
+
+    private fun slotsInUse(): Int = (field(field(subject, "ingress"), "pending") as Map<*, *>).size
+
+    @Test fun closeErasesCopiesThatWaitForTheLooper() {
+        val a = device("a")
+        val b = device("b")
+        subscribe(a)
+        subscribe(b)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        write(b, byteArrayOf(0x80.toByte(), 1, 0, 1, 6))
+        val copies = waitingEntries().map { it.bytes }
+        assertEquals(2, copies.size)
+
+        subject.close()
+
+        copies.forEach { assertArrayEquals(ByteArray(5), it) }
+        assertEquals(0, slotsInUse())
+        flush()
+        assertEquals(0, records)
+    }
+
+    @Test fun closeWhileProcessingErasesTheValueOnce() {
+        var delivered = 0
+        subject = start(object : ConnectionListener by listener {
+            override fun onRecord(gen: ConnectionGeneration, bytes: ByteArray, admission: RecordAdmission) {
+                delivered++
+                subject.close()
+                admission.release()
+            }
+        })
+        val a = device("a")
+        subscribe(a)
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        val copy = waitingEntries().single().bytes
+
+        flush()
+
+        assertEquals(1, delivered)
+        assertArrayEquals(ByteArray(5), copy)
+        assertEquals(0, slotsInUse())
+    }
+
+    @Test fun writeAfterCloseIsRefused() {
+        val a = device("a")
+        subscribe(a)
+        subject.close()
+
+        write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
+        flush()
+
+        assertTrue(waitingEntries().isEmpty())
+        assertEquals(0, records)
     }
 
     @Test fun controlPartialRecordCompletesWithoutAMalformedFrame() {
@@ -1102,6 +1343,83 @@ class SharingGattServerTest {
         callbacks.add(10_000L)
         assertEquals(true, callbacks.consume(10_500L))
         assertEquals(false, callbacks.outstanding)
+    }
+
+    private fun writeCccd(device: BluetoothDevice, requestId: Int, value: ByteArray, responseNeeded: Boolean = true) {
+        val descriptor = service.captured.getCharacteristic(SharingGattServer.NOTIFY_UUID)
+            .getDescriptor(SharingGattServer.CCCD_UUID)
+        callback.captured.onDescriptorWriteRequest(device, requestId, descriptor, false, responseNeeded, 0, value)
+    }
+
+    @Test fun disablingNotificationsAnswersAndEndsTheLink() {
+        val a = device("a")
+        subscribe(a)
+        writeCccd(a, 21, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+        flush()
+        verify(exactly = 1) { platform.cancelConnection(a) }
+        verify(exactly = 1) { platform.sendResponse(a, 21, BluetoothGatt.GATT_SUCCESS, 0, null) }
+        verifyOrder {
+            platform.cancelConnection(a)
+            platform.sendResponse(a, 21, BluetoothGatt.GATT_SUCCESS, 0, null)
+        }
+        assertEquals(connections, disconnections)
+    }
+
+    @Test fun repeatedEnableAndUnknownCccdValuesLeaveTheLinkAlone() {
+        val a = device("a")
+        subscribe(a)
+        writeCccd(a, 22, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE, responseNeeded = false)
+        writeCccd(a, 23, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+        flush()
+        verify(exactly = 0) { platform.cancelConnection(a) }
+        verify(exactly = 0) { platform.sendResponse(a, 22, any(), any(), any()) }
+        verify(exactly = 1) { platform.sendResponse(a, 23, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null) }
+        assertTrue(disconnections.isEmpty())
+    }
+
+    @Test fun failedCallbackOfTheLiveFragmentFailsItsRecordAndTheLink() {
+        val sent = mutableListOf<ByteArray>()
+        every { platform.notifyCharacteristicChanged(any(), any(), any(), capture(sent)) } returns 0
+        val a = device("a")
+        subscribe(a, 517)
+        assertTrue(subject.send(connections.last(), ByteArray(20) { 1 }, 5L))
+        flush()
+        callback.captured.onNotificationSent(a, BluetoothGatt.GATT_FAILURE)
+        flush()
+        assertEquals(listOf(5L to false), completions)
+        assertEquals(connections, disconnections)
+        verify(exactly = 1) { platform.cancelConnection(a) }
+
+        // The failed callback consumed its flight, so nothing fences the next link.
+        subscribe(a, 517)
+        assertTrue(subject.send(connections.last(), ByteArray(20) { 2 }, 6L))
+        flush()
+        assertEquals("the next link sends without waiting for another callback", 2, sent.size)
+        callback.captured.onNotificationSent(a, BluetoothGatt.GATT_SUCCESS)
+        flush()
+        assertEquals(listOf(5L to false, 6L to true), completions)
+    }
+
+    @Test fun fragmentQueuedForAnEndedGenerationNeverReachesTheNextOne() = withTelemetry { telemetry ->
+        val a = device("a")
+        subscribe(a)
+        val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
+        val frame = byteArrayOf(0x80.toByte(), 1, 0, 1, 5)
+        // Nothing is flushed in between: the write arrives while the old generation is still current.
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_DISCONNECTED)
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.captured.onMtuChanged(a, 185)
+        writeCccd(a, 24, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+        callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, frame)
+        flush()
+        assertEquals(2, connections.size)
+        assertEquals("the stale fragment is dropped", 0, records)
+        val dropped = telemetry.snapshot().peers.flatMap { it.events }.filter { it.kind == "fragment_dropped" }
+        assertEquals(listOf("stale_generation"), dropped.map { it.label })
+
+        callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, frame)
+        flush()
+        assertEquals("the new generation receives its own record", 1, records)
     }
 
     @Test fun duplicateNotificationCallbackNeverAcknowledgesASecondRecord() {

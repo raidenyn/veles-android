@@ -49,6 +49,12 @@
       "args": {"program": "node", "version_cmd": ["node", "--version"], "min": "22"},
       "fix": "Install Node 22 or newer and put it on PATH, or run `python3 -I scripts/verify.py config set path_prepend <node bin>`."
     },
+    "harness.node": {
+      "kind": "tool",
+      "resolver": "path-tool",
+      "args": {"program": "node", "version_cmd": ["node", "--version"], "min": "24"},
+      "fix": "Install Node 24 or newer (the agent harness tools need it) and put it on PATH, or run `python3 -I scripts/verify.py config set path_prepend <node bin>`."
+    },
     "npm": {
       "kind": "tool",
       "resolver": "path-tool",
@@ -116,6 +122,7 @@
       "inputs": [
         {"path": "{gradle_user_home}/gradle.properties"},
         {"path": "{gradle_user_home}/init.d/"},
+        {"path": "verify/cargo-tools.toml"},
         {"path": "rust/veles-crypto/"},
         {"path": "rust/Cargo.toml"},
         {"path": "rust/Cargo.lock"},
@@ -134,6 +141,7 @@
       "inputs": [
         {"path": "{gradle_user_home}/gradle.properties"},
         {"path": "{gradle_user_home}/init.d/"},
+        {"path": "verify/cargo-tools.toml"},
         {"path": "rust/veles-crypto/"},
         {"path": "rust/Cargo.toml"},
         {"path": "rust/Cargo.lock"},
@@ -183,7 +191,7 @@
         },
         {
           "id": "android.lint",
-          "kind": "check",
+          "kind": "test",
           "cwd": "android",
           "run": ["./gradlew", "lintDebug"],
           "requires": ["java-home", "android-sdk"],
@@ -222,7 +230,7 @@
         },
         {
           "id": "android.release-hook-guard",
-          "kind": "check",
+          "kind": "test",
           "cwd": "android",
           "run": ["./gradlew", ":app:releaseHookGuard"],
           "requires": ["java-home", "android-sdk", "android-ndk", "rustup"],
@@ -357,7 +365,8 @@
           "requires": ["java-home", "rustup"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "rust / lint"
         },
@@ -369,7 +378,8 @@
           "requires": ["java-home", "rustup", "android-ndk"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "rust / lint"
         },
@@ -381,7 +391,8 @@
           "requires": ["java-home", "rustup", "android-ndk", "node"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "rust / unit-tests",
           "related": {
@@ -401,7 +412,8 @@
           "requires": ["java-home", "android-sdk", "rustup", "node", "python"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "protocol / contract-tests"
         }
@@ -418,6 +430,7 @@
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
             {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"},
             {"path": "native-bridge/node_modules", "mode": "stat"}
           ],
           "ci": "bridge-scaffold / lint"
@@ -431,6 +444,7 @@
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
             {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"},
             {"path": "native-bridge/node_modules", "mode": "stat"}
           ],
           "ci": "bridge-scaffold / lint"
@@ -444,6 +458,7 @@
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
             {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"},
             {"path": "native-bridge/node_modules", "mode": "stat"}
           ],
           "ci": "bridge-scaffold / lint"
@@ -456,7 +471,8 @@
           "requires": ["java-home", "rustup-bridge"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "bridge-scaffold / lint"
         },
@@ -468,7 +484,8 @@
           "requires": ["java-home", "rustup-bridge"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "bridge-scaffold / lint"
         },
@@ -481,6 +498,7 @@
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
             {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"},
             {"path": "native-bridge/node_modules", "mode": "stat"}
           ],
           "ci": "bridge-scaffold / unit-tests"
@@ -497,7 +515,8 @@
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "native-host / lint"
         },
@@ -509,7 +528,8 @@
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "native-host / lint"
         },
@@ -521,7 +541,8 @@
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "native-host / lint"
         },
@@ -533,7 +554,8 @@
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "native-host / unit-tests (linux)",
           "related": {
@@ -562,7 +584,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "installer / lint"
         },
@@ -574,7 +597,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "installer / lint"
         },
@@ -586,7 +610,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "installer / unit-tests (linux)",
           "related": {
@@ -602,7 +627,8 @@
           "requires": ["java-home", "rustup-installer", "python"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "ci": "installer / scripts-tests"
         },
@@ -614,7 +640,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "platforms": ["macos", "windows"],
           "ci": "publish-release / build-windows, build-macos"
@@ -627,7 +654,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "platforms": ["macos", "windows"],
           "ci": "none (no CI job; a local fixture producer)"
@@ -640,7 +668,8 @@
           "requires": ["java-home", "rustup-installer"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"}
           ],
           "platforms": ["macos", "windows"],
           "ci": "publish-release / build-windows, build-macos"
@@ -651,7 +680,7 @@
       "commands": [
         {
           "id": "supply-chain.supply-chain",
-          "kind": "check",
+          "kind": "test",
           "cwd": ".",
           "run": ["verify/verify-supply-chain.sh"],
           "requires": ["node", "npm", "verify.node-modules", "cargo-deny", "cargo-cyclonedx"],
@@ -673,10 +702,18 @@
           "kind": "test",
           "cwd": ".",
           "run": ["./gradlew", "scriptsTest"],
-          "requires": ["java-home", "python"],
+          "requires": ["java-home", "python", "harness.node"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
-            {"path": "{gradle_user_home}/init.d/"}
+            {"path": "{gradle_user_home}/init.d/"},
+            {"path": "verify/cargo-tools.toml"},
+            {"path": "android/scripts/check-raw-log.sh"},
+            {"path": "android/scripts/check-pairing-code.sh"},
+            {"path": "web-extension/scripts/check-pairing-code.sh"},
+            {"path": "web-extension/package.json"},
+            {"path": "android/app/src/main/java/me/nagaev/veles/otp/handlers/RegexMessageHandler.kt"},
+            {"path": "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt"},
+            {"path": "protocol/conformance/gate-b-journeys.json"}
           ],
           "ci": "tooling / unit-tests",
           "related": {
@@ -699,12 +736,12 @@
           "ci": "tooling / unit-tests"
         },
         {
-          "id": "tooling.hooked-rules-test",
+          "id": "tooling.hooked-rules-behaviour",
           "kind": "test",
           "cwd": ".",
-          "run": ["node", "--test", "scripts/opencode-hooked-rules/index.test.mjs"],
-          "requires": ["node"],
-          "inputs": [{"path": "scripts/opencode-hooked-rules"}],
+          "run": ["node", "--test", "scripts/hooked-rules.test.mjs"],
+          "requires": ["harness.node"],
+          "inputs": [{"path": ".agents/"}, {"path": "scripts/hooked-rules.test.mjs"}],
           "ci": "tooling / unit-tests"
         },
         {
@@ -723,7 +760,7 @@
             "verify/test/vendored-patches.test.mjs",
             "verify/test/workflow-contracts.test.mjs"
           ],
-          "requires": ["node", "verify.node-modules"],
+          "requires": ["harness.node", "verify.node-modules"],
           "inputs": [{"path": "verify/test"}],
           "ci": "tooling / unit-tests"
         },
@@ -733,7 +770,20 @@
           "cwd": ".",
           "run": ["sh", "verify/check-root-aliases.sh"],
           "requires": [],
-          "inputs": [{"path": "verify/check-root-aliases.sh"}],
+          "inputs": [
+            {"path": "verify/check-root-aliases.sh"},
+            {"path": "verify/cargo-tools.toml"},
+            {"path": "android/build.gradle.kts"},
+            {"path": "android/settings.gradle.kts"},
+            {"path": "android/gradle.properties"},
+            {"path": "android/gradle/libs.versions.toml"},
+            {"path": "android/app/build.gradle.kts"},
+            {"path": "rust/build.gradle.kts"},
+            {"path": "rust/settings.gradle.kts"},
+            {"path": "rust/ndk-version"},
+            {"path": "rust/rust-toolchain.toml"},
+            {"path": "rust/toolchain-tools.toml"}
+          ],
           "ci": "tooling / unit-tests"
         },
         {
@@ -777,12 +827,39 @@
           "ci": "docs / agent-files"
         },
         {
+          "id": "docs.instruction-files",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/instruction-files/cli.mjs", "lint"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
+          "id": "docs.rule-engine",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/rule-engine/cli.mjs", "check"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
+          "id": "docs.pointers",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["node", ".agents/harness/rule-engine/cli.mjs", "pointers", "--check"],
+          "requires": ["harness.node"],
+          "inputs": [],
+          "ci": "docs / agent-files"
+        },
+        {
           "id": "docs.gate-b-matrix",
           "kind": "check",
           "cwd": ".",
           "run": ["python3", "docs/checks/check_gate_b_matrix.py"],
           "requires": ["python"],
-          "inputs": []
+          "inputs": [{"path": "protocol/conformance/gate-b-journeys.json"}]
         },
         {
           "id": "docs.site-check",
@@ -799,12 +876,46 @@
           "cwd": ".",
           "run": ["python3", "-m", "unittest", "discover", "-s", "docs/checks", "-p", "test_*.py", "-v"],
           "requires": ["python"],
-          "inputs": [],
+          "inputs": [{"path": "protocol/conformance/gate-b-journeys.json"}],
           "ci": "docs / unit-tests",
           "related": {
             "strategy": "name-map",
             "sources": "docs/checks/*.py",
             "tests": "docs/checks/test_<stem>.py",
+            "run": ["python3", "-m", "unittest", "{targets}"]
+          }
+        }
+      ]
+    },
+    "complexity": {
+      "commands": [
+        {
+          "id": "complexity.check",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["python3", "-I", "verify/complexity/cli.py", "check"],
+          "requires": ["python", "java-home"],
+          "reuse": false,
+          "env_exit": [
+            {
+              "code": 2,
+              "fix": "The complexity check could not measure (see its output). For a missing tool run `python3 -I verify/complexity/cli.py install`; see docs/cognitive-complexity.md."
+            }
+          ],
+          "ci": "complexity / check"
+        },
+        {
+          "id": "complexity.tests",
+          "kind": "test",
+          "cwd": ".",
+          "run": ["python3", "-m", "unittest", "discover", "-s", "verify/complexity/tests", "-v"],
+          "requires": ["python", "java-home"],
+          "reuse": false,
+          "ci": "complexity / check",
+          "related": {
+            "strategy": "name-map",
+            "sources": "verify/complexity/*.py",
+            "tests": "verify/complexity/tests/test_<stem>.py",
             "run": ["python3", "-m", "unittest", "{targets}"]
           }
         }

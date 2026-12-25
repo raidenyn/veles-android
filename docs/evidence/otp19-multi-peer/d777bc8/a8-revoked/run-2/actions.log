@@ -1,0 +1,40 @@
+2026-12-25T11:25:28.346Z | pc: Disconnect | clicked
+2026-12-25T11:25:28.850Z | pc not connected | yes
+2026-12-25T11:25:28.864Z | mac not connected | yes
+2026-12-25T11:25:38.935Z | phone ne2215: PEER_TRACE_START --es run a8-revoked-run-2 | trace started run=a8-revoked-run-2
+2026-12-25T11:25:38.936Z | pc: startTrace | 
+2026-12-25T11:25:38.980Z | mac: startTrace | 
+2026-12-25T11:25:38.981Z | pc: Connect | clicked
+2026-12-25T11:25:40.991Z | pc connected | yes
+2026-12-25T11:25:41.002Z | mac: Connect | clicked
+2026-12-25T11:25:43.034Z | mac connected | yes
+2026-12-25T11:25:43.086Z | phone ne2215: post code 570640 | 
+2026-12-25T11:25:43.589Z | pc shows 570640 | yes
+2026-12-25T11:25:43.597Z | mac shows 570640 | yes
+2026-12-25T11:25:56.097Z | phone: confirm texts | Remove Chrome? / This device can't connect again until you pair it again. Fingerprint: 73F3 DCEC 0A1D / Veles also asks it to remove this phone. This can take up to 10 seconds. / Cancel / Remove device
+2026-12-25T11:26:11.662Z | phone screen after removal | Back / Connections / Pairing removed on both devices. / Close / Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet. /  / Share with paired devices / On. Paired devices nearby can connect. / Pair a device / Paired. Check that the other device shows 9A2B F8EC 7AC8. If it doesn't, remove it. / Pair another device / Connected / Chrome / When codes may be sent /  / Phone unlocked / Safest. Codes wait until you unlock the phone. /  / Screen on / Also while the lock screen shows. /  / Always / Even when the phone is locked and the screen is off.
+2026-12-25T11:26:11.752Z | mac row after removal | No phone is paired yet.
+2026-12-25T11:26:11.808Z | phone ne2215: post code 215380 | 
+2026-12-25T11:26:12.311Z | pc shows 215380 | yes
+2026-12-25T11:26:12.314Z | pc: Refresh codes | clicked
+2026-12-25T11:26:15.370Z | phone ne2215: post code 445178 | 
+2026-12-25T11:26:15.872Z | pc shows 445178 | yes
+2026-12-25T11:26:15.951Z | mac has a code sent after removal | false
+2026-12-25T11:26:15.964Z | mac: no Connect to press | No phone is paired yet.
+2026-12-25T11:26:15.968Z | mac has a code after trying | false
+2026-12-25T11:26:16.042Z | phone ne2215: post code 534518 | 
+2026-12-25T11:26:16.545Z | pc shows 534518 | yes
+2026-12-25T11:26:16.548Z | pc: Disconnect | clicked
+2026-12-25T11:26:17.052Z | pc not connected | yes
+2026-12-25T11:26:17.161Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a8-revoked-run-2 peers=2 truncated=false
+2026-12-25T11:26:17.207Z | pc: trace saved | 29 entries truncated=false
+2026-12-25T11:26:17.221Z | mac: trace saved | 18 entries truncated=false
+2026-12-25T11:26:17.249Z | evaluator | pass exit=0 overlap=20067 unmatched=0 violations=[]
+2026-12-25T11:26:17.249Z | links | ["mac:in=7,out=11","pc:in=10,out=19"]
+2026-12-25T11:26:17.383Z | mac rows before pairing | No phone is paired yet.
+2026-12-25T11:26:23.841Z | mac: Pair a phone | clicked
+2026-12-25T11:26:23.850Z | mac: device chosen | yes
+2026-12-25T11:26:23.854Z | mac: code asked | yes
+2026-12-25T11:26:33.048Z | mac: paired | yes
+2026-12-25T11:26:35.159Z | mac: paired again | fingerprint matches=true
+2026-12-25T11:26:35.170Z | mac: Close | clicked

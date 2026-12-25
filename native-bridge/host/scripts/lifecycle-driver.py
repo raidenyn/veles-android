@@ -106,6 +106,17 @@ def emit(args):
     return 0
 
 
+def recover_registration(confirm_no_active_run):
+    try:
+        state = registration.state_dir_for(os.environ)
+        out = registration.recover(registration.WinregBackend(), state, tempfile.gettempdir(), confirm_no_active_run)
+        print(json.dumps(out, indent=2))
+        return 0
+    except (Blocked, registration.RestoreFailed, Refused, OSError) as e:
+        print(f"lifecycle-driver: recovery not completed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--print-origin", action="store_true")
@@ -142,14 +153,7 @@ def main(argv=None):
         print("\n".join(GAPS))
         return 0
     if args.recover_registration:
-        try:
-            state = registration.state_dir_for(os.environ)
-            out = registration.recover(registration.WinregBackend(), state, tempfile.gettempdir(), args.confirm_no_active_run)
-            print(json.dumps(out, indent=2))
-            return 0
-        except (Blocked, registration.RestoreFailed, Refused, OSError) as e:
-            print(f"lifecycle-driver: recovery not completed: {type(e).__name__}: {e}", file=sys.stderr)
-            return 2
+        return recover_registration(args.confirm_no_active_run)
     if not (args.case and args.host and args.chrome is not None and args.output):
         print("lifecycle-driver: --case, --host, --chrome and --output are required", file=sys.stderr)
         return 3

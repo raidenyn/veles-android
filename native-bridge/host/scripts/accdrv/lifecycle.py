@@ -360,6 +360,50 @@ def handler_for(ctx, name):
     return getattr(ctx.rig, name)  # phone/condition/link steps: rig or Blocked
 
 
+def _register(ctx, st, registration):
+    """Register the test manifest and record it. Returns the registration that cleanup must undo, or None."""
+    rec = ctx.rec
+    try:
+        rec.capture("registration-setup", "registration", registration.register())
+        rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
+        rec.fields["test_manifest"] = {
+            "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
+            "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
+            "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
+    except (Refused, Blocked) as e:
+        rec.block(f"registration refused: {e}")
+        st["skip_actions"] = True
+        # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.
+        if not getattr(registration, "registered", False):
+            return None
+    return registration
+
+
+def _run_actions(ctx, st):
+    for name in ctx.case["required_actions"]:
+        fn = handler_for(ctx, name)
+        try:
+            ctx.rec.run_action(name, lambda fn=fn: fn(ctx, st))
+        except (Blocked, Refused, ProductFailure):
+            break  # recorded by run_action; later steps would rest on a missing precondition
+        except Exception:
+            break  # recorded as a driver error by run_action: BLOCKED, record still written
+
+
+def _run_post_checks(rec, post_checks):
+    """Every check runs. Returns the first interrupt (or None), to be raised once the record is finalized."""
+    interrupt = None
+    for check in post_checks:
+        try:
+            check(rec)
+        except Exception as e:  # noqa: BLE001
+            rec.driver_error("post_check", e)
+        except BaseException as e:  # noqa: BLE001 - finalize first, re-raise afterwards
+            rec.driver_error("post_check", e)
+            interrupt = interrupt or e
+    return interrupt
+
+
 def run_case(ctx, registration=None, post_checks=()):
     """Run every required action in order; stop at the first Blocked/ProductFailure/driver error; ALWAYS clean up
     and ALWAYS finalize a record. An unexpected exception is recorded as a driver error (BLOCKED, never FAIL)."""
@@ -368,49 +412,19 @@ def run_case(ctx, registration=None, post_checks=()):
     interrupted = None
     try:
         if registration is not None:
-            try:
-                rec.capture("registration-setup", "registration", registration.register())
-                rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
-                rec.fields["test_manifest"] = {
-                    "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
-                    "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
-                    "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
-            except (Refused, Blocked) as e:
-                rec.block(f"registration refused: {e}")
-                # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.
-                if not getattr(registration, "registered", False):
-                    registration = None
-                st["skip_actions"] = True
+            registration = _register(ctx, st, registration)
         if not st.get("skip_actions"):
-            for name in ctx.case["required_actions"]:
-                fn = handler_for(ctx, name)
-                try:
-                    rec.run_action(name, lambda fn=fn: fn(ctx, st))
-                except (Blocked, Refused, ProductFailure):
-                    break  # recorded by run_action; later steps would rest on a missing precondition
-                except Exception:
-                    break  # recorded as a driver error by run_action: BLOCKED, record still written
+            _run_actions(ctx, st)
     except BaseException as e:  # noqa: BLE001 - e.g. KeyboardInterrupt: finalize first, then re-raise
         interrupted = e
         rec.driver_error("run_case", e)
     finally:
         cleanup_interrupt = _cleanup(ctx, st, registration)
-    post_interrupt = None
-    for check in post_checks:
-        try:
-            check(rec)
-        except Exception as e:  # noqa: BLE001
-            rec.driver_error("post_check", e)
-        except BaseException as e:  # noqa: BLE001 - finalize first, re-raise afterwards
-            rec.driver_error("post_check", e)
-            post_interrupt = post_interrupt or e
+    post_interrupt = _run_post_checks(rec, post_checks)
     doc = rec.finalize()
-    if interrupted is not None:
-        raise interrupted
-    if cleanup_interrupt is not None:
-        raise cleanup_interrupt  # the record is already finalized
-    if post_interrupt is not None:
-        raise post_interrupt
+    for interrupt in (interrupted, cleanup_interrupt, post_interrupt):
+        if interrupt is not None:
+            raise interrupt  # the record is already finalized
     return doc
 
 

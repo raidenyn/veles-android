@@ -1,0 +1,26 @@
+14:52:02 inbound ready
+14:52:09 inbound connected connection=f72b55ecbdce93fc
+14:52:09 outbound send_queued connection=f72b55ecbdce93fc bytes=106
+14:52:09 inbound sent connection=f72b55ecbdce93fc
+14:52:09 inbound message connection=f72b55ecbdce93fc bytes=106
+14:52:09 inbound message connection=f72b55ecbdce93fc bytes=68
+14:52:09 outbound send_queued connection=f72b55ecbdce93fc bytes=68
+14:52:09 inbound sent connection=f72b55ecbdce93fc
+14:52:09 outbound send_queued connection=f72b55ecbdce93fc bytes=72
+14:52:09 inbound sent connection=f72b55ecbdce93fc
+14:52:09 inbound message connection=f72b55ecbdce93fc bytes=72
+14:52:09 outbound send_queued connection=f72b55ecbdce93fc bytes=39
+14:52:09 inbound sent connection=f72b55ecbdce93fc
+14:52:09 inbound message connection=f72b55ecbdce93fc bytes=41
+14:52:09 inbound message connection=f72b55ecbdce93fc bytes=115
+14:52:09 outbound send_queued connection=f72b55ecbdce93fc bytes=71
+14:52:09 inbound sent connection=f72b55ecbdce93fc
+14:53:10 inbound message connection=f72b55ecbdce93fc bytes=39
+14:53:10 outbound send_queued connection=f72b55ecbdce93fc bytes=39
+14:53:10 inbound sent connection=f72b55ecbdce93fc
+14:53:53 inbound message connection=f72b55ecbdce93fc bytes=114
+14:53:53 outbound send_queued connection=f72b55ecbdce93fc bytes=71
+14:53:53 inbound sent connection=f72b55ecbdce93fc
+14:54:10 local session_terminated code=connection_closed connection=f72b55ecbdce93fc
+14:54:10 inbound disconnected connection=f72b55ecbdce93fc
+14:54:10 local connection_closed code=user connection=f72b55ecbdce93fc

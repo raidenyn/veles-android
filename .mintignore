@@ -7,9 +7,9 @@
 !/docs/dev/
 !/docs/assets/
 !/docs/ci.md
+!/docs/project-board.md
 !/docs/releasing.md
 !/docs/reproducible-builds.md
-!/docs/superspec-workflow.md
 !/docs/decisions/
 !/docs/rfcs/
 !/openspec/

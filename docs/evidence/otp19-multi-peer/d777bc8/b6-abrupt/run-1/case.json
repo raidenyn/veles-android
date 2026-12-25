@@ -1,0 +1,35 @@
+{
+  "case": "b6-abrupt",
+  "clock": "page",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-b6-abrupt-run-1.json"
+      ]
+    },
+    {
+      "name": "oneplus6t",
+      "label": "Phone",
+      "files": [
+        "phone-oneplus6t-b6-abrupt-run-1.json",
+        "phone-oneplus6t-b6-abrupt-run-1-back.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "pc",
+      "file": "page-pc.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0,
+  "fault": {
+    "page": "pc",
+    "phone": "oneplus6t",
+    "from_ms": 1798203026393,
+    "to_ms": 1798203035856
+  }
+}

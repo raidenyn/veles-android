@@ -354,7 +354,7 @@ val installGitleaks = tasks.register<InstallPinnedToolTask>("installGitleaks") {
     downloadDir.set(releaseToolsDir.map { it.dir("downloads") })
 }
 
-// Python tooling tests (scripts/tests: commitlint, component map, release planner/assets/readiness).
+// Python tooling tests (scripts/tests: commit rules, component map, release planner/assets/readiness).
 val scriptsTest = tasks.register<Exec>("scriptsTest") {
     group = "verification"
     description = "Runs the scripts/ unit tests (stdlib Python) against the pinned git-cliff and gitleaks."
@@ -549,6 +549,7 @@ val sessionLoopbackCheck = tasks.register<Exec>("sessionLoopbackCheck") {
         "test/gate-b/import-guard.test.ts",
         "test/gate-b/enrollment-journey.test.ts",
         "test/gate-b/records-journey.test.ts",
+        "test/delivery/loopback.test.ts",
     )
 }
 

@@ -49,9 +49,11 @@ import {
     SessionClock,
     ackSend,
     answerHandshake,
+    answerPull,
     connectForSession,
     createTestController,
     deferred,
+    manualTimers,
     emitRecord,
     PhoneSide,
     ackDisconnect,
@@ -1354,8 +1356,7 @@ function createAppFixture(): AppFixture {
     const app = new ConnectorApp({
         controller: controller.controller,
         view: new SilentView(),
-        setTimeout: controller.clock.setTimeout,
-        clearTimeout: controller.clock.clearTimeout,
+        ...manualTimers(controller.clock),
         session: {
             createRepository(verifier, _proofs, onStoreFailure) {
                 const repository = new ChromeTrustRepository(
@@ -1454,7 +1455,8 @@ async function connectThroughApp(
             connection_handle: handle,
         }),
     );
-    await answerHandshake(fixture.controller, { phone, connectionHandle: handle });
+    const side = await answerHandshake(fixture.controller, { phone, connectionHandle: handle });
+    await answerPull(fixture.controller, side, { connectionHandle: handle });
     await action;
     await flush();
 }

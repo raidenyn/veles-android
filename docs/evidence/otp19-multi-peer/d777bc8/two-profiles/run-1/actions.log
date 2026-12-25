@@ -1,0 +1,46 @@
+2026-12-25T13:56:15.407Z | profile1: host shut down and started again | 
+2026-12-25T13:56:28.426Z | profile2: host shut down and started again | 
+2026-12-25T13:56:28.429Z | start: profile1 rows | Phone / 4D52 AF44 8365 / Searching… / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:56:28.430Z | start: profile2 rows | Phone / Connected / Received 3 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T13:56:30.611Z | start: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:56:33.619Z | profile1: Connect | clicked
+2026-12-25T13:57:13.665Z | profile1: Connect | no such button
+2026-12-25T13:57:53.705Z | profile1: Connect | no such button
+2026-12-25T13:58:33.751Z | profile1: connected to the NE2215 | false
+2026-12-25T13:58:38.759Z | profile1 connected: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:58:38.760Z | profile1 connected: profile2 rows | Phone / Connected / Received 3 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T13:58:40.874Z | profile1 connected: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:58:43.883Z | profile2: connected to the NE2215 | true
+2026-12-25T13:58:48.890Z | then profile2: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:58:48.891Z | then profile2: profile2 rows | Phone / Connected / Received 3 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T13:58:50.962Z | then profile2: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:58:50.964Z | profile2 failure | 
+2026-12-25T13:58:51.006Z | phone ne2215: post code 519110 | 
+2026-12-25T13:58:59.015Z | both: profile1 shows the code | false
+2026-12-25T13:58:59.016Z | both: profile2 shows the code | true
+2026-12-25T13:58:59.017Z | profile1: Disconnect | no such button
+2026-12-25T13:59:09.029Z | profile1 disconnected: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:59:09.030Z | profile1 disconnected: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:59:11.155Z | profile1 disconnected: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:59:11.208Z | phone ne2215: post code 626916 | 
+2026-12-25T13:59:19.217Z | after profile1 disconnected: profile1 shows the code | false
+2026-12-25T13:59:19.218Z | after profile1 disconnected: profile2 shows the code | true
+2026-12-25T13:59:22.227Z | profile2: connected to the NE2215 | true
+2026-12-25T13:59:22.229Z | profile2 after profile1 disconnected: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:59:22.230Z | profile2 after profile1 disconnected: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:59:24.345Z | profile2 after profile1 disconnected: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:59:24.347Z | profile2 failure | 
+2026-12-25T13:59:24.389Z | phone ne2215: post code 262135 | 
+2026-12-25T13:59:32.398Z | profile2 after disconnect: profile1 shows the code | false
+2026-12-25T13:59:32.399Z | profile2 after disconnect: profile2 shows the code | true
+2026-12-25T13:59:42.412Z | profile1: host shut down | 
+2026-12-25T13:59:45.422Z | profile2: connected to the NE2215 | true
+2026-12-25T13:59:45.424Z | profile2 after profile1 shut down: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Not connected / Connect / Remove
+2026-12-25T13:59:45.425Z | profile2 after profile1 shut down: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:59:47.539Z | profile2 after profile1 shut down: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:59:47.582Z | phone ne2215: post code 740167 | 
+2026-12-25T13:59:55.591Z | profile2 alone: profile1 shows the code | false
+2026-12-25T13:59:55.592Z | profile2 alone: profile2 shows the code | true
+2026-12-25T14:00:08.609Z | profile1: host shut down and started again | 
+2026-12-25T14:00:08.613Z | profile1: Disconnect | no such button
+2026-12-25T14:00:08.616Z | profile2: Disconnect | clicked

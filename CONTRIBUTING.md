@@ -9,7 +9,7 @@ Thank you for your interest in contributing to Veles! We welcome contributions, 
 Veles is an on-device utility for handling sensitive financial OTPs. Any contribution must strictly preserve our privacy guarantees:
 - **Zero network access:** The Android app does not request or use the internet permission.
 - **Zero telemetry or analytics:** No tracking, crash reporting, or external logging SDKs.
-- **Local storage only:** Message configs and bank templates reside solely in the local Room database; notification bodies are processed in-memory and discarded.
+- **Local storage only:** Message configs and bank templates reside solely in the local Room database; notification bodies are processed in-memory and discarded. While Desktop Sharing is enabled, the code, merchant and amount of a matched OTP also stay in memory for up to ten minutes; see [docs/android.md](docs/android.md#desktop-delivery-buffer).
 
 ---
 
@@ -20,8 +20,10 @@ Incoming notification
   → NotificationListener (NotificationListenerService)
       → CompositeMessageHandler
           → RegexMessageHandler (one per bank, configs loaded from local Room DB)
-              → UserNotifierOtpMessageHandler (posts a simplified notification)
-                  → CopyDataReceiver (BroadcastReceiver — copies the OTP on tap)
+              → DeliveringOtpMessageHandler (local path first, then desktop delivery)
+                  → UserNotifierOtpMessageHandler (posts a simplified notification)
+                      → CopyDataReceiver (BroadcastReceiver — copies the OTP on tap)
+                  → DesktopDeliveryCoordinator (buffers the OTP while sharing is enabled)
 ```
 
 Each bank is represented by a row in the local Room database (`bank_handler_configs`) containing three regular expressions:
@@ -56,9 +58,9 @@ Install the local hooks and the pinned gitleaks once per clone or worktree:
 ./gradlew installGitleaks
 ```
 
-`installGitHooks` enables the `commit-msg` check and the `pre-commit` secret scan; `installGitleaks`
-downloads the pinned, SHA-256-verified gitleaks binary the scan uses. Until it is installed the pre-commit
-scan only warns and the commit proceeds unscanned.
+`installGitHooks` enables the `commit-msg` check, which needs Node 24 or newer on `PATH`, and the `pre-commit`
+secret scan; `installGitleaks` downloads the pinned, SHA-256-verified gitleaks binary the scan uses. Until it
+is installed the pre-commit scan only warns and the commit proceeds unscanned.
 
 *(`installGitHooks` also runs automatically as part of `:app:preBuild`, and pull request titles are verified by the required `pr-title` CI check).*
 
@@ -69,14 +71,15 @@ scan only warns and the commit proceeds unscanned.
 Agent guidance is tool-neutral: the root `AGENTS.md` and one `AGENTS.md` per node give that folder's
 purpose, commands, constraints and rules, and link the `docs/` pages that hold the architecture and
 procedures; `.agents/rules/` holds the scoped rule files. The agent-file check
-(`docs/checks/check_agent_files.py`) enforces the layout, including the 40-line cap on every
-`AGENTS.md`; `docs/agent-guidance.md` explains the policy and how to add a rule or a node.
+(four commands, listed in `docs/agent-guidance.md`) enforces the layout and the hooked rules, including the 40-line cap on every `AGENTS.md`; `docs/agent-guidance.md` explains the policy and how to
+add a rule or a node.
 
 Run `python3 -I scripts/verify.py` (the task gate: the affected nodes' checks and related tests)
-before finishing a task and before pushing; a complete run writes the record the push gate checks.
-`python3 -I scripts/verify.py --branch` (all tests of the affected nodes) is the optional full local
-run, and CI runs every test. `docs/verify.md` explains the command table, requirements, generated
-outputs and the verify gate that runs it from the Claude Code and OpenCode hooks.
+before finishing a task. `python3 -I scripts/verify.py --branch` (all tests of the affected nodes) is the
+optional full local run, and CI runs every test. An agent's `git push` is denied until
+`node .agents/harness/verify-gate/cli.mjs run task-end` passed for the commit (needs Node 24).
+`docs/verify.md` explains the command table, requirements, generated outputs and the verify gate that the
+Claude Code and OpenCode hooks run; `docs/hook-delivered-rules.md` explains the rules they deliver.
 
 - **Start at the repository root.** Scoped rules are delivered only when the agent is started at the
   root; started inside a node folder you get that folder's `AGENTS.md` (Claude Code also loads the
@@ -93,9 +96,10 @@ outputs and the verify gate that runs it from the Claude Code and OpenCode hooks
 - **Checkout on Windows** requires `core.symlinks=true` *and* Developer Mode, or `.claude/rules` and
   the skill links are checked out as plain text and Claude Code sees no rules or skills (the check
   warns explicitly). On Linux and macOS the committed symlinks resolve as-is.
-- **OpenSpec** CLI `>= 2.0.0, < 3` (2.0.0 last verified; 1.x is unsupported), run on Linux or macOS
-  only. Use the update procedure in `docs/openspec-workflow.md`; generated `openspec-*` skills must
-  never be hand-edited.
+- **OpenSpec** CLI `>= 2.3.0, < 3` (2.4.2 last verified; the lifecycle action in
+  `openspec/config.yaml` needs 2.3.0; 1.x is unsupported), run on Linux or macOS only.
+  Use the update procedure in `docs/openspec-workflow.md`; the generated skills `openspec` and `openspec-*`
+  must never be hand-edited.
 - **Reviewing an untrusted checkout:** read `opencode.json` and `.claude/settings.json` before
   launching an agent, or start outside the checkout / disable the project's plugin configuration,
   because repository configuration can install and run code.
@@ -105,5 +109,5 @@ outputs and the verify gate that runs it from the Claude Code and OpenCode hooks
 ## Build & Release Documentation
 
 - Refer to [BUILD.md](https://github.com/raidenyn/veles-android/blob/master/BUILD.md) for local compile and test instructions.
-- Refer to [docs/ci.md](https://github.com/raidenyn/veles-android/blob/master/docs/ci.md) for continuous integration workflows.
+- Refer to [docs/ci.md](https://github.com/raidenyn/veles-android/blob/master/docs/ci.md) for continuous integration workflows and the checks a merge needs.
 - Refer to [docs/releasing.md](https://github.com/raidenyn/veles-android/blob/master/docs/releasing.md) for versioning rules and release runbooks.

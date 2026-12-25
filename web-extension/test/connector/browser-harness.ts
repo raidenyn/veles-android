@@ -6,6 +6,11 @@
 // production bundle still performs the real bootstrap, controller, protocol,
 // state and DOM rendering; nothing here is part of `dist/` or the package.
 import type { NativePortLike } from '../../src/connector/port';
+import { decodeFrame } from '../../src/session/frames';
+import { RecordType } from '../../src/session/wire';
+import { eventBytes } from '../delivery/event-bytes';
+import { TestPhone } from '../session/client-harness';
+import { PhoneSide } from '../session/phone-side';
 
 type MessageListener = (message: unknown) => void;
 type DisconnectListener = () => void;
@@ -100,6 +105,141 @@ function requirePort(): SimulatedNativePort {
     return active;
 }
 
+/** The identity of one seeded phone, as the test script keeps it between pages. */
+interface PhoneKeys {
+    installationId: string;
+    privateKey: JsonWebKey;
+    publicKey: JsonWebKey;
+}
+
+interface Sent {
+    requestId: string;
+    bytes: Uint8Array;
+}
+
+/** The next record that the page sends on this connection. */
+async function nextSend(handle: string): Promise<Sent> {
+    for (;;) {
+        const message = await requirePort().nextPosted();
+        if (message.type !== 'send' || message.connection_handle !== handle) continue;
+        const text = atob(message.record_base64 as string);
+        return {
+            requestId: message.request_id as string,
+            bytes: Uint8Array.from(text, (char) => char.charCodeAt(0)),
+        };
+    }
+}
+
+function acknowledge(handle: string, send: Sent): Promise<void> {
+    return requirePort().emit({
+        envelope_version: 1,
+        api_version: 1,
+        type: 'sent',
+        request_id: send.requestId,
+        connection_handle: handle,
+    });
+}
+
+function deliver(handle: string, record: Uint8Array): Promise<void> {
+    return requirePort().emit({
+        envelope_version: 1,
+        api_version: 1,
+        type: 'message',
+        connection_handle: handle,
+        record_base64: btoa(String.fromCharCode(...record)),
+    });
+}
+
+async function scriptedPhone(keys: PhoneKeys): Promise<TestPhone> {
+    const curve = { name: 'ECDSA', namedCurve: 'P-256' };
+    const identity = {
+        privateKey: await crypto.subtle.importKey('jwk', keys.privateKey, curve, false, ['sign']),
+        publicKey: await crypto.subtle.importKey('jwk', keys.publicKey, curve, true, ['verify']),
+    };
+    const id = keys.installationId.match(/../g) ?? [];
+    return TestPhone.create({
+        identity,
+        installationId: Uint8Array.from(id, (byte) => parseInt(byte, 16)),
+    });
+}
+
+/** What a later push of a connected phone needs. */
+interface LinkedPhone {
+    side: PhoneSide;
+    installationId: string;
+    /** The number of the next event and the sequence of the next application record. */
+    number: number;
+    sequence: bigint;
+    /** True until the page's acknowledgement of the pull was taken. */
+    pullAckOpen: boolean;
+}
+
+const linked = new Map<string, LinkedPhone>();
+
+/** Takes the page's next record on this connection and reports it sent. */
+async function takeSend(handle: string): Promise<void> {
+    await acknowledge(handle, await nextSend(handle));
+}
+
+function fixtureEvent(installationId: string, n: number, code: string): Uint8Array {
+    return Uint8Array.from(
+        eventBytes({
+            phoneId: installationId,
+            n,
+            code,
+            merchant: 'Fixture Shop',
+            lifetimeSeconds: 600,
+        }),
+    );
+}
+
+/** Pushes one more code on a connection that `authenticate` opened. */
+async function push(handle: string, code: string): Promise<void> {
+    const phone = linked.get(handle);
+    if (phone === undefined) throw new Error('no authenticated phone on this connection');
+    if (phone.pullAckOpen) {
+        await takeSend(handle);
+        phone.pullAckOpen = false;
+    }
+    const body = fixtureEvent(phone.installationId, phone.number, code);
+    await deliver(
+        handle,
+        await phone.side.applicationFrame(RecordType.PUSH_EVENT, phone.sequence, body),
+    );
+    phone.number += 1;
+    phone.sequence += 1n;
+    await takeSend(handle);
+}
+
+/** Plays the phone half of one reconnect and answers the pull with one event. */
+async function authenticate(handle: string, keys: PhoneKeys, code: string): Promise<void> {
+    const side = new PhoneSide(await scriptedPhone(keys));
+    const hello = await nextSend(handle);
+    await acknowledge(handle, hello);
+    await deliver(handle, await side.acceptClientHello(decodeFrame(hello.bytes).payload, null));
+    await deliver(handle, await side.signatureFrame());
+    const signature = await nextSend(handle);
+    await side.acceptClientSignature(decodeFrame(signature.bytes).payload);
+    await acknowledge(handle, signature);
+    const confirm = await nextSend(handle);
+    await acknowledge(handle, confirm);
+    await deliver(handle, await side.confirmFrame());
+    const pull = await nextSend(handle);
+    await acknowledge(handle, pull);
+    const event = fixtureEvent(keys.installationId, 1, code);
+    await deliver(
+        handle,
+        await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.from([1, ...event])),
+    );
+    linked.set(handle, {
+        side,
+        installationId: keys.installationId,
+        number: 2,
+        sequence: 2n,
+        pullAckOpen: true,
+    });
+}
+
 Object.defineProperty(globalThis, '__velesConnectorHarness', {
     configurable: true,
     value: {
@@ -108,5 +248,7 @@ Object.defineProperty(globalThis, '__velesConnectorHarness', {
         nextPosted: (): Promise<Record<string, unknown>> => requirePort().nextPosted(),
         emit: (value: unknown): Promise<void> => requirePort().emit(value),
         disconnect: (): Promise<void> => requirePort().disconnect(),
+        authenticate,
+        push,
     },
 });

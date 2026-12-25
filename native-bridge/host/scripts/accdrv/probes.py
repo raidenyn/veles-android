@@ -77,26 +77,29 @@ def parse_windows_pnp(text):
             "id_sha256": _hash("windows-pnp-instance", instance)}
 
 
+def _macos_controller(entry):
+    """(properties, normalized address) of one SPBluetoothDataType entry."""
+    if not isinstance(entry, dict):
+        raise Blocked("system_profiler Bluetooth entry is not an object")
+    props = entry.get("controller_properties")
+    if not isinstance(props, dict):
+        raise Blocked("system_profiler controller_properties is not an object")
+    address = props.get("controller_address")
+    if not isinstance(address, str) or not address.strip():
+        raise Blocked("system_profiler controller lacks controller_address")
+    address = address.strip().lower()
+    if not _MAC_ADDRESS.match(address):
+        raise Blocked("system_profiler controller_address is not a Bluetooth address")
+    return props, address
+
+
 def parse_macos_bluetooth(text):
     doc = _json(text)
     entries = doc.get("SPBluetoothDataType") if isinstance(doc, dict) else None
     if entries is None:
         raise Blocked("system_profiler output lacks SPBluetoothDataType")
     entries = entries if isinstance(entries, list) else [entries]
-    controllers = []
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise Blocked("system_profiler Bluetooth entry is not an object")
-        props = entry.get("controller_properties")
-        if not isinstance(props, dict):
-            raise Blocked("system_profiler controller_properties is not an object")
-        address = props.get("controller_address")
-        if not isinstance(address, str) or not address.strip():
-            raise Blocked("system_profiler controller lacks controller_address")
-        address = address.strip().lower()
-        if not _MAC_ADDRESS.match(address):
-            raise Blocked("system_profiler controller_address is not a Bluetooth address")
-        controllers.append((props, address))
+    controllers = [_macos_controller(entry) for entry in entries]
     if not controllers:
         raise Blocked("no Bluetooth controller in system_profiler output")
     if len(controllers) != 1:

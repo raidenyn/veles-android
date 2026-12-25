@@ -1,0 +1,5 @@
+# Catch-up review
+
+Run one catch-up review over those of `proposal.md`, `design.md`, the specs, `tasks.md` and `plan.md` that exist, also asking whether they agree with each other. A `plan.md` not written yet is reviewed at the `plan` step. The [planning inputs](../references/planning-inputs.md) give the reviewed set, the question, the writable files, the stop record and the listing location.
+
+Run its rounds by the [round procedure](round.md) with the `reviewer-docs` child role from the [child role marker](../references/child-role.md). A round with no critical or high finding ends the review `clean` with no check round, even when low findings were fixed; at the cap, follow the [check procedure](check.md); when it stops, follow the [stop check](recovery.md). When it ends without a stop, write `Catch-up review: <rounds> rounds, <outcome>` in the Review mode entry, replacing `Catch-up review: pending` there, and replace its copy under "Decided without you" by the [records reference](../references/records.md).

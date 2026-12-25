@@ -108,8 +108,7 @@ export const REMOTE_CODE_SCOPES = [
   // Component-tree CI, the PR title check, the release/commit tooling and the commit hook.
   '.github/workflows/ci.yml', '.github/workflows/pr-title.yml',
   '.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml',
-  // The project-flow reconciliation workflow (it holds the PROJECT_TOKEN secret) and its script.
-  '.github/workflows/project-flow.yml', 'scripts/project_flow.py',
+  '.github/workflows/check-complexity.yml',
   'scripts', '.githooks',
   'build.gradle.kts', 'verify',
 ];

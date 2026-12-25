@@ -5,6 +5,23 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
+import type { AutomaticCopyResult, AutomaticCopyState } from './automatic-copy';
+import type { LiveEvent } from '../delivery/history';
+import { copyPanel, type CopyPanel } from './copy-panel';
+import { codeCards, formatAmount, fullName, type CodeCard } from './code-cards';
+import { errorMessage, guidanceFor, phoneFailureText, type System } from './page-text';
+import type { PairingView } from './pairing-flow';
+import {
+    phoneNames,
+    phoneRows,
+    type PhoneName,
+    type PhoneFacts,
+    type PhoneRow,
+    type SearchTarget,
+} from './phones';
+import { resetPanel, searchPanel, noticeText, type ResetPanel, type SearchPanel } from './panels';
+import type { TrustStatus } from './revocation';
+import type { PullState } from '../delivery/pull';
 import type { ConnectorFailure } from './errors';
 import type { WireEvent } from './protocol';
 import type { ConnectionStatus, ConnectorSnapshot } from './state';
@@ -32,6 +49,8 @@ export interface ReconnectView {
     scheduled: boolean;
     inFlight: boolean;
     suppressed: boolean;
+    /** The cycle used its last attempt. */
+    exhausted: boolean;
 }
 
 export interface ViewModelContext {
@@ -41,6 +60,44 @@ export interface ViewModelContext {
     reconnect?: ReconnectView | null;
     macPermissionDenied?: boolean;
     shuttingDown?: boolean;
+    /** The open full sessions, by connection handle. */
+    pullSessions?: ReadonlyMap<string, PullSessionView>;
+    codes?: readonly LiveEvent[];
+    /** False until the stored codes were read. */
+    codesLoaded?: boolean;
+    copy?: CopyState;
+    automaticCopy?: { state: AutomaticCopyState; result: AutomaticCopyResult | null };
+    notice?: Notice | null;
+    trustStatus?: TrustStatus;
+    phones?: readonly PhoneFacts[];
+    searchTarget?: SearchTarget | null;
+    searchByUser?: boolean;
+    /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
+    userFailure?: UserFailure | null;
+    pairing?: PairingView;
+    /** The browser's system; the bridge's own platform wins when it is known. */
+    system?: System;
+}
+
+/** The outcome of the last copy, on its card. */
+export type CopyState = { key: string; result: 'copied' | 'failed' } | null;
+
+export type Notice =
+    | { kind: 'code_expired' }
+    | { kind: 'removal_unconfirmed'; label: string }
+    | { kind: 'reset_failed' }
+    | { kind: 'setting_not_saved'; on: boolean };
+
+export interface UserFailure {
+    peerId: string;
+    failure: FailureLike;
+    chosen: boolean;
+}
+
+export interface PullSessionView {
+    /** What the last pull of this session did; undefined before one and after a failed send. */
+    pull?: PullState;
+    removalPending: boolean;
 }
 
 export type GuidanceKind =
@@ -50,6 +107,7 @@ export type GuidanceKind =
     | 'port_closed'
     | 'timeout'
     | 'ambiguous_send'
+    | 'bluetooth'
     | 'busy'
     | 'retryable'
     | 'fatal';
@@ -63,6 +121,8 @@ export interface Guidance {
     bleControlsEnabled: boolean;
     /** True when there is deliberately no control that re-sends a record. */
     noAutomaticReplay: boolean;
+    /** The page offers the download of the Native Bridge. */
+    installLink: boolean;
 }
 
 export interface ControlState {
@@ -96,6 +156,8 @@ export interface ConnectionRow {
     queuedOperations: number;
     queuedBytes: number;
     canDisconnect: boolean;
+    pullText: string | null;
+    canRefresh: boolean;
 }
 
 export interface DiagnosticRow {
@@ -131,15 +193,35 @@ export interface ConnectorViewModel {
     devices: DeviceRow[];
     connections: ConnectionRow[];
     diagnostics: DiagnosticRow[];
+    pairing: PairingView;
+    /** The scan that Stop search ends; null while none runs. */
+    scanHandle: string | null;
+    codeCards: CodeCard[];
+    codesLoaded: boolean;
+    automaticCopy: CopyPanel;
+    /** The title of the tab: a failed automatic copy shows also while another tab is in front. */
+    title: string;
+    phones: PhoneRow[];
+    search: SearchPanel;
+    reset: ResetPanel | null;
+    notice: string | null;
 }
 
 const UI_DIAGNOSTICS_MAX = 50;
-const HINT_DISPLAY_MAX = 80;
 
-interface GuidanceContext {
-    platform?: 'windows' | 'macos' | null;
-    macPermissionDenied?: boolean;
+export { formatAmount, guidanceFor };
+
+function scanHandle(snapshot: ConnectorSnapshot): string | null {
+    const scan = snapshot.scans.find(
+        (each) => each.status === 'started' || each.status === 'stopping',
+    );
+    return scan?.handle ?? null;
 }
+
+function pairingView(context: ViewModelContext): PairingView {
+    return context.pairing ?? { step: 'closed' };
+}
+const HINT_DISPLAY_MAX = 80;
 
 function hintLabel(hint: string | undefined): string | null {
     if (hint === undefined || hint.length === 0) return null;
@@ -147,176 +229,28 @@ function hintLabel(hint: string | undefined): string | null {
     return `Unverified hint: ${display}`;
 }
 
-function macPermissionGuidance(): Guidance {
-    return {
-        kind: 'macos_permission',
-        title: 'Allow Bluetooth access on this Mac',
-        message:
-            'macOS blocked Bluetooth access for the Veles Native Bridge. In System Settings > Privacy & Security > Bluetooth, allow Bluetooth access for the Veles Native Bridge on this Mac, then choose Retry.',
-        actionLabel: 'Retry',
-        canRetry: true,
-        // Retry performs a real scan/access probe, and Search can be used as
-        // an explicit probe while this guidance remains sticky.
-        bleControlsEnabled: true,
-        noAutomaticReplay: false,
-    };
+function pullText(pull: PullState | undefined): string | null {
+    switch (pull?.kind) {
+        case undefined:
+            return null;
+        case 'pulling':
+            return 'Requesting recent codes…';
+        case 'received':
+            return `Received ${pull.count} recent code${pull.count === 1 ? '' : 's'}.`;
+        case 'empty':
+            return 'No recent codes on this phone.';
+        case 'pushed':
+            return 'Received a new code.';
+        case 'blocked':
+            return pull.policy === 0
+                ? 'The phone does not share codes while locked. Unlock it, then refresh.'
+                : 'The phone does not share codes while its display is off. Turn it on, then refresh.';
+    }
 }
 
-function missingHostGuidance(): Guidance {
-    return {
-        kind: 'missing_host',
-        title: 'Native bridge not installed',
-        message:
-            'The Veles Native Bridge host is missing or not registered. Install the compatible Veles Native Bridge package for this computer, then choose Retry. Your paired phones stay trusted and nothing is replayed.',
-        actionLabel: 'Retry',
-        canRetry: true,
-        bleControlsEnabled: false,
-        noAutomaticReplay: false,
-    };
-}
-
-function incompatibleGuidance(): Guidance {
-    return {
-        kind: 'incompatible_api',
-        title: 'Update required',
-        message:
-            'The installed Veles Native Bridge and this extension do not share a supported API version. Update the Veles Native Bridge and/or the extension, then choose Retry. Your paired phones stay trusted and nothing is replayed.',
-        actionLabel: 'Retry',
-        canRetry: true,
-        bleControlsEnabled: false,
-        noAutomaticReplay: false,
-    };
-}
-
-export function guidanceFor(
-    failure: FailureLike | null | undefined,
-    context: GuidanceContext = {},
-): Guidance | null {
-    if (failure?.code === 'missing_host') return missingHostGuidance();
-    if (failure?.code === 'incompatible_api') return incompatibleGuidance();
-
-    const macDenied =
-        context.macPermissionDenied === true ||
-        (failure !== null &&
-            failure !== undefined &&
-            (failure.stage === 'access_denied' || failure.stage === 'permission_pending'));
-    if (context.platform === 'macos' && macDenied) return macPermissionGuidance();
-
-    if (failure === null || failure === undefined) return null;
-
-    if (failure.code === 'authentication_failed') {
-        return {
-            kind: 'retryable',
-            title: 'Could not authenticate',
-            message:
-                'The phone and this connector could not complete a verified reconnect session. No record was sent or replayed. Choose Connect again, or re-pair the phone if it keeps failing.',
-            actionLabel: 'Retry',
-            canRetry: true,
-            bleControlsEnabled: true,
-            noAutomaticReplay: true,
-        };
-    }
-
-    if (
-        failure.code === 'port_closed' ||
-        (failure.code === 'internal' && failure.stage === 'port_closed')
-    ) {
-        return {
-            kind: 'port_closed',
-            title: 'Native bridge disconnected',
-            message:
-                'The Native Messaging connection closed. Choose Reconnect to start the local bridge again. No queued record is replayed.',
-            actionLabel: 'Reconnect',
-            canRetry: true,
-            bleControlsEnabled: false,
-            noAutomaticReplay: true,
-        };
-    }
-    if (
-        failure.code === 'timeout' ||
-        (failure.code === 'send_failed' && failure.stage === 'timeout') ||
-        (failure.code === 'send_failed' && failure.stage === 'ambiguous_send')
-    ) {
-        return {
-            kind: failure.code === 'timeout' ? 'timeout' : 'ambiguous_send',
-            title: 'Delivery state unknown',
-            message:
-                'The bridge did not confirm this operation. The request was not replayed automatically. Choose Reconnect or search again; do not assume delivery.',
-            actionLabel: 'Reconnect',
-            canRetry: true,
-            bleControlsEnabled: false,
-            noAutomaticReplay: true,
-        };
-    }
-    if (failure.code === 'cap_exceeded' || failure.code === 'busy') {
-        return {
-            kind: 'busy',
-            title: 'Bridge is busy',
-            message:
-                'The bridge temporarily has no room for another operation. Wait a moment, then try again.',
-            actionLabel: 'Retry',
-            canRetry: true,
-            bleControlsEnabled: true,
-            noAutomaticReplay: false,
-        };
-    }
-    if (failure.recoverability === 'retryable') {
-        return {
-            kind: 'retryable',
-            title: 'Operation failed',
-            message: `The bridge reported ${failure.code}. The request was not replayed automatically. Try the action again.`,
-            actionLabel: 'Retry',
-            canRetry: true,
-            bleControlsEnabled: true,
-            noAutomaticReplay: true,
-        };
-    }
-    return {
-        kind: 'fatal',
-        title: 'Bridge error',
-        message: `The bridge reported ${failure.code}. Choose Retry to restart the local bridge.`,
-        actionLabel: 'Retry',
-        canRetry: true,
-        bleControlsEnabled: false,
-        noAutomaticReplay: true,
-    };
-}
-
-function errorMessage(failure: FailureLike): string {
-    switch (failure.code) {
-        case 'missing_host':
-            return 'The Veles Native Bridge host is not installed or registered.';
-        case 'incompatible_api':
-            return 'The Veles Native Bridge API version is incompatible with this extension.';
-        case 'port_closed':
-            return 'The Native Messaging port closed.';
-        case 'timeout':
-            return 'The bridge did not answer before the request timed out.';
-        case 'send_failed':
-            return failure.stage === 'ambiguous_send'
-                ? 'Delivery could not be confirmed; the request was not replayed.'
-                : 'The bridge could not send the operation.';
-        case 'scan_failed':
-            return failure.stage === 'access_denied' || failure.stage === 'permission_pending'
-                ? 'Bluetooth access was not granted, so the phone search stopped.'
-                : 'The bridge could not complete the phone search.';
-        case 'connect_failed':
-            return 'The bridge could not connect to the selected phone.';
-        case 'cap_exceeded':
-            return 'The bridge or connector is at its operation limit.';
-        case 'unknown_handle':
-            return 'The selected phone is no longer connected.';
-        case 'protocol_violation':
-            return 'The bridge sent an unexpected or correlated-invalid message.';
-        case 'authentication_failed':
-            return 'Could not authenticate — re-pair required.';
-        case 'internal':
-            return failure.stage === 'port_closed'
-                ? 'The Native Messaging port closed.'
-                : 'The connector encountered an internal bridge error.';
-        default:
-            return `The bridge reported ${failure.code} during ${failure.stage}.`;
-    }
+function canRefresh(status: ConnectionStatus, session: PullSessionView | undefined): boolean {
+    if (session === undefined || status !== 'connected') return false;
+    return session.pull?.kind !== 'pulling' && !session.removalPending;
 }
 
 function formatDiagnostic(at: number, direction: string, type: string, extra: string): string {
@@ -362,50 +296,146 @@ function hostText(
     return 'Starting connector…';
 }
 
-export function buildViewModel(
-    snapshot: ConnectorSnapshot,
-    context: ViewModelContext = {},
-): ConnectorViewModel {
-    const ready = context.ready ?? null;
-    const failure = context.failure ?? null;
-    const phase = derivePhase(context, ready);
-    const guidance = guidanceFor(failure, {
-        platform: ready?.platform ?? null,
-        macPermissionDenied: context.macPermissionDenied === true,
-    });
+/** The page's own failure first, else what the last action of the user ran into. */
+function errorView(
+    failure: FailureLike | null,
+    context: ViewModelContext,
+): ConnectorErrorView | null {
+    const shown = failure ?? context.userFailure?.failure ?? null;
+    if (shown === null) return null;
+    return {
+        message: failure === null ? userMessage(context) : errorMessage(shown),
+        code: shown.code,
+        stage: shown.stage,
+        recoverable: shown.recoverability === 'retryable',
+    };
+}
 
-    const bleAllowed =
+function userMessage(context: ViewModelContext): string {
+    const user = context.userFailure as UserFailure;
+    const phone = context.phones?.find((each) => each.peerId === user.peerId);
+    const names = phoneNames(context.phones ?? []);
+    const own = names.get(user.peerId);
+    if (phone === undefined || own === undefined) return errorMessage(user.failure);
+    return phoneFailureText(fullName(own), user.failure, {
+        scope: phone.failure?.scope ?? 'phone',
+        chosen: user.chosen,
+        unfinished: phone.record !== 'active',
+    });
+}
+
+function rows(
+    context: ViewModelContext,
+    ble: boolean,
+    windows: boolean,
+    connections: readonly ConnectionRow[],
+): PhoneRow[] {
+    const row = (handle: string): ConnectionRow | undefined =>
+        connections.find((each) => each.handle === handle);
+    const chosen = context.userFailure;
+    return phoneRows(context.phones ?? [], {
+        ble,
+        windows,
+        pairing: ['choose', 'code', 'running'].includes(pairingView(context).step),
+        canDisconnect: (handle) => row(handle)?.canDisconnect === true,
+        canRefresh: (handle) => row(handle)?.canRefresh === true,
+        pullText: (session) => pullText(session?.pull),
+        sessions: context.pullSessions ?? new Map(),
+        chosenFailure: chosen?.chosen === true ? chosen.peerId : null,
+    });
+}
+
+function automaticCopyParts(
+    context: ViewModelContext,
+    names: ReadonlyMap<string, PhoneName>,
+): Pick<ConnectorViewModel, 'automaticCopy' | 'title'> {
+    const { state, result } = context.automaticCopy ?? { state: 'off', result: null };
+    const automaticCopy = copyPanel(state, result, names);
+    const title = 'Veles OTP Connector';
+    return { automaticCopy, title: automaticCopy.failed ? `Not copied – ${title}` : title };
+}
+
+/** The parts of the page that are about phones and their codes. */
+function pageParts(
+    context: ViewModelContext,
+    devices: readonly DeviceRow[],
+    connections: readonly ConnectionRow[],
+    ble: boolean,
+): Pick<
+    ConnectorViewModel,
+    | 'codeCards'
+    | 'codesLoaded'
+    | 'automaticCopy'
+    | 'title'
+    | 'phones'
+    | 'search'
+    | 'reset'
+    | 'notice'
+    | 'pairing'
+> {
+    const platform = context.ready?.platform ?? context.system;
+    const names = phoneNames(context.phones ?? []);
+    return {
+        codeCards: codeCards(context.codes ?? [], names, context.copy ?? null),
+        codesLoaded: context.codesLoaded ?? true,
+        ...automaticCopyParts(context, names),
+        phones: rows(context, ble, platform === 'windows', connections),
+        search: searchPanel(context.searchTarget ?? null, context.searchByUser === true, {
+            pairing: pairingView(context),
+            devices: devices.map(({ handle, label, canConnect }) => ({
+                handle,
+                label,
+                canConnect,
+            })),
+            names,
+        }),
+        reset: resetPanel(context.trustStatus),
+        notice: noticeText(context.notice ?? null),
+        pairing: pairingView(context),
+    };
+}
+
+type Scan = ConnectorSnapshot['scans'][number];
+
+function mayUseBle(
+    phase: ConnectorPhase,
+    guidance: Guidance | null,
+    context: ViewModelContext,
+): boolean {
+    return (
         (phase === 'ready' || (phase === 'failed' && guidance?.bleControlsEnabled === true)) &&
         guidance?.bleControlsEnabled !== false &&
-        context.shuttingDown !== true;
-
-    const activeScan = snapshot.scans.find(
-        (scan) => scan.status === 'started' || scan.status === 'stopping',
+        context.shuttingDown !== true
     );
-    const hasRunningScan = snapshot.scans.some(
-        (scan) => scan.status === 'starting' || scan.status === 'started',
-    );
+}
 
+function deviceRows(snapshot: ConnectorSnapshot, ble: boolean): DeviceRow[] {
     const connectedDevices = new Set(
         snapshot.connections
             .map((connection) => connection.deviceHandle)
             .filter((handle): handle is string => handle !== undefined),
     );
-
-    const devices = snapshot.devices.map((device) => ({
+    return snapshot.devices.map((device) => ({
         handle: device.handle,
         label: device.label,
         ...(device.platformHint === undefined ? {} : { platformHint: device.platformHint }),
         hintLabel: hintLabel(device.platformHint),
-        canConnect: bleAllowed && !connectedDevices.has(device.handle),
+        canConnect: ble && !connectedDevices.has(device.handle),
     }));
+}
 
+function connectionRows(
+    snapshot: ConnectorSnapshot,
+    context: ViewModelContext,
+    ble: boolean,
+): ConnectionRow[] {
     const devicesByHandle = new Map(snapshot.devices.map((device) => [device.handle, device]));
-    const connections = snapshot.connections.map((connection) => {
+    return snapshot.connections.map((connection) => {
         const device =
             connection.deviceHandle === undefined
                 ? undefined
                 : devicesByHandle.get(connection.deviceHandle);
+        const session = context.pullSessions?.get(connection.handle);
         return {
             handle: connection.handle,
             label: device?.label ?? 'Paired phone',
@@ -416,112 +446,158 @@ export function buildViewModel(
             hintLabel: hintLabel(connection.platformHint),
             queuedOperations: connection.queuedOperations,
             queuedBytes: connection.queuedBytes,
-            canDisconnect: bleAllowed && connection.status !== 'disconnecting',
+            canDisconnect: ble && connection.status !== 'disconnecting',
+            pullText: pullText(session?.pull),
+            canRefresh: canRefresh(connection.status, session),
         };
     });
+}
 
-    let scanStatusText = 'Not searching.';
+function scanText(snapshot: ConnectorSnapshot, activeScan: Scan | undefined): string {
     if (activeScan !== undefined) {
         const label = activeScan.status === 'stopping' ? 'Stopping search' : 'Searching';
-        scanStatusText = `${label} · ${activeScan.deviceCount} phone${activeScan.deviceCount === 1 ? '' : 's'} found.`;
-    } else if (snapshot.scans.some((scan) => scan.status === 'starting')) {
-        scanStatusText = 'Starting search…';
+        return `${label} · ${activeScan.deviceCount} phone${activeScan.deviceCount === 1 ? '' : 's'} found.`;
     }
+    if (snapshot.scans.some((scan) => scan.status === 'starting')) return 'Starting search…';
+    return 'Not searching.';
+}
 
-    const reconnect = context.reconnect ?? null;
-    const reconnectStatusText =
-        reconnect === null
-            ? null
-            : reconnect.inFlight
-              ? `Reconnect attempt ${Math.min(reconnect.attempts, reconnect.maxAttempts)} of ${reconnect.maxAttempts} in progress.`
-              : reconnect.scheduled
-                ? `Reconnect attempt ${Math.min(reconnect.attempts + 1, reconnect.maxAttempts)} of ${reconnect.maxAttempts} pending.`
-                : reconnect.attempts > 0
-                  ? `Reconnect stopped after ${reconnect.attempts} of ${reconnect.maxAttempts} attempts.`
-                  : null;
+function reconnectText(reconnect: ReconnectView | null): string | null {
+    if (reconnect === null) return null;
+    const { attempts, maxAttempts } = reconnect;
+    if (reconnect.inFlight) {
+        return `Reconnect attempt ${Math.min(attempts, maxAttempts)} of ${maxAttempts} in progress.`;
+    }
+    if (reconnect.scheduled) {
+        return `Reconnect attempt ${Math.min(attempts + 1, maxAttempts)} of ${maxAttempts} pending.`;
+    }
+    return reconnect.exhausted
+        ? `Reconnect stopped after ${attempts} of ${maxAttempts} attempts.`
+        : null;
+}
 
-    const actionLabel =
-        guidance?.kind === 'missing_host' ||
-        guidance?.kind === 'incompatible_api' ||
-        guidance?.kind === 'macos_permission'
-            ? 'Retry'
-            : 'Reconnect';
+function phaseText(phase: ConnectorPhase): string {
+    switch (phase) {
+        case 'ready':
+            return 'Connector ready.';
+        case 'connecting_host':
+            return 'Connecting to the Veles Native Bridge…';
+        case 'shut_down':
+            return 'Native bridge shut down.';
+        default:
+            return 'Starting connector…';
+    }
+}
 
-    const statusText =
-        guidance?.title ??
-        (phase === 'ready'
-            ? 'Connector ready.'
-            : phase === 'connecting_host'
-              ? 'Connecting to the Veles Native Bridge…'
-              : phase === 'shut_down'
-                ? 'Native bridge shut down.'
-                : 'Starting connector…');
+function hostState(phase: ConnectorPhase): ConnectorHostView['state'] {
+    switch (phase) {
+        case 'connecting_host':
+            return 'connecting';
+        case 'ready':
+        case 'starting':
+        case 'failed':
+            return phase;
+        default:
+            return 'closed';
+    }
+}
+
+function hostView(phase: ConnectorPhase, ready: ReadySummary | null): ConnectorHostView {
+    return {
+        state: hostState(phase),
+        ...(ready === null
+            ? {}
+            : {
+                  platform: ready.platform,
+                  bridgeVersion: ready.bridgeVersion,
+                  apiVersion: ready.apiVersion,
+              }),
+        capabilities: ready?.capabilities ?? [],
+    };
+}
+
+function reconnectLabel(guidance: Guidance | null): string {
+    switch (guidance?.kind) {
+        case 'missing_host':
+        case 'incompatible_api':
+        case 'macos_permission':
+            return 'Retry';
+        default:
+            return 'Reconnect';
+    }
+}
+
+function controls(
+    snapshot: ConnectorSnapshot,
+    activeScan: Scan | undefined,
+    ble: boolean,
+    page: { phase: ConnectorPhase; guidance: Guidance | null; shuttingDown: boolean },
+): ConnectorControls {
+    const hasRunningScan = snapshot.scans.some(
+        (scan) => scan.status === 'starting' || scan.status === 'started',
+    );
+    return {
+        ble,
+        search: {
+            enabled: ble && !hasRunningScan,
+            visible: true,
+            label: hasRunningScan ? 'Search running' : 'Search for phones',
+        },
+        stopScan: {
+            enabled: ble && activeScan?.status === 'started' && !activeScan.locallyExpired,
+            visible: activeScan !== undefined,
+            label: 'Stop search',
+        },
+        reconnect: {
+            enabled: !page.shuttingDown,
+            visible: true,
+            label: reconnectLabel(page.guidance),
+        },
+        shutdown: {
+            enabled: !page.shuttingDown && page.phase !== 'shut_down',
+            visible: true,
+            label: 'Shut down',
+        },
+    };
+}
+
+export function buildViewModel(
+    snapshot: ConnectorSnapshot,
+    context: ViewModelContext = {},
+): ConnectorViewModel {
+    const ready = context.ready ?? null;
+    const failure = context.failure ?? null;
+    const phase = derivePhase(context, ready);
+    const guidance = guidanceFor(failure, {
+        platform: ready?.platform ?? null,
+        system: context.system ?? 'other',
+        macPermissionDenied: context.macPermissionDenied === true,
+    });
+    const ble = mayUseBle(phase, guidance, context);
+    const activeScan = snapshot.scans.find(
+        (scan) => scan.status === 'started' || scan.status === 'stopping',
+    );
+    const devices = deviceRows(snapshot, ble);
+    const connections = connectionRows(snapshot, context, ble);
 
     return {
         phase,
-        statusText,
+        statusText: guidance?.title ?? phaseText(phase),
         hostStatusText: hostText(phase, ready, failure),
-        scanStatusText,
-        reconnectStatusText,
-        host: {
-            state:
-                phase === 'ready'
-                    ? 'ready'
-                    : phase === 'connecting_host'
-                      ? 'connecting'
-                      : phase === 'starting'
-                        ? 'starting'
-                        : phase === 'failed'
-                          ? 'failed'
-                          : 'closed',
-            ...(ready === null
-                ? {}
-                : {
-                      platform: ready.platform,
-                      bridgeVersion: ready.bridgeVersion,
-                      apiVersion: ready.apiVersion,
-                  }),
-            capabilities: ready?.capabilities ?? [],
-        },
+        scanStatusText: scanText(snapshot, activeScan),
+        reconnectStatusText: reconnectText(context.reconnect ?? null),
+        host: hostView(phase, ready),
         guidance,
-        error:
-            failure === null
-                ? null
-                : {
-                      message: errorMessage(failure),
-                      code: failure.code,
-                      stage: failure.stage,
-                      recoverable: failure.recoverability === 'retryable',
-                  },
-        controls: {
-            ble: bleAllowed,
-            search: {
-                enabled: bleAllowed && !hasRunningScan,
-                visible: true,
-                label: hasRunningScan ? 'Search running' : 'Search for phones',
-            },
-            stopScan: {
-                enabled:
-                    bleAllowed &&
-                    activeScan !== undefined &&
-                    activeScan.status === 'started' &&
-                    !activeScan.locallyExpired,
-                visible: activeScan !== undefined,
-                label: 'Stop search',
-            },
-            reconnect: {
-                enabled: context.shuttingDown !== true,
-                visible: true,
-                label: actionLabel,
-            },
-            shutdown: {
-                enabled: context.shuttingDown !== true && phase !== 'shut_down',
-                visible: true,
-                label: 'Shut down',
-            },
-        },
+        error: errorView(failure, context),
+        controls: controls(snapshot, activeScan, ble, {
+            phase,
+            guidance,
+            shuttingDown: context.shuttingDown === true,
+        }),
         devices,
         connections,
+        ...pageParts(context, devices, connections, ble),
+        scanHandle: scanHandle(snapshot),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
             .map((entry) => ({ at: entry.at, text: diagnosticText(entry) })),

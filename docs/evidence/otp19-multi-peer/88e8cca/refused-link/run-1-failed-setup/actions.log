@@ -1,0 +1,74 @@
+2026-12-25T14:29:46.538Z | profile2: Connect 1B88 83C1 D0BD | no enabled button
+2026-12-25T14:29:58.547Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:30:10.563Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:30:22.570Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:30:34.583Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:30:46.595Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:30:58.611Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:30:58.612Z | profile2: connected 1B88 83C1 D0BD | false
+2026-12-25T14:30:58.614Z | start: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:30:58.614Z | start: profile1 rows | Phone / Connected / No recent codes on this phone. / Disconnect / Refresh codes / Remove
+2026-12-25T14:30:58.615Z | start: profile1 enabled buttons | Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:30:58.616Z | start: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:30:58.616Z | start: profile2 rows | Phone / 1B88 83C1 D0BD / Not connected / Phone, 1B88 83C1 D0BD did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 1B88 83C1 D0BD from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 897F 7B8C F5EF / Connecting… / Phone, 897F 7B8C F5EF could not be verified. Remove it here and pair it again if this happens again. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:30:58.618Z | start: profile2 enabled buttons | Turn on automatic copy; Connect Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-1; Connect to BLE device device-2; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:31:00.783Z | start: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:31:03.205Z | start: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:31:03.206Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:31:15.222Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:31:27.235Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:31:39.251Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:31:51.267Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:32:03.283Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:32:15.299Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:32:15.300Z | profile2: connected 897F 7B8C F5EF | false
+2026-12-25T14:32:20.306Z | after the refused connect: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:32:20.306Z | after the refused connect: profile1 rows | Phone / Connected / No recent codes on this phone. / Disconnect / Refresh codes / Remove
+2026-12-25T14:32:20.308Z | after the refused connect: profile1 enabled buttons | Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:32:20.309Z | after the refused connect: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once.
+2026-12-25T14:32:20.309Z | after the refused connect: profile2 rows | Phone / 1B88 83C1 D0BD / Not connected / Phone, 1B88 83C1 D0BD did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 1B88 83C1 D0BD from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 897F 7B8C F5EF / Searching… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:32:20.310Z | after the refused connect: profile2 enabled buttons | Turn on automatic copy; Connect Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-1; Connect to BLE device device-2; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:32:22.401Z | after the refused connect: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:32:24.830Z | after the refused connect: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:32:24.832Z | profile2 stages | 14:31:27 inbound error code=connect_failed stage=access_denied14, 14:31:51 inbound error code=connect_failed stage=access_denied14, 14:32:15 inbound error code=connect_failed stage=access_denied
+2026-12-25T14:32:24.907Z | phone oneplus6t: post code 357749 | 
+2026-12-25T14:32:32.916Z | oneplus6t: profile1 shows the code | false
+2026-12-25T14:32:32.917Z | oneplus6t: profile2 shows the code | false
+2026-12-25T14:32:32.962Z | phone ne2215: post code 669553 | 
+2026-12-25T14:32:40.971Z | ne2215: profile1 shows the code | true
+2026-12-25T14:32:40.972Z | ne2215: profile2 shows the code | false
+2026-12-25T14:32:40.974Z | profile2: search | false
+2026-12-25T14:32:45.981Z | search: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:32:45.981Z | search: profile1 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T14:32:45.983Z | search: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Disconnect Phone; Refresh codes from Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:32:45.984Z | search: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once.
+2026-12-25T14:32:45.984Z | search: profile2 rows | Phone / 1B88 83C1 D0BD / Not connected / Phone, 1B88 83C1 D0BD did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 1B88 83C1 D0BD from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 897F 7B8C F5EF / Searching… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:32:45.985Z | search: profile2 enabled buttons | Turn on automatic copy; Connect Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-1; Connect to BLE device device-2; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:32:48.153Z | search: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:32:50.520Z | search: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:32:50.524Z | profile1: Disconnect | clicked
+2026-12-25T14:33:02.538Z | profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:33:02.538Z | profile1 disconnected: profile1 rows | Phone / Not connected / Connect / Remove
+2026-12-25T14:33:02.539Z | profile1 disconnected: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Connect Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:33:02.541Z | profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:33:02.541Z | profile1 disconnected: profile2 rows | Phone / 1B88 83C1 D0BD / Not connected / Phone, 1B88 83C1 D0BD did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 1B88 83C1 D0BD from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 897F 7B8C F5EF / Searching… / Could not connect to Phone, 897F 7B8C F5EF. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 897F 7B8C F5EF from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:33:02.542Z | profile1 disconnected: profile2 enabled buttons | Turn on automatic copy; Connect Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Remove Phone, 897F 7B8C F5EF; Pair a phone; Connect to BLE device device-1; Connect to BLE device device-2; Search again; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:33:04.652Z | profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome / Chrome
+2026-12-25T14:33:07.065Z | profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:33:07.067Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:33:19.075Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:33:31.091Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:33:43.106Z | profile2: connected 897F 7B8C F5EF | true
+2026-12-25T14:33:43.107Z | profile2 failure after the plain connect | 14:31:27 inbound error code=connect_failed stage=access_denied14, 14:31:51 inbound error code=connect_failed stage=access_denied14, 14:32:15 inbound error code=connect_failed stage=access_denied14
+2026-12-25T14:33:43.108Z | plain connect after profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:33:43.108Z | plain connect after profile1 disconnected: profile1 rows | Phone / Not connected / Connect / Remove
+2026-12-25T14:33:43.109Z | plain connect after profile1 disconnected: profile1 enabled buttons | Copy code from Phone; Turn on automatic copy; Connect Phone; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:33:43.110Z | plain connect after profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:33:43.110Z | plain connect after profile1 disconnected: profile2 rows | Phone / 1B88 83C1 D0BD / Not connected / Phone, 1B88 83C1 D0BD did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 1B88 83C1 D0BD from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 897F 7B8C F5EF / Connected / Received 1 recent code. / Disconnect / Refresh codes / Remove
+2026-12-25T14:33:43.112Z | plain connect after profile1 disconnected: profile2 enabled buttons | Copy code from Phone, 897F 7B8C F5EF; Turn on automatic copy; Connect Phone, 1B88 83C1 D0BD; Remove Phone, 1B88 83C1 D0BD; Disconnect Phone, 897F 7B8C F5EF; Refresh codes from Phone, 897F 7B8C F5EF; Remove Phone, 897F 7B8C F5EF; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:33:45.257Z | plain connect after profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome
+2026-12-25T14:33:47.646Z | plain connect after profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:33:47.691Z | phone ne2215: post code 673749 | 
+2026-12-25T14:33:55.700Z | ne2215 last: profile1 shows the code | false
+2026-12-25T14:33:55.702Z | ne2215 last: profile2 shows the code | true
+2026-12-25T14:34:06Z | setup failure | the OnePlus did not connect in profile2 at its saved address after its sharing restart, so the second phone of that page was not under test

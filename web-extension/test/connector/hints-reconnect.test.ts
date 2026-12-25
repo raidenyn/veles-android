@@ -1,17 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 
-import {
-    chooseReconnectTarget,
-    hintsFromPeers,
-    repositoryHintSource,
-    type PeerHint,
-} from '../../src/connector/hints';
+import { hintsFromPeers, repositoryHintSource, type PeerHint } from '../../src/connector/hints';
 import {
     RECONNECT_DELAYS_MS,
     RECONNECT_MAX_ATTEMPTS,
     ReconnectPolicy,
     type ReconnectAttempt,
+    type ReconnectAttemptHandler,
     type ReconnectSuppressionReason,
 } from '../../src/connector/reconnect';
 import { IndexedDbIdentityStore } from '../../src/trust/identity';
@@ -61,32 +57,6 @@ const peer = (peerId: string, hint: string, label = 'Phone'): PeerHint => ({
 });
 
 describe('trust-scoped hints', () => {
-    it('selects search when there are no active hints', () => {
-        expect(chooseReconnectTarget([])).toEqual({ kind: 'search', reason: 'none' });
-    });
-
-    it('selects the one active peer hint', () => {
-        expect(chooseReconnectTarget([peer('p1', 'winrt:one')])).toEqual({
-            kind: 'hint',
-            peerId: 'p1',
-            hint: 'winrt:one',
-        });
-    });
-
-    it('treats two different hints as ambiguous rather than choosing a peer', () => {
-        expect(chooseReconnectTarget([peer('p1', 'winrt:one'), peer('p2', 'winrt:two')])).toEqual({
-            kind: 'search',
-            reason: 'ambiguous',
-        });
-    });
-
-    it('treats duplicate hints from different peers as ambiguous as well', () => {
-        expect(chooseReconnectTarget([peer('p1', 'same'), peer('p2', 'same')])).toEqual({
-            kind: 'search',
-            reason: 'ambiguous',
-        });
-    });
-
     it('ignores empty, control-character, oversized and malformed hints', () => {
         const peers = [
             peer('', 'winrt:no-peer'),
@@ -96,7 +66,6 @@ describe('trust-scoped hints', () => {
             { peerId: 'p4', label: 'Phone' } as unknown as PeerHint,
         ];
         expect(hintsFromPeers(peers)).toEqual([]);
-        expect(chooseReconnectTarget(peers)).toEqual({ kind: 'search', reason: 'invalid' });
     });
 
     it('accepts a valid UTF-8 hint at the byte ceiling and trims only for display', () => {
@@ -105,29 +74,30 @@ describe('trust-scoped hints', () => {
         expect(valid).toEqual([{ peerId: 'p1', label: 'Pixel', hint }]);
     });
 
-    it('calls only activePeers on an injected repository object', async () => {
-        const activePeers = vi.fn(async () => [
-            {
-                installationId: 'p1',
-                label: 'Pixel',
-                platformHint: 'winrt:opaque',
-            },
-            {
-                installationId: 'p2',
-                label: 'No hint',
-            },
+    it('calls only peers() and keeps the active family with an address', async () => {
+        const record = (installationId: string, state: string, platformHint?: string) => ({
+            installationId,
+            label: installationId,
+            state,
+            platformHint,
+        });
+        const peers = vi.fn(async () => [
+            record('p1', 'active', 'winrt:one'),
+            record('p2', 'active_activation_pending', 'winrt:two'),
+            record('p3', 'pending', 'winrt:three'),
+            record('p4', 'active'),
         ]);
         const authenticated = vi.fn(async () => {
             throw new Error('must not authenticate');
         });
         const write = vi.fn();
-        const repository = { activePeers, authenticated, write };
-        const source = repositoryHintSource(repository);
+        const source = repositoryHintSource({ peers, authenticated, write } as never);
 
         expect(await source.activePeers()).toEqual([
-            { peerId: 'p1', label: 'Pixel', hint: 'winrt:opaque' },
+            { peerId: 'p1', label: 'p1', hint: 'winrt:one' },
+            { peerId: 'p2', label: 'p2', hint: 'winrt:two' },
         ]);
-        expect(activePeers).toHaveBeenCalledTimes(1);
+        expect(peers).toHaveBeenCalledTimes(1);
         expect(authenticated).not.toHaveBeenCalled();
         expect(write).not.toHaveBeenCalled();
     });
@@ -206,10 +176,7 @@ describe('trust-scoped hints', () => {
     });
 });
 
-function makePolicy(
-    clock: FakeClock,
-    onAttempt: (attempt: ReconnectAttempt) => boolean | Promise<boolean>,
-): ReconnectPolicy {
+function makePolicy(clock: FakeClock, onAttempt: ReconnectAttemptHandler): ReconnectPolicy {
     return new ReconnectPolicy({
         setTimeout: clock.setTimeout,
         clearTimeout: clock.clearTimeout,
@@ -405,5 +372,139 @@ describe('bounded reconnect policy', () => {
         clock.advance(60_000);
         await flush();
         expect(attempts).toHaveLength(1);
+    });
+});
+
+describe('reconnect cycle that waits for proof', () => {
+    const TARGET = { kind: 'search', reason: 'none' } as const;
+
+    async function fire(clock: FakeClock, ms: number): Promise<void> {
+        clock.advance(ms);
+        await flush();
+        await flush();
+    }
+
+    function setup(outcomes: (boolean | 'unproven')[] = []) {
+        const clock = new FakeClock();
+        const attempts: number[] = [];
+        const exhausted: [string, unknown][] = [];
+        const policy = new ReconnectPolicy({
+            setTimeout: clock.setTimeout,
+            clearTimeout: clock.clearTimeout,
+            onAttempt: (attempt) => {
+                attempts.push(attempt.attempt);
+                return outcomes.shift() ?? false;
+            },
+            onExhausted: (key, target) => exhausted.push([key, target]),
+        });
+        return { clock, policy, attempts, exhausted };
+    }
+
+    it('takes its own first delay and keeps the later ones', async () => {
+        const r = setup();
+
+        r.policy.schedule('peer:a', TARGET, { firstDelayMs: 0 });
+        await fire(r.clock, 0);
+        expect(r.attempts).toEqual([1]);
+        await fire(r.clock, 1_999);
+        expect(r.attempts).toEqual([1]);
+        await fire(r.clock, 1);
+        await fire(r.clock, 4_000);
+
+        expect(r.attempts).toEqual([1, 2, 3]);
+    });
+
+    it('keeps the count through unproven attempts and exhausts at the third loss', async () => {
+        const r = setup(['unproven', 'unproven', 'unproven']);
+        r.policy.schedule('host', TARGET);
+        await fire(r.clock, 1_000);
+        expect(r.clock.pendingTimers).toBe(0);
+
+        expect(r.policy.schedule('host', TARGET)).toBe(true);
+        await fire(r.clock, 1_999);
+        expect(r.attempts).toEqual([1]);
+        await fire(r.clock, 1);
+        expect(r.attempts).toEqual([1, 2]);
+        r.policy.schedule('host', TARGET);
+        await fire(r.clock, 4_000);
+        expect(r.exhausted).toEqual([]);
+
+        expect(r.policy.schedule('host', TARGET)).toBe(false);
+        expect(r.policy.isExhausted('host')).toBe(true);
+        expect(r.exhausted).toEqual([['host', TARGET]]);
+        expect(r.policy.schedule('host', TARGET)).toBe(false);
+        expect(r.exhausted).toHaveLength(1);
+    });
+
+    it('treats a loss during an attempt as a failure of it', async () => {
+        const clock = new FakeClock();
+        let resolve!: (value: 'unproven') => void;
+        const policy = makePolicy(clock, () => new Promise((done) => (resolve = done)));
+        policy.schedule('host', TARGET);
+        await fire(clock, 1_000);
+
+        expect(policy.schedule('host', TARGET)).toBe(false);
+        resolve('unproven');
+        await flush();
+        await flush();
+
+        expect(clock.pendingTimers).toBe(1);
+        expect(policy.isScheduled('host')).toBe(true);
+    });
+
+    it('starts a fresh cycle after a success that follows an unproven attempt', async () => {
+        const r = setup(['unproven']);
+        r.policy.schedule('host', TARGET);
+        await fire(r.clock, 1_000);
+
+        r.policy.noteSuccess('host');
+        r.policy.schedule('host', TARGET);
+        await fire(r.clock, 1_000);
+
+        expect(r.attempts).toEqual([1, 1]);
+    });
+
+    it('reports an exhausted key once, with its target', async () => {
+        const r = setup();
+        r.policy.schedule('peer:a', TARGET);
+        await fire(r.clock, 1_000);
+        await fire(r.clock, 2_000);
+        expect(r.exhausted).toEqual([]);
+        await fire(r.clock, 4_000);
+        await fire(r.clock, 60_000);
+
+        expect(r.exhausted).toEqual([['peer:a', TARGET]]);
+    });
+
+    it.each([
+        ['cancel', (policy: ReconnectPolicy) => policy.cancel('peer:a')],
+        ['discard', (policy: ReconnectPolicy) => policy.discard('peer:a')],
+        ['suppress', (policy: ReconnectPolicy) => policy.suppress('shutdown')],
+        ['dispose', (policy: ReconnectPolicy) => policy.dispose()],
+    ])('reports nothing after %s', async (_name, stop) => {
+        const r = setup();
+        r.policy.schedule('peer:a', TARGET);
+        await fire(r.clock, 1_000);
+        await fire(r.clock, 2_000);
+
+        stop(r.policy);
+        await fire(r.clock, 60_000);
+
+        expect(r.exhausted).toEqual([]);
+    });
+
+    it('states one key without counting a waiting one as running', async () => {
+        const r = setup(['unproven']);
+        const none = { attempts: 0, scheduled: false, inFlight: false, exhausted: false };
+        expect(r.policy.statusFor('host')).toEqual(none);
+        r.policy.schedule('host', TARGET);
+        await fire(r.clock, 1_000);
+        r.policy.schedule('peer:a', TARGET);
+
+        expect(r.policy.statusFor('host')).toEqual({ ...none, attempts: 1 });
+        expect(r.policy.statusFor('peer:a')).toEqual({ ...none, scheduled: true });
+        r.policy.discard('peer:a');
+        expect(r.policy.scheduled).toBe(false);
+        expect(r.policy.inFlight).toBe(false);
     });
 });

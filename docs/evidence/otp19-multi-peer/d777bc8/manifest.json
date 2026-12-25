@@ -1,0 +1,73 @@
+{
+  "task": "OTP-19 multi-peer isolation, physical checks",
+  "date": "2026-12-25",
+  "commit": "d777bc8 (sources of the app, extension and hosts equal 33c83c0)",
+  "hashes_sha256": {
+    "android_apk": "4beb8ace4a52e11fc40398b4a2a1854ac95224cf9acf5ec87116367eea63b935",
+    "extension_folder_listing": "8639a2c4e19b2a3c0d765384ab0bb33951d0863d8b01e9fce3d8cec3889b12ec",
+    "windows_host": "eae727aa4d2963860c4cf655ec40605a13895af67e1111dc289bba935be273a9",
+    "macos_host_in_signed_bundle": "b2fb3ddd134719301a3a268b2d33a430a7787f91e780b6c1f9a99887c7bee121",
+    "evaluator": "a7a903e6ed0254bbf8e20b6fd351d7b2c12fed932f2001f94c8cc41a573bea5c"
+  },
+  "extension_folder_listing_is": "sha256 of the sorted `sha256sum` lines of every file of the built folder",
+  "android": {
+    "package": "me.nagaev.veles.otp23",
+    "versionCode": 1,
+    "versionName": "unknown",
+    "signer_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9 (test fixture key)"
+  },
+  "extension": {
+    "channel": "development",
+    "version_name": "0.1.0-76-gd777bc8",
+    "id_windows": "lpdhjofpbjmioefeaobfmdcebgiiaogd",
+    "id_macos": "lagbeolkanioegjnjlccedkhbpdlfdkj"
+  },
+  "phones": {
+    "ne2215": {
+      "model": "NE2215",
+      "android": "15",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    },
+    "oneplus6t": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005"
+    }
+  },
+  "computers": {
+    "windows": "Windows 11 Pro 26H2 build 26300.10251, Qualcomm FastConnect 7800",
+    "macos": "macOS 26.5.2 (25F84), arm64, built-in adapter; host signed with an Apple Development certificate (identity withheld)"
+  },
+  "chrome": "Chrome for Testing 159.0.8154.112 on both",
+  "profile_kind": "dedicated test profiles without any account",
+  "how_actions_were_driven": [
+    "page buttons were clicked by script over the Chrome DevTools protocol",
+    "phone taps, notifications and process signals were sent with adb",
+    "codes are new synthetic six-digit numbers"
+  ],
+  "removed_from_the_records": [
+    "phone serial numbers (now ne2215, oneplus6t)",
+    "Bluetooth addresses (now address-N)",
+    "peer address hashes of the phone traces (now peer-N)",
+    "address suffixes of the device lists (now device-N)",
+    "the status bar (first 130 rows) of the screenshots"
+  ],
+  "kept": "pairing fingerprints of the test pairings, which were removed afterwards; the phone log of a7 run-2 shows the phone's time zone",
+  "deviations_and_observations": [
+    "a4: the Windows page did not reconnect by itself after Bluetooth returned; a Connect click was needed",
+    "a1, a2: the background tab is the Windows one; the macOS test Chrome never reported a tab hidden",
+    "b1, b2 on macOS: the tab was not put in the background, for the same reason",
+    "a6: after its host was killed Windows needed a Reconnect click; the page named Bluetooth permission while the host logged connect_failed access_denied; macOS recovered by itself",
+    "a7 run-1: the host failure stage was not saved; run-3 repeats its roles with the stage",
+    "b4, b5, b6: Windows dropped a lost link after about 170 to 180 s (the idle rule), macOS at once; choosing the phone again was needed in every run",
+    "a7 run-2: the logged host failure stage is an older line from before the run",
+    "a7 run-1-failed-setup-2: its stated reason (the first attempt reached the phone) is not shown by the trace or the screenshot",
+    "a4 run-1-failed: a recovery gap of the product, not a script error",
+    "b3: the plan's Disconnect on the stopped phone could not be pressed: after the unanswered Refresh its row showed Reconnecting or Connecting and offered no Disconnect (see the page lines of each actions.log)",
+    "two-profiles run-1: the planned order was not run, because the first profile did not connect",
+    "the OnePlus clock ran about 46 s ahead, so the evaluator could not see a healthy disconnect in the even runs of b3 to b7; adjudication.md checks them by hand",
+    "two-profiles: the profile that connected first kept the phone; the other got access_denied, after which its page disabled Connect (a defect, fixed in 88e8cca), so whether a later plain connect would work was not tested here",
+    "folders ending in -failed, -failed-setup or -incomplete are kept failed attempts; the reason ends their actions.log (some have no verdict)"
+  ],
+  "corrected_after_adjudication": true
+}

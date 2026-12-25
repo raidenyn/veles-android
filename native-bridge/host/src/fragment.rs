@@ -265,25 +265,9 @@ impl Reassembler {
         }
         self.expire(now);
         if index == 0
-            && let Some(live) = self.partials.iter().position(|p| p.id == id)
+            && let Some(refused) = self.start(id, length, now)
         {
-            return self.conflict(live, now);
-        }
-        if index == 0 {
-            if !(1..=MAX_RECORD).contains(&length) {
-                return self.discard(DiscardReason::TotalLength);
-            }
-            if !self.can_allocate(length) {
-                return PushOutcome::Ignored;
-            }
-            self.partials.push(Partial {
-                id,
-                total: length,
-                chunks: Vec::new(),
-                filled: 0,
-                next_index: 0,
-                touched: now,
-            });
+            return refused;
         }
         let Some(position) = self.partials.iter().position(|p| p.id == id) else {
             return PushOutcome::Ignored;
@@ -315,6 +299,28 @@ impl Reassembler {
         let done = self.partials.remove(position);
         self.budget.release(done.total);
         PushOutcome::Complete(Self::assemble(done))
+    }
+
+    /// Opens the transaction of a first fragment, or returns the outcome that refuses it.
+    fn start(&mut self, id: u8, length: usize, now: Instant) -> Option<PushOutcome> {
+        if let Some(live) = self.partials.iter().position(|p| p.id == id) {
+            return Some(self.conflict(live, now));
+        }
+        if !(1..=MAX_RECORD).contains(&length) {
+            return Some(self.discard(DiscardReason::TotalLength));
+        }
+        if !self.can_allocate(length) {
+            return Some(PushOutcome::Ignored);
+        }
+        self.partials.push(Partial {
+            id,
+            total: length,
+            chunks: Vec::new(),
+            filled: 0,
+            next_index: 0,
+            touched: now,
+        });
+        None
     }
 
     /// Concatenates the fragment payloads of a complete transaction into one owned record

@@ -19,6 +19,7 @@ import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionEffect
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.SessionReject
 import me.nagaev.veles.session.UnpromptedApplication
 import me.nagaev.veles.trust.InstallationTrustRepository
@@ -174,8 +175,8 @@ class SessionHost(
      * gets the unchanged reconnect behavior without production wiring.
      */
     private val pairingFactory: (ConnectionGeneration) -> PairingConnection = { RejectingPairingConnection() },
-    /** Session-bound proof cleanup when a generation is torn down (OTP-10 plan 9d). */
-    private val onSessionClosed: (String) -> Unit = {},
+    /** Told of every full session that opens and every authenticated one that ends. */
+    private val events: SessionEvents = object : SessionEvents {},
 ) : ConnectionListener,
     PeerSessions {
     private class OwnedRecord(val bytes: ByteArray, val admission: RecordAdmission)
@@ -193,7 +194,14 @@ class SessionHost(
         class Inbound(val record: OwnedRecord) : Step
         class Completion(val token: Long, val ok: Boolean) : Step
         data object Tick : Step
-        class Application(val type: Int, val body: ByteArray, val result: CompletableDeferred<Boolean>) : Step
+
+        /** A caller waits for [result]; teardown fails every one that is still registered. */
+        sealed class Awaited(val result: CompletableDeferred<Boolean>) : Step
+        class Application(val type: Int, val body: ByteArray, result: CompletableDeferred<Boolean>) : Awaited(result)
+        class Prepared(
+            val records: suspend () -> List<UnpromptedApplication>,
+            result: CompletableDeferred<Boolean>,
+        ) : Awaited(result)
         class RemovalStart(val wait: RemovalWait) : Step
         data object Teardown : Step
     }
@@ -231,7 +239,7 @@ class SessionHost(
         val inbound = LinkedHashSet<OwnedRecord>()
 
         /** Senders waiting on a queued application step; all of them are failed on teardown. */
-        val applications = LinkedHashSet<Step.Application>()
+        val applications = LinkedHashSet<Step.Awaited>()
 
         /** Set once the engine reports authentication; volatile so the probe can query it safely. */
         @Volatile var sessionClass: SessionClass? = null
@@ -400,7 +408,11 @@ class SessionHost(
      */
     suspend fun sendApplication(gen: ConnectionGeneration, type: Int, body: ByteArray): Boolean {
         val live = synchronized(registry) { sessions[gen] } ?: return false
-        val step = Step.Application(type, body, CompletableDeferred())
+        return submit(live, Step.Application(type, body, CompletableDeferred()))
+    }
+
+    /** Queues [step] on [live] and waits for its result; false when it cannot be admitted. */
+    private suspend fun submit(live: Live, step: Step.Awaited): Boolean {
         // Non-suspending admission and registration are one critical section: a full or ended
         // queue fails the caller immediately (never suspends on admission), and every accepted
         // caller is registered before the worker can run, so teardown always completes it.
@@ -443,19 +455,35 @@ class SessionHost(
     @Suppress("ReturnCount") // Not connected, already awaiting, refused admission and the settle are distinct outcomes.
     override suspend fun requestRemoval(peerIdHex: String): RemovalResult {
         val wait = RemovalWait(CompletableDeferred())
-        synchronized(registry) {
-            val live = sessions.values.firstOrNull {
+        val live = synchronized(registry) {
+            val found = sessions.values.firstOrNull {
                 !it.ended && it.sessionClass == SessionClass.FULL && it.peerId?.let(TrustEncoding::hex) == peerIdHex
             } ?: return RemovalResult.KEPT_NOT_CONNECTED
-            if (live.removal != null) return RemovalResult.KEPT_NO_RESPONSE
-            // Registered before the step can run, so a disconnect or teardown always settles it.
-            live.removal = wait
-            if (!live.queue.trySend(Step.RemovalStart(wait)).isSuccess) {
+            if (found.removal != null) return RemovalResult.KEPT_NO_RESPONSE
+            // Registered first: it stops new pushes, and a disconnect or teardown always settles it.
+            found.removal = wait
+            found
+        }
+        awaitSettled(live, wait)
+        synchronized(registry) {
+            // A teardown during the wait has settled the exchange already.
+            if (live.removal === wait && !live.queue.trySend(Step.RemovalStart(wait)).isSuccess) {
                 live.removal = null
                 return RemovalResult.KEPT_NO_RESPONSE
             }
         }
         return wait.result.await()
+    }
+
+    /** No record may follow `removal_request`, so an unanswered push ends first (OTP2-REC-013). */
+    private suspend fun awaitSettled(live: Live, wait: RemovalWait) {
+        val sessionId = live.sessionIdPrefix?.let(TrustEncoding::hex) ?: return
+        try {
+            events.settled(sessionId)
+        } catch (cancellation: CancellationException) {
+            synchronized(registry) { if (live.removal === wait) live.removal = null }
+            throw cancellation
+        }
     }
 
     /**
@@ -682,55 +710,88 @@ class SessionHost(
 
     private suspend fun handleStep(live: Live, step: Step) {
         when (step) {
-            is Step.Inbound -> live.mutex.withLock {
-                try {
-                    if (isCurrent(live)) dispatchInbound(live, step.record.bytes)
-                } finally {
-                    eraseStep(live, step.record)
-                }
-            }
-            is Step.Completion -> live.mutex.withLock {
-                val engine = live.engine
-                if (isCurrent(live) && engine != null) {
-                    runStep(live) { engine.onSendComplete(step.token, step.ok) }
-                }
-            }
+            is Step.Inbound -> live.mutex.withLock { inboundLocked(live, step.record) }
+            is Step.Completion -> live.mutex.withLock { completionLocked(live, step) }
             Step.Tick -> {
                 live.tickQueued.set(false)
-                live.mutex.withLock {
-                    if (!isCurrent(live)) return@withLock
-                    if (expireRemoval(live)) return@withLock
-                    val pairing = live.pairing
-                    if (pairing != null) {
-                        runPairing(live) { pairing.onTick() }
-                    } else {
-                        val engine = live.engine
-                        if (engine != null) runStep(live) { engine.onTick() }
-                    }
-                }
+                live.mutex.withLock { tickLocked(live) }
             }
             is Step.RemovalStart -> live.mutex.withLock { startRemovalLocked(live, step.wait) }
-            is Step.Application -> {
-                val result = live.mutex.withLock {
-                    val engine = live.engine
-                    if (!isCurrent(live) || engine == null || !engine.isOpen) {
-                        false
-                    } else {
-                        try {
-                            apply(live, engine.sendApplication(step.type, step.body))
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (_: Exception) {
-                            failedLocked(live)
-                            false
-                        }
-                    }
-                }
-                synchronized(registry) { live.applications -= step }
-                step.result.complete(result)
-            }
+            is Step.Awaited -> runAwaited(live, step)
             Step.Teardown -> live.mutex.withLock { teardownLocked(live) }
         }
+    }
+
+    private suspend fun inboundLocked(live: Live, record: OwnedRecord) {
+        try {
+            if (isCurrent(live)) dispatchInbound(live, record.bytes)
+        } finally {
+            eraseStep(live, record)
+        }
+    }
+
+    private suspend fun completionLocked(live: Live, step: Step.Completion) {
+        val engine = live.engine
+        if (isCurrent(live) && engine != null) {
+            runStep(live) { engine.onSendComplete(step.token, step.ok) }
+        }
+    }
+
+    private suspend fun tickLocked(live: Live) {
+        if (!isCurrent(live)) return
+        if (expireRemoval(live)) return
+        val pairing = live.pairing
+        if (pairing != null) {
+            runPairing(live) { pairing.onTick() }
+        } else {
+            val engine = live.engine
+            if (engine != null) runStep(live) { engine.onTick() }
+        }
+    }
+
+    private suspend fun runAwaited(live: Live, step: Step.Awaited) {
+        val result = live.mutex.withLock {
+            when (step) {
+                is Step.Application -> applicationLocked(live, step)
+                is Step.Prepared -> preparedLocked(live, step.records)
+            }
+        }
+        synchronized(registry) { live.applications -= step }
+        step.result.complete(result)
+    }
+
+    private suspend fun applicationLocked(live: Live, step: Step.Application): Boolean {
+        val engine = openEngine(live) ?: return false
+        return guarded(live) { apply(live, engine.sendApplication(step.type, step.body)) }
+    }
+
+    /**
+     * Builds the records inside this session's step and seals them at once, so nothing can change
+     * between the builder's policy check and the encryption. A requested removal refuses the step,
+     * also when it was requested while the builder was suspended.
+     */
+    private suspend fun preparedLocked(live: Live, records: suspend () -> List<UnpromptedApplication>): Boolean {
+        if (live.removal != null || openEngine(live) == null) return false
+        return guarded(live) {
+            val applications = records()
+            if (live.removal != null || !isCurrent(live)) {
+                eraseApplications(applications, 0)
+                false
+            } else {
+                applications.isNotEmpty() && sendUnprompted(live, applications)
+            }
+        }
+    }
+
+    private fun openEngine(live: Live): PhoneSessionEngine? = live.engine?.takeIf { isCurrent(live) && it.isOpen }
+
+    private suspend fun guarded(live: Live, call: suspend () -> Boolean): Boolean = try {
+        call()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        failedLocked(live)
+        false
     }
 
     private suspend fun runStep(live: Live, call: suspend () -> List<SessionEffect>) {
@@ -771,15 +832,7 @@ class SessionHost(
                     }
                     true -> sent = true
                 }
-                is SessionEffect.Authenticated -> {
-                    if (!markAuthenticated(live, effect)) {
-                        eraseApplications(effect.unprompted, 0)
-                        return false
-                    }
-                    // OTP2-STA-010b steps 0/5: the owner sends what the session owes only after
-                    // it handled the gate, never from inside the handler's context hook.
-                    if (!sendUnprompted(live, effect.unprompted)) return false
-                }
+                is SessionEffect.Authenticated -> if (!openLocked(live, effect)) return false
                 is SessionEffect.Terminated -> settleRemoval(live, settlementOf(effect.reason))
                 is SessionEffect.Deliver -> Unit // OTP-09 has no application consumer; OTP-10 adds one.
                 SessionEffect.Close -> {
@@ -789,6 +842,22 @@ class SessionHost(
             }
         }
         return sent
+    }
+
+    /** The authentication gate: mark, send what the session owes, then announce a full session. */
+    private suspend fun openLocked(live: Live, effect: SessionEffect.Authenticated): Boolean {
+        if (!markAuthenticated(live, effect)) {
+            eraseApplications(effect.unprompted, 0)
+            return false
+        }
+        // OTP2-STA-010b steps 0/5: the owner sends what the session owes only after it handled the
+        // gate, never from inside the handler's context hook.
+        if (!sendUnprompted(live, effect.unprompted)) return false
+        val sessionId = live.sessionIdPrefix?.let(TrustEncoding::hex)
+        if (effect.sessionClass == SessionClass.FULL && sessionId != null) {
+            events.opened(sessionId) { records -> submit(live, Step.Prepared(records, CompletableDeferred())) }
+        }
+        return true
     }
 
     /**
@@ -1025,7 +1094,7 @@ class SessionHost(
         live.sessionClass = null
         live.peerId?.fill(0)
         live.peerId = null
-        live.sessionIdPrefix?.let { onSessionClosed(TrustEncoding.hex(it)) }
+        live.sessionIdPrefix?.let { events.closed(TrustEncoding.hex(it)) }
         live.sessionIdPrefix?.fill(0)
         live.sessionIdPrefix = null
         synchronized(registry) {

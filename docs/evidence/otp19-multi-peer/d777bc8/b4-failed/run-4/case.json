@@ -1,0 +1,34 @@
+{
+  "case": "b4-failed",
+  "clock": "page",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-b4-failed-run-4.json"
+      ]
+    },
+    {
+      "name": "oneplus6t",
+      "label": "Phone",
+      "files": [
+        "phone-oneplus6t-b4-failed-run-4.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0,
+  "fault": {
+    "page": "mac",
+    "phone": "ne2215",
+    "from_ms": 1798201580935,
+    "to_ms": 1798201593326
+  }
+}

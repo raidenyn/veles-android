@@ -6,6 +6,10 @@ script is the local entry point. Reports land under `build/sbom/` and
 `build/verification/supply-chain/`. Tool pins, prerequisites, the 0/1/2 contract and every policy
 check: `docs/reproducible-builds.md`.
 
+`complexity/` is the CI node `complexity`: the cognitive complexity limit and its baseline,
+`docs/cognitive-complexity.md`. Commands: `python3 -I verify/complexity/cli.py install`, `show <files>`,
+`update` and `check --full`.
+
 ## Build & Test
 
 Run from the repository root:

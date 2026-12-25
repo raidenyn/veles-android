@@ -1,0 +1,41 @@
+2026-12-25T11:58:21.645Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:58:22.149Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:58:22.153Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:58:22.656Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:58:32.725Z | phone ne2215: PEER_TRACE_START --es run b3-slow-run-1 | trace started run=b3-slow-run-1
+2026-12-25T11:58:32.852Z | phone oneplus6t: PEER_TRACE_START --es run b3-slow-run-1 | trace started run=b3-slow-run-1
+2026-12-25T11:58:32.854Z | pc: startTrace | 
+2026-12-25T11:58:32.856Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:58:35.367Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T11:58:35.369Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T11:58:37.880Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T11:58:37.932Z | phone ne2215: post code 238340 | 
+2026-12-25T11:58:38.436Z | pc shows 238340 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:58:38.515Z | phone oneplus6t: post code 573992 | 
+2026-12-25T11:58:39.017Z | pc shows 573992 under 4D52 AF44 8365 | yes
+2026-12-25T11:58:39.174Z | phone oneplus6t: kill -STOP | 19692
+2026-12-25T11:58:39.257Z | phone ne2215: post code 707882 | 
+2026-12-25T11:58:39.760Z | pc shows 707882 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:58:39.763Z | pc: Refresh codes from 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:58:42.820Z | phone ne2215: post code 601244 | 
+2026-12-25T11:58:43.323Z | pc shows 601244 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:58:43.326Z | pc: Refresh codes from 4D52 AF44 8365 | clicked
+2026-12-25T11:58:55.341Z | healthy buttons enabled | true
+2026-12-25T11:58:55.342Z | pc page | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 4D52 AF44 8365 / Reconnecting… / Connect / Remove
+2026-12-25T11:59:00.349Z | pc page | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 4D52 AF44 8365 / Connecting… / Remove
+2026-12-25T11:59:19.275Z | phone oneplus6t: kill -CONT after | 40 s
+2026-12-25T11:59:34.292Z | pc row of ne2215 | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:59:34.293Z | pc row of oneplus6t | Phone / 4D52 AF44 8365 / Connected / Received 5 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T11:59:34.400Z | phone oneplus6t: post code 683994 | 
+2026-12-25T11:59:34.904Z | pc shows 683994 under 4D52 AF44 8365 | yes
+2026-12-25T11:59:34.958Z | phone ne2215: post code 990099 | 
+2026-12-25T11:59:35.462Z | pc shows 990099 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:59:35.466Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:59:35.969Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:59:35.973Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:59:36.476Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:59:36.560Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b3-slow-run-1 peers=1 truncated=false
+2026-12-25T11:59:36.726Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b3-slow-run-1 peers=1 truncated=false
+2026-12-25T11:59:36.798Z | pc: trace saved | 62 entries truncated=false
+2026-12-25T11:59:36.826Z | evaluator | pass exit=0 overlap=57018 unmatched=0 violations=[]
+2026-12-25T11:59:36.826Z | links | ["pc:in=12,out=21","pc:in=10,out=19"]

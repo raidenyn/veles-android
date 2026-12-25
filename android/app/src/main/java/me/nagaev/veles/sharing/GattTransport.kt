@@ -46,9 +46,9 @@ internal class GattTransport(private val clock: () -> Long) {
         fun payloadBudget(mtu: Int): Int = attributeBudget(mtu) - HEADER
     }
 
-    @Synchronized fun connect(id: String): Boolean {
+    @Synchronized fun connect(id: String, occupied: Int = 0): Boolean {
         if (id in peers) return false
-        if (peers.size >= 8) return false
+        if (peers.size + occupied >= 8) return false
         peers[id] = Peer()
         return true
     }
@@ -98,12 +98,7 @@ internal class GattTransport(private val clock: () -> Long) {
         val length = ((frame[2].toInt() and 255) shl 8) or (frame[3].toInt() and 255)
         if (transaction == 0) return reject(peer, "invalid_transaction")
         peers.values.forEach(::expirePartials)
-        if (index == 0 && transaction in peer.partials) return conflict(id, peer, transaction)
-        if (index == 0) {
-            if (length !in 1..4096) return reject(peer, "invalid_length")
-            if (!canAllocate(peer, length)) return Received(diagnostic = "allocation_limit")
-            peer.partials[transaction] = Partial(transaction, length, clock())
-        }
+        if (index == 0) openPartial(id, peer, transaction, length)?.let { return it }
         val partial = peer.partials[transaction] ?: return Received(diagnostic = "missing_partial")
         val size = frame.size - HEADER
         val ordered = partial.id == transaction && partial.index == index && (index == 0 || length == 0)
@@ -119,6 +114,15 @@ internal class GattTransport(private val clock: () -> Long) {
         if (!final) return Received(diagnostic = "partial")
         peer.partials.remove(transaction)
         return Received(record = partial.bytes, diagnostic = "complete")
+    }
+
+    /** Opens the partial of an index 0 frame; a result is the refusal that ends [receive]. */
+    private fun openPartial(id: String, peer: Peer, transaction: Int, length: Int): Received? {
+        if (transaction in peer.partials) return conflict(id, peer, transaction)
+        if (length !in 1..4096) return reject(peer, "invalid_length")
+        if (!canAllocate(peer, length)) return Received(diagnostic = "allocation_limit")
+        peer.partials[transaction] = Partial(transaction, length, clock())
+        return null
     }
 
     private fun validPayload(

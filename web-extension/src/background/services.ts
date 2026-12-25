@@ -1,25 +1,49 @@
 import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
+import { readAutomaticCopy, turnsOff } from '../delivery/copy-setting';
+import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
-export function setupBackgroundServices(api: typeof chrome): void {
+function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryBadge {
+    return new HistoryBadge({
+        area: api.storage.session,
+        lock: stealingLock(locks, {
+            setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+            clearTimeout: (handle) =>
+                globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+        }),
+        wall: () => Date.now(),
+        setBadge: async (text, title) => {
+            await Promise.all([api.action.setBadgeText({ text }), api.action.setTitle({ title })]);
+        },
+        setAlarm: async (when) => {
+            if (when === null) await api.alarms.clear(EXPIRY_ALARM);
+            else await api.alarms.create(EXPIRY_ALARM, { when });
+        },
+    });
+}
+
+export function setupBackgroundServices(
+    api: typeof chrome,
+    locks: StealableLocks = navigator.locks as unknown as StealableLocks,
+): void {
+    const badge = createHistoryBadge(api, locks);
     const lifecycle = new LifecycleCoordinator({
         id: api.runtime.id,
         getURL: (path) => api.runtime.getURL(path),
         storage: api.storage.session,
         getTab: (id) => api.tabs.get(id),
-        badge: (tabId, text) => api.action.setBadgeText({ tabId, text }),
+        ended: (tabId) => badge.ended(tabId),
         token: () => crypto.randomUUID(),
     });
     const admissions = new Map<string, () => Promise<boolean>>();
     const clipboard = new ClipboardCoordinator({
-        authorize: (token, sender) => lifecycle.valid(token, sender),
         create: async () => {
             // Recover a helper left by a terminated worker; no stale payload is reused.
             if (await api.offscreen.hasDocument()) await api.offscreen.closeDocument();
             await api.offscreen.createDocument({
                 url: 'offscreen.html',
                 reasons: [api.offscreen.Reason.CLIPBOARD],
-                justification: 'Copy one explicitly requested synthetic test code',
+                justification: 'Copy a one-time code to the clipboard',
             });
         },
         write: async (code, admit) => {
@@ -45,6 +69,23 @@ export function setupBackgroundServices(api: typeof chrome): void {
         },
         close: () => api.offscreen.closeDocument(),
     });
+    const generation = (token: unknown, sender: chrome.runtime.MessageSender) => () =>
+        lifecycle.valid(token, sender);
+    let turnOffs = 0;
+    api.storage.local.onChanged.addListener((changes) => {
+        if (turnsOff(changes)) turnOffs++;
+    });
+    /**
+     * An automatic copy also needs the stored setting, read again at each admission, and no turn off
+     * since the request arrived: a request that waited through off and on copies nothing.
+     */
+    const automatic = (token: unknown, sender: chrome.runtime.MessageSender) => {
+        const arrived = turnOffs;
+        return async () =>
+            (await lifecycle.valid(token, sender)) &&
+            (await readAutomaticCopy(api.storage.local)) &&
+            turnOffs === arrived;
+    };
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
             void lifecycle.invalidate(id).catch(() => undefined);
@@ -55,15 +96,32 @@ export function setupBackgroundServices(api: typeof chrome): void {
     api.tabs.onReplaced.addListener((_addedTabId, removedTabId) => {
         void lifecycle.invalidate(removedTabId).catch(() => undefined);
     });
+    api.alarms.onAlarm.addListener((alarm) => {
+        if (alarm.name === EXPIRY_ALARM) void badge.expired().catch(() => undefined);
+    });
+    const historyChanged = async (
+        token: unknown,
+        sender: chrome.runtime.MessageSender,
+    ): Promise<{ ok: boolean }> => {
+        const tabId = sender.tab?.id;
+        if (
+            sender.id !== api.runtime.id ||
+            sender.url !== api.runtime.getURL('connector.html') ||
+            tabId === undefined
+        )
+            return { ok: false };
+        return { ok: await badge.changed(tabId, () => lifecycle.valid(token, sender)) };
+    };
     api.runtime.onMessage.addListener((message: unknown, sender, respond) => {
         if (typeof message !== 'object' || message === null || Array.isArray(message)) return false;
         const value = message as Record<string, unknown>;
         const fields: Record<string, string> = {
             'veles.lifecycle.activate': 'type',
             'veles.lifecycle.check': 'token,type',
-            'veles.lifecycle.status': 'connected,token,type',
+            'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
             'veles.clipboard.copy': 'code,token,type',
+            'veles.clipboard.auto-copy': 'code,token,type',
             'veles.clipboard.commit': 'operationId,type',
         };
         if (typeof value.type !== 'string' || !Object.hasOwn(fields, value.type)) return false;
@@ -89,17 +147,15 @@ export function setupBackgroundServices(api: typeof chrome): void {
                     return { token: await lifecycle.activate(sender) };
                 case 'veles.lifecycle.check':
                     return { ok: await lifecycle.valid(value.token, sender) };
-                case 'veles.lifecycle.status':
-                    return {
-                        ok:
-                            typeof value.connected === 'boolean' &&
-                            (await lifecycle.status(value.token, sender, value.connected)),
-                    };
+                case 'veles.history.changed':
+                    return historyChanged(value.token, sender);
                 case 'veles.lifecycle.end': {
                     return { ok: await lifecycle.end(value.token, sender) };
                 }
                 case 'veles.clipboard.copy':
-                    return clipboard.copy(value.token, value.code, sender);
+                    return clipboard.copy(value.code, generation(value.token, sender));
+                case 'veles.clipboard.auto-copy':
+                    return clipboard.copy(value.code, automatic(value.token, sender));
             }
         };
         void handle().then(respond, () => respond({ ok: false }));

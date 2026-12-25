@@ -3,6 +3,13 @@ syntax = "proto3";
 option java_package = "me.nagaev.veles.settings.proto";
 option java_multiple_files = true;
 
+enum DeliveryPolicySetting {
+  DELIVERY_POLICY_UNLOCKED_ONLY = 0;
+  DELIVERY_POLICY_DISPLAY_ON = 1;
+  DELIVERY_POLICY_ALWAYS = 2;
+}
+
 message VelesSettings {
   bool auto_copy_otp = 1;
+  DeliveryPolicySetting delivery_policy = 2;
 }

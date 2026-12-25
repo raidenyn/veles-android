@@ -1,0 +1,39 @@
+-- after attempt 1
+11:20:41 outbound send_queued connection=670a1ab3b7f862bd bytes=71
+11:20:41 inbound sent connection=670a1ab3b7f862bd
+11:20:48 inbound message connection=670a1ab3b7f862bd bytes=114
+11:20:48 outbound send_queued connection=670a1ab3b7f862bd bytes=71
+11:20:48 inbound sent connection=670a1ab3b7f862bd
+11:20:48 local session_terminated code=connection_closed connection=670a1ab3b7f862bd
+11:20:48 inbound disconnected connection=670a1ab3b7f862bd
+11:20:48 local connection_closed code=user connection=670a1ab3b7f862bd
+11:21:53 outbound start_scan
+11:21:53 local scan_started scan=a27648d184c63336
+11:21:53 inbound scan_state scan=a27648d184c63336
+11:21:53 inbound device_found scan=a27648d184c63336 device=6c8f9a230e02121a bytes=0
+-- after attempt 2
+11:20:48 inbound disconnected connection=670a1ab3b7f862bd
+11:20:48 local connection_closed code=user connection=670a1ab3b7f862bd
+11:21:53 outbound start_scan
+11:21:53 local scan_started scan=a27648d184c63336
+11:21:53 inbound scan_state scan=a27648d184c63336
+11:21:53 inbound device_found scan=a27648d184c63336 device=6c8f9a230e02121a bytes=0
+11:21:58 outbound stop_scan scan=a27648d184c63336
+11:21:58 inbound scan_state scan=a27648d184c63336
+11:22:33 outbound start_scan
+11:22:33 local scan_started scan=cf45c1151e23a3cd
+11:22:33 inbound scan_state scan=cf45c1151e23a3cd
+11:22:34 inbound device_found scan=cf45c1151e23a3cd device=291d76bcee092ffd bytes=0
+-- after attempt 3
+11:21:58 outbound stop_scan scan=a27648d184c63336
+11:21:58 inbound scan_state scan=a27648d184c63336
+11:22:33 outbound start_scan
+11:22:33 local scan_started scan=cf45c1151e23a3cd
+11:22:33 inbound scan_state scan=cf45c1151e23a3cd
+11:22:34 inbound device_found scan=cf45c1151e23a3cd device=291d76bcee092ffd bytes=0
+11:22:38 outbound stop_scan scan=cf45c1151e23a3cd
+11:22:38 inbound scan_state scan=cf45c1151e23a3cd
+11:23:13 outbound start_scan
+11:23:14 local scan_started scan=3cc9a16046282112
+11:23:14 inbound scan_state scan=3cc9a16046282112
+11:23:15 inbound device_found scan=3cc9a16046282112 device=ba93981bb11b1885 bytes=0

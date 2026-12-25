@@ -115,6 +115,38 @@ The separate metadata-only attestation records that reviewed commit, not a revie
 future commit object. R-01 PASS; **29 PASS / 0 BLOCKED / 3 waived NOT RUN — GO** for OTP-23
 feasibility eligibility. GO does not automatically authorize OTP-24 implementation or a merge.
 
+Amended on 2026-12-23 (owner decision, given in the OTP-13 task thread; not a GitHub approval): OTP-13 may
+integrate real `OtpMessage` data before Gate B is accepted. The waiver covers OTP-13 only, which holds
+OTPs in phone memory and sends nothing. Gate B stays `OPEN` in `docs/gate-b/matrix.json`, and its
+acceptance is still required before OTP-14 sends a real OTP.
+
+Amended on 2026-12-24 (owner decision, given in the OTP-14 task thread; not a GitHub approval): OTP-14 may
+send real OTPs before Gate B is accepted, in debug and release builds of the Android app, because the app is not
+going to be used or published until the end of the project. The waiver covers OTP-14 only. The production
+extension still has no pairing. Gate B stays `OPEN` in `docs/gate-b/matrix.json` and must be accepted before the
+app is used or published. This replaces the condition on OTP-14 in the entry of 2026-12-23. OTP-15 needs its own
+decision.
+
+Amended on 2026-12-24 (owner decision, given in the OTP-15 task thread; not a GitHub approval): OTP-15 may push
+real OTPs before Gate B is accepted, on the same terms as OTP-14: in debug and release builds of the Android app,
+which is not used or published yet, while the production extension has no pairing. Gate B stays `OPEN` in
+`docs/gate-b/matrix.json` and must be accepted before the app is used or published.
+
+Amended on 2026-12-24 (owner decision, given in the OTP-17 task thread; not a GitHub approval): the production
+build of the extension may pair phones while Gate B is open. It must not be published or given to users before
+Gate B is accepted. This replaces the sentence "The production extension still has no pairing" in the entry of
+OTP-14.
+
+Amended on 2026-12-25 (owner decision, given in the OTP-17 task thread; not a GitHub approval): the waiver of
+OTP-15 still holds although the production build of the extension may now pair phones. This replaces the condition
+"while the production extension has no pairing" in the entry of OTP-15. The extension must still not be published
+or given to users before Gate B is accepted.
+
+Amended on 2026-12-24 with OTP-17 (approved with its task file): received codes stay in Chrome's browser-session
+storage until they expire, also when the connector page is reloaded, closed, frozen or discarded. Only the end of
+a native port that had become ready clears them, not a missing bridge. The toolbar badge is global: it shows the
+number of live codes while the connector page is alive, and replaces the per-tab diagnostic badge.
+
 This RFC is the canonical product and technical specification for sharing OTP
 transaction data between Veles Android and locally connected external devices:
 a Veles Chrome extension today, and a LILYGO T-WATCH-S3 family (ESP32-S3)

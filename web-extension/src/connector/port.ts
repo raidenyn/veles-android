@@ -124,6 +124,10 @@ class BoundedIdSet {
         return this.values.has(value);
     }
 
+    delete(value: string): boolean {
+        return this.values.delete(value);
+    }
+
     clear(): void {
         this.values.clear();
     }
@@ -151,22 +155,26 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
     const hasRange = Object.hasOwn(fields, 'api_version_range');
     if (hasVersions === hasRange) return false;
 
-    if (hasVersions) {
-        const versions = fields.api_versions;
-        if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
-        const seen = new Set<number>();
-        let previous = 0;
-        for (const version of versions) {
-            if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
-            if (version <= previous) return false;
-            if (seen.has(version)) return false;
-            seen.add(version);
-            previous = version;
-        }
-        return true;
-    }
+    return hasVersions
+        ? validVersionList(fields.api_versions)
+        : validVersionRange(fields.api_version_range);
+}
 
-    const range = fields.api_version_range;
+function validVersionList(versions: unknown): boolean {
+    if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
+    const seen = new Set<number>();
+    let previous = 0;
+    for (const version of versions) {
+        if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
+        if (version <= previous) return false;
+        if (seen.has(version)) return false;
+        seen.add(version);
+        previous = version;
+    }
+    return true;
+}
+
+function validVersionRange(range: unknown): boolean {
     if (!isPlainObject(range) || !hasOnlyFields(range, ['min', 'max'])) return false;
     const min = range.min;
     const max = range.max;
@@ -175,68 +183,56 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
     return min <= max;
 }
 
-function validateRequestFields(
-    kind: PendingKind,
-    fields: Record<string, unknown>,
-): { ok: true } | { ok: false } {
-    if (!isPlainObject(fields)) return { ok: false };
-    for (const key of Object.keys(fields)) {
-        if (RESERVED_REQUEST_FIELDS.has(key)) return { ok: false };
-        const value = fields[key];
-        if (value === null || value === undefined) return { ok: false };
-    }
+function validConnectTarget(fields: Record<string, unknown>): boolean {
+    const hasDevice = Object.hasOwn(fields, 'device_handle');
+    const hasHint = Object.hasOwn(fields, 'platform_hint');
+    if (hasDevice === hasHint) return false;
+    if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint'])) return false;
+    return hasDevice ? isHandle(fields.device_handle) : isPlatformHint(fields.platform_hint);
+}
 
+/** The caller names the phone of these requests, so their timeout is not a failure of the page. */
+const PEER_REQUESTS: ReadonlySet<PendingKind> = new Set(['connect', 'disconnect', 'send']);
+
+function validRequestFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
+    if (!isPlainObject(fields)) return false;
+    for (const key of Object.keys(fields)) {
+        if (RESERVED_REQUEST_FIELDS.has(key)) return false;
+        const value = fields[key];
+        if (value === null || value === undefined) return false;
+    }
+    return validKindFields(kind, fields);
+}
+
+function validKindFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
     switch (kind) {
         case 'hello':
-            if (
-                !hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) ||
-                !validApiOffer(fields)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) &&
+                validApiOffer(fields)
+            );
         case 'start_scan':
-            if (
-                !hasOnlyFields(fields, ['service_uuid']) ||
-                !isServiceUuid(fields.service_uuid) ||
-                fields.service_uuid !== VELES_SERVICE_UUID
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['service_uuid']) &&
+                isServiceUuid(fields.service_uuid) &&
+                fields.service_uuid === VELES_SERVICE_UUID
+            );
         case 'stop_scan':
-            if (!hasOnlyFields(fields, ['scan_handle']) || !isHandle(fields.scan_handle)) {
-                return { ok: false };
-            }
-            return { ok: true };
-        case 'connect': {
-            const hasDevice = Object.hasOwn(fields, 'device_handle');
-            const hasHint = Object.hasOwn(fields, 'platform_hint');
-            if (hasDevice === hasHint) return { ok: false };
-            if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint']))
-                return { ok: false };
-            if (hasDevice) return isHandle(fields.device_handle) ? { ok: true } : { ok: false };
-            return isPlatformHint(fields.platform_hint) ? { ok: true } : { ok: false };
-        }
+            return hasOnlyFields(fields, ['scan_handle']) && isHandle(fields.scan_handle);
+        case 'connect':
+            return validConnectTarget(fields);
         case 'disconnect':
-            if (
-                !hasOnlyFields(fields, ['connection_handle']) ||
-                !isHandle(fields.connection_handle)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['connection_handle']) && isHandle(fields.connection_handle)
+            );
         case 'send':
-            if (
-                !hasOnlyFields(fields, ['connection_handle', 'record_base64']) ||
-                !isHandle(fields.connection_handle) ||
-                !isCanonicalBase64(fields.record_base64, 1, 5120)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['connection_handle', 'record_base64']) &&
+                isHandle(fields.connection_handle) &&
+                isCanonicalBase64(fields.record_base64, 1, 5120)
+            );
         case 'shutdown':
-            return hasOnlyFields(fields, []) ? { ok: true } : { ok: false };
+            return hasOnlyFields(fields, []);
     }
 }
 
@@ -248,6 +244,16 @@ function operationHandle(kind: PendingKind, fields: Record<string, unknown>): st
         return typeof fields.connection_handle === 'string' ? fields.connection_handle : undefined;
     }
     return undefined;
+}
+
+function requestIdOf(message: unknown): string | undefined {
+    return isPlainObject(message) && isRequestId(message.request_id)
+        ? message.request_id
+        : undefined;
+}
+
+function localFailure<T extends WireEvent>(error: ConnectorFailure): ConnectorResult<T> {
+    return { ok: false, source: 'local', error };
 }
 
 function normalizeRequestNumber(value: number | undefined): number {
@@ -268,6 +274,8 @@ export class NativeConnectorPort {
     private readonly deps: NativeConnectorPortDeps;
     private readonly requestTimeoutMs: number;
     private readonly tombstones = new BoundedIdSet(TOMBSTONE_MAX);
+    /** Requests that this port's timer ended and whose host answer may still come. */
+    private readonly timedOut = new BoundedIdSet(TOMBSTONE_MAX);
     private readonly eventListeners = new Set<(event: WireEvent) => void>();
     private readonly wireErrorListeners = new Set<(event: WireErrorEvent) => void>();
     private readonly failureListeners = new Set<(failure: ConnectorFailure) => void>();
@@ -301,6 +309,7 @@ export class NativeConnectorPort {
         this.generation += 1;
         this.requestCounter = normalizeRequestNumber(this.deps.requestIdStart);
         this.tombstones.clear();
+        this.timedOut.clear();
         const generation = this.generation;
 
         let port: NativePortLike;
@@ -311,7 +320,9 @@ export class NativeConnectorPort {
             return;
         }
         this.port = port;
-        port.onMessage.addListener((message) => this.handleMessage(generation, message));
+        port.onMessage.addListener((message) => {
+            if (!this.isLateTimeout(message)) this.handleMessage(generation, message);
+        });
         port.onDisconnect.addListener((error) => this.handleDisconnect(generation, error));
     }
 
@@ -370,74 +381,45 @@ export class NativeConnectorPort {
         return this.intent !== null;
     }
 
+    /** Why this request may not be posted now; null when it may. */
+    private requestRefusal(
+        kind: PendingKind,
+        fields: Record<string, unknown>,
+    ): ConnectorFailure | null {
+        if (this.closed) return synthesizePortClosed(kind);
+        if (this.port === null) return this.createFailure ?? synthesizePortClosed(kind);
+        if (this.phase === 'pre_ready' && kind !== 'hello') {
+            return synthesizeProtocolViolation('pre_ready');
+        }
+        if (this.phase === 'ready' && kind === 'hello') {
+            return synthesizeProtocolViolation('repeated_hello');
+        }
+        if (!validRequestFields(kind, fields)) return synthesizeProtocolViolation('request_fields');
+        if (this.pending.size >= PENDING_MAX) return synthesizeCapExceeded();
+        return null;
+    }
+
     private startRequest<T extends WireEvent>(
         kind: PendingKind,
         fields: Record<string, unknown>,
     ): Promise<ConnectorResult<T>> {
-        if (this.closed) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizePortClosed(kind),
-            });
-        }
-        if (this.port === null) {
-            if (this.createFailure !== null) {
-                return Promise.resolve({ ok: false, source: 'local', error: this.createFailure });
-            }
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizePortClosed(kind),
-            });
-        }
-        if (this.phase === 'pre_ready' && kind !== 'hello') {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('pre_ready'),
-            });
-        }
-        if (this.phase === 'ready' && kind === 'hello') {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('repeated_hello'),
-            });
-        }
-        if (!validateRequestFields(kind, fields).ok) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('request_fields'),
-            });
-        }
-        if (this.pending.size >= PENDING_MAX) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeCapExceeded(),
-            });
-        }
+        const refusal = this.requestRefusal(kind, fields);
+        if (refusal !== null) return Promise.resolve(localFailure(refusal));
 
         const requestId = this.nextToken();
         if (requestId === null) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: this.closed
-                    ? synthesizePortClosed(kind)
-                    : synthesizeInternal('request_id_overflow'),
-            });
+            return Promise.resolve(
+                localFailure(
+                    this.closed
+                        ? synthesizePortClosed(kind)
+                        : synthesizeInternal('request_id_overflow'),
+                ),
+            );
         }
         try {
             this.deps.onRequestIssued?.(requestId, kind);
         } catch {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeInternal('request_id_hook'),
-            });
+            return Promise.resolve(localFailure(synthesizeInternal('request_id_hook')));
         }
 
         const handle = operationHandle(kind, fields);
@@ -514,47 +496,22 @@ export class NativeConnectorPort {
     private handleTimeout(entry: PendingEntry): void {
         if (entry.portGeneration !== this.generation) return;
         if (this.pending.get(entry.requestId) !== entry) return;
-        this.failPending(entry, synthesizeTimeout(entry.kind));
+        this.timedOut.add(entry.requestId);
+        const failure = this.settleFailed(entry, synthesizeTimeout(entry.kind));
+        if (failure !== null && !PEER_REQUESTS.has(entry.kind)) this.emitFailure(failure);
     }
 
     private handleMessage(generation: number, message: unknown): void {
         if (generation !== this.generation || this.port === null || this.closed) return;
 
         if (this.isIncompatibleReady(message)) {
-            const requestId =
-                isPlainObject(message) && isRequestId(message.request_id)
-                    ? message.request_id
-                    : undefined;
-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
-            if (entry !== undefined) {
-                this.failPending(entry, synthesizeIncompatibleApi());
-            } else {
-                this.emitFailure(synthesizeIncompatibleApi());
-            }
-            this.closeSync('protocol');
+            this.rejectIncompatible(message);
             return;
         }
 
         const validation = validateInbound(message, this.currentValidationContext());
         if (!validation.ok) {
-            const requestId =
-                isPlainObject(message) && isRequestId(message.request_id)
-                    ? message.request_id
-                    : undefined;
-            const stage =
-                requestId !== undefined && this.tombstones.has(requestId)
-                    ? 'duplicate_terminal'
-                    : validation.stage;
-            const failure = synthesizeProtocolViolation(stage);
-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
-            if (entry !== undefined) {
-                this.failPending(entry, failure);
-            } else {
-                this.emitFailure(
-                    requestId === undefined ? failure : { ...failure, request_id: requestId },
-                );
-            }
-            this.closeSync('protocol');
+            this.rejectInvalid(message, validation.stage);
             return;
         }
 
@@ -582,6 +539,46 @@ export class NativeConnectorPort {
         ) {
             this.closeSync('protocol');
         }
+    }
+
+    private rejectIncompatible(message: unknown): void {
+        const requestId = requestIdOf(message);
+        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+        if (entry !== undefined) {
+            this.failPending(entry, synthesizeIncompatibleApi());
+        } else {
+            this.emitFailure(synthesizeIncompatibleApi());
+        }
+        this.closeSync('protocol');
+    }
+
+    private rejectInvalid(message: unknown, invalidStage: string): void {
+        const requestId = requestIdOf(message);
+        const stage =
+            requestId !== undefined && this.tombstones.has(requestId)
+                ? 'duplicate_terminal'
+                : invalidStage;
+        const failure = synthesizeProtocolViolation(stage);
+        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+        if (entry !== undefined) {
+            this.failPending(entry, failure);
+        } else {
+            this.emitFailure(
+                requestId === undefined ? failure : { ...failure, request_id: requestId },
+            );
+        }
+        this.closeSync('protocol');
+    }
+
+    /**
+     * The host's own request timeout is as long as this port's, so its error can arrive just
+     * after the request ended here: its `timeout`, or the failure of a send that the disconnect
+     * following the timeout ended. One is taken; anything else late stays a violation.
+     */
+    private isLateTimeout(message: unknown): boolean {
+        if (!isPlainObject(message) || message.type !== 'error') return false;
+        if (!isRequestId(message.request_id)) return false;
+        return this.timedOut.delete(message.request_id);
     }
 
     private isIncompatibleReady(message: unknown): boolean {
@@ -626,14 +623,20 @@ export class NativeConnectorPort {
     }
 
     private failPending(entry: PendingEntry, failure: ConnectorFailure): void {
-        if (this.pending.get(entry.requestId) !== entry) return;
+        const local = this.settleFailed(entry, failure);
+        if (local !== null) this.emitFailure(local);
+    }
+
+    /** Answers the caller; null when the request is already settled. */
+    private settleFailed(entry: PendingEntry, failure: ConnectorFailure): ConnectorFailure | null {
+        if (this.pending.get(entry.requestId) !== entry) return null;
         this.pending.delete(entry.requestId);
         this.port?.cancelRequest?.(entry.requestId);
         this.clearEntryTimer(entry);
         this.tombstones.add(entry.requestId);
         const local: ConnectorFailure = { ...failure, request_id: entry.requestId };
         entry.resolve({ ok: false, source: 'local', error: local });
-        this.emitFailure(local);
+        return local;
     }
 
     private clearEntryTimer(entry: PendingEntry): void {

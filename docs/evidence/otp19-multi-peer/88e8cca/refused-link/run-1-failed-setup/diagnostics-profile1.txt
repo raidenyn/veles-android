@@ -1,0 +1,27 @@
+14:29:30 inbound ready
+14:29:37 inbound connected connection=840fd64d597a3bdd
+14:29:37 outbound send_queued connection=840fd64d597a3bdd bytes=106
+14:29:37 inbound sent connection=840fd64d597a3bdd
+14:29:37 inbound message connection=840fd64d597a3bdd bytes=106
+14:29:37 inbound message connection=840fd64d597a3bdd bytes=68
+14:29:37 outbound send_queued connection=840fd64d597a3bdd bytes=68
+14:29:37 inbound sent connection=840fd64d597a3bdd
+14:29:37 outbound send_queued connection=840fd64d597a3bdd bytes=72
+14:29:37 inbound sent connection=840fd64d597a3bdd
+14:29:37 inbound message connection=840fd64d597a3bdd bytes=72
+14:29:37 outbound send_queued connection=840fd64d597a3bdd bytes=39
+14:29:37 inbound message connection=840fd64d597a3bdd bytes=41
+14:29:37 inbound sent connection=840fd64d597a3bdd
+14:29:37 inbound message connection=840fd64d597a3bdd bytes=40
+14:30:38 inbound message connection=840fd64d597a3bdd bytes=39
+14:30:38 outbound send_queued connection=840fd64d597a3bdd bytes=39
+14:30:38 inbound sent connection=840fd64d597a3bdd
+14:31:38 inbound message connection=840fd64d597a3bdd bytes=39
+14:31:38 outbound send_queued connection=840fd64d597a3bdd bytes=39
+14:31:38 inbound sent connection=840fd64d597a3bdd
+14:32:33 inbound message connection=840fd64d597a3bdd bytes=114
+14:32:33 outbound send_queued connection=840fd64d597a3bdd bytes=71
+14:32:33 inbound sent connection=840fd64d597a3bdd
+14:32:50 local session_terminated code=connection_closed connection=840fd64d597a3bdd
+14:32:50 inbound disconnected connection=840fd64d597a3bdd
+14:32:50 local connection_closed code=user connection=840fd64d597a3bdd

@@ -1,0 +1,49 @@
+2026-12-25T10:40:30.177Z | pc not connected | yes
+2026-12-25T10:40:30.192Z | mac not connected | yes
+2026-12-25T10:40:40.259Z | phone ne2215: PEER_TRACE_START --es run a1-two-computers-run-2 | trace started run=a1-two-computers-run-2
+2026-12-25T10:40:40.260Z | pc: startTrace | 
+2026-12-25T10:40:40.267Z | mac: startTrace | 
+2026-12-25T10:40:40.269Z | pc: Connect | clicked
+2026-12-25T10:40:42.278Z | pc connected | yes
+2026-12-25T10:40:42.290Z | mac: Connect | clicked
+2026-12-25T10:40:44.372Z | mac connected | yes
+2026-12-25T10:40:44.436Z | phone ne2215: post code 286760 | 
+2026-12-25T10:40:44.939Z | pc shows 286760 | yes
+2026-12-25T10:40:44.945Z | mac shows 286760 | yes
+2026-12-25T10:40:54.384Z | pc: Refresh codes | clicked
+2026-12-25T10:41:08.419Z | mac: Refresh codes | clicked
+2026-12-25T10:41:22.388Z | pc: Refresh codes | clicked
+2026-12-25T10:41:36.434Z | mac: Refresh codes | clicked
+2026-12-25T10:41:50.382Z | pc: Refresh codes | clicked
+2026-12-25T10:42:04.405Z | mac: Refresh codes | clicked
+2026-12-25T10:42:18.388Z | pc: Refresh codes | clicked
+2026-12-25T10:42:32.403Z | mac: Refresh codes | clicked
+2026-12-25T10:42:46.388Z | pc: Refresh codes | clicked
+2026-12-25T10:43:00.399Z | mac: Refresh codes | clicked
+2026-12-25T10:43:19.437Z | phone ne2215: post code 969589 | 
+2026-12-25T10:43:19.941Z | pc shows 969589 | yes
+2026-12-25T10:43:20.076Z | mac shows 969589 | yes
+2026-12-25T10:43:22.100Z | pc: connector tab put in the background | hidden
+2026-12-25T10:44:04.444Z | phone ne2215: post code 106736 | 
+2026-12-25T10:44:04.948Z | pc shows 106736 | yes
+2026-12-25T10:44:05.009Z | mac shows 106736 | yes
+2026-12-25T10:44:49.458Z | phone ne2215: post code 611312 | 
+2026-12-25T10:44:49.962Z | pc shows 611312 | yes
+2026-12-25T10:44:50.067Z | mac shows 611312 | yes
+2026-12-25T10:44:50.068Z | pc: still in the background | hidden
+2026-12-25T10:44:51.071Z | pc: tab in front again | visible
+2026-12-25T10:45:44.456Z | phone ne2215: post code 775388 | 
+2026-12-25T10:45:44.959Z | pc shows 775388 | yes
+2026-12-25T10:45:45.057Z | mac shows 775388 | yes
+2026-12-25T10:45:45.058Z | pc row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:45:45.066Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:45:45.074Z | recent codes under phone name | true
+2026-12-25T10:45:45.078Z | pc: Disconnect | clicked
+2026-12-25T10:45:45.581Z | pc not connected | yes
+2026-12-25T10:45:45.600Z | mac: Disconnect | clicked
+2026-12-25T10:45:45.605Z | mac not connected | yes
+2026-12-25T10:45:45.696Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a1-two-computers-run-2 peers=2 truncated=false
+2026-12-25T10:45:45.739Z | pc: trace saved | 59 entries truncated=false
+2026-12-25T10:45:45.753Z | mac: trace saved | 59 entries truncated=false
+2026-12-25T10:45:45.781Z | evaluator | pass exit=0 overlap=300828 unmatched=0 violations=[]
+2026-12-25T10:45:45.781Z | links | ["mac:in=15,out=44","pc:in=15,out=44"]
