@@ -63,6 +63,7 @@ Batched review: 1 rounds, clean
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The commits are authored as `Shadow`, the identity of the earlier commits, because no git identity is set on this machine.
+- The merge of `master` conflicted in `verify/complexity/baseline.tsv`, where both sides removed entries; resolved by running `cli.py update`.
 
 ## Open Questions
 
