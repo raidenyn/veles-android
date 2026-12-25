@@ -22,8 +22,8 @@ Planning: detailed
 
 ## Review Focus
 
-Task 1 pins the first four cases, which had no direct test. The fifth has tests already (`test/session/removal.test.ts`
-and `test/connector/sessions.test.ts`), and the Chrome run of Task 6 confirms it.
+Task 1 pins the first four cases, which had no direct test. The fifth had no test that failed without the guards of
+the moved steps; the branch review found that, and `test/connector/sessions.test.ts` now pins it.
 
 - An error of the host names a handle that does not belong to its request, or a connection that was replaced: it is refused at the same stage as before.
 - The user disconnects while a record waits: it ends as `user`; when the link is lost it ends as `loss`.
