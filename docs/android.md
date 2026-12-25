@@ -82,7 +82,8 @@ adb shell am broadcast -n me.nagaev.veles.debug/me.nagaev.veles.debugprobe.Deliv
 
 To test a loss on real hardware, `me.nagaev.veles.debug.DROP_NEXT` (string extra `record`: `push` or `ack`),
 sent to the same receiver, loses exactly one outbound `push_event` or inbound `event_ack`. It reads only the
-plain record header, reports success to the sender, and is refused while sharing is off.
+plain record header and reports success to the sender. It is refused until sharing was first switched on; after
+sharing is switched off again it is still accepted and drops the first matching record of the next session.
 
 ### Bank Handler Configuration
 

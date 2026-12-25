@@ -130,6 +130,8 @@ Batched review: 3 rounds, clean
   although nothing was lost (design D13).
 - CI: the Zulu step and its Temurin fallback are written out in each job, not in a local action, because CodeQL reported
   that the release builders would run that action from the checked-out commit.
+- Head review: a session that ends during the fan-out is logged as `push skipped=full`. Delivery is not affected; left
+  as it is.
 - The failed Windows prewarm result of OTP-08 stays as it is. This change does not resolve or waive it.
 
 ## Open Questions

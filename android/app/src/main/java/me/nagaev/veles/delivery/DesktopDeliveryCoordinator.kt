@@ -23,10 +23,6 @@ private const val ID_BYTES = 16
 /** `delay` does not run while the phone sleeps, so the purge loop looks again at least this often. */
 private const val MAX_PURGE_STEP_MILLIS = 30_000L
 
-/**
- * Holds matched OTPs for a paired desktop while sharing is enabled, and says whether they may be
- * delivered now. Nothing is persisted, and nothing about a message is logged.
- */
 /** What the push path reads from the buffer. Public, because the public coordinator implements it. */
 interface PushSource {
     suspend fun event(id: String): DeliveryDecision
@@ -35,6 +31,10 @@ interface PushSource {
     suspend fun observe(): DeliveryDecision
 }
 
+/**
+ * Holds matched OTPs for a paired desktop while sharing is enabled, and says whether they may be
+ * delivered now. Nothing is persisted, and nothing about a message is logged.
+ */
 @Singleton
 class DesktopDeliveryCoordinator @Inject constructor(
     private val settings: SettingsRepository,
