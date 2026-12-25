@@ -113,6 +113,10 @@ Re-check: holds (apply)
 - Head review: `master` (#236) was merged in, with one conflict in the view model tests, both test blocks kept. A
   request that waited in the worker through off and on now copies nothing, as the spec says; an outdated sentence in the
   OTP-08 page and the receipt's next step were corrected.
+- After that merge and fix a short run passed on macOS 26.5.2, Chrome 159 and NE2215: off keeps the clipboard, a push
+  with another tab active is copied, off then on copies, a second tab hides the section, off then Refresh keeps the
+  clipboard, a refused clipboard is reported, and no code or merchant was in storage, diagnostics or consoles. The timed
+  background run was not repeated.
 
 ## Open Questions
 
