@@ -105,6 +105,7 @@ Batched review: 3 rounds, clean
 - Re-check: holds (apply)
 - Batched review: 3 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - After the last unanswered retransmission the phone drops the reference and keeps the session open.
 - A push that crosses Chrome's own removal request in the air ends that removal with the existing "no response"
   result, and the user can repeat it or remove the phone locally. The protocol allows no other record there.
