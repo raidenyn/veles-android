@@ -6,9 +6,9 @@
 ## Branch state
 - **Branch**: `feat/223-pay-down-cognitive-complexity-rust-crypt`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/247`
+- **Archive**: `openspec/changes/archive/2026-12-25-pay-down-rust-crypto-complexity/`, specs synced: no
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-223-pay-down-cogni-cd0248189a016165`
