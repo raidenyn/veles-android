@@ -263,13 +263,6 @@ verify/verify-sboms.mjs	validateSboms	44
 web-extension/src/connector.ts	bootstrapOwnedConnector	17
 web-extension/src/connector/controller.ts	ConnectorController.handleEvent	27
 web-extension/src/connector/lifecycle.ts	gateNativePort.pump	31
-web-extension/src/connector/port.ts	NativeConnectorPort.handleMessage	35
-web-extension/src/connector/port.ts	NativeConnectorPort.startRequest	19
-web-extension/src/connector/port.ts	validApiOffer	23
-web-extension/src/connector/port.ts	validateRequestFields	36
-web-extension/src/connector/protocol.ts	validateError	76
-web-extension/src/connector/protocol.ts	validateInbound	23
-web-extension/src/connector/protocol.ts	validateScanState	30
 web-extension/src/connector/sessions.ts	SessionManager.apply	34
 web-extension/src/connector/sessions.ts	SessionManager.constructor.this.verifier	23
 web-extension/src/connector/state.ts	ConnectorState.apply	34
