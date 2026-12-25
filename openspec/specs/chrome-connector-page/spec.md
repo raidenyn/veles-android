@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change otp-17-chrome-connector-ux. Update Purpose after archive.
+What the connector page of the Chrome extension offers: remembered phones, pairing, reconnecting, removal, Native Bridge
+guidance, error wording, layout and accessibility.
 
 ## Requirements
 
