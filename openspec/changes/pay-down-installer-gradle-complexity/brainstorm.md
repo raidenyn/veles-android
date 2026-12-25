@@ -51,6 +51,7 @@ Source: criteria
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
 Batched review: 2 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
@@ -64,6 +65,9 @@ Batched review: 2 rounds, clean
 - No real installer build on Windows or macOS: the comparison simulates both systems and does not run cargo, Swift or NSIS. The labels `build-windows-installer` and `build-macos-installer` on the pull request start real debug builds after the owner's approval.
 - The gitleaks hook was missing; it was installed with `./gradlew installGitleaks`, and the planning commit was scanned.
 - The prototype's result and the comparison are kept in `patches/`, so that the implementation applies what was measured.
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- `origin/master` (#251) was merged into the branch before the first edit: it removes baseline lines next to the one this change removes.
 
 ## Open Questions
 
