@@ -157,6 +157,10 @@ attempts stay counted, and the next loss of the port continues the count. The ap
 authenticates, when a scan that the user asked for starts, or when the port has stayed open for 60 s after `hello`. Peer cycles are dropped
 with their port, as today, and stay bounded by the host allowance.
 
+**Radio off on Windows.** The Windows host checks the radio only before a scan, so a connect with the radio off
+fails at an address stage. An address is therefore marked first and dropped with `forgetHint()` once a scan is
+running; a failed scan keeps it.
+
 **Exhausted cycles.** `ReconnectPolicy` reports an exhausted peer cycle through a new callback. The saved address is
 dropped with `forgetHint()` only when all three attempts failed with scope address. In every case the row says that
 the phone did not answer, and the search for it starts, unless a search or pairing is already running or Bluetooth
