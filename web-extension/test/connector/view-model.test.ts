@@ -63,6 +63,7 @@ describe('startup and host guidance', () => {
         const view = buildViewModel(snapshot(), {
             phase: 'failed',
             failure: localFailure('missing_host'),
+            system: 'windows',
         });
         expect(view.guidance).toMatchObject({
             kind: 'missing_host',
@@ -273,7 +274,7 @@ describe('connector.html static contract', () => {
             'stop-scan-button',
             'scan-status',
             'device-list',
-            'connection-list',
+            'phone-list',
             'error-banner',
             'reconnect-button',
             'shutdown-button',
@@ -311,6 +312,7 @@ describe('installGuidancePreservesTrustAndRetry', () => {
         const missing = buildViewModel(deepFreeze(snapshot()), {
             phase: 'failed',
             failure: localFailure('missing_host'),
+            system: 'windows',
         });
         const incompatible = buildViewModel(deepFreeze(snapshot()), {
             phase: 'failed',
@@ -320,10 +322,12 @@ describe('installGuidancePreservesTrustAndRetry', () => {
         expect(missing.guidance?.kind).toBe('missing_host');
         expect(incompatible.guidance?.kind).toBe('incompatible_api');
         expect(missing.guidance?.title).not.toBe(incompatible.guidance?.title);
-        expect(missing.guidance?.message).toContain('Install the compatible Veles Native Bridge');
+        expect(missing.guidance?.message).toContain(
+            'Install the Veles Native Bridge package for Windows',
+        );
         expect(missing.guidance?.message).not.toMatch(/update/i);
         expect(incompatible.guidance?.message).toContain('Update the Veles Native Bridge');
-        expect(incompatible.guidance?.message).not.toMatch(/install the compatible/i);
+        expect(incompatible.guidance?.message).not.toMatch(/install the/i);
 
         for (const view of [missing, incompatible]) {
             const guidance = view.guidance;
@@ -334,7 +338,7 @@ describe('installGuidancePreservesTrustAndRetry', () => {
                 noAutomaticReplay: false,
             });
             // Trust survives installation: say so, and never offer to undo it.
-            expect(guidance?.message).toMatch(/paired phones? (?:stay|remain)s? trusted/i);
+            expect(guidance?.message).toMatch(/your phones stay paired/i);
             expect(guidance?.message).not.toMatch(forbidden);
             // Links are user-invoked: the page never fabricates or auto-opens a URL.
             expect(guidance?.message).not.toMatch(/https?:\/\//i);
@@ -430,11 +434,14 @@ describe('recent codes and pull results', () => {
             currency: 'THB',
         };
         const view = buildViewModel(snapshot(), {
-            codes: [event, { ...event, eventId: '02', merchant: '' }],
+            codes: [event, { ...event, eventId: '02', merchant: '' }].map((each) => ({
+                event: each,
+                remainingMillis: 1_000,
+            })),
         });
-        expect(view.recentCodes).toEqual([
-            { key: 'aa:01', text: '123456 · Test Shop · 100.50 THB' },
-            { key: 'aa:02', text: '123456 · 100.50 THB' },
+        expect(view.codeCards.map((card) => [card.key, card.merchant, card.amount])).toEqual([
+            ['aa:01', 'Test Shop', '100.50 THB'],
+            ['aa:02', null, '100.50 THB'],
         ]);
     });
 
@@ -449,5 +456,114 @@ describe('recent codes and pull results', () => {
         );
         expect(view.guidance?.message).toBe('Connect to the phone again to retry.');
         expect(view.controls.search.enabled).toBe(true);
+    });
+});
+
+describe('the page model', () => {
+    const PEER_A = 'a1'.repeat(16);
+    const PEER_B = 'b2'.repeat(16);
+    const facts = (peerId: string, label: string) => ({
+        peerId,
+        label,
+        fingerprint: peerId.slice(0, 4).toUpperCase(),
+        record: 'active',
+        failure: null,
+        connectionHandle: null,
+        sessionFull: false,
+        connecting: false,
+        reconnecting: false,
+        searching: false,
+        removing: false,
+        chooseConnect: false,
+    });
+    const code = {
+        remainingMillis: 600_000,
+        event: {
+            phoneInstallationId: PEER_A,
+            eventId: 'e'.repeat(32),
+            receiptEpochSeconds: 0n,
+            remainingLifetime: 600,
+            code: 'Q7X9Z1',
+            merchant: 'Shop',
+            amountMagnitude: 1n,
+            amountScale: 0,
+            currency: 'THB',
+        },
+    };
+
+    function page() {
+        return buildViewModel(
+            snapshot({
+                devices: [
+                    {
+                        handle: 'b000000000000001',
+                        label: 'Found',
+                        platformHint: 'winrt:secret-address',
+                        advertisementBytes: 0,
+                        scanHandle: 'a000000000000001',
+                        generation: 1,
+                    },
+                ],
+                connections: [
+                    {
+                        handle: 'c000000000000001',
+                        status: 'connected',
+                        platformHint: 'winrt:secret-address',
+                        queuedOperations: 0,
+                        queuedBytes: 0,
+                    } as never,
+                ],
+            }),
+            {
+                phase: 'ready',
+                ready: READY,
+                phones: [
+                    {
+                        ...facts(PEER_A, 'Pixel 8'),
+                        connectionHandle: 'c000000000000001',
+                        sessionFull: true,
+                    },
+                    facts(PEER_B, 'Pixel 8'),
+                ],
+                codes: [code],
+                codesLoaded: false,
+                searchTarget: { kind: 'phone', peerId: PEER_B },
+                userFailure: {
+                    peerId: PEER_B,
+                    failure: localFailure('authentication_failed'),
+                    chosen: true,
+                },
+                notice: { kind: 'code_expired' },
+            },
+        );
+    }
+
+    it('holds the rows, cards, panel and messages of the page', () => {
+        const view = page();
+        expect(view.phones.map((row) => row.showFingerprint)).toEqual([true, true]);
+        expect(view.codeCards[0]).toMatchObject({ phone: 'Pixel 8', fingerprint: 'A1A1' });
+        expect(view.codesLoaded).toBe(false);
+        expect(view.search).toMatchObject({ open: true, title: 'Find Pixel 8, B2B2' });
+        expect(view.notice).toBe('This code has expired.');
+        expect(view.reset).toBeNull();
+        expect(view.error?.message).toBe(
+            'This was not Pixel 8, B2B2, or it no longer trusts this computer. Choose another device, or remove Pixel 8, B2B2 here and pair it again.',
+        );
+    });
+
+    it('holds no installation id, address or handle outside its own fields', () => {
+        const { connections, devices, diagnostics, ...view } = page();
+        void connections;
+        void devices;
+        void diagnostics;
+        const own = new Set(['peerId', 'connectionHandle', 'handle', 'key']);
+        const text = JSON.stringify(view, (name, value: unknown) =>
+            own.has(name) ? undefined : value,
+        );
+        for (const secret of [PEER_A, PEER_B, 'secret-address', '000000000001']) {
+            expect(text).not.toContain(secret);
+        }
+        expect(text.split('Q7X9Z1')).toHaveLength(2);
+        expect(view.codeCards[0]?.code).toBe('Q7X9Z1');
     });
 });

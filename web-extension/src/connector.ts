@@ -14,6 +14,7 @@
 import { ConnectorController } from './connector/controller';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
+import { wireSyntheticCopy } from './connector/synthetic-copy';
 import {
     synthesizeAuthenticationFailed,
     synthesizeMissingHost,
@@ -22,9 +23,10 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
+import { connectFailureScope, isBluetoothFailure } from './connector/failure-scope';
 import {
-    chooseReconnectTarget,
     createChromeTrustHintSource,
+    type PeerHint,
     type ReconnectTarget,
     type TrustHintSource,
 } from './connector/hints';
@@ -33,6 +35,16 @@ import {
     type ConnectorOwnershipApi,
     type OwnershipClaimOutcome,
 } from './connector/ownership';
+import {
+    PhoneConnects,
+    type ConnectAttempt,
+    type ConnectOutcome,
+} from './connector/phone-connects';
+import { isActiveFamily, PhoneDirectory, shortFingerprint } from './connector/phone-directory';
+import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
+import { browserSystem, type System } from './connector/page-text';
+import { DocumentConnectorView } from './connector/page-view';
+import { PairingFlow, type PairingView } from './connector/pairing-flow';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
 import {
@@ -40,6 +52,7 @@ import {
     RELEASE_DELAY_MS,
     ReconnectPolicy,
     type ReconnectAttempt,
+    type ReconnectOutcome,
 } from './connector/reconnect';
 import {
     createRevocationCoordinator,
@@ -48,16 +61,21 @@ import {
     type TrustStatus,
 } from './connector/revocation';
 import { SessionManager, type RemovalResult, type SessionController } from './connector/sessions';
-import type { ConnectorSnapshot } from './connector/state';
+import type { ConnectorSnapshot, ConnectTarget } from './connector/state';
 import {
     buildViewModel,
     type ConnectorPhase,
     type ConnectorViewModel,
+    type CopyState,
+    type Notice,
     type FailureLike,
     type PullSessionView,
     type ReadySummary,
+    type UserFailure,
 } from './connector/view-model';
-import { OtpHistory } from './delivery/history';
+import { eventKey, OtpHistory } from './delivery/history';
+import { HistoryMirror, type HistoryPorts } from './delivery/history-mirror';
+import { HISTORY_KEY } from './delivery/history-store';
 import { PullClient, type PullOutcome } from './delivery/pull';
 import type { ClientEngineDeps } from './session/engine';
 import type { DevelopmentProbe } from './debug/probe';
@@ -178,6 +196,13 @@ export type ConnectorAction =
     | { type: 'search' }
     | { type: 'stop_scan'; handle: string }
     | { type: 'connect'; deviceHandle: string; peerId?: string }
+    | { type: 'connect_phone'; peerId: string }
+    | { type: 'close_search' }
+    | { type: 'open_pairing' }
+    | { type: 'close_pairing' }
+    | { type: 'remove_phone'; peerId: string }
+    | { type: 'reset_pairing' }
+    | { type: 'copy_code'; key: string }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
@@ -186,6 +211,7 @@ export type ConnectorAction =
 export interface ConnectorView {
     render(viewModel: ConnectorViewModel): void;
     onAction(listener: (action: ConnectorAction) => void): () => void;
+    onPairingCode?(listener: (code: string) => void): () => void;
     dispose?(): void;
 }
 
@@ -233,6 +259,11 @@ export interface ConnectorAppDeps {
     view: ConnectorView;
     trustSource?: TrustHintSource;
     session?: ConnectorSessionOptions;
+    /** The stored history; without it the codes live only as long as the page. */
+    codes?: HistoryPorts;
+    copyText?: (text: string) => Promise<void>;
+    /** The browser's system, for the words about the Native Bridge. */
+    system?: System;
     setTimeout?: (fn: () => void, ms: number) => unknown;
     clearTimeout?: (handle: unknown) => void;
     setInterval?: (fn: () => void, ms: number) => unknown;
@@ -264,7 +295,12 @@ interface Readiness {
     promise: Promise<boolean>;
 }
 
-const UI_HISTORY_NOTE = 'Latest 50 entries';
+/** A port that stayed open this long after `hello` proves its host. */
+const HOST_PROOF_MS = 60_000;
+/** How long a copy result or a notice stays. */
+const MESSAGE_MS = 5_000;
+/** How often the ages of live codes are redrawn. */
+const AGE_TICK_MS = 10_000;
 
 function readySummary(event: ReadyEvent): ReadySummary {
     return {
@@ -421,6 +457,30 @@ function timersOrGlobal(deps: ConnectorAppDeps): PullTimers {
     };
 }
 
+/** What the pairing link runs on: the app's injected timers and its monotonic clock. */
+type LinkTimers = Partial<PullTimers> & {
+    setInterval?: (fn: () => void, ms: number) => unknown;
+    clearInterval?: (handle: unknown) => void;
+    clock?: () => number;
+};
+
+function linkTimers(deps: ConnectorAppDeps): LinkTimers {
+    return {
+        ...sessionTimers(deps),
+        ...(deps.setInterval === undefined ? {} : { setInterval: deps.setInterval }),
+        ...(deps.clearInterval === undefined ? {} : { clearInterval: deps.clearInterval }),
+        ...(deps.monotonic === undefined ? {} : { clock: deps.monotonic }),
+    };
+}
+
+/** Only the injected timers, so that a session keeps its own defaults for the others. */
+function sessionTimers(deps: ConnectorAppDeps): Partial<PullTimers> {
+    return {
+        ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
+        ...(deps.clearTimeout === undefined ? {} : { clearTimeout: deps.clearTimeout }),
+    };
+}
+
 function createHistory(
     deps: ConnectorAppDeps,
     timers: PullTimers,
@@ -476,8 +536,40 @@ export class ConnectorApp {
     private readonly brokenRecordHandles = new Set<string>();
     /** Broken sessions in a row by peer id, without an answered pull between them. */
     private readonly brokenRecordCounts = new Map<string, number>();
+    /**
+     * Phones whose saved address goes once a scan runs: with the radio off the Windows host fails a
+     * connect like a lost phone does, and only its scan says so.
+     */
+    private readonly doubtedAddresses = new Set<string>();
     private readonly connectionPeerTargets = new Map<string, PeerTarget>();
-    private readonly suppressedPeerIds = new Set<string>();
+    private readonly phoneStates = new PhoneStates();
+    /** Null when this connector has no trust wiring. */
+    private directory: PhoneDirectory | null = null;
+    private readonly connects: PhoneConnects;
+    /** Links whose connect has not finished: their loss is that connect's outcome. */
+    private readonly openingHandles = new Set<string>();
+    private readonly clockTimers: PullTimers;
+    private searchTarget: SearchTarget | null = null;
+    private searchByUser = false;
+    private userFailure: UserFailure | null = null;
+    private mirror: HistoryMirror | null = null;
+    private codesLoaded = false;
+    private readonly system: System;
+    private readonly copyText: (text: string) => Promise<void>;
+    private copyState: CopyState = null;
+    private notice: Notice | null = null;
+    /** Only the newest copy may show its result. */
+    private copyAttempt = 0;
+    private copyTimer: unknown = null;
+    private noticeTimer: unknown = null;
+    private ageTimer: unknown = null;
+    /** Set by `hello`: only a port that answered it clears the codes when it ends. */
+    private portWasReady = false;
+    private rememberedTimer: unknown = null;
+    /** True while the links of the page or host before this one may still be up. */
+    private oldLinks = false;
+    private oldLinksTimer: unknown = null;
+    private proofTimer: unknown = null;
     private readonly recoveryEpochs = new Map<string, number>();
     private trackedConnections = new Map<string, TrackedConnection>();
     private devices: readonly { handle: string; label: string }[] = [];
@@ -495,7 +587,15 @@ export class ConnectorApp {
     // An enrollment connection is not a session: its disappearance must never
     // schedule reconnect recovery.
     private pairingHandles = new Set<string>();
-    private userDisconnectSeen = false;
+    private readonly pairingFlow = new PairingFlow();
+    /** Phones the user removed: whatever ends late for one of them does nothing. */
+    private readonly removedPeers = new Set<string>();
+    /** Removals per phone: a connect that began before one stays stale after the mark is lifted. */
+    private readonly removalCounts = new Map<string, number>();
+    /** Removals that ended: a new pairing may store these phones again. */
+    private readonly settledRemovals = new Set<string>();
+    /** One per code the user submits in the page's pairing; a late end of an older one is ignored. */
+    private pairingRun = 0;
     private trustState: TrustStatus = 'ok';
 
     private phase: ConnectorPhase = 'starting';
@@ -509,26 +609,22 @@ export class ConnectorApp {
     private portGeneration = 0;
     private ignoreUserClose = 0;
     private readiness: Readiness | null = null;
-    private readonly timers: {
-        setTimeout?: (fn: () => void, ms: number) => unknown;
-        clearTimeout?: (handle: unknown) => void;
-        setInterval?: (fn: () => void, ms: number) => unknown;
-        clearInterval?: (handle: unknown) => void;
-    };
+    private readonly timers: LinkTimers;
 
     constructor(deps: ConnectorAppDeps) {
         this.controller = deps.controller;
         this.view = deps.view;
-        this.timers = {
-            ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
-            ...(deps.clearTimeout === undefined ? {} : { clearTimeout: deps.clearTimeout }),
-            ...(deps.setInterval === undefined ? {} : { setInterval: deps.setInterval }),
-            ...(deps.clearInterval === undefined ? {} : { clearInterval: deps.clearInterval }),
-        };
+        this.timers = linkTimers(deps);
         const session = deps.session;
         this.proofs = new ProofRegistry();
         const pullTimers = timersOrGlobal(deps);
-        this.history = createHistory(deps, pullTimers, () => this.render());
+        this.clockTimers = pullTimers;
+        this.connects = new PhoneConnects(pullTimers);
+        this.history = createHistory(deps, pullTimers, () => this.historyChanged());
+        this.copyText = deps.copyText ?? ((text) => navigator.clipboard.writeText(text));
+        this.mirror = createMirror(deps, this.history);
+        this.codesLoaded = this.mirror === null;
+        this.system = deps.system ?? 'other';
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -536,6 +632,7 @@ export class ConnectorApp {
             clearTimeout: deps.clearTimeout,
             onAttempt: (attempt) => this.attemptRecovery(attempt),
             onChange: () => this.render(),
+            onExhausted: (key) => void this.onExhausted(key),
         });
         if (session === undefined) {
             this.repository = null;
@@ -570,15 +667,6 @@ export class ConnectorApp {
                 bytes((await repository.identity()).installationId, 16),
             );
             this.identities = identities;
-            const timers =
-                deps.setTimeout === undefined && deps.clearTimeout === undefined
-                    ? undefined
-                    : {
-                          ...(deps.setTimeout === undefined ? {} : { setTimeout: deps.setTimeout }),
-                          ...(deps.clearTimeout === undefined
-                              ? {}
-                              : { clearTimeout: deps.clearTimeout }),
-                      };
             const manager = new SessionManager(
                 deps.controller,
                 repository,
@@ -608,7 +696,7 @@ export class ConnectorApp {
                           };
                 },
                 () => deps.controller.portGeneration,
-                timers,
+                sessionTimers(deps),
                 (sessionId) => this.proofs.revoke(sessionId),
                 // The coordinator selects a live enrollment link by its bound peer id only.
                 () => this.pairingLinks(),
@@ -625,9 +713,16 @@ export class ConnectorApp {
                 repo: repository,
                 sessions: manager,
                 onStatus: (status) => this.reportTrustStatus(status),
-                historyCleanup: (peerId) => this.history.removePhone(peerId),
+                historyCleanup: (peerId) => {
+                    this.history.removePhone(peerId);
+                    this.syncPhones();
+                },
             });
             this.coordinator = coordinator;
+            this.directory = new PhoneDirectory(
+                () => coordinator.peers(),
+                () => this.render(),
+            );
             // Late binding: the manager exists before the coordinator it hands to the handler.
             this.removal = createRemovalHandler(coordinator);
             // A store failure observed anywhere — lookup, authentication, pairing, activation
@@ -674,7 +769,159 @@ export class ConnectorApp {
     private onPullFailed(handle: string): void {
         // Marked before the failure shows, so this link's loss schedules no reconnect.
         this.sessionFailedHandles.add(handle);
-        if (!this.disposed) this.applyFailure(synthesizePullFailed());
+        if (this.disposed) return;
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId === undefined) {
+            this.applyFailure(synthesizePullFailed());
+            return;
+        }
+        this.phoneStates.heldBack.add(peerId);
+        this.phoneStates.fail(peerId, 'phone', synthesizePullFailed());
+        this.render();
+    }
+
+    /** The paired phones and what the page knows about each; wording is the view model's. */
+    phoneFacts(): readonly PhoneFacts[] {
+        const sessions = this.pullSessions();
+        return this.phoneStates.facts(this.directory?.phones ?? [], (peerId) => {
+            const handle = this.handleOf(peerId);
+            const cycle = this.reconnect.statusFor(`peer:${peerId}`);
+            return {
+                connectionHandle: handle,
+                sessionFull: handle !== null && sessions.has(handle),
+                connecting: this.connects.inFlight(peerId),
+                reconnecting: cycle.scheduled || cycle.inFlight,
+                searching: this.isSearchedFor(peerId),
+                removing:
+                    this.removedPeers.has(peerId) ||
+                    (handle !== null && this.sessions?.removalPending(handle) === true),
+                chooseConnect: this.phoneStates.chooseConnect.has(peerId),
+            };
+        });
+    }
+
+    private isSearchedFor(peerId: string): boolean {
+        return this.searchTarget?.kind === 'phone' && this.searchTarget.peerId === peerId;
+    }
+
+    private handleOf(peerId: string): string | null {
+        for (const [handle, target] of this.connectionPeerTargets) {
+            if (target.peerId === peerId) return handle;
+        }
+        return null;
+    }
+
+    private refreshPhones(): void {
+        void this.directory?.refresh().catch(() => undefined);
+    }
+
+    /** Reads the list again after a change of the store, and closes a search for a gone phone. */
+    private syncPhones(): void {
+        void this.directory
+            ?.refresh()
+            .then(() => this.dropSearchForGonePhone())
+            .catch(() => undefined);
+    }
+
+    private async dropSearchForGonePhone(): Promise<void> {
+        const target = this.searchTarget;
+        if (target?.kind !== 'phone' || this.directory?.find(target.peerId) !== undefined) return;
+        await this.closeSearch();
+    }
+
+    private armRemembered(): void {
+        this.cancelRemembered();
+        this.rememberedTimer = this.clockTimers.setTimeout?.(() => {
+            this.rememberedTimer = null;
+            void this.connectRemembered();
+        }, 0);
+    }
+
+    private awaitOldLinks(): void {
+        this.cancelTimer(this.oldLinksTimer);
+        this.oldLinks = true;
+        this.oldLinksTimer = this.clockTimers.setTimeout?.(() => {
+            this.oldLinks = false;
+        }, RELEASE_DELAY_MS);
+    }
+
+    private cancelRemembered(): void {
+        if (this.rememberedTimer === null) return;
+        this.clockTimers.clearTimeout?.(this.rememberedTimer);
+        this.rememberedTimer = null;
+    }
+
+    /** One `peer:` cycle for each remembered phone that is free to connect. */
+    private async connectRemembered(): Promise<void> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        const stale = (): boolean =>
+            this.disposed || epoch !== this.portGeneration || token !== this.session;
+        const peers = await this.savedAddresses();
+        if (stale()) return;
+        if (peers.length > 0) this.awaitOldLinks();
+        for (const peer of peers) this.scheduleRemembered(peer, epoch);
+        this.render();
+        // Which phones have no address is known from the stored records.
+        await this.directory?.refresh().catch(() => undefined);
+        if (stale()) return;
+        for (const peerId of this.phonesWithoutAddress(peers)) this.offerSearch(peerId);
+        this.render();
+    }
+
+    private phonesWithoutAddress(saved: readonly PeerHint[]): string[] {
+        const addressed = new Set(saved.map((peer) => peer.peerId));
+        return (this.directory?.phones ?? [])
+            .filter((phone) => isActiveFamily(phone.state))
+            .map((phone) => phone.installationId)
+            .filter((peerId) => !addressed.has(peerId) && this.isFreeToConnect(peerId));
+    }
+
+    private isFreeToConnect(peerId: string): boolean {
+        if (this.phoneStates.heldBack.has(peerId) || this.handleOf(peerId) !== null) return false;
+        return !this.connects.inFlight(peerId);
+    }
+
+    private async savedAddresses(): Promise<readonly PeerHint[]> {
+        try {
+            return await this.trustSource.activePeers();
+        } catch {
+            // A denied or unavailable trust read is not authentication: no phone is remembered.
+            return [];
+        }
+    }
+
+    private scheduleRemembered(peer: PeerHint, epoch: number): void {
+        const { peerId, hint } = peer;
+        if (!this.isFreeToConnect(peerId)) return;
+        const key = `peer:${peerId}`;
+        const target: ReconnectTarget = { kind: 'hint', peerId, hint };
+        // A reload or a host restart leaves the old links up for a few seconds.
+        if (this.reconnect.schedule(key, target, { firstDelayMs: RELEASE_DELAY_MS })) {
+            this.recoveryEpochs.set(key, epoch);
+            this.phoneStates.endCycle(peerId);
+        }
+    }
+
+    /** The host proved itself: its allowance starts anew. */
+    private proveHost(): void {
+        this.cancelProof();
+        this.reconnect.noteSuccess('host');
+    }
+
+    private armProof(): void {
+        this.cancelProof();
+        if (!this.reconnect.hasCycle('host')) return;
+        this.proofTimer = this.clockTimers.setTimeout?.(() => {
+            this.proofTimer = null;
+            this.proveHost();
+        }, HOST_PROOF_MS);
+    }
+
+    private cancelProof(): void {
+        if (this.proofTimer === null) return;
+        this.clockTimers.clearTimeout?.(this.proofTimer);
+        this.proofTimer = null;
     }
 
     async start(): Promise<void> {
@@ -695,10 +942,92 @@ export class ConnectorApp {
                 void this.handleAction(action);
             }),
         );
-        // The installation identity is loaded lazily on the first connect (and
-        // before every recovery attempt), so startup never creates trust
-        // material for a user who never connects.
+        const typed = this.view.onPairingCode?.((code) => void this.submitPairingCode(code));
+        if (typed !== undefined) this.unsubscribers.push(typed);
+        // Reading the phones for the stored codes creates the installation identity on a first
+        // run. It is not awaited: the bridge does not wait for the store.
+        void this.mirror?.load(() => this.knownPhones()).finally(() => this.noteCodesRead());
         await this.restartHost(false);
+    }
+
+    private async knownPhones(): Promise<ReadonlySet<string>> {
+        const phones = (await this.directory?.refresh()) ?? [];
+        const active = phones.filter((phone) => isActiveFamily(phone.state));
+        return new Set(active.map((phone) => phone.installationId));
+    }
+
+    /** The end of the page: the stored codes stay for the next one. */
+    stopCodes(): void {
+        this.mirror?.stop();
+    }
+
+    private noteCodesRead(): void {
+        this.codesLoaded = true;
+        this.render();
+    }
+
+    private historyChanged(): void {
+        this.render();
+        this.mirror?.changed();
+        this.armAgeTick();
+    }
+
+    /** While a code is live, its age and its remaining time are redrawn every 10 s. */
+    private armAgeTick(): void {
+        if (this.disposed || this.history.live().length === 0) {
+            this.ageTimer = this.cancelTimer(this.ageTimer);
+            return;
+        }
+        this.ageTimer ??= this.clockTimers.setTimeout?.(() => {
+            this.ageTimer = null;
+            this.render();
+            this.armAgeTick();
+        }, AGE_TICK_MS);
+    }
+
+    private cancelTimer(timer: unknown): null {
+        if (timer !== null) this.clockTimers.clearTimeout?.(timer);
+        return null;
+    }
+
+    /** Called in the task of the click: nothing is awaited before the clipboard. */
+    private async copyCode(key: string): Promise<void> {
+        const found = this.history.live().find((each) => eventKey(each.event) === key);
+        if (found === undefined) {
+            this.showNotice({ kind: 'code_expired' });
+            return;
+        }
+        const attempt = ++this.copyAttempt;
+        let result: 'copied' | 'failed' = 'copied';
+        try {
+            await this.copyText(found.event.code);
+        } catch {
+            result = 'failed';
+        }
+        if (attempt !== this.copyAttempt || this.disposed) return;
+        this.showCopy({ key, result });
+    }
+
+    private showCopy(state: CopyState): void {
+        this.copyTimer = this.cancelTimer(this.copyTimer);
+        this.copyState = state;
+        this.copyTimer = this.clockTimers.setTimeout?.(() => {
+            this.copyTimer = null;
+            this.copyState = null;
+            this.render();
+        }, MESSAGE_MS);
+        this.render();
+    }
+
+    private showNotice(notice: Notice): void {
+        this.noticeTimer = this.cancelTimer(this.noticeTimer);
+        this.notice = notice;
+        this.noticeTimer = this.clockTimers.setTimeout?.(() => {
+            this.noticeTimer = null;
+            this.notice = null;
+            this.render();
+        }, MESSAGE_MS);
+        this.render();
     }
 
     private async loadInstallationIdentity(): Promise<void> {
@@ -715,6 +1044,8 @@ export class ConnectorApp {
 
     async handleAction(action: ConnectorAction): Promise<void> {
         if (this.disposed) return;
+        // The next action of the user replaces what the last one reported.
+        if (action.type !== 'refresh_codes') this.userFailure = null;
         switch (action.type) {
             case 'search':
                 await this.runScan();
@@ -723,7 +1054,28 @@ export class ConnectorApp {
                 await this.runStopScan(action.handle);
                 return;
             case 'connect':
-                await this.runConnect(action.deviceHandle, action.peerId);
+                await this.runChoice(action.deviceHandle, action.peerId);
+                return;
+            case 'connect_phone':
+                await this.runConnectPhone(action.peerId);
+                return;
+            case 'copy_code':
+                await this.copyCode(action.key);
+                return;
+            case 'close_search':
+                await this.closeUserSearch();
+                return;
+            case 'open_pairing':
+                await this.openPairing();
+                return;
+            case 'close_pairing':
+                await this.closePairing();
+                return;
+            case 'remove_phone':
+                await this.removePhone(action.peerId);
+                return;
+            case 'reset_pairing':
+                await this.resetPairing();
                 return;
             case 'disconnect':
                 await this.runDisconnect(action.connectionHandle);
@@ -747,11 +1099,20 @@ export class ConnectorApp {
      * tab teardown (`dispose`) is what closes the core handle and deletes this
      * enrollment's pending record (OTP2-STA-010d).
      */
-    async startPairing(deviceHandle: string, code: string): Promise<boolean> {
+    startPairing(deviceHandle: string, code: string): Promise<boolean> {
+        return this.runPairing(deviceHandle, code, false);
+    }
+
+    /** `forFlow`: the page's pairing shows its own failure and reacts to the end of the link. */
+    private async runPairing(
+        deviceHandle: string,
+        code: string,
+        forFlow: boolean,
+    ): Promise<boolean> {
         if (this.disposed || this.shuttingDown) return false;
         const repository = this.repository;
         if (repository === null) {
-            this.applyFailure(synthesizeAuthenticationFailed());
+            this.pairingRefused(forFlow);
             return false;
         }
         // Own this attempt before the teardown await: a cancel, teardown, replacement or trust
@@ -761,32 +1122,8 @@ export class ConnectorApp {
         // user or connector-context cancellation (which deletes it).
         const abortMark = this.pairingAbort;
         const aborted = (): boolean => this.pairingAbort !== abortMark;
-        await this.teardownPairing();
-        if (!this.isPairingAttemptLive(attempt)) {
-            if (attempt === this.pairingAttempt) this.pairingEnded = true;
-            return false;
-        }
-        // A reset owns the trust store until it has discarded it and refreshed the identity. A
-        // startup begun during one waits here and installs nothing while it runs (finding 3):
-        // otherwise its link would be absent from `closeAll()`'s snapshot and would survive the
-        // reset, persisting enrollment state under the identity the reset deleted.
-        const identities = this.identities;
-        if (identities !== null) {
-            const admitted = await identities.settled();
-            // Recheck ownership after waiting: an abort, a cancel, a replacement or a tab
-            // teardown during the wait must stop this startup before it installs a link.
-            if (!this.isPairingAttemptLive(attempt)) {
-                if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                return false;
-            }
-            if (!admitted) {
-                // The store may still hold the identity a failed reset could not discard: no
-                // enrollment may start with it.
-                this.pairingEnded = true;
-                this.applyFailure(synthesizeAuthenticationFailed());
-                return false;
-            }
-        }
+        if (!(await this.admitPairing(attempt, forFlow))) return false;
+        this.liftSettledRemovals();
         this.pairingEnded = false;
         try {
             const link = await PairingLink.start({
@@ -810,43 +1147,170 @@ export class ConnectorApp {
                 onConnected: (connectionHandle) => {
                     this.pairingHandles.add(connectionHandle);
                 },
-                onEnded: () => {
-                    // A superseded attempt must not end the current one.
-                    if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                },
+                onEnded: () => this.notePairingEnded(attempt, forFlow),
             });
             if (!this.isPairingAttemptLive(attempt)) {
-                // Aborted, cancelled, torn down or replaced while starting: never install
-                // a link for an attempt the connector no longer owns.
-                if (attempt === this.pairingAttempt) this.pairingEnded = true;
-                // Abort is non-destructive: only the handle and the core are released.
-                if (aborted()) await link.terminate();
-                else await link.dispose();
-                // A disconnect that already left the controller snapshot was
-                // consumed by `handleChange`; otherwise keep the registration so a
-                // later removal of an ambiguous link never schedules recovery.
-                if (
-                    !this.controller
-                        .snapshot()
-                        .connections.some(
-                            (connection) => connection.handle === link.connectionHandle,
-                        )
-                ) {
-                    this.pairingHandles.delete(link.connectionHandle);
-                }
+                await this.discardStartup(link, attempt, aborted());
                 return false;
             }
             this.pairingLink = link;
+            // A link that stopped during its start reported that before it was installed.
+            if (forFlow && this.pairingEnded) void this.finishPairing();
             return true;
         } catch {
-            if (this.isPairingAttemptLive(attempt)) {
-                this.pairingEnded = true;
-                this.applyFailure(synthesizeAuthenticationFailed());
-            } else if (attempt === this.pairingAttempt) {
-                this.pairingEnded = true;
-            }
+            const live = this.isPairingAttemptLive(attempt);
+            this.dropPairing(attempt);
+            if (live) this.pairingRefused(forFlow);
             return false;
         }
+    }
+
+    /** Ends the previous enrollment and waits out a reset; false when this one must not start. */
+    private async admitPairing(attempt: number, forFlow: boolean): Promise<boolean> {
+        await this.teardownPairing();
+        if (!this.isPairingAttemptLive(attempt)) return this.dropPairing(attempt);
+        // A reset owns the trust store until it has discarded it and refreshed the identity. A
+        // startup begun during one waits here and installs nothing while it runs (finding 3):
+        // otherwise its link would be absent from `closeAll()`'s snapshot and would survive the
+        // reset, persisting enrollment state under the identity the reset deleted.
+        const identities = this.identities;
+        if (identities === null) return true;
+        const admitted = await identities.settled();
+        // Recheck ownership after waiting: an abort, a cancel, a replacement or a tab
+        // teardown during the wait must stop this startup before it installs a link.
+        if (!this.isPairingAttemptLive(attempt)) return this.dropPairing(attempt);
+        if (admitted) return true;
+        // The store may still hold the identity a failed reset could not discard: no
+        // enrollment may start with it.
+        this.pairingEnded = true;
+        this.pairingRefused(forFlow);
+        return false;
+    }
+
+    /** A startup that is not installed leaves the current attempt ended; always false. */
+    private dropPairing(attempt: number): false {
+        if (attempt === this.pairingAttempt) this.pairingEnded = true;
+        return false;
+    }
+
+    private pairingRefused(forFlow: boolean): void {
+        if (!forFlow) this.applyFailure(synthesizeAuthenticationFailed());
+    }
+
+    /** Never installs a link for an attempt the connector no longer owns. */
+    private async discardStartup(
+        link: PairingLink,
+        attempt: number,
+        aborted: boolean,
+    ): Promise<void> {
+        this.dropPairing(attempt);
+        // Abort is non-destructive: only the handle and the core are released.
+        if (aborted) await link.terminate();
+        else await link.dispose();
+        // A disconnect that already left the controller snapshot was consumed by
+        // `handleChange`; otherwise keep the registration so a later removal of an ambiguous
+        // link never schedules recovery.
+        const tracked = this.controller
+            .snapshot()
+            .connections.some((connection) => connection.handle === link.connectionHandle);
+        if (!tracked) this.pairingHandles.delete(link.connectionHandle);
+    }
+
+    private notePairingEnded(attempt: number, forFlow: boolean): void {
+        // A superseded attempt must not end the current one.
+        if (attempt !== this.pairingAttempt) return;
+        this.pairingEnded = true;
+        if (forFlow && this.pairingLink !== null) void this.finishPairing();
+    }
+
+    get pairingView(): PairingView {
+        return this.pairingFlow.view;
+    }
+
+    private async openPairing(): Promise<void> {
+        if (!this.canRunBleAction() || this.pairingFlow.view.step === 'running') return;
+        this.pairingFlow.start();
+        await this.openSearch({ kind: 'pair' }, true);
+    }
+
+    private choosePairingDevice(deviceHandle: string): void {
+        const device = this.devices.find((each) => each.handle === deviceHandle);
+        this.pairingFlow.choose(deviceHandle, device?.label ?? '');
+        this.render();
+    }
+
+    /** The code goes to the enrollment only: never into an action, a model or a report. */
+    async submitPairingCode(code: string): Promise<void> {
+        const deviceHandle = this.pairingFlow.deviceHandle;
+        const accepted = this.pairingFlow.accept(code);
+        this.render();
+        if (!accepted || deviceHandle === null) return;
+        const run = ++this.pairingRun;
+        const started = await this.runPairing(deviceHandle, code, true);
+        if (!started && run === this.pairingRun) this.failPairing();
+    }
+
+    private failPairing(): void {
+        if (this.pairingFlow.view.step !== 'running') return;
+        this.pairingFlow.fail();
+        this.render();
+        this.syncPhones();
+        void this.closeSearch();
+    }
+
+    /** The flow's link ended: a completed activation connects the phone, anything else failed. */
+    private async finishPairing(): Promise<void> {
+        const link = this.pairingLink;
+        const deviceHandle = this.pairingFlow.deviceHandle;
+        if (link === null || deviceHandle === null) return;
+        const run = this.pairingRun;
+        const peerId = link.completedPeerId();
+        const phone = peerId === undefined ? undefined : await this.pairedPhone(peerId);
+        // A cancel or a lost port during the read already said what happened.
+        if (this.pairingFlow.view.step !== 'running' || run !== this.pairingRun) return;
+        if (phone === undefined) {
+            this.failPairing();
+            return;
+        }
+        this.pairingFlow.paired(phone.label, shortFingerprint(phone.fingerprint));
+        this.removedPeers.delete(phone.installationId);
+        this.takeOver(phone.installationId);
+        this.render();
+        void this.closeSearch();
+        // Pairing stands when this fails: the phone's row says why and offers Connect.
+        await this.connectAt(phone.installationId, { deviceHandle }, RELEASE_DELAY_MS);
+    }
+
+    private async pairedPhone(peerId: string): Promise<PeerSummary | undefined> {
+        const phones = await this.directory?.refresh().catch(() => undefined);
+        return phones?.find((phone) => phone.installationId === peerId);
+    }
+
+    private async closePairing(): Promise<void> {
+        if (this.pairingFlow.view.step === 'running') {
+            // A cancel after the activation completed leaves the phone paired.
+            const paired = this.pairingLink?.completedPeerId();
+            if (paired !== undefined) this.removedPeers.delete(paired);
+            await this.cancelPairing();
+        }
+        this.pairingFlow.close();
+        this.render();
+        this.syncPhones();
+        await this.closeSearch();
+    }
+
+    /** A link lost before the activation completed will answer nothing more. */
+    private notePairingLost(handle: string): void {
+        const link = this.pairingLink;
+        if (this.pairingFlow.view.step !== 'running' || link === null) return;
+        if (link.connectionHandle !== handle || link.completedPeerId() !== undefined) return;
+        void link.terminate();
+    }
+
+    private endPairingWithPort(): void {
+        this.pairingFlow.fail();
+        if (this.pairingFlow.busy) this.pairingFlow.close();
+        this.syncPhones();
     }
 
     /** Starts a new enrollment generation, invalidating every pending startup. */
@@ -900,6 +1364,7 @@ export class ConnectorApp {
     /** Local revocation through the coordinator (design D2/D8): delete, then close that peer. */
     async revokePeer(peerId: string): Promise<void> {
         await this.requireCoordinator().revoke(peerId);
+        this.refreshPhones();
     }
 
     /**
@@ -916,7 +1381,10 @@ export class ConnectorApp {
         const remove = (): Promise<RemovalResult> => {
             const result = coordinator.removeMutually(peerId);
             // The row's refresh button follows the pending removal, both ways.
-            const update = (): void => this.render();
+            const update = (): void => {
+                this.refreshPhones();
+                this.render();
+            };
             void result.then(update, update);
             update();
             return result;
@@ -1005,6 +1473,7 @@ export class ConnectorApp {
             // admission is released, so a connection admitted by this reset already sees `ok`.
             this.reportTrustStatus('ok');
             identities.endReset(true);
+            this.refreshPhones();
         };
         const next = this.resetChain.then(run, run);
         this.resetChain = next.then(
@@ -1077,6 +1546,12 @@ export class ConnectorApp {
         this.nextPairingAttempt();
         this.session += 1;
         this.reconnect.dispose();
+        this.cancelRemembered();
+        this.cancelProof();
+        this.connects.stop();
+        this.ageTimer = this.cancelTimer(this.ageTimer);
+        this.copyTimer = this.cancelTimer(this.copyTimer);
+        this.noticeTimer = this.cancelTimer(this.noticeTimer);
         this.storeFailure?.detach();
         void this.teardownPairing();
         this.pulls?.dispose();
@@ -1172,7 +1647,7 @@ export class ConnectorApp {
         );
     }
 
-    private async attemptRecovery(attempt: ReconnectAttempt): Promise<boolean> {
+    private async attemptRecovery(attempt: ReconnectAttempt): Promise<ReconnectOutcome> {
         if (this.disposed || this.shuttingDown || this.reconnect.suppressed) return false;
         const hostAttempt = attempt.key === 'host';
         // A link-recovery cycle belongs to the port that carried that link.
@@ -1180,134 +1655,404 @@ export class ConnectorApp {
         // owns replacement after an unexpected port loss. A cycle scheduled
         // before that port generation changed is invalid even if a timer fires
         // after the replacement is open.
-        if (!hostAttempt) {
-            const scheduledEpoch = this.recoveryEpochs.get(attempt.key);
-            if (
-                scheduledEpoch === undefined ||
-                scheduledEpoch !== this.portGeneration ||
-                !this.controller.isOpen()
-            ) {
-                return false;
-            }
-        }
+        if (!hostAttempt && !this.ownsPort(attempt.key)) return false;
 
         const epoch = this.portGeneration;
         const token = this.session;
         if (!this.isAttemptLive(attempt, epoch, token)) return false;
         if (!(await this.ensureHostReady(epoch))) return false;
         if (!this.isAttemptLive(attempt, epoch, token)) return false;
+        // The host cycle only reopens the host; phones connect on their own cycles.
+        if (hostAttempt) return 'unproven';
+        if (attempt.target.kind === 'hint') return this.recoverPhone(attempt.target);
+        return this.recoverBySearch(attempt, epoch, token);
+    }
 
-        if (attempt.target.kind === 'hint') {
-            await this.loadInstallationIdentity();
-            // Cancellation or port replacement during the identity read must be
-            // observed before any transport connect is issued.
+    private ownsPort(key: string): boolean {
+        const epoch = this.recoveryEpochs.get(key);
+        return epoch === this.portGeneration && this.controller.isOpen();
+    }
+
+    /**
+     * The saved address is only an opaque OS search candidate: the attempt
+     * succeeds, and renews the phone's allowance, only after the authentication
+     * gate opens. A failed one is a consumed attempt.
+     */
+    private async recoverPhone(
+        target: Extract<ReconnectTarget, { kind: 'hint' }>,
+    ): Promise<boolean> {
+        const outcome = await this.connectAt(target.peerId, { platformHint: target.hint });
+        if (outcome.kind === 'failed') this.phoneStates.attempted(target.peerId, outcome.scope);
+        return outcome.kind === 'connected';
+    }
+
+    /** A phone did not answer three times: its row says so and the search for it starts. */
+    private async onExhausted(key: string): Promise<void> {
+        if (!key.startsWith('peer:')) return;
+        const peerId = key.slice('peer:'.length);
+        if (this.removedPeers.has(peerId)) return;
+        if (this.phoneStates.endCycle(peerId)) await this.doubtAddress(peerId);
+        this.offerSearch(peerId);
+    }
+
+    /** A scan that already runs shows that the radio works. */
+    private async doubtAddress(peerId: string): Promise<void> {
+        this.doubtedAddresses.add(peerId);
+        const scanning = this.controller.snapshot().scans.some((scan) => scan.status === 'started');
+        if (scanning) await this.dropDoubtedAddresses();
+    }
+
+    private async dropDoubtedAddresses(): Promise<void> {
+        const doubted = [...this.doubtedAddresses];
+        this.doubtedAddresses.clear();
+        for (const peerId of doubted) {
+            // The store reports its own failure.
+            await this.repository?.forgetHint(peerId).catch(() => undefined);
+        }
+    }
+
+    /** Starts the search for a phone, unless one is running or Bluetooth cannot be used. */
+    private offerSearch(peerId: string): void {
+        if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return;
+        if (this.removedPeers.has(peerId)) return;
+        if (isBluetoothFailure(this.failure)) this.doubtedAddresses.delete(peerId);
+        if (this.isSearching() || isBluetoothFailure(this.failure)) {
+            this.phoneStates.chooseConnect.add(peerId);
+            this.render();
+            return;
+        }
+        void this.openSearch({ kind: 'phone', peerId }, false);
+    }
+
+    private isSearching(): boolean {
+        return this.searchTarget !== null || this.isPairing() || this.scanHandles().length > 0;
+    }
+
+    private isPairing(): boolean {
+        return this.pairingFlow.busy || (this.pairingLink !== null && !this.pairingEnded);
+    }
+
+    /** The scans that run now; one without a handle yet counts as an empty string. */
+    private scanHandles(): string[] {
+        return this.controller
+            .snapshot()
+            .scans.filter((scan) => ['starting', 'started', 'stopping'].includes(scan.status))
+            .map((scan) => scan.handle ?? '');
+    }
+
+    /** A running scan is reused when the target changes. */
+    private async openSearch(target: SearchTarget, byUser: boolean): Promise<void> {
+        this.searchTarget = target;
+        this.searchByUser = byUser;
+        if (target.kind === 'phone') this.phoneStates.chooseConnect.delete(target.peerId);
+        this.render();
+        if (this.scanHandles().length > 0) return;
+        const token = this.session;
+        const result = await this.controller.startScan();
+        if (token !== this.session || this.disposed) return;
+        if (result.ok) {
+            if (byUser) this.proveHost();
+            this.markReady();
+            await this.dropDoubtedAddresses();
+            return;
+        }
+        this.doubtedAddresses.clear();
+        this.searchTarget = null;
+        this.applyFailure(result.error);
+    }
+
+    /** Clears the target and stops the scan it used. */
+    private async closeSearch(): Promise<void> {
+        if (this.searchTarget === null) return;
+        this.searchTarget = null;
+        this.render();
+        // An expired scan is stopping by itself: a stop for it is refused as unknown.
+        const started = this.controller
+            .snapshot()
+            .scans.filter((scan) => scan.status === 'started');
+        for (const scan of started) {
+            if (scan.handle !== undefined) await this.runStopScan(scan.handle);
+        }
+    }
+
+    /** Closing the search that pairing uses closes the pairing with it. */
+    private async closeUserSearch(): Promise<void> {
+        if (this.pairingFlow.open) await this.closePairing();
+        else await this.closeSearch();
+    }
+
+    /**
+     * Removes a phone here whatever it answers (design D6): a connected phone is asked to remove
+     * this computer first, and the page says so when it did not confirm.
+     */
+    private async removePhone(peerId: string): Promise<void> {
+        if (this.coordinator === null || this.removedPeers.has(peerId)) return;
+        const label = this.directory?.phones.find(
+            (phone) => phone.installationId === peerId,
+        )?.label;
+        this.forsake(peerId);
+        this.render();
+        // A lost answer and a phone that cannot be asked end the same way.
+        const result = await this.removePeer(peerId).catch(() => 'kept-no-response' as const);
+        try {
+            await this.revokePeer(peerId);
+        } catch {
+            // The repository reported the store failure, which fails the page closed.
+            return;
+        }
+        this.settledRemovals.add(peerId);
+        await this.directory?.refresh().catch(() => undefined);
+        if (result === 'removed') this.render();
+        else this.showNotice({ kind: 'removal_unconfirmed', label: label ?? '' });
+    }
+
+    private liftSettledRemovals(): void {
+        for (const peerId of this.settledRemovals) this.removedPeers.delete(peerId);
+        this.settledRemovals.clear();
+    }
+
+    /** Ends everything that could still connect to this phone or speak about it. */
+    private forsake(peerId: string): void {
+        this.removedPeers.add(peerId);
+        this.removalCounts.set(peerId, (this.removalCounts.get(peerId) ?? 0) + 1);
+        this.connects.end(peerId);
+        this.takeOver(peerId);
+        this.phoneStates.heldBack.add(peerId);
+        this.phoneStates.succeeded(peerId);
+        if (this.userFailure?.peerId === peerId) this.userFailure = null;
+        if (this.isSearchedFor(peerId)) void this.closeSearch();
+    }
+
+    /** Offered only for a trust store that cannot be read; a healthy one is left alone. */
+    private async resetPairing(): Promise<void> {
+        if (this.trustState !== 're-pair-required') return;
+        for (const phone of this.directory?.phones ?? []) this.forsake(phone.installationId);
+        this.pairingFlow.close();
+        void this.closeSearch();
+        try {
+            await this.resetTrust();
+        } catch {
+            this.showNotice({ kind: 'reset_failed' });
+            return;
+        }
+        this.removedPeers.clear();
+        this.phoneStates.heldBack.clear();
+        await this.directory?.refresh().catch(() => undefined);
+        this.leaveUnreadableState();
+    }
+
+    /** The unreadable store's report does not go with `resetTrust` alone. */
+    private leaveUnreadableState(): void {
+        if (this.failure?.code === 'authentication_failed' && this.ready !== null) {
+            this.markReady();
+            return;
+        }
+        this.render();
+    }
+
+    /** Connect on a phone's row: one attempt at its saved address, then a search. */
+    private async runConnectPhone(peerId: string): Promise<void> {
+        if (!this.canRunBleAction() || this.isPairing()) return;
+        // The cycle that waits for the old links is the better attempt: it retries, and the first
+        // connect of a new host can fail at once.
+        if (this.oldLinks && this.reconnect.hasCycle(`peer:${peerId}`)) return;
+        this.takeOver(peerId);
+        if (this.handleOf(peerId) !== null) return;
+        const token = this.session;
+        const peers = await this.savedAddresses();
+        if (token !== this.session || this.disposed) return;
+        const hint = peers.find((peer) => peer.peerId === peerId)?.hint;
+        if (hint === undefined && !this.connects.inFlight(peerId)) {
+            await this.searchForPhone(peerId);
+            return;
+        }
+        // A connect in flight is joined, so its target is not used.
+        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' });
+        if (outcome.kind !== 'failed') return;
+        if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
+        this.userFailure = { peerId, failure: outcome.failure, chosen: false };
+        if (outcome.scope === 'address') await this.doubtAddress(peerId);
+        await this.searchForPhone(peerId);
+    }
+
+    /** The search that the user's Connect leads to. A pairing that began meanwhile keeps its own. */
+    private async searchForPhone(peerId: string): Promise<void> {
+        if (!this.isPairing()) {
+            await this.openSearch({ kind: 'phone', peerId }, true);
+            return;
+        }
+        this.phoneStates.chooseConnect.add(peerId);
+        this.render();
+    }
+
+    /** A choice of the user for this phone ends its cycle and lifts an earlier hold-back. */
+    private takeOver(peerId: string): void {
+        this.brokenRecordCounts.delete(peerId);
+        this.doubtedAddresses.delete(peerId);
+        this.phoneStates.heldBack.delete(peerId);
+        this.phoneStates.chooseConnect.delete(peerId);
+        this.phoneStates.endCycle(peerId);
+        // Not `discard`: the choice also lifts the suppression that a Disconnect recorded.
+        this.reconnect.noteSuccess(`peer:${peerId}`);
+        this.recoveryEpochs.delete(`peer:${peerId}`);
+    }
+
+    /** A device chosen in a search is the target phone; without a target it is as before. */
+    private async runChoice(deviceHandle: string, peerId?: string): Promise<void> {
+        if (peerId === undefined && this.pairingFlow.busy) {
+            this.choosePairingDevice(deviceHandle);
+            return;
+        }
+        const target = this.searchTarget;
+        if (peerId !== undefined || target?.kind !== 'phone') {
+            await this.runConnect(deviceHandle, peerId);
+            return;
+        }
+        if (!this.canRunBleAction()) return;
+        this.takeOver(target.peerId);
+        const outcome = await this.connectAt(target.peerId, { deviceHandle });
+        if (outcome.kind !== 'failed') return;
+        if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
+        this.userFailure = { peerId: target.peerId, failure: outcome.failure, chosen: true };
+        this.render();
+    }
+
+    private async recoverBySearch(
+        attempt: ReconnectAttempt,
+        epoch: number,
+        token: number,
+    ): Promise<boolean> {
+        const searching = this.controller
+            .snapshot()
+            .scans.some((scan) => ['starting', 'started', 'stopping'].includes(scan.status));
+        if (!searching) {
+            const result = await this.controller.startScan();
             if (!this.isAttemptLive(attempt, epoch, token)) return false;
-            // A host restart is always negotiated first, then the hint is used
-            // only as an opaque OS search candidate. It never authenticates:
-            // the attempt succeeds, and renews the peer's allowance, only after
-            // the authentication gate opens and the class is fixed.
-            const target = attempt.target;
-            const result = await this.controller.connect({ platformHint: target.hint });
-            if (!this.isAttemptLive(attempt, epoch, token)) {
-                if (result.ok) {
-                    // A successful transport connect that no longer belongs to
-                    // this attempt must not outlive it unowned.
-                    await this.controller
-                        .disconnect(result.event.connection_handle)
-                        .catch(() => undefined);
-                }
-                return false;
-            }
             if (!result.ok) {
                 this.applyFailure(result.error);
                 return false;
             }
-            const authenticated = await this.authenticateConnection(
-                result.event,
-                target.peerId,
-                token,
-                target.hint,
-            );
-            if (!this.isAttemptLive(attempt, epoch, token)) return false;
-            // A failed authentication is a consumed attempt: the policy arms
-            // the next try or stops at its bound.
-            if (!authenticated) return false;
             this.recoveryEpochs.delete(attempt.key);
-            // A confirmed reconnect renews this peer's future allowance even
-            // if an obsolete cycle from an older port generation still
-            // existed; no user-disconnect suppression is created.
-            this.reconnect.discard(`peer:${target.peerId}`);
-            this.recoveryEpochs.delete(`peer:${target.peerId}`);
-            this.markReady();
-            return true;
         }
-
-        const snapshot = this.controller.snapshot();
-        if (
-            snapshot.scans.some(
-                (scan) =>
-                    scan.status === 'starting' ||
-                    scan.status === 'started' ||
-                    scan.status === 'stopping',
-            )
-        ) {
-            this.markReady();
-            return true;
-        }
-
-        const result = await this.controller.startScan();
-        if (!this.isAttemptLive(attempt, epoch, token)) return false;
-        if (!result.ok) {
-            this.applyFailure(result.error);
-            return false;
-        }
-        this.recoveryEpochs.delete(attempt.key);
         this.markReady();
         return true;
     }
 
-    /** What one lost link or host is recovered with; null when nothing may be tried. */
-    private recoveryTarget(
-        scope: RecoveryScope,
-        peers: Awaited<ReturnType<TrustHintSource['activePeers']>>,
-    ): ReconnectTarget | null {
-        // A link with no defensible peer association must not select an unrelated active
-        // peer's hint. Fall back to search.
-        const search: ReconnectTarget = { kind: 'search', reason: 'none' };
-        if (scope.kind === 'link') return search;
-        if (scope.kind === 'associated') {
-            const match = peers.find(
-                (peer) => peer.peerId === scope.peer.peerId && peer.hint === scope.peer.hint,
-            );
-            if (match === undefined) return scope.onlyActive ? null : search;
-            return this.suppressedPeerIds.has(match.peerId)
-                ? search
-                : { kind: 'hint', peerId: match.peerId, hint: match.hint };
+    /**
+     * One connect in flight for each phone, for automatic and user connects alike. With
+     * [afterMs] it first waits for a link that this side closed to go down.
+     */
+    private async connectAt(
+        peerId: string,
+        target: ConnectTarget,
+        afterMs = 0,
+    ): Promise<ConnectOutcome> {
+        const joined = this.connects.inFlight(peerId);
+        // Only the first attempt waits: an occupied link has its own retries.
+        let wait = afterMs;
+        const attempt = (): ReturnType<ConnectAttempt> => {
+            const ms = wait;
+            wait = 0;
+            return ms === 0
+                ? this.attemptConnect(peerId, target)
+                : this.attemptAfter(ms, peerId, target);
+        };
+        const result = this.connects.run(peerId, attempt);
+        this.render();
+        const outcome = await result;
+        if (!joined) this.noteOutcome(peerId, outcome);
+        return outcome;
+    }
+
+    /** Nothing is connected when the port or the page went during the wait. */
+    private async attemptAfter(
+        ms: number,
+        peerId: string,
+        target: ConnectTarget,
+    ): ReturnType<ConnectAttempt> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        await new Promise<void>((resolve) => this.clockTimers.setTimeout?.(resolve, ms));
+        const gone = this.disposed || epoch !== this.portGeneration || token !== this.session;
+        return gone ? { kind: 'stale' } : this.attemptConnect(peerId, target);
+    }
+
+    private async attemptConnect(
+        peerId: string,
+        target: ConnectTarget,
+    ): ReturnType<ConnectAttempt> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        const removals = this.removalCounts.get(peerId);
+        const stale = (): boolean =>
+            this.disposed ||
+            epoch !== this.portGeneration ||
+            token !== this.session ||
+            removals !== this.removalCounts.get(peerId) ||
+            this.removedPeers.has(peerId);
+        await this.loadInstallationIdentity();
+        // Cancellation or port replacement during the identity read must be
+        // observed before any transport connect is issued.
+        if (stale()) return { kind: 'stale' };
+        const result = await this.controller.connect(target);
+        if (stale()) {
+            if (result.ok) await this.closeUnowned(result.event.connection_handle);
+            return { kind: 'stale' };
         }
-        const chosen = this.userDisconnectSeen ? search : chooseReconnectTarget(peers);
-        return chosen.kind === 'hint' && this.suppressedPeerIds.has(chosen.peerId)
-            ? search
-            : chosen;
+        if (!result.ok) return connectFailed(result.error, target);
+        const handle = result.event.connection_handle;
+        this.openingHandles.add(handle);
+        try {
+            const hint = 'platformHint' in target ? target.platformHint : undefined;
+            const opened = await this.authenticateConnection(result.event, peerId, token, hint);
+            if (stale()) return { kind: 'stale' };
+            if (opened) return { kind: 'connected' };
+            const failure = synthesizeAuthenticationFailed();
+            return { kind: 'failed', scope: 'phone', failure };
+        } finally {
+            this.openingHandles.delete(handle);
+        }
+    }
+
+    /** A link that no longer belongs to this attempt must not outlive it unowned. */
+    private async closeUnowned(handle: string): Promise<void> {
+        await this.controller.disconnect(handle).catch(() => undefined);
+    }
+
+    private noteOutcome(peerId: string, outcome: ConnectOutcome): void {
+        if (outcome.kind === 'stale') return;
+        if (outcome.kind === 'connected') {
+            this.notePhoneConnected(peerId);
+            return;
+        }
+        if (outcome.scope === 'address' || outcome.scope === 'phone') {
+            this.phoneStates.fail(peerId, outcome.scope, outcome.failure);
+            this.refreshPhones();
+            this.render();
+            return;
+        }
+        this.applyFailure(outcome.failure);
+    }
+
+    private notePhoneConnected(peerId: string): void {
+        this.phoneStates.succeeded(peerId);
+        // Whoever started the connect, the phone's cycle is over.
+        this.reconnect.noteSuccess(`peer:${peerId}`);
+        this.doubtedAddresses.delete(peerId);
+        this.recoveryEpochs.delete(`peer:${peerId}`);
+        this.proveHost();
+        this.refreshPhones();
+        if (this.userFailure?.peerId === peerId) this.userFailure = null;
+        // An earlier Bluetooth failure leaves the page.
+        this.markReady();
+        if (this.isSearchedFor(peerId)) void this.closeSearch();
     }
 
     private async scheduleAutomaticRecovery(key: string, scope: RecoveryScope): Promise<void> {
         if (this.disposed || this.shuttingDown || this.reconnect.suppressed) return;
         const epoch = this.portGeneration;
         const token = this.session;
-        let target: ReconnectTarget;
-        try {
-            const peers = await this.trustSource.activePeers();
-            const chosen = this.recoveryTarget(scope, peers);
-            if (chosen === null) return;
-            target = chosen;
-        } catch {
-            // A denied/unavailable trust read is not authentication. Recover
-            // through explicit search instead of treating it as a hint.
-            target =
-                scope.kind === 'host'
-                    ? { kind: 'search', reason: 'invalid' }
-                    : { kind: 'search', reason: 'none' };
-        }
+        const target = await this.recoveryTarget(scope);
         if (
             this.disposed ||
             this.shuttingDown ||
@@ -1317,13 +2062,31 @@ export class ConnectorApp {
         ) {
             return;
         }
+        if (target === null) {
+            // A broken sequence that names no saved address is left alone: nothing is searched.
+            if (scope.kind === 'associated' && !scope.onlyActive)
+                this.offerSearch(scope.peer.peerId);
+            return;
+        }
         // Only a broken sequence is recovered after this side closed the link itself.
-        const delay =
-            scope.kind === 'associated' && scope.onlyActive ? RELEASE_DELAY_MS : undefined;
-        if (this.reconnect.schedule(key, target, delay)) {
+        const delayed = scope.kind === 'associated' && scope.onlyActive;
+        const options = delayed ? { firstDelayMs: RELEASE_DELAY_MS } : {};
+        if (this.reconnect.schedule(key, target, options)) {
+            if (scope.kind === 'associated') this.phoneStates.endCycle(scope.peer.peerId);
             this.recoveryEpochs.set(key, epoch);
         }
         this.render();
+    }
+
+    /** Null when the loss gets no cycle. */
+    private async recoveryTarget(scope: RecoveryScope): Promise<ReconnectTarget | null> {
+        // A link with no defensible peer association must not select an
+        // unrelated phone's address: it recovers by a search.
+        if (scope.kind !== 'associated') return { kind: 'search', reason: 'none' };
+        const peers = await this.savedAddresses();
+        const match = peers.find((peer) => peer.peerId === scope.peer.peerId);
+        if (match === undefined || this.phoneStates.heldBack.has(match.peerId)) return null;
+        return { kind: 'hint', peerId: match.peerId, hint: match.hint };
     }
 
     private markReady(): void {
@@ -1345,6 +2108,7 @@ export class ConnectorApp {
         const result = await this.controller.startScan();
         if (token !== this.session || this.disposed) return;
         if (result.ok) {
+            this.proveHost();
             this.markReady();
             return;
         }
@@ -1378,31 +2142,8 @@ export class ConnectorApp {
             this.applyFailure(synthesizeAuthenticationFailed());
             return;
         }
-        const result = await this.controller.connect({ deviceHandle });
-        if (token !== this.session || this.disposed) {
-            // The connect succeeded for an attempt this connector no longer
-            // owns; close it instead of leaving an unauthenticated link open.
-            if (result.ok) {
-                void this.controller
-                    .disconnect(result.event.connection_handle)
-                    .catch(() => undefined);
-            }
-            return;
-        }
-        if (!result.ok) {
-            this.applyFailure(result.error);
-            return;
-        }
-        if (!(await this.authenticateConnection(result.event, intended, token))) return;
-        this.liftSuppression(intended);
-        this.markReady();
-    }
-
-    /** A connect by hand that authenticated ends an earlier "Disconnect" of that phone. */
-    private liftSuppression(peerId: string): void {
-        this.suppressedPeerIds.delete(peerId);
-        this.reconnect.noteSuccess(`peer:${peerId}`);
-        this.brokenRecordCounts.delete(peerId);
+        this.takeOver(intended);
+        await this.connectAt(intended, { deviceHandle });
     }
 
     private async intendedPeer(explicit?: string): Promise<string | undefined> {
@@ -1420,7 +2161,7 @@ export class ConnectorApp {
     /**
      * Runs the authenticated session for one transport connect. Only an open
      * gate fixes the connection's peer target; a transport success or a failed
-     * authentication leaves it unset and reports the generic failure.
+     * authentication leaves it unset, and the caller reports the generic failure.
      */
     private async authenticateConnection(
         event: ConnectedEvent,
@@ -1444,9 +2185,8 @@ export class ConnectorApp {
                 this.sessionFailedHandles.add(handle);
                 await this.controller.disconnect(handle).catch(() => undefined);
                 if (token !== this.session || this.disposed) return false;
-                // Surface the refusal as the generic authentication failure; the reset's own
-                // failure already reported the single "re-pair required" status.
-                this.applyFailure(synthesizeAuthenticationFailed());
+                // The caller reports the refusal as the generic authentication failure; the
+                // reset's own failure already reported the single "re-pair required" status.
                 return false;
             }
         }
@@ -1455,7 +2195,6 @@ export class ConnectorApp {
         if (token !== this.session || this.disposed) return false;
         if (opened.result !== 'authenticated') {
             this.sessionFailedHandles.add(handle);
-            this.applyFailure(synthesizeAuthenticationFailed());
             return false;
         }
         this.connectionPeerTargets.set(handle, {
@@ -1470,8 +2209,7 @@ export class ConnectorApp {
         if (this.disposed) return;
         const token = this.session;
         const peer = this.connectionPeerTargets.get(connectionHandle);
-        if (peer !== undefined) this.suppressedPeerIds.add(peer.peerId);
-        this.userDisconnectSeen = true;
+        if (peer !== undefined) this.phoneStates.heldBack.add(peer.peerId);
         this.userDisconnectHandles.add(connectionHandle);
         this.reconnect.cancel(
             peer === undefined ? `connection:${connectionHandle}` : `peer:${peer.peerId}`,
@@ -1525,10 +2263,13 @@ export class ConnectorApp {
 
     private acceptReady(event: ReadyEvent): void {
         this.ready = readySummary(event);
+        this.portWasReady = true;
         this.failure = null;
         this.phase = 'ready';
         this.shuttingDown = false;
         if (event.platform !== 'macos') this.macPermissionDenied = false;
+        this.armRemembered();
+        this.armProof();
         this.render();
     }
 
@@ -1567,13 +2308,24 @@ export class ConnectorApp {
         // ends. Close the core handle and keep the durable pending record so a
         // later recovery session can resume; the real tab teardown still deletes it.
         void this.abandonPairing();
-        // No event outlives the port that delivered it.
-        this.history.clear();
+        this.endPairingWithPort();
+        // No event outlives a port that answered `hello`. A host that never did delivered
+        // none, so its end keeps the stored codes.
+        if (this.portWasReady) this.history.clear();
+        this.portWasReady = false;
         // Every port death/replacement invalidates pending readiness and
         // recovery reads from the previous generation, including an ignored
         // user close used to restart the host.
         this.portGeneration += 1;
         this.readiness = null;
+        this.cancelRemembered();
+        this.cancelProof();
+        this.connects.stop();
+        this.openingHandles.clear();
+        this.searchTarget = null;
+        this.userFailure = null;
+        this.phoneStates.forgetPort();
+        this.doubtedAddresses.clear();
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
@@ -1634,14 +2386,19 @@ export class ConnectorApp {
         if (!this.shuttingDown) void this.scheduleAutomaticRecovery('host', { kind: 'host' });
     }
 
-    /** Schedules the automatic recovery of one link that disappeared, unless it was meant to. */
-    private recoverLostLink(handle: string, status: TrackedConnection['status']): void {
+    /** A link that left the snapshot gets a recovery cycle, unless its loss was expected. */
+    private recoverLost(handle: string, status: TrackedConnection['status']): void {
         if (this.removalHoldHandles.delete(handle)) return;
-        if (this.pairingHandles.delete(handle)) return;
+        if (this.pairingHandles.delete(handle)) {
+            this.notePairingLost(handle);
+            return;
+        }
         if (this.userDisconnectHandles.delete(handle)) return;
+        // The connect that opened this link reports its outcome itself.
+        if (this.openingHandles.has(handle)) return;
 
         const peer = this.connectionPeerTargets.get(handle);
-        if (peer !== undefined && this.suppressedPeerIds.has(peer.peerId)) return;
+        if (peer !== undefined && this.phoneStates.heldBack.has(peer.peerId)) return;
         if (this.sessionFailedHandles.delete(handle)) return;
         const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
         if (this.reconnect.isSuppressed(key)) return;
@@ -1654,6 +2411,20 @@ export class ConnectorApp {
                 ? { kind: 'link' }
                 : { kind: 'associated', peer, onlyActive: broken },
         );
+    }
+
+    /** Drops the marks of the links that left the snapshot. */
+    private forgetGone(next: ReadonlyMap<string, unknown>): void {
+        for (const marks of [
+            this.userDisconnectHandles,
+            this.sessionFailedHandles,
+            this.removalHoldHandles,
+            this.brokenRecordHandles,
+        ]) {
+            for (const handle of [...marks]) {
+                if (!next.has(handle)) marks.delete(handle);
+            }
+        }
     }
 
     private handleChange(snapshot: ConnectorSnapshot): void {
@@ -1682,23 +2453,12 @@ export class ConnectorApp {
         // show an error banner while the host and other links stay valid.
         if (this.ready !== null && this.controller.isOpen() && !this.shuttingDown) {
             for (const [handle, previous] of this.trackedConnections) {
-                if (!next.has(handle)) this.recoverLostLink(handle, previous.status);
+                if (!next.has(handle)) this.recoverLost(handle, previous.status);
             }
         }
-        for (const handle of [...this.userDisconnectHandles]) {
-            if (!next.has(handle)) this.userDisconnectHandles.delete(handle);
-        }
-        for (const handle of [...this.sessionFailedHandles]) {
-            if (!next.has(handle)) this.sessionFailedHandles.delete(handle);
-        }
-        for (const handle of [...this.removalHoldHandles]) {
-            // A mark recorded after its handle already left the snapshot must not linger until
-            // some later port close.
-            if (!next.has(handle)) this.removalHoldHandles.delete(handle);
-        }
-        for (const handle of [...this.brokenRecordHandles]) {
-            if (!next.has(handle)) this.brokenRecordHandles.delete(handle);
-        }
+        // A mark recorded after its handle already left the snapshot must not linger until
+        // some later port close.
+        this.forgetGone(next);
         for (const handle of [...this.connectionPeerTargets.keys()]) {
             if (!next.has(handle)) this.connectionPeerTargets.delete(handle);
         }
@@ -1729,14 +2489,23 @@ export class ConnectorApp {
                 macPermissionDenied: this.macPermissionDenied,
                 shuttingDown: this.shuttingDown,
                 reconnect: {
-                    attempts: this.reconnect.attempts,
+                    // The page-wide line is about the bridge; a phone's cycle is on its row.
+                    ...this.reconnect.statusFor('host'),
                     maxAttempts: this.reconnect.maxAttempts,
-                    scheduled: this.reconnect.scheduled,
-                    inFlight: this.reconnect.inFlight,
                     suppressed: this.reconnect.suppressed,
                 },
                 pullSessions: this.pullSessions(),
-                codes: this.history.entries(),
+                searchTarget: this.searchTarget,
+                searchByUser: this.searchByUser,
+                userFailure: this.userFailure,
+                codes: this.history.live(),
+                copy: this.copyState,
+                notice: this.notice,
+                trustStatus: this.trustState,
+                pairing: this.pairingFlow.view,
+                phones: this.phoneFacts(),
+                codesLoaded: this.codesLoaded,
+                system: this.system,
             }),
         );
     }
@@ -1746,54 +2515,37 @@ export class ConnectorApp {
 // Production DOM view
 // ---------------------------------------------------------------------------
 
-function handleFocusToken(action: string, handle: string | undefined): FocusToken {
-    return handle === undefined ? { action } : { action, handle };
+function connectFailed(
+    failure: FailureLike,
+    target: ConnectTarget,
+): Awaited<ReturnType<ConnectAttempt>> {
+    const kind = 'platformHint' in target ? 'address' : 'device';
+    const scope = connectFailureScope(failure, kind);
+    return scope === 'occupied'
+        ? { kind: 'occupied', failure }
+        : { kind: 'failed', scope, failure };
 }
 
-function requireElement(document: Document, id: string): HTMLElement {
-    const element = document.getElementById(id);
-    if (element === null) throw new Error(`connector page is missing #${id}`);
-    return element;
+function createMirror(deps: ConnectorAppDeps, history: OtpHistory): HistoryMirror | null {
+    if (deps.codes === undefined) return null;
+    return new HistoryMirror({
+        ...deps.codes,
+        history,
+        wall: deps.wall ?? (() => Date.now()),
+    });
 }
 
-function actionButton(
-    document: Document,
-    action: ConnectorAction['type'],
-    label: string,
-    handle?: string,
-): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.dataset.action = action;
-    if (handle !== undefined) {
-        button.dataset.handle = handle;
-        button.setAttribute('aria-label', `${label} ${handle}`);
-    }
-    return button;
-}
-
-interface FocusToken {
-    action: string;
-    handle?: string;
-}
-
-interface ConnectorElements {
-    status: HTMLElement;
-    hostStatus: HTMLElement;
-    hostGuidance: HTMLElement;
-    search: HTMLButtonElement;
-    stopScan: HTMLButtonElement;
-    scanStatus: HTMLElement;
-    deviceList: HTMLElement;
-    connectionList: HTMLElement;
-    recentCodes: HTMLElement;
-    errorBanner: HTMLElement;
-    reconnect: HTMLButtonElement;
-    reconnectStatus: HTMLElement;
-    shutdown: HTMLButtonElement;
-    diagnostics: HTMLElement;
-    diagnosticsList: HTMLElement;
+/** The page's ports to `chrome.storage.session`; the worker is told of each write. */
+function sessionHistoryPorts(token: string): HistoryPorts {
+    return {
+        area: chrome.storage.session,
+        lock: (operation) => navigator.locks.request(HISTORY_KEY, operation),
+        notify: () => {
+            void chrome.runtime
+                .sendMessage({ type: 'veles.history.changed', token })
+                .catch(() => undefined);
+        },
+    };
 }
 
 /**
@@ -1811,223 +2563,7 @@ export function purgeOnVisible(
     return () => document.removeEventListener('visibilitychange', listener);
 }
 
-export class DocumentConnectorView implements ConnectorView {
-    private readonly elements: ConnectorElements;
-    private actionListener: ((action: ConnectorAction) => void) | null = null;
-    private readonly clickHandler = (event: Event): void => {
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-        const button = target.closest('button[data-action]');
-        if (!(button instanceof HTMLButtonElement)) return;
-        const action = button.dataset.action;
-        const handle = button.dataset.handle;
-        if (action === 'search' || action === 'retry' || action === 'shutdown') {
-            this.emit({ type: action });
-            return;
-        }
-        if (handle === undefined) return;
-        if (action === 'stop_scan') this.emit({ type: 'stop_scan', handle });
-        if (action === 'connect') this.emit({ type: 'connect', deviceHandle: handle });
-        if (action === 'disconnect') this.emit({ type: 'disconnect', connectionHandle: handle });
-        if (action === 'refresh_codes') {
-            this.emit({ type: 'refresh_codes', connectionHandle: handle });
-        }
-    };
-
-    constructor(private readonly document: Document) {
-        this.elements = {
-            status: requireElement(document, 'status'),
-            hostStatus: requireElement(document, 'host-status'),
-            hostGuidance: requireElement(document, 'host-guidance'),
-            search: requireElement(document, 'search-button') as HTMLButtonElement,
-            stopScan: requireElement(document, 'stop-scan-button') as HTMLButtonElement,
-            scanStatus: requireElement(document, 'scan-status'),
-            deviceList: requireElement(document, 'device-list'),
-            connectionList: requireElement(document, 'connection-list'),
-            recentCodes: requireElement(document, 'recent-codes'),
-            errorBanner: requireElement(document, 'error-banner'),
-            reconnect: requireElement(document, 'reconnect-button') as HTMLButtonElement,
-            reconnectStatus: requireElement(document, 'reconnect-status'),
-            shutdown: requireElement(document, 'shutdown-button') as HTMLButtonElement,
-            diagnostics: requireElement(document, 'diagnostics'),
-            diagnosticsList: requireElement(document, 'diagnostics-list'),
-        };
-        this.elements.search.dataset.action = 'search';
-        this.elements.stopScan.dataset.action = 'stop_scan';
-        this.elements.reconnect.dataset.action = 'retry';
-        this.elements.shutdown.dataset.action = 'shutdown';
-        document.addEventListener('click', this.clickHandler);
-    }
-
-    onAction(listener: (action: ConnectorAction) => void): () => void {
-        this.actionListener = listener;
-        return () => {
-            if (this.actionListener === listener) this.actionListener = null;
-        };
-    }
-
-    render(view: ConnectorViewModel): void {
-        this.elements.status.textContent = view.statusText;
-        this.elements.status.dataset.phase = view.phase;
-        this.elements.hostStatus.textContent = view.hostStatusText;
-        this.elements.hostGuidance.textContent = view.guidance?.message ?? '';
-        this.elements.hostGuidance.hidden = view.guidance === null;
-        this.elements.scanStatus.textContent = view.scanStatusText;
-        this.elements.reconnectStatus.textContent = view.reconnectStatusText ?? '';
-        this.elements.reconnectStatus.hidden = view.reconnectStatusText === null;
-
-        this.elements.search.textContent = view.controls.search.label;
-        this.elements.search.disabled = !view.controls.search.enabled;
-        this.elements.stopScan.textContent = view.controls.stopScan.label;
-        this.elements.stopScan.hidden = !view.controls.stopScan.visible;
-        this.elements.stopScan.disabled = !view.controls.stopScan.enabled;
-
-        this.elements.reconnect.textContent = view.controls.reconnect.label;
-        this.elements.reconnect.disabled = !view.controls.reconnect.enabled;
-        this.elements.shutdown.textContent = view.controls.shutdown.label;
-        this.elements.shutdown.disabled = !view.controls.shutdown.enabled;
-
-        this.elements.errorBanner.hidden = view.error === null;
-        this.elements.errorBanner.textContent = view.error?.message ?? '';
-
-        const focus = this.captureListFocus();
-        this.renderDevices(view);
-        this.renderConnections(view);
-        this.renderRecentCodes(view);
-        this.renderDiagnostics(view);
-        this.restoreListFocus(focus);
-    }
-
-    dispose(): void {
-        this.document.removeEventListener('click', this.clickHandler);
-        this.actionListener = null;
-    }
-
-    private emit(action: ConnectorAction): void {
-        this.actionListener?.(action);
-    }
-
-    private captureListFocus(): FocusToken | null {
-        const active = this.document.activeElement;
-        if (!(active instanceof HTMLButtonElement)) return null;
-        if (!active.closest('#device-list, #connection-list')) return null;
-        const action = active.dataset.action;
-        if (action === undefined) return null;
-        return handleFocusToken(action, active.dataset.handle);
-    }
-
-    private restoreListFocus(token: FocusToken | null): void {
-        if (token === null) return;
-        for (const list of [this.elements.deviceList, this.elements.connectionList]) {
-            for (const element of list.querySelectorAll('button[data-action]')) {
-                if (!(element instanceof HTMLButtonElement)) continue;
-                if (
-                    element.dataset.action === token.action &&
-                    element.dataset.handle === token.handle &&
-                    !element.disabled
-                ) {
-                    element.focus();
-                    return;
-                }
-            }
-        }
-        // The initiating row may disappear after a successful action. Move
-        // focus to a meaningful surviving control rather than dropping it.
-        if (!this.elements.search.disabled) {
-            this.elements.search.focus();
-        } else if (!this.elements.reconnect.disabled) {
-            this.elements.reconnect.focus();
-        }
-    }
-
-    private renderDevices(view: ConnectorViewModel): void {
-        const rows = view.devices.map((device) => {
-            const item = this.document.createElement('li');
-            const label = this.document.createElement('span');
-            label.textContent = device.label;
-            item.append(label);
-            if (device.hintLabel !== null) {
-                const hint = this.document.createElement('span');
-                hint.textContent = device.hintLabel;
-                hint.dataset.role = 'hint';
-                item.append(hint);
-            }
-            const button = actionButton(this.document, 'connect', 'Connect', device.handle);
-            button.disabled = !device.canConnect;
-            button.setAttribute('aria-label', `Connect to ${device.label}`);
-            item.append(button);
-            return item;
-        });
-        this.elements.deviceList.replaceChildren(...rows);
-    }
-
-    private renderConnections(view: ConnectorViewModel): void {
-        const rows = view.connections.map((connection) => {
-            const item = this.document.createElement('li');
-            const label = this.document.createElement('span');
-            label.textContent = `${connection.label} · ${connection.status}`;
-            item.append(label);
-            if (connection.hintLabel !== null) {
-                const hint = this.document.createElement('span');
-                hint.textContent = connection.hintLabel;
-                hint.dataset.role = 'hint';
-                item.append(hint);
-            }
-            if (connection.queuedOperations > 0) {
-                const queued = this.document.createElement('span');
-                queued.textContent = `${connection.queuedOperations} queued operation${connection.queuedOperations === 1 ? '' : 's'}`;
-                item.append(queued);
-            }
-            if (connection.pullText !== null) {
-                const pull = this.document.createElement('span');
-                pull.textContent = connection.pullText;
-                pull.dataset.role = 'pull';
-                item.append(pull);
-            }
-            const refresh = actionButton(
-                this.document,
-                'refresh_codes',
-                'Refresh codes',
-                connection.handle,
-            );
-            refresh.disabled = !connection.canRefresh;
-            refresh.setAttribute('aria-label', `Refresh codes from ${connection.label}`);
-            item.append(refresh);
-            const button = actionButton(
-                this.document,
-                'disconnect',
-                'Disconnect',
-                connection.handle,
-            );
-            button.disabled = !connection.canDisconnect;
-            button.setAttribute('aria-label', `Disconnect ${connection.label}`);
-            item.append(button);
-            return item;
-        });
-        this.elements.connectionList.replaceChildren(...rows);
-    }
-
-    private renderRecentCodes(view: ConnectorViewModel): void {
-        const texts = view.recentCodes.map((code) => code.text);
-        const rows = (texts.length === 0 ? ['No recent codes.'] : texts).map((text) => {
-            const item = this.document.createElement('li');
-            item.textContent = text;
-            return item;
-        });
-        this.elements.recentCodes.replaceChildren(...rows);
-    }
-
-    private renderDiagnostics(view: ConnectorViewModel): void {
-        const summary = this.elements.diagnostics.querySelector('summary');
-        if (summary !== null) summary.textContent = `Diagnostics (${UI_HISTORY_NOTE})`;
-        const rows = view.diagnostics.map((entry) => {
-            const item = this.document.createElement('li');
-            item.textContent = entry.text;
-            return item;
-        });
-        this.elements.diagnosticsList.replaceChildren(...rows);
-    }
-}
+export { DocumentConnectorView };
 
 // ---------------------------------------------------------------------------
 // Production bootstrap
@@ -2115,6 +2651,14 @@ function productionSessionOptions(): ConnectorSessionOptions {
     };
 }
 
+const SECONDARY_DISABLED = [
+    'search-button',
+    'stop-scan-button',
+    'reconnect-button',
+    'shutdown-button',
+    'pair-button',
+];
+
 function renderSecondaryPage(
     document: Document,
     outcome: Extract<OwnershipClaimOutcome, { owner: false }>,
@@ -2132,16 +2676,22 @@ function renderSecondaryPage(
         hostStatus.textContent = 'This tab is not connected to the Native Bridge.';
     }
     const guidance = document.getElementById('host-guidance');
-    if (guidance !== null) {
-        guidance.textContent =
+    const text = document.getElementById('guidance-text');
+    if (guidance !== null && text !== null) {
+        text.textContent =
             outcome.ownerTab === undefined
                 ? 'Only one connector tab may own the Native Bridge. Close this tab and use the existing connector.'
                 : 'Only one connector tab may own the Native Bridge. The existing connector tab was focused.';
         guidance.hidden = false;
     }
-    for (const id of ['search-button', 'stop-scan-button', 'reconnect-button', 'shutdown-button']) {
+    for (const id of SECONDARY_DISABLED) {
         const element = document.getElementById(id);
         if (element instanceof HTMLButtonElement) element.disabled = true;
+    }
+    // This tab has no codes and no phones to show.
+    for (const id of ['codes-section', 'phones-section']) {
+        const element = document.getElementById(id);
+        if (element !== null) element.hidden = true;
     }
 }
 
@@ -2239,6 +2789,9 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     const app = new ConnectorApp({
         controller,
         view: new DocumentConnectorView(document),
+        system: browserSystem(navigator),
+        copyText: (text) => navigator.clipboard.writeText(text),
+        codes: sessionHistoryPorts(token),
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
@@ -2267,70 +2820,20 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
             onChange: (listener: () => void) => controller.onChange(() => listener()),
         });
     }
-    const copyStatus = document.getElementById('synthetic-copy-status');
-    const copyButton = document.getElementById('synthetic-copy-button');
-    const armButton = document.getElementById('synthetic-copy-arm');
-    let armed = false;
-    let copying = false;
-    const copy = async (): Promise<void> => {
-        if (ended || copying) return;
-        copying = true;
-        if (copyStatus) copyStatus.textContent = 'Copying synthetic test code…';
-        try {
-            const result: unknown = await chrome.runtime.sendMessage({
-                type: 'veles.clipboard.copy',
-                token,
-                code: '012345',
-            });
-            if (!ended && copyStatus)
-                copyStatus.textContent =
-                    typeof result === 'object' &&
-                    result !== null &&
-                    (result as { ok?: unknown }).ok === true
-                        ? 'Synthetic code copied.'
-                        : 'Copy failed. Transport remains connected; retry explicitly.';
-        } catch {
-            if (!ended && copyStatus)
-                copyStatus.textContent =
-                    'Copy failed. Transport remains connected; retry explicitly.';
-        } finally {
-            copying = false;
-        }
-    };
-    copyButton?.addEventListener('click', () => void copy());
-    armButton?.addEventListener('click', () => {
-        if (ended) return;
-        armed = true;
-        if (copyStatus)
-            copyStatus.textContent = 'Armed: next raw message copies synthetic code 012345 once.';
-    });
-    const stopRecords = controller.onRecord(() => {
-        // Diagnostic only: never interpret or copy raw record bytes as OTP data.
-        if (!armed || ended) return;
-        armed = false;
-        void copy();
-    });
-    const stopStatus = controller.onChange((snapshot) => {
-        if (!ended)
-            void chrome.runtime
-                .sendMessage({
-                    type: 'veles.lifecycle.status',
-                    token,
-                    connected: snapshot.connections.some(
-                        (connection) => connection.status === 'connected',
-                    ),
-                })
-                .catch(() => undefined);
+    const stopRecords = wireSyntheticCopy({
+        document,
+        token,
+        onRecord: (listener) => controller.onRecord(listener),
+        ended: () => ended,
     });
     const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;
         ended = true;
-        armed = false;
+        app.stopCodes();
         // Invalidate synchronously before awaiting worker I/O or processing callbacks.
         port?.disconnect();
         stopRecords();
-        stopStatus();
         stopPurge();
         probe?.dispose();
         app.dispose();

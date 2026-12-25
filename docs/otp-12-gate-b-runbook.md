@@ -83,7 +83,7 @@ await velesDebug.pull();        // exactly one event
 await velesDebug.pullAll();     // 0..5 events, acks each
 await velesDebug.connect(deviceHandle, peerId);
 await chrome.tabs.get(tabId);        // frozen, discarded, active, audible
-await chrome.action.getBadgeText({ tabId });
+await chrome.action.getBadgeText({});          // the number of live codes; global
 chrome.runtime.getContexts({});      // offscreen document / connector document alive?
 ```
 
@@ -255,8 +255,8 @@ evidence field.
 
 **Rows.** `windows.A.forced-freeze`, `macos.A.forced-freeze`.
 
-**Steps.** 1. With a connected full session, record the connector document id, the port
-generation and the per-tab badge. 2. Freeze the connector tab (`chrome://discards` → `Freeze`,
+**Steps.** 1. With a connected full session and at least one live code, record the connector
+document id, the port generation and the global badge. 2. Freeze the connector tab (`chrome://discards` → `Freeze`,
 or CDP `Page.setWebLifecycleState` with `frozen`). 3. Confirm the `chrome.tabs` frozen
 observation, the immediate badge and status clear, and the old port generation's invalidation
 before any queued event is sent. 4. Confirm the old port is closed and no host process remains.
@@ -264,7 +264,7 @@ before any queued event is sent. 4. Confirm the old port is closed and no host p
 expired records absent.
 
 **Commands.** `chrome://discards`; `await chrome.tabs.get(tabId)`; `await
-chrome.action.getBadgeText({tabId})`; `chrome.runtime.getContexts({})`; `tasklist | findstr
+chrome.action.getBadgeText({})`; `chrome.runtime.getContexts({})`; `tasklist | findstr
 veles-native-host` / `pgrep -fl veles-native-host`; `await velesDebug.pullAll()` after the
 reconnect; `adb logcat -v time -s VelesProbe`.
 
@@ -277,7 +277,8 @@ field.
 
 **Rows.** `windows.A.forced-discard`, `macos.A.forced-discard`.
 
-**Steps.** 1. With a connected full session, record the document id, port generation and badge.
+**Steps.** 1. With a connected full session and at least one live code, record the document id,
+port generation and global badge.
 2. Discard the connector tab (`chrome://discards` → `Discard`; `Page.setWebLifecycleState` with
 `frozen` then Chrome's discard). 3. Confirm the `chrome.tabs` discarded observation, the badge
 and status clear, the old generation invalidation before queued events, and old-port closure with
@@ -295,8 +296,8 @@ the new document id.
 
 **Rows.** `windows.A.connector-closure`, `macos.A.connector-closure`.
 
-**Steps.** 1. With a connected full session, note the connector document id, port generation and
-badge. 2. Close the connector tab. 3. Confirm the generation is invalidated, the badge is
+**Steps.** 1. With a connected full session and at least one live code, note the connector document
+id, port generation and global badge. 2. Close the connector tab. 3. Confirm the generation is invalidated, the badge is
 cleared, the native port is closed and no host process remains. 4. Reopen the connector and
 confirm no queued event is replayed.
 

@@ -109,7 +109,8 @@
                   "docs/dev/specs/otp-delivery-policy",
                   "docs/dev/specs/otp-protected-pull",
                   "docs/dev/specs/otp-protected-push",
-                  "docs/dev/specs/otp-chrome-history"
+                  "docs/dev/specs/otp-chrome-history",
+                  "docs/dev/specs/chrome-connector-page"
                 ]
               },
               {

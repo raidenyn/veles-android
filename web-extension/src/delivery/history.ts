@@ -1,8 +1,7 @@
+import { WALL_STEP_TOLERANCE_MS, type HistorySnapshot, type StoredEntry } from './history-store';
+import { MAX_EVENTS } from './event-bounds';
 import type { OtpEventRecord } from './records';
 
-const MAX_EVENTS = 5;
-/** A wall clock this far below the highest value seen means the time asleep cannot be bounded. */
-const WALL_STEP_TOLERANCE_MS = 2_000;
 /** A timer looks again at least this often: a sleeping computer may delay a long one. */
 const MAX_TIMER_STEP_MS = 30_000;
 
@@ -29,6 +28,21 @@ interface Entry {
     event: OtpEventRecord;
     monotonicExpiry: number;
     wallExpiry: number;
+}
+
+export interface LiveEvent {
+    event: OtpEventRecord;
+    remainingMillis: number;
+}
+
+/** What the history was when a restore was asked for: later clears and removals count. */
+export interface RestoreMark {
+    readonly generation: number;
+    readonly phoneGenerations: ReadonlyMap<string, number>;
+}
+
+export function eventKey(event: OtpEventRecord): string {
+    return `${event.phoneInstallationId}:${event.eventId}`;
 }
 
 /**
@@ -75,7 +89,7 @@ export class OtpHistory {
         // the lower reading.
         const wall = Math.min(anchor.wall, this.readWall());
         for (const event of events) {
-            const key = `${event.phoneInstallationId}:${event.eventId}`;
+            const key = eventKey(event);
             const known = this.stored.get(key);
             const lifetime = event.remainingLifetime * 1_000;
             if (known === undefined && lifetime === 0) continue;
@@ -91,6 +105,81 @@ export class OtpHistory {
                 ),
             });
         }
+        this.settle();
+        return true;
+    }
+
+    mark(): RestoreMark {
+        return {
+            generation: this.generation,
+            phoneGenerations: new Map(this.phoneGenerations),
+        };
+    }
+
+    /**
+     * Adds stored events without extending them. False after a clear since the mark. `phones` are
+     * the ids whose events may show.
+     */
+    restore(
+        stored: HistorySnapshot | null,
+        mark: RestoreMark,
+        phones: ReadonlySet<string>,
+    ): boolean {
+        if (mark.generation !== this.generation) return false;
+        if (stored === null) return true;
+        const wall = this.readWall();
+        const from = Math.max(wall, stored.highestWall);
+        this.highestWall = Math.max(this.highestWall, stored.highestWall);
+        const allowed = stored.entries.filter(({ event }) => {
+            const phone = event.phoneInstallationId;
+            const unchanged =
+                (mark.phoneGenerations.get(phone) ?? 0) === (this.phoneGenerations.get(phone) ?? 0);
+            return unchanged && phones.has(phone);
+        });
+        for (const entry of allowed) this.restoreEntry(entry, from);
+        if (allowed.length > 0) this.settle();
+        return true;
+    }
+
+    /** The live entries in their stored form. */
+    snapshot(): HistorySnapshot {
+        this.purge();
+        return {
+            highestWall: Math.max(0, this.highestWall),
+            entries: [...this.stored.values()].map(({ event, wallExpiry }) => ({
+                event,
+                wallExpiry,
+            })),
+        };
+    }
+
+    /** As `entries()`, with what is left of each lifetime on the shorter clock. */
+    live(): readonly LiveEvent[] {
+        const events = this.entries();
+        const monotonic = this.deps.monotonic();
+        const wall = this.deps.wall();
+        return events.map((event) => {
+            const entry = this.stored.get(eventKey(event)) as Entry;
+            const left = Math.min(entry.monotonicExpiry - monotonic, entry.wallExpiry - wall);
+            return { event, remainingMillis: left };
+        });
+    }
+
+    private restoreEntry({ event, wallExpiry }: StoredEntry, from: number): void {
+        const key = eventKey(event);
+        const known = this.stored.get(key);
+        this.stored.set(key, {
+            event: known?.event ?? event,
+            monotonicExpiry: Math.min(
+                this.deps.monotonic() + wallExpiry - from,
+                known?.monotonicExpiry ?? Number.POSITIVE_INFINITY,
+            ),
+            wallExpiry: Math.min(wallExpiry, known?.wallExpiry ?? Number.POSITIVE_INFINITY),
+        });
+    }
+
+    /** Drops the expired and then the ones that expire first beyond the limit, and reports. */
+    private settle(): void {
         this.removeExpired();
         const oldestFirst = [...this.stored].sort(
             ([a, x], [b, y]) => x.monotonicExpiry - y.monotonicExpiry || a.localeCompare(b),
@@ -100,7 +189,6 @@ export class OtpHistory {
         }
         this.arm();
         this.deps.onChange();
-        return true;
     }
 
     /** Live events, latest expiry first, ties by phone and event id. */

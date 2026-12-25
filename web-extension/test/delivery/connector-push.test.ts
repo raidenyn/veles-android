@@ -20,9 +20,9 @@ import {
     eventBytes,
     events,
     expectNoRecovery,
-    failureCode,
     lose,
     open,
+    phoneFailureCodes,
     phones,
     postedSince,
     reconnect,
@@ -67,9 +67,7 @@ describe('connector push', () => {
         await push(fixture, side, event(fixture.peerId, 1));
         await takeAck(fixture, side, 2n);
 
-        expect(fixture.view.last.recentCodes.map((row) => row.text)).toEqual([
-            expect.stringContaining(CODE),
-        ]);
+        expect(fixture.view.last.codeCards.map((card) => card.code)).toEqual([CODE]);
         expect(rowTexts(fixture)).toEqual(['Received a new code.']);
         expect(postedSince(fixture, before)).toEqual(['send']);
     });
@@ -86,7 +84,7 @@ describe('connector push', () => {
         await push(fixture, b, event(other, 2), HANDLE_CONNECTION_2);
         await takeAck(fixture, b, 2n);
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toEqual(['pull_failed']);
         expect(phones(fixture)).toEqual([other]);
     });
 
@@ -97,7 +95,7 @@ describe('connector push', () => {
         await push(fixture, side, Uint8Array.of(1));
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
 
-        expect(failureCode(fixture)).toBe('pull_failed');
+        expect(phoneFailureCodes(fixture)).toEqual(['pull_failed']);
         await expectNoRecovery(fixture, before);
     });
 

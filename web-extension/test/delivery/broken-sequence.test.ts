@@ -20,7 +20,7 @@ import {
     eventBytes,
     events,
     expectNoRecovery,
-    failureCode,
+    phoneFailureCodes,
     lose,
     open,
     phones,
@@ -151,7 +151,7 @@ describe('a broken record sequence', () => {
         const link = await idle();
 
         await gap(link);
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await answer(await again(link), 1);
 
         expect(phones(link.fixture)).toEqual([link.fixture.peerId]);
@@ -168,7 +168,7 @@ describe('a broken record sequence', () => {
         await takeAck(link.fixture, link.side, 3n);
         await closed(link);
 
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await answer(await again(link), 1);
         expect(phones(link.fixture)).toEqual([link.fixture.peerId]);
     });
@@ -196,7 +196,7 @@ describe('a broken record sequence', () => {
         await flush();
         await closed(link);
 
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await again(link);
     });
 
@@ -213,7 +213,7 @@ describe('a broken record sequence', () => {
         await closed(link);
 
         await rejected;
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await again(link);
     });
 
@@ -226,7 +226,7 @@ describe('a broken record sequence', () => {
         await flush();
         await closed(link);
 
-        expect(failureCode(link.fixture)).not.toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual(['pull_failed']);
         await expectNoRecovery(link.fixture, before);
     });
 
@@ -240,7 +240,7 @@ describe('a broken record sequence', () => {
         await closed(link);
 
         await rejected;
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await again(link);
     });
 
@@ -249,7 +249,7 @@ describe('a broken record sequence', () => {
 
         await gapWhileOpening(link);
 
-        expect(failureCode(link.fixture)).toBeNull();
+        expect(phoneFailureCodes(link.fixture)).toEqual([]);
         await again(link);
     });
 

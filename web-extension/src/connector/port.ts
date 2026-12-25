@@ -124,6 +124,10 @@ class BoundedIdSet {
         return this.values.has(value);
     }
 
+    delete(value: string): boolean {
+        return this.values.delete(value);
+    }
+
     clear(): void {
         this.values.clear();
     }
@@ -268,6 +272,8 @@ export class NativeConnectorPort {
     private readonly deps: NativeConnectorPortDeps;
     private readonly requestTimeoutMs: number;
     private readonly tombstones = new BoundedIdSet(TOMBSTONE_MAX);
+    /** Requests that this port's timer ended and whose host answer may still come. */
+    private readonly timedOut = new BoundedIdSet(TOMBSTONE_MAX);
     private readonly eventListeners = new Set<(event: WireEvent) => void>();
     private readonly wireErrorListeners = new Set<(event: WireErrorEvent) => void>();
     private readonly failureListeners = new Set<(failure: ConnectorFailure) => void>();
@@ -301,6 +307,7 @@ export class NativeConnectorPort {
         this.generation += 1;
         this.requestCounter = normalizeRequestNumber(this.deps.requestIdStart);
         this.tombstones.clear();
+        this.timedOut.clear();
         const generation = this.generation;
 
         let port: NativePortLike;
@@ -311,7 +318,9 @@ export class NativeConnectorPort {
             return;
         }
         this.port = port;
-        port.onMessage.addListener((message) => this.handleMessage(generation, message));
+        port.onMessage.addListener((message) => {
+            if (!this.isLateTimeout(message)) this.handleMessage(generation, message);
+        });
         port.onDisconnect.addListener((error) => this.handleDisconnect(generation, error));
     }
 
@@ -514,6 +523,7 @@ export class NativeConnectorPort {
     private handleTimeout(entry: PendingEntry): void {
         if (entry.portGeneration !== this.generation) return;
         if (this.pending.get(entry.requestId) !== entry) return;
+        this.timedOut.add(entry.requestId);
         this.failPending(entry, synthesizeTimeout(entry.kind));
     }
 
@@ -582,6 +592,17 @@ export class NativeConnectorPort {
         ) {
             this.closeSync('protocol');
         }
+    }
+
+    /**
+     * The host's own request timeout is as long as this port's, so its error can arrive just
+     * after the request ended here: its `timeout`, or the failure of a send that the disconnect
+     * following the timeout ended. One is taken; anything else late stays a violation.
+     */
+    private isLateTimeout(message: unknown): boolean {
+        if (!isPlainObject(message) || message.type !== 'error') return false;
+        if (!isRequestId(message.request_id)) return false;
+        return this.timedOut.delete(message.request_id);
     }
 
     private isIncompatibleReady(message: unknown): boolean {
