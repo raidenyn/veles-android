@@ -81,6 +81,125 @@ def _rehash_check(host, expected):
     return check
 
 
+class _Assembly:
+    """The parts of one case run, put together step by step. It owns the work directory and the run lock, so whatever was
+    acquired before a step failed is still given back by `release`."""
+
+    def __init__(self, case, host, family, rec, run, guard):
+        self.case, self.host, self.family, self.rec, self.run, self.guard = case, host, family, rec, run, guard
+        self.host_name = self.work = self.lock = self.observer = self.chrome = self.registration = None
+
+    def choose_host_name(self):
+        self.host_name = reg.host_name_for(hashlib.sha256(os.urandom(16)).hexdigest()[:12])
+
+    def record_identity(self, temp_root, probe, adapter_run):
+        """False when the signing identity or the Bluetooth adapter could not be read; the reason is recorded."""
+        return self._record_signing(temp_root) and self._record_adapter(probe, adapter_run)
+
+    def _record_signing(self, temp_root):
+        try:
+            self.work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
+            if self.case["requires_signing"] or self.family == "macos":
+                self.rec.fields["signing"] = macid.read_signing(self.host, self.run, self.work / "certs")
+                self.guard("after codesign")  # the signature read must describe the bytes that were anchored
+            elif self.family == "windows":
+                self.rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(self.host), self.run)}
+                self.guard("after Authenticode")
+        except (Blocked, Refused) as e:
+            self.rec.block(f"signing identity: {e}")
+            return False
+        return True
+
+    def _record_adapter(self, probe, adapter_run):
+        try:
+            self.rec.fields["adapter"] = probe(self.family, adapter_run)
+        except Blocked as e:
+            self.rec.block(f"adapter identity: {e}")
+            return False
+        return True
+
+    def add_observer(self, windows_census):
+        self.observer = observers.Observer("windows" if self.family == "windows" else "macos", self.run, windows_census)
+
+    def prepare_chrome(self, origin, new_session, home, system_root, backend_factory, state_dir, env):
+        """The manifest registration and the unstarted Chrome session of a Chrome case. False when the start is refused; the
+        reason is recorded."""
+        if self.case["kind"] != "chrome":
+            return True
+        manifest = reg.build_manifest(self.host_name, self.host, origin, _path_family(self.case))
+        if self.family == "macos":
+            self._prepare_macos_chrome(manifest, home, system_root, new_session)
+            return True
+        backend = (backend_factory or reg.WinregBackend)()
+        sdir = reg.ensure_state_dir(state_dir or reg.state_dir_for(env))
+        return self._prepare_windows_chrome(manifest, backend, sdir, new_session)
+
+    def _prepare_macos_chrome(self, manifest, home, system_root, new_session):
+        dirs = reg.native_messaging_dirs(home, system_root)
+        registration = reg.ProfileManifestRegistration(self.host_name, manifest, lambda: reg.snapshot_native_hosts(dirs))
+
+        def before_launch(profile):
+            self.guard("immediately before launch")
+            registration.place(profile)
+        self.registration = registration
+        self.chrome = new_session(self.work, before_launch)
+
+    def _prepare_windows_chrome(self, manifest, backend, sdir, new_session):
+        try:
+            self.lock = reg.RunLock(sdir)
+            self.lock.acquire()
+            reg.startup_check(backend, sdir)
+        except (Refused, Blocked) as e:
+            self.rec.block(f"startup refused (nothing was changed): {e}")
+            return False
+        manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode()
+        mdir = self.work / "manifests"
+        mdir.mkdir(mode=0o700)
+        mpath = mdir / f"{self.host_name}.json"
+        reg.write_exclusive(mpath, manifest_bytes)
+        self.registration = reg.WindowsRegistration(backend, sdir / reg.JOURNAL_NAME, self.host_name, mpath, manifest_bytes, work_dir=self.work)
+        self.chrome = new_session(self.work, lambda profile: self.guard("immediately before launch"))
+        return True
+
+    def release(self, state_dir, env):
+        # An unrecovered journal keeps BOTH the lock (no second run may start) and the work dir (recovery reads it).
+        if state_dir_journal_exists(state_dir, env, self.family):
+            return
+        if self.lock is not None:
+            self.lock.release()
+        if self.work is not None:
+            _rmtree(self.work)
+
+
+def _given(**options):
+    """The options that were given a value; the callee's own defaults apply to the others."""
+    return {name: value for name, value in options.items() if value}
+
+
+def _session_options(popen, sleep):
+    return _given(popen=None if popen is subprocess.Popen else popen, sleep=sleep)
+
+
+def _path_family(case):
+    return "windows" if case["platform"] == "windows" else "posix"
+
+
+def _identify(case, host, anchor, family, attest, extension_dir):
+    """(run.json identity fields, extension (id, origin) or None, blocker or None) before anything is started."""
+    try:
+        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
+    except Blocked as e:
+        return {}, None, str(e)
+    if case["platform"] != family:
+        return fields, None, f"case targets {case['platform']} but this machine is {family}"
+    ext_id, origin = ids.read_extension_identity(extension_dir)
+    try:
+        ids.binary_embeds_origin(host, origin)
+    except Blocked as e:
+        return fields, None, str(e)
+    return fields, (ext_id, origin), None
+
+
 def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=False, run=None, backend_factory=None,
                  session_factory=ChromeSession, popen=subprocess.Popen, rig=None, pipe_tap=None, windows_census=None,
                  home=None, env=None, extension_dir=EXT_DIR, clock=None, sleep=None, rec_clock=None, state_dir=None,
@@ -99,87 +218,35 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
     out = Path(out)
     if out.exists():
         raise Refused(f"{out} exists; evidence is never overwritten")
-    pfamily = "windows" if case["platform"] == "windows" else "posix"
-    reg.check_executable(host, pfamily)
-    try:
-        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
-    except Blocked as e:
-        return blocked_record(case, host, out, [str(e)])
+    reg.check_executable(host, _path_family(case))
+    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir)
+    if blocker is not None:
+        return blocked_record(case, host, out, [blocker], fields)
+    ext_id, origin = extension
     anchored_sha = anchor.get("binary_sha256") or fields["binary"]["sha256"]
 
     def guard(where):
         return anchor_mod.host_guard(host, anchored_sha)(where)
-    if case["platform"] != family:
-        return blocked_record(case, host, out, [f"case targets {case['platform']} but this machine is {family}"], fields)
-    ext_id, origin = ids.read_extension_identity(extension_dir)
-    try:
-        ids.binary_embeds_origin(host, origin)
-    except Blocked as e:
-        return blocked_record(case, host, out, [str(e)], fields)
     fields.update(os_fields(family))
     child_env = chrome_mod.clean_env(env)  # one scrubbed environment for Chrome AND direct launches
-    rec = Recorder(out, case, **({"clock": rec_clock} if rec_clock else {}))
+    rec = Recorder(out, case, **_given(clock=rec_clock))
     rec.fields.update(fields)
-    work = None
-    lock = None
-    try:
-        run_id = hashlib.sha256(os.urandom(16)).hexdigest()[:12]
-        host_name = reg.host_name_for(run_id)
-        kw = {"sleep": sleep} if sleep else {}
-        rec.fields["chrome_extension"] = {"id": ext_id, "origin": origin}
-        try:
-            work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
-            if case["requires_signing"] or family == "macos":
-                rec.fields["signing"] = macid.read_signing(host, run, work / "certs")
-                guard("after codesign")  # the signature read must describe the bytes that were anchored
-            elif family == "windows":
-                rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(host), run)}
-                guard("after Authenticode")
-        except (Blocked, Refused) as e:
-            rec.block(f"signing identity: {e}")
-            return rec.finalize()
-        try:
-            rec.fields["adapter"] = (adapter or probes.adapter_context)(family, adapter_run)
-        except Blocked as e:
-            rec.block(f"adapter identity: {e}")
-            return rec.finalize()
-        observer = observers.Observer("windows" if family == "windows" else "macos", run, windows_census)
-        chrome = registration = None
-        if case["kind"] == "chrome":
-            manifest = reg.build_manifest(host_name, host, origin, pfamily)
-            manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode()
-            popen_kw = {} if popen is subprocess.Popen else {"popen": popen}
-            if family == "macos":
-                dirs = reg.native_messaging_dirs(home, system_root)
-                registration = reg.ProfileManifestRegistration(host_name, manifest, lambda: reg.snapshot_native_hosts(dirs))
 
-                def before_launch(profile):
-                    guard("immediately before launch")
-                    registration.place(profile)
-                chrome = session_factory(chrome_path, work, home, child_env, before_launch=before_launch, **popen_kw, **kw)
-            else:
-                backend = (backend_factory or reg.WinregBackend)()
-                sdir = reg.ensure_state_dir(state_dir or reg.state_dir_for(env))
-                try:
-                    lock = reg.RunLock(sdir)
-                    lock.acquire()
-                    reg.startup_check(backend, sdir)
-                except (Refused, Blocked) as e:
-                    rec.block(f"startup refused (nothing was changed): {e}")
-                    return rec.finalize()
-                mdir = work / "manifests"
-                mdir.mkdir(mode=0o700)
-                mpath = mdir / f"{host_name}.json"
-                reg.write_exclusive(mpath, manifest_bytes)
-                registration = reg.WindowsRegistration(backend, sdir / reg.JOURNAL_NAME, host_name, mpath, manifest_bytes, work_dir=work)
-                chrome = session_factory(chrome_path, work, home, child_env, before_launch=lambda profile: guard("immediately before launch"),
-                                         **popen_kw, **kw)
-        ctx_kw = dict(kw)
-        if clock:
-            ctx_kw["clock"] = clock
-        ctx = Ctx(case, rec, chrome=chrome, observer=observer, host_exe=str(host), host_name=host_name, ext_dir=str(extension_dir),
-                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap, popen=guarded_popen(popen, guard), guard=guard, env=child_env, **ctx_kw)
-        return run_case(ctx, registration, post_checks=(_rehash_check(host, anchored_sha),))
+    def new_session(work, before_launch):
+        return session_factory(chrome_path, work, home, child_env, before_launch=before_launch, **_session_options(popen, sleep))
+    parts = _Assembly(case, host, family, rec, run, guard)
+    try:
+        parts.choose_host_name()
+        rec.fields["chrome_extension"] = {"id": ext_id, "origin": origin}
+        if not parts.record_identity(temp_root, adapter or probes.adapter_context, adapter_run):
+            return rec.finalize()
+        parts.add_observer(windows_census)
+        if not parts.prepare_chrome(origin, new_session, home, system_root, backend_factory, state_dir, env):
+            return rec.finalize()
+        ctx = Ctx(case, rec, chrome=parts.chrome, observer=parts.observer, host_exe=str(host), host_name=parts.host_name, ext_dir=str(extension_dir),
+                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap, popen=guarded_popen(popen, guard), guard=guard,
+                  env=child_env, **_given(sleep=sleep, clock=clock))
+        return run_case(ctx, parts.registration, post_checks=(_rehash_check(host, anchored_sha),))
     except (KeyboardInterrupt, SystemExit):
         raise
     except (Blocked, Refused) as e:
@@ -189,12 +256,7 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
         rec.driver_error("assembly", e)
         return rec.finalize()
     finally:
-        # An unrecovered journal keeps BOTH the lock (no second run may start) and the work dir (recovery reads it).
-        if not state_dir_journal_exists(state_dir, env, family):
-            if lock is not None:
-                lock.release()
-            if work is not None:
-                _rmtree(work)
+        parts.release(state_dir, env)
 
 
 def guarded_popen(popen, guard):

@@ -226,19 +226,23 @@ def snapshot_native_hosts(dirs):
     return out
 
 
+def _diff_directory(d, before, after):
+    if before is None or after is None:
+        return [f"{d}: directory {'appeared' if before is None else 'disappeared'}"]
+    notes = []
+    for name in sorted(set(before) | set(after)):
+        if before.get(name) != after.get(name):
+            notes.append(f"{d}/{name}: {'added' if name not in before else 'removed' if name not in after else 'changed'}")
+    return notes
+
+
 def diff_snapshots(before, after):
     """Short human description of which entries differ (names only; never contents)."""
     notes = []
     for d in sorted(set(before) | set(after)):
         b, a = before.get(d), after.get(d)
-        if b == a:
-            continue
-        if b is None or a is None:
-            notes.append(f"{d}: directory {'appeared' if b is None else 'disappeared'}")
-            continue
-        for name in sorted(set(b) | set(a)):
-            if b.get(name) != a.get(name):
-                notes.append(f"{d}/{name}: {'added' if name not in b else 'removed' if name not in a else 'changed'}")
+        if b != a:
+            notes += _diff_directory(d, b, a)
     return notes[:20] or ["differs"]
 
 

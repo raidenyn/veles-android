@@ -24,6 +24,7 @@ from test_driver import (AutoPhaseChrome, CASES, EXT_ID, HOST_NAME, ORIGIN, Reco
 PKG = R.DEFAULT_PACKAGE
 SERIALS = {"A": "SERIALAAAA1", "B": "SERIALBBBB2"}
 SKEW = 5000
+UNMODELLED = object()  # a part of the World does not know the expression
 
 
 def cert_of(apk):
@@ -123,16 +124,29 @@ class World:
 
     def js(self, expr):
         self.js_log.append(expr)
+        for model in (self._js_page, self._js_armed, self._js_scan, self._js_connect, self._js_send):
+            answer = model(expr)
+            if answer is not UNMODELLED:
+                return answer
+        raise AssertionError(f"unmodelled js {expr[:80]}")
+
+    def _js_page(self, expr):
         if expr == "velesAcceptance.closePort()":
             self.port_open = False
             if self.armed == "pending":  # the connector synthesizes this itself: it is NOT in the host log
-                self.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
-                self.pending = []
+                self.synthesize_port_closed()
             return None
         if expr == "typeof window.velesAcceptance === 'object'":
             return self.page_alive
         if expr == "velesAcceptance.completionLog()":
             return list(self.log)
+        return UNMODELLED
+
+    def synthesize_port_closed(self):
+        self.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
+        self.pending = []
+
+    def _js_armed(self, expr):
         if expr == "window.__armedS.settled":
             return self.armed != "pending"
         if "window.__armedA = " in expr:
@@ -144,14 +158,11 @@ class World:
             return self.port_open
         if expr.endswith("snapshot()"):
             return {"portOpen": self.port_open, "pending": list(self.pending), "disconnect": None}
+        return UNMODELLED
+
+    def _js_scan(self, expr):
         if "startScan(" in expr:
-            if self.scan_error or self.condition:
-                return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
-            for s in self.order:
-                if self.phones[s]["ready"]:
-                    self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
-                                        "orphan_correlated": False})
-            return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
+            return self._start_scan()
         if "disconnectDevice(" in expr:
             self.disconnected = getattr(self, "disconnected", []) + [expr]
             return {"type": "disconnected"}
@@ -160,32 +171,50 @@ class World:
         if "drainEvents()" in expr:
             out, self.events = self.events, []
             return out
-        m = re.search(r'connectDevice\(\{device_handle: "([^"]+)"\}\)', expr)
-        if m:
-            slot = m.group(1).split("-")[1]
-            conn = f"conn-{slot}"
-            self.conn_slot[conn] = slot
-            self.phones[slot]["states"].append({"epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of(slot)] + list(self.foreign.get(slot, []))})
-            return {"type": "connected", "connection_handle": conn}
-        m = re.search(r'send\("([^"]+)", Uint8Array\.from\(atob\("([^"]*)"\)', expr)
-        if m:
-            conn, data = m.group(1), base64.b64decode(m.group(2))
-            if len(data) == 0 or len(data) > 4096:
-                return {"type": "error", "code": "invalid_request", "stage": "schema", "recoverability": "retryable"}
-            slot = self.route.get(conn, self.conn_slot[conn])
-            if self.corrupt:
-                data = bytes([data[0] ^ 1]) + data[1:]
-            if not self.drop:
-                self.phone_record(slot, data)
-                if self.dup:
-                    self.phone_record(slot, data)
-                if self.broadcast:
-                    self.phone_record("A" if slot == "B" else "B", data)
-            if len(data) >= 4:
-                self.events.append({"at": "t", "message": {"type": "message", "connection_handle": conn, "record_length": R.b64len(len(data))},
+        return UNMODELLED
+
+    def _start_scan(self):
+        if self.scan_error or self.condition:
+            return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
+        for s in self.order:
+            if self.phones[s]["ready"]:
+                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
                                     "orphan_correlated": False})
-            return {"type": "sent", "connection_handle": conn}
-        raise AssertionError(f"unmodelled js {expr[:80]}")
+        return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
+
+    def _js_connect(self, expr):
+        m = re.search(r'connectDevice\(\{device_handle: "([^"]+)"\}\)', expr)
+        if not m:
+            return UNMODELLED
+        slot = m.group(1).split("-")[1]
+        conn = f"conn-{slot}"
+        self.conn_slot[conn] = slot
+        self.phones[slot]["states"].append({"epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of(slot)] + list(self.foreign.get(slot, []))})
+        return {"type": "connected", "connection_handle": conn}
+
+    def _js_send(self, expr):
+        m = re.search(r'send\("([^"]+)", Uint8Array\.from\(atob\("([^"]*)"\)', expr)
+        if not m:
+            return UNMODELLED
+        conn, data = m.group(1), base64.b64decode(m.group(2))
+        if len(data) == 0 or len(data) > 4096:
+            return {"type": "error", "code": "invalid_request", "stage": "schema", "recoverability": "retryable"}
+        slot = self.route.get(conn, self.conn_slot[conn])
+        if self.corrupt:
+            data = bytes([data[0] ^ 1]) + data[1:]
+        if not self.drop:
+            self._deliver(slot, data)
+        if len(data) >= 4:
+            self.events.append({"at": "t", "message": {"type": "message", "connection_handle": conn, "record_length": R.b64len(len(data))},
+                                "orphan_correlated": False})
+        return {"type": "sent", "connection_handle": conn}
+
+    def _deliver(self, slot, data):
+        self.phone_record(slot, data)
+        if self.dup:
+            self.phone_record(slot, data)
+        if self.broadcast:
+            self.phone_record("A" if slot == "B" else "B", data)
 
 
 class WorldChrome(AutoPhaseChrome):
@@ -199,27 +228,30 @@ class WorldChrome(AutoPhaseChrome):
         if "hello()" in expr or ("connect(" in expr and "connectDevice" not in expr):
             return super().js(session, expr, timeout)
         if expr == "velesAcceptance.closePort()":
-            for s_ in ("A", "B"):  # the host sees EOF and exits, which releases both BLE links
-                if self.world.phones[s_]["states"][-1]["peers"]:
-                    self.world.release(s_)
+            self._release_links()  # the host sees EOF and exits, which releases both BLE links
             return self.world.js(expr)
         if "shutdown()" in expr:
-            if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
-                # product violation simulated: the host completes shutdown without any error for the pending request; the page's
-                # connector then ends the request itself (synthesized, local, never logged)
-                self.world.armed = {"type": "error", "request_id": "r-armed", "code": "internal", "stage": "port_closed", "synthesized": True}
-                self.world.pending = []
-            elif self.world.armed == "pending":
-                self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
-            self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
-            self.world.port_open = False
-            for s in ("A", "B"):
-                if self.world.phones[s]["states"][-1]["peers"]:
-                    self.world.release(s)
-            return {"type": "shutdown_complete"}
+            return self._shutdown()
         if expr == "velesAcceptance.snapshot()" and not self.world.port_open:
             return {"portOpen": False, "pending": [], "disconnect": {"at": "t", "message": None}}
         return self.world.js(expr)
+
+    def _release_links(self):
+        for s in ("A", "B"):
+            if self.world.phones[s]["states"][-1]["peers"]:
+                self.world.release(s)
+
+    def _shutdown(self):
+        if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
+            # product violation simulated: the host completes shutdown without any error for the pending request; the page's
+            # connector then ends the request itself (synthesized, local, never logged)
+            self.world.synthesize_port_closed()
+        elif self.world.armed == "pending":
+            self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
+        self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
+        self.world.port_open = False
+        self._release_links()
+        return {"type": "shutdown_complete"}
 
 
 class Conditions:

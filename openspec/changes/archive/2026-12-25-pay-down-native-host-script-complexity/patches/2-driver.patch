@@ -1,0 +1,832 @@
+diff --git a/native-bridge/host/scripts/accdrv/anchor.py b/native-bridge/host/scripts/accdrv/anchor.py
+index 95b9036..106c046 100644
+--- a/native-bridge/host/scripts/accdrv/anchor.py
++++ b/native-bridge/host/scripts/accdrv/anchor.py
+@@ -178,6 +178,34 @@ def _git(repo, *args):
+         raise Blocked(f"anchor can only be generated on the original git worktree ({type(e).__name__})")
+ 
+ 
++def _anchored_file_sha256(repo, rel):
++    """sha256 of one listed source file, or None when a tracked file is deleted in the working tree."""
++    if _bytecode(rel):
++        raise Blocked(f"source tree contains Python bytecode ({rel}); refusing to anchor")
++    full = os.path.join(repo, rel)
++    try:
++        st = os.lstat(full)
++    except OSError:
++        return None
++    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
++        raise Blocked(f"source tree contains a symlink or special file ({rel}); refusing to anchor")
++    return sha256_bytes(Path(full).read_bytes())
++
++
++def _source_manifest(repo):
++    """{relpath: sha256} of the tracked and untracked, non-ignored files of a git worktree."""
++    listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
++    files = {}
++    for raw in sorted(p for p in set(listed.split(b"\0")) if p):
++        rel = raw.decode("utf-8", "surrogateescape")
++        if _excluded(rel):
++            continue
++        digest = _anchored_file_sha256(repo, rel)
++        if digest is not None:
++            files[rel] = digest
++    return files
++
++
+ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, attest_built_from_tree=False, checkout_root=None):
+     """Anchor document for `repo` (a real git worktree). `validator` is the loaded validate-evidence module; its own
+     `source_tree_sha256`/`norm_path` are used as the reference and cross-checked, so the two can never drift."""
+@@ -186,22 +214,7 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
+     revision = _git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+     if not HEX40.match(revision):
+         raise Blocked("git did not return a full 40-hex HEAD revision")
+-    listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+-    files = {}
+-    for raw in sorted(p for p in set(listed.split(b"\0")) if p):
+-        rel = raw.decode("utf-8", "surrogateescape")
+-        if _excluded(rel):
+-            continue
+-        if _bytecode(rel):
+-            raise Blocked(f"source tree contains Python bytecode ({rel}); refusing to anchor")
+-        full = os.path.join(repo, rel)
+-        try:
+-            st = os.lstat(full)
+-        except OSError:
+-            continue  # tracked file deleted in the working tree
+-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+-            raise Blocked(f"source tree contains a symlink or special file ({rel}); refusing to anchor")
+-        files[rel] = sha256_bytes(Path(full).read_bytes())
++    files = _source_manifest(repo)
+     tree = tree_sha256(files)
+     with git_environ_scrubbed():
+         reference_tree = validator.source_tree_sha256(repo)
+@@ -226,6 +239,32 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
+ 
+ 
+ # ---- verifying side (any machine, no git) -----------------------------------------------------------------------------
++def _walkable_dirs(current, prefix, dirs):
++    """The sorted subdirectories of `current` that the walk enters; a bytecode cache or a symlink is Blocked."""
++    keep = []
++    for d in sorted(dirs):
++        rel = prefix + d
++        if rel == ".git" or (rel + "/").startswith(TREE_EXCLUDED_PREFIXES):
++            continue
++        if d == "__pycache__":
++            raise Blocked(f"checkout contains a __pycache__ directory ({rel}); unanchored bytecode is refused")
++        if os.path.islink(os.path.join(current, d)):
++            raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
++        keep.append(d)
++    return keep
++
++
++def _checkout_file_sha256(full, rel):
++    if _bytecode(rel):
++        raise Blocked(f"checkout contains Python bytecode ({rel}); unanchored bytecode is refused")
++    st = os.lstat(full)
++    if stat.S_ISLNK(st.st_mode):
++        raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
++    if not stat.S_ISREG(st.st_mode):
++        raise Blocked(f"checkout contains a non-regular file ({rel})")
++    return sha256_bytes(Path(full).read_bytes())
++
++
+ def walk_checkout(root):
+     """{relpath: sha256} of every regular file under `root`, no git and no symlink following. Skipped: a top-level `.git`
+     entry (dangling worktree pointers are meaningless here and never trusted) and the
+@@ -234,31 +273,13 @@ def walk_checkout(root):
+     found = {}
+     for current, dirs, names in os.walk(root, followlinks=False):
+         rel_dir = os.path.relpath(current, root).replace(os.sep, "/")
+-        rel_dir = "" if rel_dir == "." else rel_dir
+-        keep = []
+-        for d in sorted(dirs):
+-            rel = f"{rel_dir}/{d}" if rel_dir else d
+-            if rel == ".git" or (rel + "/").startswith(TREE_EXCLUDED_PREFIXES):
+-                continue
+-            if d == "__pycache__":
+-                raise Blocked(f"checkout contains a __pycache__ directory ({rel}); unanchored bytecode is refused")
+-            if os.path.islink(os.path.join(current, d)):
+-                raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
+-            keep.append(d)
+-        dirs[:] = keep
++        prefix = "" if rel_dir == "." else f"{rel_dir}/"
++        dirs[:] = _walkable_dirs(current, prefix, dirs)
+         for n in sorted(names):
+-            rel = f"{rel_dir}/{n}" if rel_dir else n
++            rel = prefix + n
+             if rel == ".git" or _excluded(rel):
+                 continue
+-            if _bytecode(rel):
+-                raise Blocked(f"checkout contains Python bytecode ({rel}); unanchored bytecode is refused")
+-            full = os.path.join(current, n)
+-            st = os.lstat(full)
+-            if stat.S_ISLNK(st.st_mode):
+-                raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
+-            if not stat.S_ISREG(st.st_mode):
+-                raise Blocked(f"checkout contains a non-regular file ({rel})")
+-            found[rel] = sha256_bytes(Path(full).read_bytes())
++            found[rel] = _checkout_file_sha256(os.path.join(current, n), rel)
+     return found
+ 
+ 
+@@ -294,9 +315,7 @@ def _read_anchor(path, pinned):
+     return doc
+ 
+ 
+-def _check_document(doc):
+-    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
+-        raise Blocked(f"anchor schema must be {SCHEMA}")
++def _check_source_fields(doc):
+     if not HEX40.match(str(doc.get("source_revision"))):
+         raise Blocked("anchor source_revision must be a full 40-hex commit generated on the original git worktree")
+     if not HEX64.match(str(doc.get("source_tree_sha256"))):
+@@ -312,12 +331,22 @@ def _check_document(doc):
+     for rel, digest in ev.items():
+         if files.get(f"{HOST_REL}/{rel}") != digest:
+             raise Blocked(f"anchor evaluator hash for {rel} is not part of its own source manifest")
++
++
++def _check_binary_fields(doc):
+     if not HEX64.match(str(doc.get("binary_sha256"))) or not isinstance(doc.get("binary_size"), int) or isinstance(doc.get("binary_size"), bool):
+         raise Blocked("anchor binary_sha256/binary_size malformed")
+     if not isinstance(doc.get("binary_path"), str):
+         raise Blocked("anchor binary_path must be a string")
+     if doc.get("binary_path_platform") not in ("posix", "windows"):
+         raise Blocked("anchor binary_path_platform must be posix or windows")
++
++
++def _check_document(doc):
++    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
++        raise Blocked(f"anchor schema must be {SCHEMA}")
++    _check_source_fields(doc)
++    _check_binary_fields(doc)
+     att = doc.get("build_attestation")
+     if att is not None:
+         want = {"built_from_source_revision": doc["source_revision"], "built_from_tree_sha256": doc["source_tree_sha256"],
+@@ -326,29 +355,20 @@ def _check_document(doc):
+             raise Blocked("anchor build_attestation does not name exactly the anchored revision, tree and binary")
+ 
+ 
+-def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
+-    """Returns a validator-compatible anchor dict (plus `externally_attested`, `anchor_sha256`, `cases_json_bytes` = the
+-    hash-checked acceptance/cases.json bytes the run must use) or raises Blocked."""
+-    doc = _read_anchor(anchor_path, pinned_sha256)
+-    _check_document(doc)
+-    root = Path(checkout_root)
+-    if root.is_symlink() or not root.is_dir():
+-        raise Blocked(f"{root}: the checkout must be a real directory")
+-    real_root = os.path.realpath(root)
+-    if doc.get("checkout_root") not in (None, "") and doc["checkout_root"] != real_root:
+-        raise Blocked(f"anchor was issued for checkout {doc['checkout_root']} but the actual checkout is {real_root}")
+-    # 1. evaluator bytes first: they are the only code we are about to execute from the checkout.
+-    host_dir = root / HOST_REL
++def _read_evaluator_files(host_dir, digests):
++    """{rel: bytes} of the evaluator files, each checked against its anchored sha256."""
+     loaded = {}
+     for rel in EVALUATOR_FILES:
+         try:
+             loaded[rel] = (host_dir / rel).read_bytes()
+         except OSError:
+             raise Blocked(f"evaluator file {rel} is missing from the checkout")
+-        if sha256_bytes(loaded[rel]) != doc["evaluator_files"][rel]:
++        if sha256_bytes(loaded[rel]) != digests[rel]:
+             raise Blocked(f"evaluator file {rel} differs from the anchored bytes")
+-    # 2. the whole source byte tree.
+-    actual = walk_checkout(root)
++    return loaded
++
++
++def _check_source_tree(actual, doc):
+     expected = doc["source_files"]
+     missing = [r for r in expected if r not in actual]
+     extra = [r for r in actual if r not in expected]
+@@ -358,8 +378,22 @@ def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
+         raise Blocked("checked-out source does not match the anchored byte tree (" + "; ".join(parts) + ")")
+     if tree_sha256(actual) != doc["source_tree_sha256"]:
+         raise Blocked("checked-out source tree hash differs from the anchor")
+-    # 3. the actual executable: platform, exact path, sha256, size.
+-    validator = _load_validator(loaded["scripts/validate-evidence.py"], host_dir / "scripts" / "validate-evidence.py")
++
++
++def _read_executable(path, family):
++    try:
++        if family == "posix" and os.path.realpath(path) != path:
++            raise Blocked("--host path contains a symlink; give the real path of the executable")
++        st = os.lstat(path)
++        if not stat.S_ISREG(st.st_mode):
++            raise Blocked("--host is not a regular file")
++        return Path(path).read_bytes()
++    except OSError as e:
++        raise Blocked(f"--host unreadable: {type(e).__name__}")
++
++
++def _check_executable(validator, doc, host, family):
++    """The actual executable has the anchored platform, exact path, sha256 and size. Returns the anchored path."""
+     if doc["binary_path_platform"] != family:
+         raise Blocked(f"anchor was issued for a {doc['binary_path_platform']} executable path but this case needs {family}")
+     anchored = validator.norm_path(doc["binary_path"], family)
+@@ -368,20 +402,35 @@ def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
+         raise Blocked("anchor or --host path is not a normalized absolute path")
+     if not validator.same_path(actual_path, anchored, family):
+         raise Blocked(f"--host path {actual_path} is not the anchored executable path {anchored}")
+-    try:
+-        if family == "posix" and os.path.realpath(actual_path) != actual_path:
+-            raise Blocked("--host path contains a symlink; give the real path of the executable")
+-        st = os.lstat(actual_path)
+-        if not stat.S_ISREG(st.st_mode):
+-            raise Blocked("--host is not a regular file")
+-        data = Path(actual_path).read_bytes()
+-    except OSError as e:
+-        raise Blocked(f"--host unreadable: {type(e).__name__}")
++    data = _read_executable(actual_path, family)
+     if sha256_bytes(data) != doc["binary_sha256"] or len(data) != doc["binary_size"]:
+         raise Blocked("the executable's sha256/size differ from the anchored binary")
+     if family == "posix":
+         check_trusted_chain(actual_path)
+     check_host_file(actual_path)
++    return anchored
++
++
++def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
++    """Returns a validator-compatible anchor dict (plus `externally_attested`, `anchor_sha256`, `cases_json_bytes` = the
++    hash-checked acceptance/cases.json bytes the run must use) or raises Blocked."""
++    doc = _read_anchor(anchor_path, pinned_sha256)
++    _check_document(doc)
++    root = Path(checkout_root)
++    if root.is_symlink() or not root.is_dir():
++        raise Blocked(f"{root}: the checkout must be a real directory")
++    real_root = os.path.realpath(root)
++    if doc.get("checkout_root") not in (None, "") and doc["checkout_root"] != real_root:
++        raise Blocked(f"anchor was issued for checkout {doc['checkout_root']} but the actual checkout is {real_root}")
++    # 1. evaluator bytes first: they are the only code we are about to execute from the checkout.
++    host_dir = root / HOST_REL
++    loaded = _read_evaluator_files(host_dir, doc["evaluator_files"])
++    # 2. the whole source byte tree.
++    actual = walk_checkout(root)
++    _check_source_tree(actual, doc)
++    # 3. the actual executable: platform, exact path, sha256, size.
++    validator = _load_validator(loaded["scripts/validate-evidence.py"], host_dir / "scripts" / "validate-evidence.py")
++    anchored = _check_executable(validator, doc, host, family)
+     return {"source_revision": doc["source_revision"], "source_tree_sha256": doc["source_tree_sha256"],
+             "evaluator_files": dict(doc["evaluator_files"]), "binary_sha256": doc["binary_sha256"], "binary_path": anchored,
+             "binary_path_platform": family, "binary_size": doc["binary_size"], "externally_attested": doc["build_attestation"] is not None,
+diff --git a/native-bridge/host/scripts/accdrv/lifecycle.py b/native-bridge/host/scripts/accdrv/lifecycle.py
+index 4867476..6f655f1 100644
+--- a/native-bridge/host/scripts/accdrv/lifecycle.py
++++ b/native-bridge/host/scripts/accdrv/lifecycle.py
+@@ -360,6 +360,50 @@ def handler_for(ctx, name):
+     return getattr(ctx.rig, name)  # phone/condition/link steps: rig or Blocked
+ 
+ 
++def _register(ctx, st, registration):
++    """Register the test manifest and record it. Returns the registration that cleanup must undo, or None."""
++    rec = ctx.rec
++    try:
++        rec.capture("registration-setup", "registration", registration.register())
++        rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
++        rec.fields["test_manifest"] = {
++            "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
++            "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
++            "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
++    except (Refused, Blocked) as e:
++        rec.block(f"registration refused: {e}")
++        st["skip_actions"] = True
++        # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.
++        if not getattr(registration, "registered", False):
++            return None
++    return registration
++
++
++def _run_actions(ctx, st):
++    for name in ctx.case["required_actions"]:
++        fn = handler_for(ctx, name)
++        try:
++            ctx.rec.run_action(name, lambda fn=fn: fn(ctx, st))
++        except (Blocked, Refused, ProductFailure):
++            break  # recorded by run_action; later steps would rest on a missing precondition
++        except Exception:
++            break  # recorded as a driver error by run_action: BLOCKED, record still written
++
++
++def _run_post_checks(rec, post_checks):
++    """Every check runs. Returns the first interrupt (or None), to be raised once the record is finalized."""
++    interrupt = None
++    for check in post_checks:
++        try:
++            check(rec)
++        except Exception as e:  # noqa: BLE001
++            rec.driver_error("post_check", e)
++        except BaseException as e:  # noqa: BLE001 - finalize first, re-raise afterwards
++            rec.driver_error("post_check", e)
++            interrupt = interrupt or e
++    return interrupt
++
++
+ def run_case(ctx, registration=None, post_checks=()):
+     """Run every required action in order; stop at the first Blocked/ProductFailure/driver error; ALWAYS clean up
+     and ALWAYS finalize a record. An unexpected exception is recorded as a driver error (BLOCKED, never FAIL)."""
+@@ -368,49 +412,19 @@ def run_case(ctx, registration=None, post_checks=()):
+     interrupted = None
+     try:
+         if registration is not None:
+-            try:
+-                rec.capture("registration-setup", "registration", registration.register())
+-                rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
+-                rec.fields["test_manifest"] = {
+-                    "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
+-                    "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
+-                    "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
+-            except (Refused, Blocked) as e:
+-                rec.block(f"registration refused: {e}")
+-                # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.
+-                if not getattr(registration, "registered", False):
+-                    registration = None
+-                st["skip_actions"] = True
++            registration = _register(ctx, st, registration)
+         if not st.get("skip_actions"):
+-            for name in ctx.case["required_actions"]:
+-                fn = handler_for(ctx, name)
+-                try:
+-                    rec.run_action(name, lambda fn=fn: fn(ctx, st))
+-                except (Blocked, Refused, ProductFailure):
+-                    break  # recorded by run_action; later steps would rest on a missing precondition
+-                except Exception:
+-                    break  # recorded as a driver error by run_action: BLOCKED, record still written
++            _run_actions(ctx, st)
+     except BaseException as e:  # noqa: BLE001 - e.g. KeyboardInterrupt: finalize first, then re-raise
+         interrupted = e
+         rec.driver_error("run_case", e)
+     finally:
+         cleanup_interrupt = _cleanup(ctx, st, registration)
+-    post_interrupt = None
+-    for check in post_checks:
+-        try:
+-            check(rec)
+-        except Exception as e:  # noqa: BLE001
+-            rec.driver_error("post_check", e)
+-        except BaseException as e:  # noqa: BLE001 - finalize first, re-raise afterwards
+-            rec.driver_error("post_check", e)
+-            post_interrupt = post_interrupt or e
++    post_interrupt = _run_post_checks(rec, post_checks)
+     doc = rec.finalize()
+-    if interrupted is not None:
+-        raise interrupted
+-    if cleanup_interrupt is not None:
+-        raise cleanup_interrupt  # the record is already finalized
+-    if post_interrupt is not None:
+-        raise post_interrupt
++    for interrupt in (interrupted, cleanup_interrupt, post_interrupt):
++        if interrupt is not None:
++            raise interrupt  # the record is already finalized
+     return doc
+ 
+ 
+diff --git a/native-bridge/host/scripts/accdrv/probes.py b/native-bridge/host/scripts/accdrv/probes.py
+index 64c288f..da65368 100644
+--- a/native-bridge/host/scripts/accdrv/probes.py
++++ b/native-bridge/host/scripts/accdrv/probes.py
+@@ -77,26 +77,29 @@ def parse_windows_pnp(text):
+             "id_sha256": _hash("windows-pnp-instance", instance)}
+ 
+ 
++def _macos_controller(entry):
++    """(properties, normalized address) of one SPBluetoothDataType entry."""
++    if not isinstance(entry, dict):
++        raise Blocked("system_profiler Bluetooth entry is not an object")
++    props = entry.get("controller_properties")
++    if not isinstance(props, dict):
++        raise Blocked("system_profiler controller_properties is not an object")
++    address = props.get("controller_address")
++    if not isinstance(address, str) or not address.strip():
++        raise Blocked("system_profiler controller lacks controller_address")
++    address = address.strip().lower()
++    if not _MAC_ADDRESS.match(address):
++        raise Blocked("system_profiler controller_address is not a Bluetooth address")
++    return props, address
++
++
+ def parse_macos_bluetooth(text):
+     doc = _json(text)
+     entries = doc.get("SPBluetoothDataType") if isinstance(doc, dict) else None
+     if entries is None:
+         raise Blocked("system_profiler output lacks SPBluetoothDataType")
+     entries = entries if isinstance(entries, list) else [entries]
+-    controllers = []
+-    for entry in entries:
+-        if not isinstance(entry, dict):
+-            raise Blocked("system_profiler Bluetooth entry is not an object")
+-        props = entry.get("controller_properties")
+-        if not isinstance(props, dict):
+-            raise Blocked("system_profiler controller_properties is not an object")
+-        address = props.get("controller_address")
+-        if not isinstance(address, str) or not address.strip():
+-            raise Blocked("system_profiler controller lacks controller_address")
+-        address = address.strip().lower()
+-        if not _MAC_ADDRESS.match(address):
+-            raise Blocked("system_profiler controller_address is not a Bluetooth address")
+-        controllers.append((props, address))
++    controllers = [_macos_controller(entry) for entry in entries]
+     if not controllers:
+         raise Blocked("no Bluetooth controller in system_profiler output")
+     if len(controllers) != 1:
+diff --git a/native-bridge/host/scripts/accdrv/registration.py b/native-bridge/host/scripts/accdrv/registration.py
+index 5711158..79182ec 100644
+--- a/native-bridge/host/scripts/accdrv/registration.py
++++ b/native-bridge/host/scripts/accdrv/registration.py
+@@ -226,19 +226,23 @@ def snapshot_native_hosts(dirs):
+     return out
+ 
+ 
++def _diff_directory(d, before, after):
++    if before is None or after is None:
++        return [f"{d}: directory {'appeared' if before is None else 'disappeared'}"]
++    notes = []
++    for name in sorted(set(before) | set(after)):
++        if before.get(name) != after.get(name):
++            notes.append(f"{d}/{name}: {'added' if name not in before else 'removed' if name not in after else 'changed'}")
++    return notes
++
++
+ def diff_snapshots(before, after):
+     """Short human description of which entries differ (names only; never contents)."""
+     notes = []
+     for d in sorted(set(before) | set(after)):
+         b, a = before.get(d), after.get(d)
+-        if b == a:
+-            continue
+-        if b is None or a is None:
+-            notes.append(f"{d}: directory {'appeared' if b is None else 'disappeared'}")
+-            continue
+-        for name in sorted(set(b) | set(a)):
+-            if b.get(name) != a.get(name):
+-                notes.append(f"{d}/{name}: {'added' if name not in b else 'removed' if name not in a else 'changed'}")
++        if b != a:
++            notes += _diff_directory(d, b, a)
+     return notes[:20] or ["differs"]
+ 
+ 
+diff --git a/native-bridge/host/scripts/accdrv/runner.py b/native-bridge/host/scripts/accdrv/runner.py
+index 451ed09..caeeb21 100644
+--- a/native-bridge/host/scripts/accdrv/runner.py
++++ b/native-bridge/host/scripts/accdrv/runner.py
+@@ -81,6 +81,125 @@ def _rehash_check(host, expected):
+     return check
+ 
+ 
++class _Assembly:
++    """The parts of one case run, put together step by step. It owns the work directory and the run lock, so whatever was
++    acquired before a step failed is still given back by `release`."""
++
++    def __init__(self, case, host, family, rec, run, guard):
++        self.case, self.host, self.family, self.rec, self.run, self.guard = case, host, family, rec, run, guard
++        self.host_name = self.work = self.lock = self.observer = self.chrome = self.registration = None
++
++    def choose_host_name(self):
++        self.host_name = reg.host_name_for(hashlib.sha256(os.urandom(16)).hexdigest()[:12])
++
++    def record_identity(self, temp_root, probe, adapter_run):
++        """False when the signing identity or the Bluetooth adapter could not be read; the reason is recorded."""
++        return self._record_signing(temp_root) and self._record_adapter(probe, adapter_run)
++
++    def _record_signing(self, temp_root):
++        try:
++            self.work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
++            if self.case["requires_signing"] or self.family == "macos":
++                self.rec.fields["signing"] = macid.read_signing(self.host, self.run, self.work / "certs")
++                self.guard("after codesign")  # the signature read must describe the bytes that were anchored
++            elif self.family == "windows":
++                self.rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(self.host), self.run)}
++                self.guard("after Authenticode")
++        except (Blocked, Refused) as e:
++            self.rec.block(f"signing identity: {e}")
++            return False
++        return True
++
++    def _record_adapter(self, probe, adapter_run):
++        try:
++            self.rec.fields["adapter"] = probe(self.family, adapter_run)
++        except Blocked as e:
++            self.rec.block(f"adapter identity: {e}")
++            return False
++        return True
++
++    def add_observer(self, windows_census):
++        self.observer = observers.Observer("windows" if self.family == "windows" else "macos", self.run, windows_census)
++
++    def prepare_chrome(self, origin, new_session, home, system_root, backend_factory, state_dir, env):
++        """The manifest registration and the unstarted Chrome session of a Chrome case. False when the start is refused; the
++        reason is recorded."""
++        if self.case["kind"] != "chrome":
++            return True
++        manifest = reg.build_manifest(self.host_name, self.host, origin, _path_family(self.case))
++        if self.family == "macos":
++            self._prepare_macos_chrome(manifest, home, system_root, new_session)
++            return True
++        backend = (backend_factory or reg.WinregBackend)()
++        sdir = reg.ensure_state_dir(state_dir or reg.state_dir_for(env))
++        return self._prepare_windows_chrome(manifest, backend, sdir, new_session)
++
++    def _prepare_macos_chrome(self, manifest, home, system_root, new_session):
++        dirs = reg.native_messaging_dirs(home, system_root)
++        registration = reg.ProfileManifestRegistration(self.host_name, manifest, lambda: reg.snapshot_native_hosts(dirs))
++
++        def before_launch(profile):
++            self.guard("immediately before launch")
++            registration.place(profile)
++        self.registration = registration
++        self.chrome = new_session(self.work, before_launch)
++
++    def _prepare_windows_chrome(self, manifest, backend, sdir, new_session):
++        try:
++            self.lock = reg.RunLock(sdir)
++            self.lock.acquire()
++            reg.startup_check(backend, sdir)
++        except (Refused, Blocked) as e:
++            self.rec.block(f"startup refused (nothing was changed): {e}")
++            return False
++        manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode()
++        mdir = self.work / "manifests"
++        mdir.mkdir(mode=0o700)
++        mpath = mdir / f"{self.host_name}.json"
++        reg.write_exclusive(mpath, manifest_bytes)
++        self.registration = reg.WindowsRegistration(backend, sdir / reg.JOURNAL_NAME, self.host_name, mpath, manifest_bytes, work_dir=self.work)
++        self.chrome = new_session(self.work, lambda profile: self.guard("immediately before launch"))
++        return True
++
++    def release(self, state_dir, env):
++        # An unrecovered journal keeps BOTH the lock (no second run may start) and the work dir (recovery reads it).
++        if state_dir_journal_exists(state_dir, env, self.family):
++            return
++        if self.lock is not None:
++            self.lock.release()
++        if self.work is not None:
++            _rmtree(self.work)
++
++
++def _given(**options):
++    """The options that were given a value; the callee's own defaults apply to the others."""
++    return {name: value for name, value in options.items() if value}
++
++
++def _session_options(popen, sleep):
++    return _given(popen=None if popen is subprocess.Popen else popen, sleep=sleep)
++
++
++def _path_family(case):
++    return "windows" if case["platform"] == "windows" else "posix"
++
++
++def _identify(case, host, anchor, family, attest, extension_dir):
++    """(run.json identity fields, extension (id, origin) or None, blocker or None) before anything is started."""
++    try:
++        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
++    except Blocked as e:
++        return {}, None, str(e)
++    if case["platform"] != family:
++        return fields, None, f"case targets {case['platform']} but this machine is {family}"
++    ext_id, origin = ids.read_extension_identity(extension_dir)
++    try:
++        ids.binary_embeds_origin(host, origin)
++    except Blocked as e:
++        return fields, None, str(e)
++    return fields, (ext_id, origin), None
++
++
+ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=False, run=None, backend_factory=None,
+                  session_factory=ChromeSession, popen=subprocess.Popen, rig=None, pipe_tap=None, windows_census=None,
+                  home=None, env=None, extension_dir=EXT_DIR, clock=None, sleep=None, rec_clock=None, state_dir=None,
+@@ -99,87 +218,35 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
+     out = Path(out)
+     if out.exists():
+         raise Refused(f"{out} exists; evidence is never overwritten")
+-    pfamily = "windows" if case["platform"] == "windows" else "posix"
+-    reg.check_executable(host, pfamily)
+-    try:
+-        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
+-    except Blocked as e:
+-        return blocked_record(case, host, out, [str(e)])
++    reg.check_executable(host, _path_family(case))
++    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir)
++    if blocker is not None:
++        return blocked_record(case, host, out, [blocker], fields)
++    ext_id, origin = extension
+     anchored_sha = anchor.get("binary_sha256") or fields["binary"]["sha256"]
+ 
+     def guard(where):
+         return anchor_mod.host_guard(host, anchored_sha)(where)
+-    if case["platform"] != family:
+-        return blocked_record(case, host, out, [f"case targets {case['platform']} but this machine is {family}"], fields)
+-    ext_id, origin = ids.read_extension_identity(extension_dir)
+-    try:
+-        ids.binary_embeds_origin(host, origin)
+-    except Blocked as e:
+-        return blocked_record(case, host, out, [str(e)], fields)
+     fields.update(os_fields(family))
+     child_env = chrome_mod.clean_env(env)  # one scrubbed environment for Chrome AND direct launches
+-    rec = Recorder(out, case, **({"clock": rec_clock} if rec_clock else {}))
++    rec = Recorder(out, case, **_given(clock=rec_clock))
+     rec.fields.update(fields)
+-    work = None
+-    lock = None
++
++    def new_session(work, before_launch):
++        return session_factory(chrome_path, work, home, child_env, before_launch=before_launch, **_session_options(popen, sleep))
++    parts = _Assembly(case, host, family, rec, run, guard)
+     try:
+-        run_id = hashlib.sha256(os.urandom(16)).hexdigest()[:12]
+-        host_name = reg.host_name_for(run_id)
+-        kw = {"sleep": sleep} if sleep else {}
++        parts.choose_host_name()
+         rec.fields["chrome_extension"] = {"id": ext_id, "origin": origin}
+-        try:
+-            work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
+-            if case["requires_signing"] or family == "macos":
+-                rec.fields["signing"] = macid.read_signing(host, run, work / "certs")
+-                guard("after codesign")  # the signature read must describe the bytes that were anchored
+-            elif family == "windows":
+-                rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(host), run)}
+-                guard("after Authenticode")
+-        except (Blocked, Refused) as e:
+-            rec.block(f"signing identity: {e}")
++        if not parts.record_identity(temp_root, adapter or probes.adapter_context, adapter_run):
+             return rec.finalize()
+-        try:
+-            rec.fields["adapter"] = (adapter or probes.adapter_context)(family, adapter_run)
+-        except Blocked as e:
+-            rec.block(f"adapter identity: {e}")
++        parts.add_observer(windows_census)
++        if not parts.prepare_chrome(origin, new_session, home, system_root, backend_factory, state_dir, env):
+             return rec.finalize()
+-        observer = observers.Observer("windows" if family == "windows" else "macos", run, windows_census)
+-        chrome = registration = None
+-        if case["kind"] == "chrome":
+-            manifest = reg.build_manifest(host_name, host, origin, pfamily)
+-            manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode()
+-            popen_kw = {} if popen is subprocess.Popen else {"popen": popen}
+-            if family == "macos":
+-                dirs = reg.native_messaging_dirs(home, system_root)
+-                registration = reg.ProfileManifestRegistration(host_name, manifest, lambda: reg.snapshot_native_hosts(dirs))
+-
+-                def before_launch(profile):
+-                    guard("immediately before launch")
+-                    registration.place(profile)
+-                chrome = session_factory(chrome_path, work, home, child_env, before_launch=before_launch, **popen_kw, **kw)
+-            else:
+-                backend = (backend_factory or reg.WinregBackend)()
+-                sdir = reg.ensure_state_dir(state_dir or reg.state_dir_for(env))
+-                try:
+-                    lock = reg.RunLock(sdir)
+-                    lock.acquire()
+-                    reg.startup_check(backend, sdir)
+-                except (Refused, Blocked) as e:
+-                    rec.block(f"startup refused (nothing was changed): {e}")
+-                    return rec.finalize()
+-                mdir = work / "manifests"
+-                mdir.mkdir(mode=0o700)
+-                mpath = mdir / f"{host_name}.json"
+-                reg.write_exclusive(mpath, manifest_bytes)
+-                registration = reg.WindowsRegistration(backend, sdir / reg.JOURNAL_NAME, host_name, mpath, manifest_bytes, work_dir=work)
+-                chrome = session_factory(chrome_path, work, home, child_env, before_launch=lambda profile: guard("immediately before launch"),
+-                                         **popen_kw, **kw)
+-        ctx_kw = dict(kw)
+-        if clock:
+-            ctx_kw["clock"] = clock
+-        ctx = Ctx(case, rec, chrome=chrome, observer=observer, host_exe=str(host), host_name=host_name, ext_dir=str(extension_dir),
+-                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap, popen=guarded_popen(popen, guard), guard=guard, env=child_env, **ctx_kw)
+-        return run_case(ctx, registration, post_checks=(_rehash_check(host, anchored_sha),))
++        ctx = Ctx(case, rec, chrome=parts.chrome, observer=parts.observer, host_exe=str(host), host_name=parts.host_name, ext_dir=str(extension_dir),
++                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap, popen=guarded_popen(popen, guard), guard=guard,
++                  env=child_env, **_given(sleep=sleep, clock=clock))
++        return run_case(ctx, parts.registration, post_checks=(_rehash_check(host, anchored_sha),))
+     except (KeyboardInterrupt, SystemExit):
+         raise
+     except (Blocked, Refused) as e:
+@@ -189,12 +256,7 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
+         rec.driver_error("assembly", e)
+         return rec.finalize()
+     finally:
+-        # An unrecovered journal keeps BOTH the lock (no second run may start) and the work dir (recovery reads it).
+-        if not state_dir_journal_exists(state_dir, env, family):
+-            if lock is not None:
+-                lock.release()
+-            if work is not None:
+-                _rmtree(work)
++        parts.release(state_dir, env)
+ 
+ 
+ def guarded_popen(popen, guard):
+diff --git a/native-bridge/host/scripts/lifecycle-driver.py b/native-bridge/host/scripts/lifecycle-driver.py
+index 93cfd99..805284b 100644
+--- a/native-bridge/host/scripts/lifecycle-driver.py
++++ b/native-bridge/host/scripts/lifecycle-driver.py
+@@ -106,6 +106,17 @@ def emit(args):
+     return 0
+ 
+ 
++def recover_registration(confirm_no_active_run):
++    try:
++        state = registration.state_dir_for(os.environ)
++        out = registration.recover(registration.WinregBackend(), state, tempfile.gettempdir(), confirm_no_active_run)
++        print(json.dumps(out, indent=2))
++        return 0
++    except (Blocked, registration.RestoreFailed, Refused, OSError) as e:
++        print(f"lifecycle-driver: recovery not completed: {type(e).__name__}: {e}", file=sys.stderr)
++        return 2
++
++
+ def main(argv=None):
+     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+     ap.add_argument("--print-origin", action="store_true")
+@@ -142,14 +153,7 @@ def main(argv=None):
+         print("\n".join(GAPS))
+         return 0
+     if args.recover_registration:
+-        try:
+-            state = registration.state_dir_for(os.environ)
+-            out = registration.recover(registration.WinregBackend(), state, tempfile.gettempdir(), args.confirm_no_active_run)
+-            print(json.dumps(out, indent=2))
+-            return 0
+-        except (Blocked, registration.RestoreFailed, Refused, OSError) as e:
+-            print(f"lifecycle-driver: recovery not completed: {type(e).__name__}: {e}", file=sys.stderr)
+-            return 2
++        return recover_registration(args.confirm_no_active_run)
+     if not (args.case and args.host and args.chrome is not None and args.output):
+         print("lifecycle-driver: --case, --host, --chrome and --output are required", file=sys.stderr)
+         return 3
+diff --git a/native-bridge/host/scripts/physical-matrix.py b/native-bridge/host/scripts/physical-matrix.py
+index 6802848..f062529 100644
+--- a/native-bridge/host/scripts/physical-matrix.py
++++ b/native-bridge/host/scripts/physical-matrix.py
+@@ -179,6 +179,34 @@ def write_blocked_record(case, host, out, reasons):
+     return manifest
+ 
+ 
++def print_cases(path):
++    for c in load_cases(path).values():
++        print(f"{c['id']}\t{c['kind']}\t{c['description']}")
++    return 0
++
++
++def report_matrix(path):
++    problems = check_matrix(path, MATRIX)
++    for p in problems:
++        print(p, file=sys.stderr)
++    print("matrix consistent" if not problems else "matrix INCONSISTENT")
++    return 0 if not problems else 1
++
++
++def host_problem(host, platform):
++    """Why `host` cannot be the production executable of a case on `platform`, or None."""
++    if not host.is_absolute():
++        return "--host must be an absolute path to the production executable"
++    if host.name not in PRODUCTION_NAMES:
++        return f"{host.name!r} is not the production host (veles-native-host[.exe]); the scaffold and test driver are not OTP-24 acceptance targets"
++    if host.is_symlink() or not host.is_file():
++        return f"{host} is not a regular file"
++    expected = "veles-native-host.exe" if platform == "windows" else "veles-native-host"
++    if host.name != expected:
++        return f"{host.name!r} does not match platform {platform} (expected {expected})"
++    return None
++
++
+ def main(argv=None):
+     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+     ap.add_argument("--list", action="store_true")
+@@ -189,15 +217,9 @@ def main(argv=None):
+     ap.add_argument("--cases", default=str(CASES))
+     args = ap.parse_args(argv)
+     if args.list:
+-        for c in load_cases(args.cases).values():
+-            print(f"{c['id']}\t{c['kind']}\t{c['description']}")
+-        return 0
++        return print_cases(args.cases)
+     if args.check_matrix:
+-        problems = check_matrix(args.cases, MATRIX)
+-        for p in problems:
+-            print(p, file=sys.stderr)
+-        print("matrix consistent" if not problems else "matrix INCONSISTENT")
+-        return 0 if not problems else 1
++        return report_matrix(args.cases)
+     if not (args.case and args.host and args.output):
+         return refuse("--case, --host and --output are required")
+     cases = load_cases(args.cases)
+@@ -205,15 +227,9 @@ def main(argv=None):
+     if case is None:
+         return refuse(f"unknown case {args.case!r}; see --list")
+     host = Path(args.host)
+-    if not host.is_absolute():
+-        return refuse("--host must be an absolute path to the production executable")
+-    if host.name not in PRODUCTION_NAMES:
+-        return refuse(f"{host.name!r} is not the production host (veles-native-host[.exe]); the scaffold and test driver are not OTP-24 acceptance targets")
+-    if host.is_symlink() or not host.is_file():
+-        return refuse(f"{host} is not a regular file")
+-    expected = "veles-native-host.exe" if case["platform"] == "windows" else "veles-native-host"
+-    if host.name != expected:
+-        return refuse(f"{host.name!r} does not match platform {case['platform']} (expected {expected})")
++    problem = host_problem(host, case["platform"])
++    if problem is not None:
++        return refuse(problem)
+     out = Path(args.output).absolute()
+     if out.exists():
+         return refuse(f"{out} already exists; evidence is never overwritten")

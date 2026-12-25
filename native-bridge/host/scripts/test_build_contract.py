@@ -69,22 +69,20 @@ def task_body(code, name):
 # --------------------------------------------------------------------------- checkers
 
 
-def check_gradle(gradle, clean_script, toolchain_toml):
+def check_gradle_references(code):
+    """The production graph never touches the scaffold, Node, npm or Tauri."""
     errors = []
-    block = host_block(gradle)
-    if block is None:
-        return ["build.gradle.kts has no delimited OTP-24 production host section"]
-    code = strip_kotlin_comments(block)
-    for name in TASKS:
-        if task_body(code, name) is None:
-            errors.append("task %s is not registered" % name)
-    # The production graph never touches the scaffold, Node, npm or Tauri.
     for forbidden in ("tauri", "npm", "node", "src-tauri", "bridgeInstall", "bridgeBuild",
                       "bridgeBundle", "bridgePackage", "bridgeHostBinary", "veles-native-bridge",
                       "bridgeRustToolchainCheck", "bridgeNodeCheck"):
         if re.search(r"(?i)(?<![\w])%s(?![\w])" % re.escape(forbidden), code):
             errors.append("production host section references %r" % forbidden)
-    # Every cargo build/lint/test invocation is locked; fmt has no lockfile semantics.
+    return errors
+
+
+def check_gradle_cargo(code):
+    """Every cargo build/lint/test invocation is locked; fmt has no lockfile semantics."""
+    errors = []
     for name in ("bridgeHostLint", "bridgeHostTest", "bridgeHostBuild"):
         body = task_body(code, name)
         if body is None:
@@ -96,42 +94,74 @@ def check_gradle(gradle, clean_script, toolchain_toml):
     fmt = task_body(code, "bridgeHostFormat")
     if fmt is not None and '"fmt"' not in fmt:
         errors.append("bridgeHostFormat does not run cargo fmt")
-    # CARGO_TARGET_DIR (declared once) and every output stay under the Gradle build dir.
+    return errors
+
+
+def check_gradle_outputs(code):
+    """CARGO_TARGET_DIR (declared once) and every output stay under the Gradle build dir."""
+    errors = []
     target = re.search(r"val productionHostTargetDir\s*=\s*([^\n]+)", code)
     if not target or "layout.buildDirectory" not in target.group(1):
         errors.append("productionHostTargetDir is not under layout.buildDirectory")
     output = re.search(r"val productionHostOutputDir\s*=\s*([^\n]+)", code)
     if not output or "layout.buildDirectory" not in output.group(1) or "native-bridge/host" not in output.group(1):
         errors.append("productionHostOutputDir is not build/native-bridge/host")
-    build = task_body(code, "bridgeHostBuild")
-    if build is not None:
-        for need in ('"build"', '"--release"', '"--bin"', '"veles-native-host"'):
-            if need not in build:
-                errors.append("bridgeHostBuild missing %s" % need)
-        for forbidden in ("test-driver", "--all-features", "--features", "--examples", "--all-targets",
-                          "--workspace", "host-test-driver"):
-            if forbidden in build:
-                errors.append("bridgeHostBuild must not use %s" % forbidden)
-        if "setExecutable(true" not in build:
-            errors.append("bridgeHostBuild does not keep the staged executable runnable")
-        if "SHA256SUMS" not in build:
-            errors.append("bridgeHostBuild does not emit SHA256SUMS")
-        if "isFile" not in build and "exists()" not in build:
-            errors.append("bridgeHostBuild does not reject a missing production executable")
-        if "host-test-driver" in build:
-            errors.append("bridgeHostBuild references the test driver")
-    check = task_body(code, "bridgeHostToolchainCheck")
-    if check is not None and "1.98.0" not in check:
-        errors.append("bridgeHostToolchainCheck does not pin Rust 1.98.0")
-    if 'channel = "1.98.0"' not in toolchain_toml:
-        errors.append("native-bridge/host/rust-toolchain.toml is not pinned to 1.98.0")
-    # Clean contract: Gradle removes and assert-clean asserts the source-tree leftovers.
+    return errors
+
+
+def check_gradle_build_task(build):
+    errors = []
+    for need in ('"build"', '"--release"', '"--bin"', '"veles-native-host"'):
+        if need not in build:
+            errors.append("bridgeHostBuild missing %s" % need)
+    for forbidden in ("test-driver", "--all-features", "--features", "--examples", "--all-targets",
+                      "--workspace", "host-test-driver"):
+        if forbidden in build:
+            errors.append("bridgeHostBuild must not use %s" % forbidden)
+    if "setExecutable(true" not in build:
+        errors.append("bridgeHostBuild does not keep the staged executable runnable")
+    if "SHA256SUMS" not in build:
+        errors.append("bridgeHostBuild does not emit SHA256SUMS")
+    if "isFile" not in build and "exists()" not in build:
+        errors.append("bridgeHostBuild does not reject a missing production executable")
+    if "host-test-driver" in build:
+        errors.append("bridgeHostBuild references the test driver")
+    return errors
+
+
+def check_clean_contract(gradle, clean_script):
+    """Gradle removes and assert-clean asserts the source-tree leftovers."""
+    errors = []
     clean = gradle.split('tasks.named<Delete>("clean")', 1)
     if len(clean) != 2 or "native-bridge/host/target" not in clean[1] or "native-bridge/host/build" not in clean[1]:
         errors.append("root clean does not delete native-bridge/host/target and native-bridge/host/build")
     for path in ("native-bridge/host/target", "native-bridge/host/build", "build/native-bridge"):
         if path not in clean_script:
             errors.append("assert-clean.sh does not assert %s" % path)
+    return errors
+
+
+def check_gradle(gradle, clean_script, toolchain_toml):
+    errors = []
+    block = host_block(gradle)
+    if block is None:
+        return ["build.gradle.kts has no delimited OTP-24 production host section"]
+    code = strip_kotlin_comments(block)
+    for name in TASKS:
+        if task_body(code, name) is None:
+            errors.append("task %s is not registered" % name)
+    errors += check_gradle_references(code)
+    errors += check_gradle_cargo(code)
+    errors += check_gradle_outputs(code)
+    build = task_body(code, "bridgeHostBuild")
+    if build is not None:
+        errors += check_gradle_build_task(build)
+    check = task_body(code, "bridgeHostToolchainCheck")
+    if check is not None and "1.98.0" not in check:
+        errors.append("bridgeHostToolchainCheck does not pin Rust 1.98.0")
+    if 'channel = "1.98.0"' not in toolchain_toml:
+        errors.append("native-bridge/host/rust-toolchain.toml is not pinned to 1.98.0")
+    errors += check_clean_contract(gradle, clean_script)
     # Existing scaffold aggregation stays untouched: `check` may add the host, never replace.
     if "bridgeRustTest" not in gradle:
         errors.append("scaffold bridge tasks were removed")
@@ -160,6 +190,63 @@ def job_runner(body):
     return match.group(1) if match else None
 
 
+def check_action_pins(source):
+    errors = []
+    for line in source.splitlines():
+        stripped = line.strip().lstrip("- ")
+        if stripped.startswith("uses:") and not SHA_PINNED_USE.search(stripped):
+            errors.append("unpinned action: %s" % stripped)
+    return errors
+
+
+def check_host_jobs(source, jobs):
+    """Which job runs which host task, and on which platform."""
+    errors = []
+    # Every host check task runs on all three platforms (clippy and tests only see the cfg-gated adapters
+    # on their native OS), each platform at most once.
+    for task in ("bridgeHostToolchainCheck", "bridgeHostFormat", "bridgeHostLint", "bridgeHostTest"):
+        runners = [job_runner(body) for body in jobs.values() if re.search(r"\b%s\b" % task, body)]
+        if sorted(runners) != ["macos-26", "ubuntu-latest", "windows-2025"]:
+            errors.append("%s must run once on each of the three platforms (found %s)" % (task, runners))
+    if source.count("bridgeHostBuild") != 2:
+        errors.append("bridgeHostBuild must run exactly on Windows and macOS")
+    compile_runners = sorted(job_runner(jobs[job]) for job in ("compile-windows", "compile-macos") if job in jobs)
+    if compile_runners != ["macos-26", "windows-2025"]:
+        errors.append("compile-windows / compile-macos must build on windows-2025 / macos-26")
+    for job in ("compile-windows", "compile-macos"):
+        if "bridgeHostBuild" not in jobs.get(job, ""):
+            errors.append("%s does not run bridgeHostBuild" % job)
+    contract = jobs.get("build-contract", "")
+    if "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'" not in contract:
+        errors.append("build-contract does not run the host build-contract suite")
+    if source.count("test_build_contract.py") != 1:
+        errors.append("the host build-contract suite must run exactly once")
+    return errors
+
+
+def check_host_artifacts(source, macos):
+    """The uploaded artifacts: distinct names, never the scaffold installer names."""
+    errors = []
+    for need in ("name: native-host-windows", "name: native-host-macos"):
+        if need not in source:
+            errors.append("missing artifact %s" % need)
+    for banned in ("native-windows", "native-macos", "veles-native-bridge", "native-bridge/windows", "native-bridge/macos"):
+        if banned in source:
+            errors.append("host workflow references scaffold name %s" % banned)
+    # Windows uploads the bare exe + checksums; macOS uploads a mode-preserving tar (artifact upload
+    # drops the executable bit), never the bare executable.
+    for path in ("build/native-bridge/host/veles-native-host.exe", "build/native-bridge/host/SHA256SUMS",
+                 "build/native-bridge/host-archive/veles-native-host-macos.tar.gz",
+                 "build/native-bridge/host-archive/veles-native-host-macos.tar.gz.sha256"):
+        if path not in source:
+            errors.append("artifact path %s missing" % path)
+    if re.search(r"^\s+build/native-bridge/host/veles-native-host\s*$", macos, re.M):
+        errors.append("macOS job uploads the bare executable (upload drops the exec bit); use the tar archive")
+    if "package-macos-artifact.sh" not in macos:
+        errors.append("macOS job does not package the tar via package-macos-artifact.sh")
+    return errors
+
+
 def check_host_workflow(source):
     """check-native-host.yml: the `native-host` CI node (lint, unit-tests per OS, build-contract, compile)."""
     errors = []
@@ -181,49 +268,10 @@ def check_host_workflow(source):
         errors.append("installer checks belong to check-installer.yml, not the native-host node")
     if "needs:" in source:
         errors.append("host workflow must not chain jobs")
-    for line in source.splitlines():
-        stripped = line.strip().lstrip("- ")
-        if stripped.startswith("uses:") and not SHA_PINNED_USE.search(stripped):
-            errors.append("unpinned action: %s" % stripped)
+    errors += check_action_pins(source)
     jobs = workflow_jobs(source)
-    # Every host check task runs on all three platforms (clippy and tests only see the cfg-gated adapters
-    # on their native OS), each platform at most once.
-    for task in ("bridgeHostToolchainCheck", "bridgeHostFormat", "bridgeHostLint", "bridgeHostTest"):
-        runners = [job_runner(body) for body in jobs.values() if re.search(r"\b%s\b" % task, body)]
-        if sorted(runners) != ["macos-26", "ubuntu-latest", "windows-2025"]:
-            errors.append("%s must run once on each of the three platforms (found %s)" % (task, runners))
-    if source.count("bridgeHostBuild") != 2:
-        errors.append("bridgeHostBuild must run exactly on Windows and macOS")
-    compile_runners = sorted(job_runner(jobs[job]) for job in ("compile-windows", "compile-macos") if job in jobs)
-    if compile_runners != ["macos-26", "windows-2025"]:
-        errors.append("compile-windows / compile-macos must build on windows-2025 / macos-26")
-    for job in ("compile-windows", "compile-macos"):
-        if "bridgeHostBuild" not in jobs.get(job, ""):
-            errors.append("%s does not run bridgeHostBuild" % job)
-    contract = jobs.get("build-contract", "")
-    if "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'" not in contract:
-        errors.append("build-contract does not run the host build-contract suite")
-    if source.count("test_build_contract.py") != 1:
-        errors.append("the host build-contract suite must run exactly once")
-    # Distinct artifacts; never the scaffold installer names.
-    for need in ("name: native-host-windows", "name: native-host-macos"):
-        if need not in source:
-            errors.append("missing artifact %s" % need)
-    for banned in ("native-windows", "native-macos", "veles-native-bridge", "native-bridge/windows", "native-bridge/macos"):
-        if banned in source:
-            errors.append("host workflow references scaffold name %s" % banned)
-    # Windows uploads the bare exe + checksums; macOS uploads a mode-preserving tar (artifact upload
-    # drops the executable bit), never the bare executable.
-    for path in ("build/native-bridge/host/veles-native-host.exe", "build/native-bridge/host/SHA256SUMS",
-                 "build/native-bridge/host-archive/veles-native-host-macos.tar.gz",
-                 "build/native-bridge/host-archive/veles-native-host-macos.tar.gz.sha256"):
-        if path not in source:
-            errors.append("artifact path %s missing" % path)
-    macos = jobs.get("compile-macos", "")
-    if re.search(r"^\s+build/native-bridge/host/veles-native-host\s*$", macos, re.M):
-        errors.append("macOS job uploads the bare executable (upload drops the exec bit); use the tar archive")
-    if "package-macos-artifact.sh" not in macos:
-        errors.append("macOS job does not package the tar via package-macos-artifact.sh")
+    errors += check_host_jobs(source, jobs)
+    errors += check_host_artifacts(source, jobs.get("compile-macos", ""))
     if "if-no-files-found: error" not in source:
         errors.append("artifact upload does not fail on missing files")
     if "secrets" in source:
@@ -281,24 +329,36 @@ def sha256(path):
 MANIFEST_EXCLUDED = {"VELES-MANIFEST.sha256", "VELES-PATCH.diff", "VELES-PATCH.md"}
 
 
-def check_vendor_manifest(vendor):
-    """Complete reviewed file-and-hash manifest: no edit, addition or deletion anywhere."""
-    errors = []
-    listing = Path(vendor) / "VELES-MANIFEST.sha256"
-    if not listing.is_file():
-        return ["VELES-MANIFEST.sha256 is missing"]
+def read_vendor_manifest(listing, errors):
+    """{name: digest} of the reviewed manifest; an invalid entry is added to `errors`."""
     expected = {}
     for line in listing.read_text(encoding="utf-8").splitlines():
         digest, _, name = line.partition("  ")
         if not re.fullmatch(r"[0-9a-f]{64}", digest) or not name or name in expected or name in MANIFEST_EXCLUDED:
             errors.append("invalid manifest entry: %r" % line)
         expected[name] = digest
+    return expected
+
+
+def hash_vendored_files(vendor, errors):
+    """{name: digest} of the files on disk; a non-regular entry is added to `errors`."""
     actual = {}
     for path in sorted(Path(vendor).rglob("*")):
         if path.is_symlink() or (path.exists() and not path.is_file() and not path.is_dir()):
             errors.append("non-regular vendored entry %s" % path)
         elif path.is_file() and path.relative_to(vendor).as_posix() not in MANIFEST_EXCLUDED:
             actual[path.relative_to(vendor).as_posix()] = sha256(path)
+    return actual
+
+
+def check_vendor_manifest(vendor):
+    """Complete reviewed file-and-hash manifest: no edit, addition or deletion anywhere."""
+    errors = []
+    listing = Path(vendor) / "VELES-MANIFEST.sha256"
+    if not listing.is_file():
+        return ["VELES-MANIFEST.sha256 is missing"]
+    expected = read_vendor_manifest(listing, errors)
+    actual = hash_vendored_files(vendor, errors)
     for name in sorted(set(actual) - set(expected)):
         errors.append("unexpected vendored file %s" % name)
     for name in sorted(set(expected) - set(actual)):
@@ -306,6 +366,50 @@ def check_vendor_manifest(vendor):
     for name in sorted(set(expected) & set(actual)):
         if expected[name] != actual[name]:
             errors.append("vendored file %s differs from the reviewed manifest" % name)
+    return errors
+
+
+def check_reverse_patch(pristine):
+    """Reverse-applying the recorded diff must reproduce the recorded pristine hashes."""
+    errors = []
+    with tempfile.TemporaryDirectory() as work:
+        for path in pristine:
+            target = Path(work) / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((VENDOR / path).read_bytes())
+        result = subprocess.run(["git", "apply", "-R", str(VENDOR / "VELES-PATCH.diff")], cwd=work,
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            errors.append("VELES-PATCH.diff does not reverse-apply: %s" % result.stderr.strip())
+        else:
+            for path, digest in pristine.items():
+                if sha256(Path(work) / path) != digest:
+                    errors.append("reverse-applied %s does not match the recorded pristine hash" % path)
+    return errors
+
+
+def check_vendored_crate():
+    errors = []
+    manifest = (VENDOR / "Cargo.toml").read_text(encoding="utf-8")
+    if 'license = "BSD-2-Clause OR Apache-2.0"' not in manifest:
+        errors.append("vendored bluest licence expression changed")
+    for licence in ("LICENSE-APACHE", "LICENSE-BSD"):
+        if not (VENDOR / licence).is_file():
+            errors.append("vendored bluest is missing %s" % licence)
+    if re.search(r"(?m)^build\s*=\s*(?!false)\S", manifest):
+        errors.append("vendored bluest declares a build script")
+    return errors
+
+
+def check_host_uses_vendored_crate():
+    errors = []
+    host_manifest = (HOST / "Cargo.toml").read_text(encoding="utf-8")
+    if 'bluest = { path = "vendor/bluest" }' not in host_manifest:
+        errors.append("host Cargo.toml does not patch bluest from vendor/bluest")
+    lock = (HOST / "Cargo.lock").read_text(encoding="utf-8")
+    block = re.search(r'\[\[package\]\]\nname = "bluest"\nversion = "0\.6\.9"\n(.*?)\n\n', lock, re.S)
+    if not block or block.group(1).lstrip().startswith(("source", "checksum")) or "source =" in block.group(1).split("dependencies")[0]:
+        errors.append("host Cargo.lock bluest is not the path-vendored (source-less) package")
     return errors
 
 
@@ -320,41 +424,15 @@ def check_vendored_patch():
     for path, digest in recorded.items():
         if sha256(VENDOR / path) != digest:
             errors.append("%s differs from the recorded patched hash" % path)
-    # Reverse-applying the recorded diff must reproduce the recorded pristine hashes.
-    with tempfile.TemporaryDirectory() as work:
-        for path in recorded:
-            target = Path(work) / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((VENDOR / path).read_bytes())
-        result = subprocess.run(["git", "apply", "-R", str(VENDOR / "VELES-PATCH.diff")], cwd=work,
-                                capture_output=True, text=True)
-        if result.returncode != 0:
-            errors.append("VELES-PATCH.diff does not reverse-apply: %s" % result.stderr.strip())
-        else:
-            for path, digest in pristine.items():
-                if sha256(Path(work) / path) != digest:
-                    errors.append("reverse-applied %s does not match the recorded pristine hash" % path)
+    errors += check_reverse_patch(pristine)
     upstream = re.search(r"upstream crate sha256 `([0-9a-f]{64})`", notes)
     feasibility = (ROOT / "native-bridge" / "feasibility" / "Cargo.lock").read_text(encoding="utf-8")
     locked = re.search(r'name = "bluest"\nversion = "0\.6\.9"\nsource = "registry[^"]*"\nchecksum = "([0-9a-f]{64})"', feasibility)
     if not upstream or not locked or upstream.group(1) != locked.group(1):
         errors.append("VELES-PATCH.md does not record the crates.io checksum that the reviewed lockfile pins")
     errors += check_vendor_manifest(VENDOR)
-    manifest = (VENDOR / "Cargo.toml").read_text(encoding="utf-8")
-    if 'license = "BSD-2-Clause OR Apache-2.0"' not in manifest:
-        errors.append("vendored bluest licence expression changed")
-    for licence in ("LICENSE-APACHE", "LICENSE-BSD"):
-        if not (VENDOR / licence).is_file():
-            errors.append("vendored bluest is missing %s" % licence)
-    if re.search(r"(?m)^build\s*=\s*(?!false)\S", manifest):
-        errors.append("vendored bluest declares a build script")
-    host_manifest = (HOST / "Cargo.toml").read_text(encoding="utf-8")
-    if 'bluest = { path = "vendor/bluest" }' not in host_manifest:
-        errors.append("host Cargo.toml does not patch bluest from vendor/bluest")
-    lock = (HOST / "Cargo.lock").read_text(encoding="utf-8")
-    block = re.search(r'\[\[package\]\]\nname = "bluest"\nversion = "0\.6\.9"\n(.*?)\n\n', lock, re.S)
-    if not block or block.group(1).lstrip().startswith(("source", "checksum")) or "source =" in block.group(1).split("dependencies")[0]:
-        errors.append("host Cargo.lock bluest is not the path-vendored (source-less) package")
+    errors += check_vendored_crate()
+    errors += check_host_uses_vendored_crate()
     return errors
 
 

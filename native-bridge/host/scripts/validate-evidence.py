@@ -171,41 +171,47 @@ def secure_read(root, rel, limit=None):
         os.close(fd)
 
 
+def _open_subdirectory(dirfd, name):
+    try:
+        return os.open(name, _DIR_FLAGS, dir_fd=dirfd)
+    except OSError:
+        return None
+
+
+def _walk_regular(dirfd, prefix, files, problems):
+    with os.scandir(dirfd) as it:
+        entries = sorted(it, key=lambda e: e.name)
+    for e in entries:
+        rel = prefix + e.name
+        _hook("enumerate", rel)
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            problems.append(rel + " (vanished or unreadable)")
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            problems.append(rel + " (symlink)")
+        elif stat.S_ISDIR(st.st_mode):
+            sub = _open_subdirectory(dirfd, e.name)
+            if sub is None:
+                problems.append(rel + " (directory replaced during enumeration)")
+                continue
+            try:
+                _walk_regular(sub, rel + "/", files, problems)
+            finally:
+                os.close(sub)
+        elif stat.S_ISREG(st.st_mode):
+            files[rel] = None
+        else:
+            problems.append(rel + " (not a regular file)")
+
+
 def list_regular(root):
     """({rel: None}, problems): regular files under root found via directory fds (no path-based walk)."""
     files, problems = {}, []
-
-    def walk(dirfd, prefix):
-        with os.scandir(dirfd) as it:
-            entries = sorted(it, key=lambda e: e.name)
-        for e in entries:
-            rel = prefix + e.name
-            _hook("enumerate", rel)
-            try:
-                st = e.stat(follow_symlinks=False)
-            except OSError:
-                problems.append(rel + " (vanished or unreadable)")
-                continue
-            if stat.S_ISLNK(st.st_mode):
-                problems.append(rel + " (symlink)")
-            elif stat.S_ISDIR(st.st_mode):
-                try:
-                    sub = os.open(e.name, _DIR_FLAGS, dir_fd=dirfd)
-                except OSError:
-                    problems.append(rel + " (directory replaced during enumeration)")
-                    continue
-                try:
-                    walk(sub, rel + "/")
-                finally:
-                    os.close(sub)
-            elif stat.S_ISREG(st.st_mode):
-                files[rel] = None
-            else:
-                problems.append(rel + " (not a regular file)")
-
     fd = _open_root(root)
     try:
-        walk(fd, "")
+        _walk_regular(fd, "", files, problems)
     finally:
         os.close(fd)
     return files, problems
@@ -403,19 +409,31 @@ class Checker:
             return None
 
     # ---- external provenance ------------------------------------------------------------------------------------
+    def _family(self):
+        return "windows" if self.case["platform"] == "windows" else "posix"
+
+    @staticmethod
+    def _anchor_complete(a):
+        return isinstance(a, dict) and (HEX40.match(str(a.get("source_revision"))) and hex64(a.get("source_tree_sha256"))
+                                        and isinstance(a.get("evaluator_files"), dict) and hex64(a.get("binary_sha256"))
+                                        and a.get("binary_path_platform") in ("posix", "windows") and is_int(a.get("binary_size"))
+                                        and norm_path(a.get("binary_path"), a.get("binary_path_platform")) is not None)
+
     def check_provenance(self):
         a = self.anchor
         need = ("source_revision", "source_tree_sha256", "evaluator_files", "binary_sha256", "binary_path", "binary_path_platform", "binary_size")
         self.anchor_path = None
         self.path_unverifiable = False
-        if not isinstance(a, dict) or not (HEX40.match(str(a.get("source_revision"))) and hex64(a.get("source_tree_sha256"))
-                                           and isinstance(a.get("evaluator_files"), dict) and hex64(a.get("binary_sha256"))
-                                           and a.get("binary_path_platform") in ("posix", "windows") and is_int(a.get("binary_size"))
-                                           and norm_path(a.get("binary_path"), a.get("binary_path_platform")) is not None):
+        if not self._anchor_complete(a):
             self.bad("provenance_unanchored", "no external anchor (checkout revision + tree hash, evaluator hashes, actual binary hash): "
                                               f"{need} are required and come from outside the run")
             return
-        source, ev, b = D(self.get("source")), D(self.get("evaluator")), D(self.get("binary"))
+        self._check_source(a)
+        self._check_evaluator(a)
+        self._check_binary_provenance(a)
+
+    def _check_source(self, a):
+        source = D(self.get("source"))
         if not isinstance(source.get("revision"), str) or not HEX40.match(source["revision"]):
             self.bad("missing_source_revision", "source.revision must be a full 40-hex commit")
         elif source["revision"] != a["source_revision"]:
@@ -424,6 +442,9 @@ class Checker:
             self.bad("source_tree_unbound", "source.tree_sha256 (tracked + untracked bytes) required")
         elif source["tree_sha256"] != a["source_tree_sha256"]:
             self.bad("source_mismatch", "source tree hash differs from the anchored tree (includes untracked bytes)")
+
+    def _check_evaluator(self, a):
+        ev = D(self.get("evaluator"))
         files = ev.get("files")
         if not isinstance(ev.get("revision"), str) or not HEX40.match(ev["revision"]) or not (
                 isinstance(files, dict) and files and all(hex64(v) for v in files.values())):
@@ -438,11 +459,14 @@ class Checker:
             cases_hash = None
         if a["evaluator_files"].get("acceptance/cases.json") != cases_hash:
             self.bad("evaluator_mismatch", "case definitions used for validation are not the anchored acceptance/cases.json")
+
+    def _check_binary_provenance(self, a):
+        b = D(self.get("binary"))
         if not hex64(b.get("sha256")):
             self.bad("missing_binary_hash", "binary.sha256 missing or malformed")
         elif b["sha256"] != a["binary_sha256"]:
             self.bad("binary_hash_mismatch", "binary.sha256 differs from the hash of the actual executable")
-        family = "windows" if self.case["platform"] == "windows" else "posix"
+        family = self._family()
         if a["binary_path_platform"] != family:
             self.path_unverifiable = True
             self.bad("binary_path_unverifiable", f"anchor path is {a['binary_path_platform']}-style but the case runs on {self.case['platform']}: "
@@ -471,15 +495,8 @@ class Checker:
         if not isinstance(tm, dict):
             self.bad("test_manifest_mismatch", "Chrome case needs a test_manifest block")
             return
-        if tm.get("host_sha256") != b.get("sha256") or not hex64(tm.get("host_sha256")):
-            self.bad("test_manifest_mismatch", "test_manifest.host_sha256 must equal the production executable hash")
-        if tm.get("scope") != "test_only_not_production_registration":
-            self.bad("test_manifest_mismatch", "test manifest must be labelled test-only, not a production registration")
         chrome_origin = self.get("chrome", "extension_origin")
-        if not isinstance(tm.get("allowed_origin"), str) or not ORIGIN.match(tm["allowed_origin"]):
-            self.bad("test_manifest_mismatch", "run.json test_manifest.allowed_origin must be one exact chrome-extension origin")
-        elif tm["allowed_origin"] != chrome_origin:
-            self.bad("test_manifest_mismatch", "test manifest origin differs from chrome.extension_origin")
+        self._check_manifest_block(tm, b, chrome_origin)
         # The ACTUAL manifest file: parsed and bound, not merely hashed.
         data = self.read(tm.get("path"), "test manifest")
         if data is None:
@@ -491,20 +508,31 @@ class Checker:
         except ValueError:
             self.bad("test_manifest_mismatch", "actual test manifest is not valid strict JSON")
             return
-        doc = D(doc)
+        for p in self._manifest_problems(D(doc), (chrome_origin, tm.get("allowed_origin")), b):
+            self.bad("test_manifest_mismatch", "actual manifest: " + p)
+
+    def _check_manifest_block(self, tm, b, chrome_origin):
+        if tm.get("host_sha256") != b.get("sha256") or not hex64(tm.get("host_sha256")):
+            self.bad("test_manifest_mismatch", "test_manifest.host_sha256 must equal the production executable hash")
+        if tm.get("scope") != "test_only_not_production_registration":
+            self.bad("test_manifest_mismatch", "test manifest must be labelled test-only, not a production registration")
+        if not isinstance(tm.get("allowed_origin"), str) or not ORIGIN.match(tm["allowed_origin"]):
+            self.bad("test_manifest_mismatch", "run.json test_manifest.allowed_origin must be one exact chrome-extension origin")
+        elif tm["allowed_origin"] != chrome_origin:
+            self.bad("test_manifest_mismatch", "test manifest origin differs from chrome.extension_origin")
+
+    def _manifest_problems(self, doc, recorded_origins, b):
         origins = doc.get("allowed_origins")
-        path = doc.get("path")
         problems = []
         if doc.get("type") != "stdio":
             problems.append("type must be 'stdio'")
         if not (isinstance(origins, list) and len(origins) == 1 and isinstance(origins[0], str) and ORIGIN.match(origins[0])):
             problems.append("allowed_origins must be exactly one exact chrome-extension origin (no wildcard/extra)")
-        elif origins[0] != chrome_origin or origins[0] != tm.get("allowed_origin"):
+        elif any(origins[0] != recorded for recorded in recorded_origins):
             problems.append("allowed_origins[0] differs from the Chrome extension origin recorded for the run")
-        family = "windows" if self.case["platform"] == "windows" else "posix"
-        if not same_path(path, b.get("path"), family) or norm_path(path, family) is None or (
-                (lambda base, name: base.casefold() != str(name).casefold() if family == "windows" else base != name)(
-                    norm_path(path, family).replace("\\", "/").rsplit("/", 1)[-1], b.get("name"))):
+        family = self._family()
+        path = doc.get("path")
+        if not self._names_executable(path, b, family):
             problems.append("path must be a normalized absolute path equal to the production executable path recorded for the run")
         elif self.anchor_path is not None and not same_path(path, self.anchor_path, family):
             problems.append("path is not bound to the actual anchored --binary executable path")
@@ -513,15 +541,34 @@ class Checker:
         extra = set(doc) - {"name", "description", "path", "type", "allowed_origins"}
         if extra:
             problems.append(f"unexpected keys {sorted(extra)}")
-        for p in problems:
-            self.bad("test_manifest_mismatch", "actual manifest: " + p)
+        return problems
+
+    @staticmethod
+    def _names_executable(path, b, family):
+        """Whether `path` is the recorded executable path and ends in the recorded executable name."""
+        if not same_path(path, b.get("path"), family):
+            return False
+        base = norm_path(path, family).replace("\\", "/").rsplit("/", 1)[-1]
+        if family == "windows":
+            return base.casefold() == str(b.get("name")).casefold()
+        return base == b.get("name")
 
     def check_context(self):
-        c = self.case
+        self._check_signing()
+        os_ = D(self.get("os"))
+        if not all(nonempty(os_.get(k)) for k in ("name", "version", "build", "arch")) or os_.get("name") != self.case["platform"]:
+            self.bad("missing_os_context", "os.name (matching the case), version, build and arch are required")
+        for key in ("adapter", "account"):
+            if not hex64(D(self.get(key)).get("id_sha256")):
+                self.bad("missing_os_context", f"{key} context with id_sha256 required")
+        if self.case["requires_chrome"]:
+            self._check_chrome(D(self.get("chrome")))
+
+    def _check_signing(self):
         signing = self.get("signing")
         if not isinstance(signing, dict):
             self.bad("missing_signing", "signing block required")
-        elif c["platform"] == "macos":
+        elif self.case["platform"] == "macos":
             ok = all(nonempty(signing.get(k)) for k in ("identity", "team_id", "bundle_id")) and hex64(signing.get("cert_sha256"))
             if not ok or signing.get("identity") in ("-", "adhoc", "ad-hoc") or signing.get("required") is not True:
                 self.bad("missing_signing", "macOS needs the approved signing identity, team, bundle id and certificate hash (no ad-hoc)")
@@ -529,26 +576,19 @@ class Checker:
                 self.bad("production_identity_claimed", "bundle must be a labelled test vehicle; final production identity/TCC is deferred")
         elif not nonempty(signing.get("authenticode")):
             self.bad("missing_signing", "Windows must state the Authenticode status of the exact executable")
-        os_ = D(self.get("os"))
-        if not all(nonempty(os_.get(k)) for k in ("name", "version", "build", "arch")) or os_.get("name") != c["platform"]:
-            self.bad("missing_os_context", "os.name (matching the case), version, build and arch are required")
-        for key in ("adapter", "account"):
-            if not hex64(D(self.get(key)).get("id_sha256")):
-                self.bad("missing_os_context", f"{key} context with id_sha256 required")
-        if c["requires_chrome"]:
-            ch = self.get("chrome")
-            prov = D(ch).get("provenance")
-            chd = D(ch)
-            if not all(nonempty(chd.get(k)) for k in ("version", "channel", "path", "extension_id")) or not (
-                    hex64(chd.get("sha256")) and hex64(chd.get("launch_args_sha256"))):
-                self.bad("missing_chrome_provenance", "chrome version/channel/path/hash/launch-args/extension id required")
-            elif not isinstance(prov, dict) or not nonempty(prov.get("source")) or parse_ts(prov.get("recorded_at")) is None or (
-                    prov.get("capture_ref") not in self.capture_names()):
-                self.bad("missing_chrome_provenance", "chrome.provenance needs source, recorded_at and an existing capture_ref")
-            if chd:
-                profile = D(chd.get("profile"))
-                if profile.get("disposable") is not True or profile.get("is_default_profile") is not False:
-                    self.bad("chrome_profile_not_disposable", "Chrome must run on a disposable profile, never a personal one")
+
+    def _check_chrome(self, chd):
+        prov = chd.get("provenance")
+        if not all(nonempty(chd.get(k)) for k in ("version", "channel", "path", "extension_id")) or not (
+                hex64(chd.get("sha256")) and hex64(chd.get("launch_args_sha256"))):
+            self.bad("missing_chrome_provenance", "chrome version/channel/path/hash/launch-args/extension id required")
+        elif not isinstance(prov, dict) or not nonempty(prov.get("source")) or parse_ts(prov.get("recorded_at")) is None or (
+                prov.get("capture_ref") not in self.capture_names()):
+            self.bad("missing_chrome_provenance", "chrome.provenance needs source, recorded_at and an existing capture_ref")
+        if chd:
+            profile = D(chd.get("profile"))
+            if profile.get("disposable") is not True or profile.get("is_default_profile") is not False:
+                self.bad("chrome_profile_not_disposable", "Chrome must run on a disposable profile, never a personal one")
 
     # ---- phones, links, transfers ---------------------------------------------------------------------------------
     def check_phones(self):
@@ -589,43 +629,53 @@ class Checker:
         receipts = [r for r in L(self.get("phone_receipts")) if isinstance(r, dict)]
         for slot in need:
             payload = self.link_payload(slot)
-            expected_digest = {}
-            for entry in sizes["accept"]:
-                label = size_label(entry)
-                t = D(transfers.get((slot, label)))
-                if payload is None:
-                    continue
-                want = resolve_size(entry, payload)
-                if not (is_int(t.get("size")) and t["size"] == want and 1 <= want <= 4096 and t.get("chunk") == payload
-                        and hex64(t.get("expected_sha256")) and t.get("expected_sha256") == t.get("received_sha256")
-                        and t.get("outcome") == "ok"):
-                    self.bad("transfer_mismatch", f"phone {slot} {label}: numeric size {want} (chunk {payload}) with byte-exact digest match required")
-                else:
-                    expected_digest[want] = t["expected_sha256"]
-            p = D(by_slot.get(slot))
+            expected_digest = None if payload is None else self._check_slot_transfers(slot, payload, sizes["accept"], transfers)
             mine = [r for r in receipts if r.get("slot") == slot]
             if not mine:
                 self.bad("missing_phone_receipts", f"phone {slot}: no receipts")
                 continue
             seen = set()
             for r in mine:
-                if r.get("source_hash") != p.get("source_hash"):
-                    self.bad("receipt_phone_mismatch", f"receipt for slot {slot} is not bound to that phone's source")
-                size = r.get("size")
-                if payload is not None and expected_digest.get(size) != r.get("sha256"):
-                    self.bad("receipt_digest_mismatch", f"slot {slot} size {size!r}: receipt digest is not the transfer's expected digest")
-                seen.add(size)
-                pt, ht = parse_ts(r.get("phone_time")), parse_ts(r.get("host_time"))
-                if pt is None or ht is None:
-                    self.bad("bad_timestamp", f"receipt for slot {slot} lacks phone/host time")
-                elif is_num(p.get("clock_offset_ms")) and is_num(p.get("clock_uncertainty_ms")):
-                    skew = abs((pt - ht).total_seconds() * 1000 - p["clock_offset_ms"])
-                    if skew > p["clock_uncertainty_ms"] + CLOCK_SLACK_MS:
-                        self.bad("phone_clock_outside_allowance", f"slot {slot}: phone/host skew {skew:.0f} ms outside the stated allowance")
-            if payload is not None and not set(expected_digest) <= seen:
+                self._check_receipt(slot, r, D(by_slot.get(slot)), expected_digest, seen)
+            if expected_digest is not None and not set(expected_digest) <= seen:
                 self.bad("missing_phone_receipts", f"phone {slot}: receipts missing for sizes {sorted(set(expected_digest) - seen)}")
+        self._check_rejections(sizes["reject_without_writes"])
+
+    def _check_slot_transfers(self, slot, payload, entries, transfers):
+        """{size: digest} of the slot's transfers that are recorded byte-exact."""
+        expected_digest = {}
+        for entry in entries:
+            label = size_label(entry)
+            t = D(transfers.get((slot, label)))
+            want = resolve_size(entry, payload)
+            if not (is_int(t.get("size")) and t["size"] == want and 1 <= want <= 4096 and t.get("chunk") == payload
+                    and hex64(t.get("expected_sha256")) and t.get("expected_sha256") == t.get("received_sha256")
+                    and t.get("outcome") == "ok"):
+                self.bad("transfer_mismatch", f"phone {slot} {label}: numeric size {want} (chunk {payload}) with byte-exact digest match required")
+            else:
+                expected_digest[want] = t["expected_sha256"]
+        return expected_digest
+
+    def _check_receipt(self, slot, r, p, expected_digest, seen):
+        """`expected_digest` is None when the slot's chunk size is unknown; the digest cannot be compared then.
+        The size is added to `seen`."""
+        if r.get("source_hash") != p.get("source_hash"):
+            self.bad("receipt_phone_mismatch", f"receipt for slot {slot} is not bound to that phone's source")
+        size = r.get("size")
+        if expected_digest is not None and expected_digest.get(size) != r.get("sha256"):
+            self.bad("receipt_digest_mismatch", f"slot {slot} size {size!r}: receipt digest is not the transfer's expected digest")
+        seen.add(size)
+        pt, ht = parse_ts(r.get("phone_time")), parse_ts(r.get("host_time"))
+        if pt is None or ht is None:
+            self.bad("bad_timestamp", f"receipt for slot {slot} lacks phone/host time")
+        elif is_num(p.get("clock_offset_ms")) and is_num(p.get("clock_uncertainty_ms")):
+            skew = abs((pt - ht).total_seconds() * 1000 - p["clock_offset_ms"])
+            if skew > p["clock_uncertainty_ms"] + CLOCK_SLACK_MS:
+                self.bad("phone_clock_outside_allowance", f"slot {slot}: phone/host skew {skew:.0f} ms outside the stated allowance")
+
+    def _check_rejections(self, sizes):
         rej = {r.get("size"): r for r in L(self.get("rejections")) if isinstance(r, dict)}
-        for size in sizes["reject_without_writes"]:
+        for size in sizes:
             r = D(rej.get(size))
             if not (r.get("gatt_writes") == 0 and is_int(r.get("gatt_writes")) and nonempty(r.get("error_code"))):
                 self.bad("rejection_wrote", f"size {size}: rejection with an error code and zero GATT writes required")
@@ -639,17 +689,7 @@ class Checker:
         prev_start = None
         ordered = sorted(actions, key=lambda a: a["seq"] if is_int(a.get("seq")) else 10**9)
         for a in ordered:
-            if not is_int(a.get("seq")):
-                self.bad("bad_timestamp", f"action {a.get('name')!r}: integer seq required")
-            s, e = parse_ts(a.get("started_at")), parse_ts(a.get("ended_at"))
-            if s is None or e is None or e < s:
-                self.bad("bad_timestamp", f"action {a.get('name')!r}: valid UTC started_at <= ended_at required")
-                continue
-            if prev_start is not None and s < prev_start:
-                self.bad("bad_timestamp", f"action {a.get('name')!r} starts before the previous sequenced action")
-            prev_start = s
-            if a.get("result") != "ok":
-                self.bad("action_failed", f"action {a.get('name')!r} result {a.get('result')!r}")
+            prev_start = self._check_action(a, prev_start)
         seqs = []
         for name in self.case["required_actions"]:
             if name not in by_name:
@@ -658,6 +698,20 @@ class Checker:
                 seqs.append(by_name[name]["seq"])
         if seqs != sorted(seqs):
             self.bad("bad_timestamp", "required actions are not recorded in the case's controlled order")
+
+    def _check_action(self, a, prev_start):
+        """Returns the start that the next sequenced action may not precede."""
+        if not is_int(a.get("seq")):
+            self.bad("bad_timestamp", f"action {a.get('name')!r}: integer seq required")
+        s, e = parse_ts(a.get("started_at")), parse_ts(a.get("ended_at"))
+        if s is None or e is None or e < s:
+            self.bad("bad_timestamp", f"action {a.get('name')!r}: valid UTC started_at <= ended_at required")
+            return prev_start
+        if prev_start is not None and s < prev_start:
+            self.bad("bad_timestamp", f"action {a.get('name')!r} starts before the previous sequenced action")
+        if a.get("result") != "ok":
+            self.bad("action_failed", f"action {a.get('name')!r} result {a.get('result')!r}")
+        return s
 
     def check_callbacks(self):
         callbacks = [c for c in L(self.get("callbacks")) if isinstance(c, dict)]
@@ -698,15 +752,20 @@ class Checker:
         if block.get("capture_ref") not in self.capture_names():
             self.bad("pending_cancellation_unproven", "pending_request_handling needs a capture_ref naming an existing capture")
         if spec["mode"] == "eof_unobservable":
-            claims = sorted(k for k in ("request_id", "armed_pending_proven", "terminal", "terminal_before_shutdown_complete", "outcome")
-                            if k in block)
-            if block.get("per_request_outcome") != "unknown" or block.get("host_correlated_cancellation_claimed") is not False or claims:
-                self.bad("pending_claim_forbidden", "an EOF trigger cannot show the request's fate: per_request_outcome must be 'unknown', "
-                         f"host_correlated_cancellation_claimed false, and no per-request claim ({claims}) may be present")
-            if not nonempty(block.get("reason")):
-                self.bad("pending_cancellation_unproven", "the record must state why the outcome is not observable")
-            return
-        # strict host-correlated cancellation
+            self._check_eof_pending(block)
+        else:
+            self._check_correlated_pending(spec, block)
+
+    def _check_eof_pending(self, block):
+        claims = sorted(k for k in ("request_id", "armed_pending_proven", "terminal", "terminal_before_shutdown_complete", "outcome")
+                        if k in block)
+        if block.get("per_request_outcome") != "unknown" or block.get("host_correlated_cancellation_claimed") is not False or claims:
+            self.bad("pending_claim_forbidden", "an EOF trigger cannot show the request's fate: per_request_outcome must be 'unknown', "
+                     f"host_correlated_cancellation_claimed false, and no per-request claim ({claims}) may be present")
+        if not nonempty(block.get("reason")):
+            self.bad("pending_cancellation_unproven", "the record must state why the outcome is not observable")
+
+    def _check_correlated_pending(self, spec, block):
         term = D(block.get("terminal"))
         allowed = {tuple(x) for x in spec["terminal_error"]}
         if not (nonempty(block.get("request_id")) and block.get("armed_pending_proven") is True):
@@ -742,16 +801,17 @@ class Checker:
     def check_wrapper(self):
         w = self.m.get("wrapper_exception")
         if self.case["platform"] == "windows" and self.case["kind"] == "chrome":
-            if not isinstance(w, dict) or not isinstance(w.get("used"), bool) or w.get("scope") != SCOPE:
-                if not isinstance(w, dict) or w.get("scope") in (None, ""):
-                    self.bad("wrapper_exception_missing", "Windows Chrome case must record whether the narrow wrapper exception was used")
-                else:
-                    self.bad("wrapper_exception_overbroad", "wrapper exception must be exactly the never-visible Chrome wrapper")
-                return
-            if w["used"] and (w.get("visible") is not False or w.get("capture_ref") not in self.capture_names()):
-                self.bad("wrapper_exception_overbroad", "a used wrapper exception needs visible=false and a capture of the observation")
+            self._check_windows_wrapper(w)
         elif w is not None and (w.get("used") if isinstance(w, dict) else True):
             self.bad("wrapper_exception_overbroad", "the wrapper exception exists only for Windows Chrome-launched cases")
+
+    def _check_windows_wrapper(self, w):
+        if not isinstance(w, dict) or w.get("scope") in (None, ""):
+            self.bad("wrapper_exception_missing", "Windows Chrome case must record whether the narrow wrapper exception was used")
+        elif not isinstance(w.get("used"), bool) or w.get("scope") != SCOPE:
+            self.bad("wrapper_exception_overbroad", "wrapper exception must be exactly the never-visible Chrome wrapper")
+        elif w["used"] and (w.get("visible") is not False or w.get("capture_ref") not in self.capture_names()):
+            self.bad("wrapper_exception_overbroad", "a used wrapper exception needs visible=false and a capture of the observation")
 
     # ---- captures, catalog, adjudication ----------------------------------------------------------------------------
     def check_captures(self):
@@ -762,18 +822,25 @@ class Checker:
             kinds_needed.add("phone_telemetry")
         have_kinds = set()
         for c in (c for c in L(self.get("captures")) if isinstance(c, dict)):
-            data = None
-            try:
-                data = secure_read(self.run, c.get("path"))
-            except PathError as e:
-                self.bad("unsafe_path" if "symlink" in str(e) or "plain relative" in str(e) or "traversing" in str(e) else "capture_missing",
-                         f"capture {c.get('name')!r}: {e}")
-            if data is not None:
-                if not hex64(c.get("sha256")) or sha256_bytes(data) != c["sha256"] or c.get("size") != len(data):
-                    self.bad("capture_hash_mismatch", f"capture {c.get('name')!r}: manifest hash/size does not match the file")
+            if self._check_capture(c):
                 have_kinds.add(c.get("kind"))
         for k in sorted(kinds_needed - have_kinds):
             self.bad("capture_missing", f"required raw capture kind {k!r} absent")
+        self._check_failed_setups()
+
+    def _check_capture(self, c):
+        """Whether the capture file could be read; its hash and size are checked then."""
+        try:
+            data = secure_read(self.run, c.get("path"))
+        except PathError as e:
+            self.bad("unsafe_path" if "symlink" in str(e) or "plain relative" in str(e) or "traversing" in str(e) else "capture_missing",
+                     f"capture {c.get('name')!r}: {e}")
+            return False
+        if not hex64(c.get("sha256")) or sha256_bytes(data) != c["sha256"] or c.get("size") != len(data):
+            self.bad("capture_hash_mismatch", f"capture {c.get('name')!r}: manifest hash/size does not match the file")
+        return True
+
+    def _check_failed_setups(self):
         fs = self.get("failed_setups")
         if not isinstance(fs, list):
             self.bad("failed_setups_missing", "failed_setups must be a list (empty if none) - failed setups are preserved, not dropped")
@@ -794,6 +861,20 @@ class Checker:
         if sha256_bytes(raw) != cat["sha256"]:
             self.bad("catalog_mismatch", "SHA256SUMS differs from the hash bound in run.json")
             return
+        listed = self._parse_catalog(raw)
+        files, problems = list_regular(self.run)
+        for p in problems:
+            self.bad("unsafe_path", f"run directory entry {p}")
+        actual = {rel: f for rel, f in files.items() if rel not in CATALOG_EXCLUDED}
+        for rel in actual:
+            if not self._matches_catalog(rel, listed):
+                self.bad("catalog_mismatch", f"{rel}: not listed in the catalog or hash differs")
+        for rel in listed:
+            if rel not in actual:
+                self.bad("catalog_mismatch", f"{rel}: listed but absent")
+
+    def _parse_catalog(self, raw):
+        """{rel: sha256} of the well-formed lines; each other line is a defect."""
         listed = {}
         for line in raw.decode("utf-8", "replace").splitlines():
             m = re.match(r"^([0-9a-f]{64})  (\S.*)$", line)
@@ -806,20 +887,13 @@ class Checker:
                 self.bad("unsafe_path", f"catalog entry: {e}")
                 continue
             listed[m.group(2)] = m.group(1)
-        files, problems = list_regular(self.run)
-        for p in problems:
-            self.bad("unsafe_path", f"run directory entry {p}")
-        actual = {rel: f for rel, f in files.items() if rel not in CATALOG_EXCLUDED}
-        for rel in actual:
-            try:
-                ok = listed.get(rel) == sha256_bytes(secure_read(self.run, rel))
-            except PathError:
-                ok = False
-            if not ok:
-                self.bad("catalog_mismatch", f"{rel}: not listed in the catalog or hash differs")
-        for rel in listed:
-            if rel not in actual:
-                self.bad("catalog_mismatch", f"{rel}: listed but absent")
+        return listed
+
+    def _matches_catalog(self, rel, listed):
+        try:
+            return listed.get(rel) == sha256_bytes(secure_read(self.run, rel))
+        except PathError:
+            return False
 
     def check_adjudication(self):
         ref = D(self.get("adjudication"))
@@ -862,21 +936,39 @@ class Checker:
         return self.defects
 
 
+def _load_manifest(run_dir):
+    """(manifest, None), or (None, the Result that ends the validation)."""
+    try:
+        manifest = parse_json_strict(secure_read(run_dir, "run.json", MAX_JSON))
+        if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA:
+            raise ValueError("schema")
+        return manifest, None
+    except PathError as e:
+        unsafe = "symlink" in str(e) or "relative" in str(e) or "traversing" in str(e)
+        return None, Result("FAIL" if unsafe else "BLOCKED", [("unsafe_path" if unsafe else "bad_manifest", f"run.json: {e}")])
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return None, Result("BLOCKED", [("bad_manifest", f"{run_dir}/run.json unparseable, duplicate-keyed or wrong schema (want {SCHEMA})")])
+
+
+def _verdict(declared, defects):
+    if declared not in ("PASS", "FAIL"):
+        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/BLOCKED/NOT RUN"))
+    if declared == "FAIL" and not defects:
+        return Result("FAIL", [])
+    if not defects:
+        return Result("PASS", [])
+    return Result("FAIL" if any(code in FAIL_CODES for code, _ in defects) else "BLOCKED", defects)
+
+
 def validate_run(run_dir, cases_path=None, anchor=None):
     run_dir = Path(run_dir)
     cases_path = Path(cases_path) if cases_path else DEFAULT_CASES
     if not SECURE_FS_SUPPORTED:
         return Result("BLOCKED", [("unsupported_platform", "no race-resistant (openat/O_NOFOLLOW/O_DIRECTORY) filesystem traversal on "
                                                              "this platform: validator acceptance is disabled, not downgraded")])
-    try:
-        manifest = parse_json_strict(secure_read(run_dir, "run.json", MAX_JSON))
-        if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA:
-            raise ValueError("schema")
-    except PathError as e:
-        unsafe = "symlink" in str(e) or "relative" in str(e) or "traversing" in str(e)
-        return Result("FAIL" if unsafe else "BLOCKED", [("unsafe_path" if unsafe else "bad_manifest", f"run.json: {e}")])
-    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
-        return Result("BLOCKED", [("bad_manifest", f"{run_dir}/run.json unparseable, duplicate-keyed or wrong schema (want {SCHEMA})")])
+    manifest, refused = _load_manifest(run_dir)
+    if refused is not None:
+        return refused
     try:
         cases = {c["id"]: c for c in parse_json_strict(secure_read(cases_path.parent, cases_path.name, MAX_JSON))["cases"]}
     except (OSError, ValueError, KeyError, TypeError, PathError):
@@ -889,14 +981,7 @@ def validate_run(run_dir, cases_path=None, anchor=None):
         if declared == "BLOCKED" and not nonempty(manifest.get("blocker")):
             return Result("BLOCKED", [("blocker_missing", "BLOCKED requires a stated blocker")])
         return Result(declared, [])
-    defects = Checker(run_dir, manifest, case, anchor, cases_path).run_all()
-    if declared not in ("PASS", "FAIL"):
-        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/BLOCKED/NOT RUN"))
-    if declared == "FAIL" and not defects:
-        return Result("FAIL", [])
-    if not defects:
-        return Result("PASS", [])
-    return Result("FAIL" if any(code in FAIL_CODES for code, _ in defects) else "BLOCKED", defects)
+    return _verdict(declared, Checker(run_dir, manifest, case, anchor, cases_path).run_all())
 
 
 def main(argv=None):
