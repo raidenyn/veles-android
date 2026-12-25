@@ -146,74 +146,68 @@ function display(path) {
     return local.startsWith('..') ? path : local;
 }
 
-function main() {
-    const args = process.argv.slice(2);
-    let root = process.cwd();
-    const explicit = [];
-    const scans = [];
-    for (let index = 0; index < args.length; index += 1) {
+/** Reports an environment error: the scan could not run, which is never a pass. */
+function stop(message) {
+    console.error(`check-mac-comparisons: ${message}`);
+    process.exit(2);
+}
+
+function parseArguments(args) {
+    const options = { root: process.cwd(), explicit: [], scans: [] };
+    for (let index = 0; index < args.length; index += 2) {
+        const operand = args[index + 1];
         if (args[index] === '--root') {
-            root = resolve(args[index + 1] ?? '.');
-            index += 1;
+            options.root = resolve(operand ?? '.');
         } else if (args[index] === '--scan') {
-            const operand = args[index + 1];
             if (operand === undefined || operand === '') {
                 // A bare `--scan` must not fall back to the current directory: that
                 // would silently scan an unrelated tree (and pass in an empty one).
-                console.error('check-mac-comparisons: --scan requires a directory operand');
-                process.exit(2);
+                stop('--scan requires a directory operand');
             }
-            scans.push(resolve(operand));
-            index += 1;
+            options.scans.push(resolve(operand));
         } else if (args[index] === '--file') {
-            explicit.push(resolve(args[index + 1] ?? '.'));
-            index += 1;
+            options.explicit.push(resolve(operand ?? '.'));
         } else {
-            console.error(`check-mac-comparisons: unknown argument ${args[index]}`);
-            process.exit(2);
+            stop(`unknown argument ${args[index]}`);
         }
     }
+    return options;
+}
 
+function isDirectory(path) {
+    try {
+        return statSync(path).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function defaultPaths(root) {
+    const paths = DEFAULT_ROOTS.map((path) => join(root, path)).filter((path) => existsSync(path));
+    if (paths.length === 0) stop(`no directories to scan under ${root}`);
+    return paths;
+}
+
+/** The files and directories to scan, or an environment error. */
+function requestedPaths({ root, explicit, scans }) {
     // Validate every explicitly requested scan directory first: a caller that
     // named a directory must hear about a rename or typo even when the request
     // is also invalid in another way (such as mixing --file).
-    for (const path of scans) {
-        let isDirectory = false;
-        try {
-            isDirectory = statSync(path).isDirectory();
-        } catch {
-            isDirectory = false;
-        }
-        if (!isDirectory) {
-            console.error(`check-mac-comparisons: no such directory ${path}`);
-            process.exit(2);
-        }
-    }
+    const badScan = scans.find((path) => !isDirectory(path));
+    if (badScan !== undefined) stop(`no such directory ${badScan}`);
     if (explicit.length > 0 && scans.length > 0) {
         // Refuse the mixed mode instead of silently ignoring one side: dropping
         // the scans would leave requested source trees unchecked.
-        console.error('check-mac-comparisons: --file and --scan cannot be combined');
-        process.exit(2);
+        stop('--file and --scan cannot be combined');
     }
+    const badFile = explicit.find((path) => !existsSync(path));
+    if (badFile !== undefined) stop(`no such file or directory ${badFile}`);
+    if (explicit.length > 0) return explicit;
+    return scans.length > 0 ? scans : defaultPaths(root);
+}
 
-    let paths;
-    if (explicit.length > 0) {
-        for (const path of explicit) {
-            if (!existsSync(path)) {
-                console.error(`check-mac-comparisons: no such file or directory ${path}`);
-                process.exit(2);
-            }
-        }
-        paths = explicit;
-    } else if (scans.length > 0) {
-        paths = scans;
-    } else {
-        paths = DEFAULT_ROOTS.map((path) => join(root, path)).filter((path) => existsSync(path));
-        if (paths.length === 0) {
-            console.error(`check-mac-comparisons: no directories to scan under ${root}`);
-            process.exit(2);
-        }
-    }
+function main() {
+    const paths = requestedPaths(parseArguments(process.argv.slice(2)));
     const violations = fileSet(paths).flatMap((path) =>
         scanSource(path, readFileSync(path, 'utf8')),
     );
