@@ -49,6 +49,7 @@ Source: criteria
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
 Batched review: 1 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
@@ -56,6 +57,8 @@ Batched review: 1 rounds, clean
 - Re-check: holds
 - Batched review: 1 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Re-check: holds (apply)
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - The two tests that fail on the base commit stay as they are and are listed in the pull request: a fix changes what the evaluator accepts, which this issue excludes. Until it is fixed, no physical acceptance run can compute its source anchor.
 - No Chrome or phone run: nothing that ships changes, and an acceptance case cannot run while the anchor fails. In its place the tools run on the MacBook, where macOS file handling and the real Bluetooth probe differ from Linux.
