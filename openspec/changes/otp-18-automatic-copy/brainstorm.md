@@ -105,6 +105,11 @@ Re-check: holds (apply)
 - The setting is on the connector page, not on the options page.
 - What "newest" and "new push" mean, as in Key Decisions.
 - After a failure the title of the connector tab changes, so that it is visible from another tab.
+- After the clean first review round, its four low findings were fixed too and re-reviewed (round 2, clean): an old copy
+  could show after off and on, one equal result was not announced, a failed-save notice stayed, and the second-tab
+  case had no test.
+- The device run after those fixes was on macOS with one phone, because another task held the Windows PC's Chrome.
+- On macOS the screen was locked, so a background tab reported `visible`; hidden-page behaviour was proved on Windows.
 
 ## Open Questions
 
