@@ -262,7 +262,7 @@ describe('AutomaticCopy', () => {
         r.copies[0].resolve(false);
         await flush();
 
-        expect(r.automatic.result).toEqual({ peerId: 'bb', outcome: 'copied', attempt: 2 });
+        expect(r.automatic.result).toEqual({ peerId: 'bb', outcome: 'copied', attempt: 1 });
     });
 
     it('keeps the shown result while the next copy runs', async () => {
@@ -328,5 +328,53 @@ describe('AutomaticCopy', () => {
         expect(r.changes()).toBe(changes);
         expect(r.failedSaves).toEqual([]);
         expect(r.timers.size).toBe(0);
+    });
+});
+
+/** Automatic copy, loaded as on. */
+async function loadedOn() {
+    const context = rig();
+    void context.automatic.load();
+    context.loads.resolve(true);
+    await flush();
+    return context;
+}
+
+describe('a result that is shown', () => {
+    it('is not of a copy from before the user turned copying off and on', async () => {
+        const { automatic, saves, copies } = await loadedOn();
+        void automatic.offer(PHONE);
+        await flush();
+        void automatic.set(false);
+        await flush();
+        saves[0].resolve(undefined);
+        void automatic.set(true);
+        await flush();
+        saves[1].resolve(undefined);
+        await flush();
+
+        copies[0].resolve(false);
+        await flush();
+
+        expect(automatic.state).toBe('on');
+        expect(automatic.result).toBeNull();
+    });
+
+    it('has a number one higher than the last shown one, also after a superseded copy', async () => {
+        const { automatic, copies } = await loadedOn();
+        void automatic.offer(PHONE);
+        await flush();
+        copies[0].resolve(true);
+        await flush();
+        const first = automatic.result?.attempt ?? 0;
+
+        void automatic.offer(PHONE);
+        void automatic.offer(PHONE);
+        await flush();
+        copies[1].resolve(true);
+        copies[2].resolve(true);
+        await flush();
+
+        expect(automatic.result?.attempt).toBe(first + 1);
     });
 });

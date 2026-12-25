@@ -18,7 +18,7 @@ export type AutomaticCopyState = 'loading' | 'off' | 'on';
 export interface AutomaticCopyResult {
     peerId: string;
     outcome: 'copied' | 'failed';
-    /** Grows with every copy, so that two equal results can be told apart. */
+    /** Grows with every shown result, so that two equal results can be told apart. */
     attempt: number;
 }
 
@@ -35,9 +35,10 @@ export class AutomaticCopy {
     private last: AutomaticCopyResult | null = null;
     private loading: Promise<void> = Promise.resolve();
     private saves: Promise<void> = Promise.resolve();
-    /** The number of the newest choice of the user, and of the newest copy. */
+    /** The number of the newest choice of the user, of the newest copy, and of shown results. */
     private choice = 0;
     private attempt = 0;
+    private shown = 0;
     private readonly timers = new Set<unknown>();
     private disposed = false;
 
@@ -76,7 +77,7 @@ export class AutomaticCopy {
         this.last = {
             peerId: event.phoneInstallationId,
             outcome: ok ? 'copied' : 'failed',
-            attempt,
+            attempt: ++this.shown,
         };
         this.deps.onChange();
     }
@@ -103,6 +104,8 @@ export class AutomaticCopy {
     private turnOff(): void {
         this.current = 'off';
         this.last = null;
+        // A copy that is still running belongs to the choice before this one.
+        this.attempt++;
         this.deps.onChange();
     }
 

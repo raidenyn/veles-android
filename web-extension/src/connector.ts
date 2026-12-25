@@ -1040,6 +1040,16 @@ export class ConnectorApp {
         this.render();
     }
 
+    private chooseAutomaticCopy(on: boolean): Promise<void> {
+        // A failed save of an earlier choice would contradict this one.
+        if (this.notice?.kind === 'setting_not_saved') {
+            this.noticeTimer = this.cancelTimer(this.noticeTimer);
+            this.notice = null;
+            this.render();
+        }
+        return this.automaticCopy.set(on);
+    }
+
     private showNotice(notice: Notice): void {
         this.noticeTimer = this.cancelTimer(this.noticeTimer);
         this.notice = notice;
@@ -1084,7 +1094,7 @@ export class ConnectorApp {
                 await this.copyCode(action.key);
                 return;
             case 'set_automatic_copy':
-                await this.automaticCopy.set(action.on);
+                await this.chooseAutomaticCopy(action.on);
                 return;
             case 'close_search':
                 await this.closeUserSearch();

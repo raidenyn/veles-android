@@ -251,6 +251,10 @@ async function checkAutomaticCopy(worker, page) {
     await until('on', async () => (await state()) === 'Automatic copy is on.');
     await page.reload();
     await until('on after a reload', async () => (await state()) === 'Automatic copy is on.');
+    const second = await page.context().newPage();
+    await second.goto(page.url());
+    await until('a second tab hides the section', () => second.locator('#copy-section').isHidden());
+    await second.close();
     const front = await page.context().newPage();
     await front.goto('about:blank');
     await front.bringToFront();

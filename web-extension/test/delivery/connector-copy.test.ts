@@ -183,6 +183,19 @@ describe('automatic copy in the connector', () => {
         expect(fixture.app.automaticCopy.state).toBe('off');
     });
 
+    it('drops the failed-save notice when the user chooses again', async () => {
+        const { fixture, ports } = await rig(false);
+        ports.refuse = true;
+        await fixture.app.handleAction({ type: 'set_automatic_copy', on: true });
+        await flush();
+        ports.refuse = false;
+
+        await fixture.app.handleAction({ type: 'set_automatic_copy', on: true });
+
+        expect(fixture.app.automaticCopy.state).toBe('on');
+        expect(fixture.view.last.notice).toBeNull();
+    });
+
     it('keeps the code out of every part of the page but its card', async () => {
         const { fixture, side } = await rig(true);
 
