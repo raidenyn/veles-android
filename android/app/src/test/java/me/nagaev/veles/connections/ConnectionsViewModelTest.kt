@@ -46,6 +46,7 @@ internal class FakeDesktopSharing : DesktopSharing {
     override val enabled = MutableStateFlow(false)
     override val availability = MutableStateFlow(SharingAvailability.Disabled)
     override val trustStatus = MutableStateFlow(TrustStatus.OK)
+    override val deviceRefused = MutableStateFlow(false)
     override val changes = MutableStateFlow(0L)
 
     var phase: () -> PairingPhase = { PairingPhase.Idle }

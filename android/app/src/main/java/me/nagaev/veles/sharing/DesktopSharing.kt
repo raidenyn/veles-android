@@ -23,6 +23,9 @@ internal interface DesktopSharing {
     val availability: StateFlow<SharingAvailability>
     val trustStatus: StateFlow<TrustStatus>
 
+    /** A device was refused because the limit is reached, and no connected one has left since. */
+    val deviceRefused: StateFlow<Boolean>
+
     /** Grows whenever a peer, a session, the pairing window or the running service may have changed. */
     val changes: StateFlow<Long>
 
@@ -88,6 +91,7 @@ internal class AndroidDesktopSharing(
     override val enabled get() = SharingState.enabled
     override val availability get() = SharingState.availability
     override val trustStatus get() = SharingState.trustStatus
+    override val deviceRefused get() = SharingState.deviceRefused
     override val changes get() = SharingRuntime.changes
 
     override fun start() {

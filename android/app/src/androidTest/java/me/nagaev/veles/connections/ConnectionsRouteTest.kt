@@ -26,6 +26,7 @@ private class RouteSharing : DesktopSharing {
     override val enabled = MutableStateFlow(true)
     override val availability = MutableStateFlow(SharingAvailability.Advertising)
     override val trustStatus = MutableStateFlow(TrustStatus.OK)
+    override val deviceRefused = MutableStateFlow(false)
     override val changes = MutableStateFlow(0L)
     var phase: PairingPhase = PairingPhase.Idle
     var rechecks = 0

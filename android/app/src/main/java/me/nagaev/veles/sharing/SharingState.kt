@@ -25,6 +25,13 @@ internal object SharingState {
     private val enabledMutable = MutableStateFlow(false)
     val enabled = enabledMutable.asStateFlow()
 
+    private val deviceRefusedMutable = MutableStateFlow(false)
+    val deviceRefused = deviceRefusedMutable.asStateFlow()
+
+    fun updateDeviceRefused(value: Boolean) {
+        deviceRefusedMutable.value = value
+    }
+
     /** The coordinator's status sink (OTP-11 design D6): one value, never a second message. */
     private val trustStatusMutable = MutableStateFlow(TrustStatus.OK)
     val trustStatus = trustStatusMutable.asStateFlow()
