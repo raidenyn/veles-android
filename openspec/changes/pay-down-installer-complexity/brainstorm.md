@@ -67,6 +67,10 @@ Re-check: holds (apply)
 - Two effects happen earlier than before, with the same result: the cleanup helper closes the opened root before it reports a deadline or a deferred entry, as it already did on success; and after a successful removal the coordinator is dropped inside `finish_file_removal`.
 - The device run uses the fixture channel, whose folder, host name and registration are separate from the production ones. Its extension id is changed in a throwaway clone only, so that Chrome can start the installed host.
 - The Mac holds a fixture installation of 2026-11-09. The run moves it aside and puts it back, and does not remove it.
+- The device run left `homepc session end` out on both machines and released the keep-awake leases instead, since other work ran on them.
+- The one low finding of the apply review that touches code is not fixed: the doc comment of `check_recorded_history` still names "the signed carrier above".
+- The Windows self-uninstall step was repeated with a debug build of the base commit, although it matched the plan's expected result, because it did not show the cleanup helper succeeding.
+- The macOS install failure from an unreadable process is in the base commit too. It is reported in the pull request and no issue was filed for it.
 
 ## Open Questions
 
