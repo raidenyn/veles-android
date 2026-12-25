@@ -1,0 +1,508 @@
+diff --git a/scripts/verify.py b/scripts/verify.py
+index 378f98f..d63a318 100644
+--- a/scripts/verify.py
++++ b/scripts/verify.py
+@@ -1981,6 +1981,21 @@ def _load_inputs(record, where, repo):
+     return inputs
+ 
+ 
++def _check_related_crates(related, where, repo):
++    crates = _expect_dict(related["crates"], where + " related.crates")
++    for prefix in sorted(crates):
++        _repo_relative(prefix, "%s related.crates" % where, repo)
++        _string_list(crates[prefix], "%s related.crates[%r]" % (where, prefix))
++        if not crates[prefix]:
++            _fail(where, "related.crates[%r] must be a non-empty argv" % (prefix,))
++
++
++def _check_related_within(related, where):
++    within = _expect_str(related["within"], where + " related.within")
++    if ":" not in within or not within.split(":", 1)[0] or not within.split(":", 1)[1]:
++        _fail(where, "related.within must be <file>:<key>, not %r" % (within,))
++
++
+ def _load_related(record, where, repo):
+     related = record.get("related")
+     if related is None:
+@@ -1997,22 +2012,15 @@ def _load_related(record, where, repo):
+     for name in ("match", "resolve", "run"):
+         if name in related:
+             _string_list(related[name], "%s related.%s" % (where, name))
+-            if name == "run" and not related[name]:
+-                _fail(where, "related.run must be a non-empty list")
++    if "run" in related and not related["run"]:
++        _fail(where, "related.run must be a non-empty list")
+     for name in ("sources", "tests"):
+         if name in related:
+             _expect_str(related[name], "%s related.%s" % (where, name))
+     if "crates" in related:
+-        crates = _expect_dict(related["crates"], where + " related.crates")
+-        for prefix in sorted(crates):
+-            _repo_relative(prefix, "%s related.crates" % where, repo)
+-            _string_list(crates[prefix], "%s related.crates[%r]" % (where, prefix))
+-            if not crates[prefix]:
+-                _fail(where, "related.crates[%r] must be a non-empty argv" % (prefix,))
++        _check_related_crates(related, where, repo)
+     if "within" in related:
+-        within = _expect_str(related["within"], where + " related.within")
+-        if ":" not in within or not within.split(":", 1)[0] or not within.split(":", 1)[1]:
+-            _fail(where, "related.within must be <file>:<key>, not %r" % (within,))
++        _check_related_within(related, where)
+     return dict(related)
+ 
+ 
+@@ -2064,6 +2072,31 @@ def _check_reusable_tools(step, requirements):
+         _fail(step.id, "is reusable but declares no path-tool requirement for %r" % expected)
+ 
+ 
++def _load_platforms(record, kind, where):
++    """A platform command's platforms and CI job; any other command may name only a CI job."""
++    ci = record.get("ci")
++    if kind == "platform":
++        platforms = _string_list(record.get("platforms"), where + " platforms")
++        if not platforms:
++            _fail(where, "a platform command must name its platforms")
++        _expect_str(ci, where + " ci")
++        return platforms, ci
++    if "platforms" in record:
++        _fail(where, "only a platform command names platforms")
++    if ci is not None:
++        _expect_str(ci, where + " ci")
++    return [], ci
++
++
++def _load_reuse(record, inputs, where):
++    reuse = record.get("reuse", True)
++    if not isinstance(reuse, bool):
++        _fail(where, "reuse must be true or false")
++    if inputs is None and reuse is not False:
++        _fail(where, 'must declare inputs or "reuse": false')
++    return reuse
++
++
+ def _load_step(record, step_id, kind, requirements, repo, where, producer=False):
+     allowed = ["id", "kind", "cwd", "run", "requires", "inputs", "reuse",
+                "env_exit", "env_patterns", "ci"]
+@@ -2080,25 +2113,9 @@ def _load_step(record, step_id, kind, requirements, repo, where, producer=False)
+     cwd = _repo_relative(record.get("cwd", "."), where + " cwd", repo)
+     requires = _string_list(record.get("requires", []), where + " requires")
+     inputs = _load_inputs(record, where, repo)
+-    reuse = record.get("reuse", True)
+-    if not isinstance(reuse, bool):
+-        _fail(where, "reuse must be true or false")
+-    if inputs is None and reuse is not False:
+-        _fail(where, 'must declare inputs or "reuse": false')
++    reuse = _load_reuse(record, inputs, where)
+     exits, patterns = _load_env_matches(record, where)
+-
+-    platforms = []
+-    ci = record.get("ci")
+-    if kind == "platform":
+-        platforms = _string_list(record.get("platforms"), where + " platforms")
+-        if not platforms:
+-            _fail(where, "a platform command must name its platforms")
+-        _expect_str(ci, where + " ci")
+-    else:
+-        if "platforms" in record:
+-            _fail(where, "only a platform command names platforms")
+-        if ci is not None:
+-            _expect_str(ci, where + " ci")
++    platforms, ci = _load_platforms(record, kind, where)
+ 
+     related = None
+     if "related" in record:
+@@ -2128,45 +2145,52 @@ def _load_step(record, step_id, kind, requirements, repo, where, producer=False)
+     return step
+ 
+ 
+-def _load_nodes(raw, requirements, repo, cmap, seen):
+-    _expect_dict(raw, "nodes")
++def _check_node_set(raw, cmap):
++    """The table names exactly the nodes of the component map."""
+     expected = set((cmap or {}).get("nodes") or {})
+     actual = set(raw)
+-    if actual != expected:
+-        parts = []
+-        missing = sorted(expected - actual)
+-        extra = sorted(actual - expected)
+-        if missing:
+-            parts.append("missing node(s) %s" % ", ".join(missing))
+-        if extra:
+-            parts.append("unknown node(s) %s" % ", ".join(extra))
+-        _fail("nodes", "%s (the component map defines %s)"
+-              % ("; ".join(parts), ", ".join(sorted(expected))))
++    if actual == expected:
++        return
++    parts = []
++    missing = sorted(expected - actual)
++    extra = sorted(actual - expected)
++    if missing:
++        parts.append("missing node(s) %s" % ", ".join(missing))
++    if extra:
++        parts.append("unknown node(s) %s" % ", ".join(extra))
++    _fail("nodes", "%s (the component map defines %s)"
++          % ("; ".join(parts), ", ".join(sorted(expected))))
++
++
++def _load_command(entry, where, requirements, repo, seen):
++    _expect_dict(entry, where + " command")
++    step_id = _expect_str(entry.get("id"), where + " command id")
++    command_where = "command %r" % step_id
++    if step_id in seen:
++        _fail(command_where, "duplicate id (already used by %s)" % seen[step_id])
++    seen[step_id] = command_where
++    kind = entry.get("kind")
++    if kind not in STEP_KINDS:
++        _fail(command_where, "unknown kind %r" % (kind,))
++    return _load_step(entry, step_id, kind, requirements, repo, command_where, producer=False)
++
++
++def _load_nodes(raw, requirements, repo, cmap, seen):
++    _expect_dict(raw, "nodes")
++    _check_node_set(raw, cmap)
+     nodes = {}
+     for name in sorted(raw):
+         record = raw[name]
+         where = "node %r" % name
+         _expect_dict(record, where)
+         _known_fields(record, ("commands", "none"), where)
+-        commands = []
+-        for entry in _expect_list(record.get("commands", []), where + " commands"):
+-            _expect_dict(entry, where + " command")
+-            step_id = _expect_str(entry.get("id"), where + " command id")
+-            command_where = "command %r" % step_id
+-            if step_id in seen:
+-                _fail(command_where, "duplicate id (already used by %s)" % seen[step_id])
+-            seen[step_id] = command_where
+-            kind = entry.get("kind")
+-            if kind not in STEP_KINDS:
+-                _fail(command_where, "unknown kind %r" % (kind,))
+-            commands.append(_load_step(entry, step_id, kind, requirements, repo,
+-                                       command_where, producer=False))
++        commands = [_load_command(entry, where, requirements, repo, seen)
++                    for entry in _expect_list(record.get("commands", []), where + " commands")]
+         none = record.get("none")
+-        if commands:
+-            if none is not None:
+-                _fail(where, "'none' is only allowed when commands is empty")
+-        else:
++        if not commands:
+             _expect_str(none, where + " none")
++        elif none is not None:
++            _fail(where, "'none' is only allowed when commands is empty")
+         nodes[name] = NodeEntry(commands=commands, none=none)
+     return nodes
+ 
+@@ -2477,17 +2501,13 @@ def _name_map_targets(test, changed, ctx):
+     for path in changed:
+         if not _exists(ctx, path):
+             continue  # a deleted or moved-away path selects the node, never a target
++        found = []
+         if tests.match(path):
+-            target = _as_target(ctx, path)
+-            if target:
+-                targets.append(target)
++            found = [path]
+         elif sources.match(path):
+-            pattern = related["tests"].replace("<stem>", _stem(path))
+-            for found in _expand_template(ctx, pattern):
+-                target = _as_target(ctx, found)
+-                if target:
+-                    targets.append(target)
+-    return _dedupe(targets)
++            found = _expand_template(ctx, related["tests"].replace("<stem>", _stem(path)))
++        targets.extend(_as_target(ctx, item) for item in found)
++    return _dedupe([target for target in targets if target])
+ 
+ 
+ def _crate_targets(test, changed, ctx):
+@@ -2554,6 +2574,48 @@ def _files_arg_targets(test, changed, ctx, resolve):
+     return _dedupe(targets), None
+ 
+ 
++def _dotted_value(data, key):
++    """The value under `a.b.c`; a missing name is a KeyError."""
++    for name in key.split("."):
++        if not isinstance(data, dict) or name not in data:
++            raise KeyError(key)
++        data = data[name]
++    return data
++
++
++def _script_tokens(value):
++    """The words of a script string or the items of a list; None for any other value."""
++    if isinstance(value, str):
++        try:
++            return shlex.split(value)
++        except ValueError:
++            return value.split()
++    if isinstance(value, list):
++        return [str(item) for item in value]
++    return None
++
++
++def _within_tokens(ctx, relative, key):
++    """`(tokens, None)` of the allowlist's key, or `(None, reason)` when it cannot be read."""
++    if relative is None:
++        return None, "the file does not exist"
++    try:
++        text = ctx.fs.read_text(_abs_path(ctx, relative))
++    except (OSError, KeyError) as error:
++        return None, "cannot be read: %s" % error
++    try:
++        data = json.loads(text)
++    except ValueError as error:
++        return None, "invalid JSON: %s" % error
++    try:
++        tokens = _script_tokens(_dotted_value(data, key))
++    except KeyError:
++        return None, "%s is missing" % key
++    if tokens is None:
++        return None, "%s is not a script string or list" % key
++    return tokens, None
++
++
+ def _within_allowlist(test, ctx):
+     """The files named by `<file>:<key>` (design D4's `within`).
+ 
+@@ -2569,40 +2631,11 @@ def _within_allowlist(test, ctx):
+     if test.cwd not in (".", ""):
+         candidates.append(_norm_target(test.cwd + "/" + file_part))
+     candidates.append(_norm_target(file_part))
+-    relative = None
+-    for candidate in candidates:
+-        if _exists(ctx, candidate):
+-            relative = candidate
+-            break
+-    label = "%s:%s" % (relative or candidates[0], key)
+-
+-    def failure(reason):
+-        return None, Outcome("not_run", error="within %s: %s" % (label, reason))
+-
+-    if relative is None:
+-        return failure("the file does not exist")
+-    try:
+-        text = ctx.fs.read_text(_abs_path(ctx, relative))
+-    except (OSError, KeyError) as error:
+-        return failure("cannot be read: %s" % error)
+-    try:
+-        data = json.loads(text)
+-    except ValueError as error:
+-        return failure("invalid JSON: %s" % error)
+-    value = data
+-    for name in key.split("."):
+-        if not isinstance(value, dict) or name not in value:
+-            return failure("%s is missing" % key)
+-        value = value[name]
+-    if isinstance(value, str):
+-        try:
+-            tokens = shlex.split(value)
+-        except ValueError:
+-            tokens = value.split()
+-    elif isinstance(value, list):
+-        tokens = [str(item) for item in value]
+-    else:
+-        return failure("%s is not a script string or list" % key)
++    relative = next((candidate for candidate in candidates if _exists(ctx, candidate)), None)
++    tokens, reason = _within_tokens(ctx, relative, key)
++    if reason is not None:
++        return None, Outcome("not_run", error="within %s:%s: %s"
++                                              % (relative or candidates[0], key, reason))
+     base = relative.rsplit("/", 1)[0] if "/" in relative else ""
+     allowed = set()
+     for token in tokens:
+@@ -2729,56 +2762,61 @@ def _platform_note(step):
+     return "NOT RUN (%s; CI job %s)" % (_platform_label(step.platforms), step.ci)
+ 
+ 
++def _related_argvs(step, sel, ctx, resolve, node_plan):
++    """The task gate's narrowed argvs of one test, or None after noting why it has none."""
++    if step.related is None:
++        node_plan.notes.append(BRANCH_ONLY_NOTE % step.id)
++        return None
++    targets, failure = resolve_targets(step, sel.files, ctx, resolve)
++    if failure is not None:
++        node_plan.unresolved.append((step.id, failure))
++        return None
++    if not targets:
++        # The note names the run's changed files: what this test covered nothing of.
++        node_plan.notes.append(NONE_RELATED_NOTE % ", ".join(sel.files))
++        return None
++    return _narrowed_argvs(step, targets)
++
++
++def _step_argvs(step, sel, gate, ctx, resolve, node_plan):
++    """The argvs this gate runs for one command, or None for an expected skip or a failed lookup."""
++    if step.kind == "device":
++        node_plan.notes.append(DEVICE_NOTE)
++        return None
++    if step.kind == "platform":
++        node_plan.notes.append(_platform_note(step))
++        return None
++    if step.kind == "test" and gate != "branch":
++        return _related_argvs(step, sel, ctx, resolve, node_plan)
++    return [list(step.run)]
++
++
++def _plan_node(table, node, sel, gate, ctx, resolve):
++    node_plan = NodePlan()
++    early = []
++    late = []
++    for step in table.nodes[node].commands:
++        argvs = _step_argvs(step, sel, gate, ctx, resolve, node_plan)
++        if argvs is not None:
++            (late if _needs_generated(table, step) else early).append((step, argvs))
++    # D4/D5: steps that need no generated output first, in table order; then each consumer
++    # with its whole producer chain immediately before it, every time it runs. An early step's
++    # chain is empty.
++    for step, argvs in early + late:
++        for build in _producer_chain(table, step):
++            node_plan.steps.append(PlannedStep(step=build, argv=list(build.run),
++                                               consumer_of=step.id))
++        for argv in argvs:
++            node_plan.steps.append(PlannedStep(step=step, argv=argv))
++    return node_plan
++
++
+ def plan(table, sel, gate, ctx, resolve):
+     """Nodes × gate → ordered steps, expected-skip notes and unresolved target lists (design D4)."""
+     if gate not in ("task", "branch"):
+         raise ValueError("unknown gate %r" % (gate,))
+-    result = Plan(nodes={})
+-    for node in table.nodes:
+-        if node not in sel.reasons:
+-            continue
+-        node_plan = NodePlan()
+-        early = []
+-        late = []
+-        for step in table.nodes[node].commands:
+-            if step.kind == "device":
+-                node_plan.notes.append(DEVICE_NOTE)
+-                continue
+-            if step.kind == "platform":
+-                node_plan.notes.append(_platform_note(step))
+-                continue
+-            if step.kind == "test":
+-                if gate == "branch":
+-                    argvs = [list(step.run)]
+-                elif step.related is not None:
+-                    targets, failure = resolve_targets(step, sel.files, ctx, resolve)
+-                    if failure is not None:
+-                        node_plan.unresolved.append((step.id, failure))
+-                        continue
+-                    if not targets:
+-                        # The note names the run's changed files: what this test covered nothing of.
+-                        node_plan.notes.append(NONE_RELATED_NOTE % ", ".join(sel.files))
+-                        continue
+-                    argvs = _narrowed_argvs(step, targets)
+-                else:
+-                    node_plan.notes.append(BRANCH_ONLY_NOTE % step.id)
+-                    continue
+-            else:
+-                argvs = [list(step.run)]
+-            (late if _needs_generated(table, step) else early).append((step, argvs))
+-        # D4/D5: steps that need no generated output first, in table order; then each consumer
+-        # with its whole producer chain immediately before it, every time it runs.
+-        for step, argvs in early:
+-            for argv in argvs:
+-                node_plan.steps.append(PlannedStep(step=step, argv=argv))
+-        for step, argvs in late:
+-            for build in _producer_chain(table, step):
+-                node_plan.steps.append(PlannedStep(step=build, argv=list(build.run),
+-                                                   consumer_of=step.id))
+-            for argv in argvs:
+-                node_plan.steps.append(PlannedStep(step=step, argv=argv))
+-        result.nodes[node] = node_plan
+-    return result
++    return Plan(nodes={node: _plan_node(table, node, sel, gate, ctx, resolve)
++                       for node in table.nodes if node in sel.reasons})
+ 
+ 
+ def _outcome_reason(outcome):
+@@ -2967,23 +3005,26 @@ class Config:
+             lines.append(warning)
+         return "\n".join(lines)
+ 
++    def _validate_java_home(self, path):
++        if not self.fs.isdir(path) or not self.fs.exists(os.path.join(path, "bin", "java")):
++            raise ConfigError("java_home %s is not a JDK: it has no bin/java" % path)
++        found = _release_java_version(self.fs, path)
++        required = self._pin(JAVA_PIN_FILE)
++        if found is None:
++            raise ConfigError(
++                "cannot read %s/release, so java_home %s cannot be validated "
++                "against %s; nothing was saved" % (path, path, JAVA_PIN_FILE))
++        if _java_major(found) != _java_major(required):
++            raise ConfigError(
++                "java_home %s reports %s (major %s), but %s pins %s (major %s); "
++                "nothing was saved" % (path, found, _java_major(found), JAVA_PIN_FILE,
++                                       required, _java_major(required)))
++
+     def _validated(self, key, value):
+         """The value as it is saved: an absolute, symlink-free path, checked against the pins."""
+         path = os.path.realpath(os.path.abspath(os.path.expanduser(value)))
+         if key == "java_home":
+-            if not self.fs.isdir(path) or not self.fs.exists(os.path.join(path, "bin", "java")):
+-                raise ConfigError("java_home %s is not a JDK: it has no bin/java" % path)
+-            found = _release_java_version(self.fs, path)
+-            required = self._pin(JAVA_PIN_FILE)
+-            if found is None:
+-                raise ConfigError(
+-                    "cannot read %s/release, so java_home %s cannot be validated "
+-                    "against %s; nothing was saved" % (path, path, JAVA_PIN_FILE))
+-            if _java_major(found) != _java_major(required):
+-                raise ConfigError(
+-                    "java_home %s reports %s (major %s), but %s pins %s (major %s); "
+-                    "nothing was saved" % (path, found, _java_major(found), JAVA_PIN_FILE,
+-                                           required, _java_major(required)))
++            self._validate_java_home(path)
+         elif key == "android_sdk":
+             if not _valid_sdk(self.fs, path):
+                 raise ConfigError(
+@@ -3412,6 +3453,19 @@ def _ndk_candidates(ctx, env, pin):
+     return _bounded(entries, lambda entry: entry[1] == pin)
+ 
+ 
++def _nvm_tool_version(ctx, env, args, req_id, run, name, executable):
++    """The version nvm's directory name states, else what the tool's own version command says."""
++    version = _first_version(name) if name.startswith("v") else None
++    if version:
++        return version
++    version_cmd = args.get("version_cmd")
++    if not version_cmd or version_cmd[0] != args["program"]:
++        return None
++    outcome = _probe_run(ctx, run, [executable] + version_cmd[1:], ctx.repo,
++                         env, req_id + ".candidate")
++    return _first_version(_output_text(outcome)) if outcome.kind == "ok" else None
++
++
+ def _path_tool_candidates(ctx, env, args, req_id, run):
+     """The bounded scan for a missing or too-old PATH tool: `(bin dir, executable, version)`."""
+     program = args["program"]
+@@ -3420,21 +3474,11 @@ def _path_tool_candidates(ctx, env, args, req_id, run):
+     if ctx.fs.isdir(cargo) and ctx.fs.exists(os.path.join(cargo, program)):
+         entries.append((cargo, os.path.join(cargo, program), None))
+     nvm = _expand_home(env, "$HOME/.nvm/versions/node")
+-    if ctx.fs.isdir(nvm):
+-        for name in ctx.fs.listdir(nvm):
+-            bindir = os.path.join(nvm, name, "bin")
+-            executable = os.path.join(bindir, program)
+-            if not ctx.fs.exists(executable):
+-                continue
+-            version = None
+-            if name.startswith("v") and _first_version(name):
+-                version = _first_version(name)
+-            version_cmd = args.get("version_cmd")
+-            if version is None and version_cmd and version_cmd[0] == program:
+-                outcome = _probe_run(ctx, run, [executable] + version_cmd[1:], ctx.repo,
+-                                     env, req_id + ".candidate")
+-                if outcome.kind == "ok":
+-                    version = _first_version(_output_text(outcome))
++    for name in ctx.fs.listdir(nvm) if ctx.fs.isdir(nvm) else []:
++        bindir = os.path.join(nvm, name, "bin")
++        executable = os.path.join(bindir, program)
++        if ctx.fs.exists(executable):
++            version = _nvm_tool_version(ctx, env, args, req_id, run, name, executable)
+             entries.append((bindir, executable, version))
+     entries.sort()
+     return _path_candidates_bounded(entries, args, ctx)
