@@ -566,6 +566,9 @@ export class ConnectorApp {
     /** Set by `hello`: only a port that answered it clears the codes when it ends. */
     private portWasReady = false;
     private rememberedTimer: unknown = null;
+    /** True while the links of the page or host before this one may still be up. */
+    private oldLinks = false;
+    private oldLinksTimer: unknown = null;
     private proofTimer: unknown = null;
     private readonly recoveryEpochs = new Map<string, number>();
     private trackedConnections = new Map<string, TrackedConnection>();
@@ -828,6 +831,14 @@ export class ConnectorApp {
         }, 0);
     }
 
+    private awaitOldLinks(): void {
+        this.cancelTimer(this.oldLinksTimer);
+        this.oldLinks = true;
+        this.oldLinksTimer = this.clockTimers.setTimeout?.(() => {
+            this.oldLinks = false;
+        }, RELEASE_DELAY_MS);
+    }
+
     private cancelRemembered(): void {
         if (this.rememberedTimer === null) return;
         this.clockTimers.clearTimeout?.(this.rememberedTimer);
@@ -842,6 +853,7 @@ export class ConnectorApp {
             this.disposed || epoch !== this.portGeneration || token !== this.session;
         const peers = await this.savedAddresses();
         if (stale()) return;
+        if (peers.length > 0) this.awaitOldLinks();
         for (const peer of peers) this.scheduleRemembered(peer, epoch);
         this.render();
         // Which phones have no address is known from the stored records.
@@ -1835,7 +1847,8 @@ export class ConnectorApp {
             return;
         }
         // A connect in flight is joined, so its target is not used.
-        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' });
+        const wait = this.oldLinks ? RELEASE_DELAY_MS : 0;
+        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' }, wait);
         if (outcome.kind !== 'failed') return;
         if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
         this.userFailure = { peerId, failure: outcome.failure, chosen: false };

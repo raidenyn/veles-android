@@ -595,12 +595,13 @@ export class NativeConnectorPort {
     }
 
     /**
-     * The host's own request timeout is as long as this port's, so its answer can arrive just
-     * after the request ended here. It is taken once; anything else late stays a violation.
+     * The host's own request timeout is as long as this port's, so its error can arrive just
+     * after the request ended here: its `timeout`, or the failure of a send that the disconnect
+     * following the timeout ended. One is taken; anything else late stays a violation.
      */
     private isLateTimeout(message: unknown): boolean {
         if (!isPlainObject(message) || message.type !== 'error') return false;
-        if (message.code !== 'timeout' || !isRequestId(message.request_id)) return false;
+        if (!isRequestId(message.request_id)) return false;
         return this.timedOut.delete(message.request_id);
     }
 

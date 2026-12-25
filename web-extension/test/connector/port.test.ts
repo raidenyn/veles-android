@@ -657,6 +657,31 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
         expect(failures).toEqual(['timeout', 'protocol_violation']);
     });
 
+    it('ignores the answer of a send that its disconnect ended after it timed out here', async () => {
+        const context = await openReady();
+        const failures: string[] = [];
+        context.port.onFailure((failure) => failures.push(failure.code));
+        const send = context.port.request('send', {
+            connection_handle: HANDLE_CONNECTION,
+            record_base64: 'AQ==',
+        });
+        const posted = await context.mock.nextPosted();
+        context.clock.advance(30_000);
+        await send;
+
+        await context.mock.emit(
+            wireErrorEvent({
+                request_id: posted.request_id as string,
+                code: 'send_failed',
+                recoverability: 'retryable',
+                stage: 'disconnected',
+            }),
+        );
+
+        expect(failures).toEqual(['timeout']);
+        expect(context.port.isOpen()).toBe(true);
+    });
+
     it('exempts both scan request kinds from the 30 s request timer', async () => {
         const context = await openReady();
         context.setScans(new Map());

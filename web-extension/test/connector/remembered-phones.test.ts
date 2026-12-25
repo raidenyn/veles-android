@@ -149,6 +149,31 @@ describe('remembered phones', () => {
         expect(posted(fixture, 'connect')).toHaveLength(1);
     });
 
+    it('makes a Connect during that wait wait as well', async () => {
+        const fixture = await createAppFixture({ automatic: true, hint: HINT_A });
+        await startApp(fixture);
+        await tick(fixture);
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(0);
+
+        await tick(fixture, 1);
+
+        expect(posted(fixture, 'connect')).toHaveLength(1);
+    });
+
+    it('connects at once for a Connect after that wait', async () => {
+        const fixture = await opened({ extraPhones: 0 });
+        await refuse(fixture, await nextConnect(fixture), 'resource_in_use');
+        const before = posted(fixture, 'connect').length;
+
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+
+        expect(posted(fixture, 'connect')).toHaveLength(before + 1);
+    });
+
     it('connects every remembered phone without an action', async () => {
         const fixture = await opened();
 
