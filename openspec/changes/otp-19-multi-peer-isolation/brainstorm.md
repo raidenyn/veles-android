@@ -115,3 +115,13 @@ Source: criteria
 ## Open Questions
 
 None.
+
+## Questions to the owner
+
+### 2026-12-25: When and how to run the physical matrix
+
+The code, the tests and the whole-branch review are done (tasks 1.1 to 4.2). Tasks 5.1 to 5.4 are 44 runs on both
+phones, the PC and the Mac, and case `a4` turns a computer's Bluetooth off, which also cuts its Bluetooth keyboard and
+mouse. Run everything now, run without that toggle, run later, or leave the matrix to the owner?
+
+Answer (2026-12-25): now, including the toggle.
