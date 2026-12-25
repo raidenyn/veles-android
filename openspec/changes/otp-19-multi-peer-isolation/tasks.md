@@ -20,7 +20,7 @@
 ## 4. Documentation and checks
 
 - [x] 4.1 `docs/otp-19-multi-peer.md` holds topologies, limits, the best-effort rule for profiles and the runbook; `docs/otp-07-connector.md` and `docs/android.md` point to it or name the change. (evidence: check_site and check_agent_files at 26fbd7c)
-- [ ] 4.2 All project checks pass and the whole branch is reviewed before the device runs; findings are fixed.
+- [x] 4.2 All project checks pass and the whole branch is reviewed before the device runs; findings are fixed. (evidence: turn-end gate, sessionLoopbackCheck, Android and extension checks, whole-branch review and re-review at 33c83c0)
 
 ## 5. Real devices
 
