@@ -372,6 +372,26 @@ mod platform {
         wrap(handle)
     }
 
+    /// The plain names below the volume root; any other component is refused.
+    fn walked_names(components: std::path::Components<'_>) -> InstallResult<Vec<String>> {
+        use std::path::Component;
+
+        let mut names = Vec::new();
+        for component in components {
+            match component {
+                Component::Normal(name) => {
+                    let name = name.to_str().ok_or_else(unsafe_path)?;
+                    if name.is_empty() || name == "." || name == ".." {
+                        return Err(unsafe_path());
+                    }
+                    names.push(name.to_owned());
+                }
+                _ => return Err(unsafe_path()),
+            }
+        }
+        Ok(names)
+    }
+
     /// Open an absolute path by walking every component from its volume root
     /// with `FILE_OPEN_REPARSE_POINT`, so no component can be a reparse point
     /// that redirects the walk.
@@ -404,19 +424,7 @@ mod platform {
         if !matches!(components.next(), Some(Component::RootDir)) {
             return Err(unsafe_path());
         }
-        let mut names = Vec::new();
-        for component in components {
-            match component {
-                Component::Normal(name) => {
-                    let name = name.to_str().ok_or_else(unsafe_path)?;
-                    if name.is_empty() || name == "." || name == ".." {
-                        return Err(unsafe_path());
-                    }
-                    names.push(name.to_owned());
-                }
-                _ => return Err(unsafe_path()),
-            }
-        }
+        let names = walked_names(components)?;
         let mut current = open_absolute_with(
             Path::new(&volume),
             if names.is_empty() {

@@ -1521,6 +1521,135 @@ fn sync_opened_file(fd: c_int) -> InstallResult<()> {
     Ok(())
 }
 
+/// The bundle-relative path of `name` below `relative`.
+fn child_relative(relative: &str, name: &OsStr) -> String {
+    if relative.is_empty() {
+        name.to_string_lossy().into_owned()
+    } else {
+        format!("{relative}/{}", name.to_string_lossy())
+    }
+}
+
+/// Recreate one bundle link from its recorded target.
+fn copy_carrier_link(
+    path: &Path,
+    relative: &str,
+    destination_dir: c_int,
+    name: &OsStr,
+    total: &mut u64,
+) -> InstallResult<()> {
+    let target = fs::read_link(path).map_err(|_| io_failure())?;
+    if target.to_str().is_none() {
+        return Err(unsafe_path());
+    }
+    let target_text = target.to_str().ok_or_else(unsafe_path)?;
+    let child_relative = child_relative(relative, name);
+    // Re-prove confinement at install time as well: enumeration and the
+    // copy must agree about what stays inside the bundle.
+    super::confine_link_target(&child_relative, target_text)?;
+    super::add_carrier_bytes(total, target_text.len() as u64)?;
+    let name = c_component(name)?;
+    let target = c_component(target.as_os_str())?;
+    // SAFETY: `destination_dir` is a live directory descriptor and both
+    // names are NUL-terminated.
+    if unsafe { symlinkat(target.as_ptr(), destination_dir, name.as_ptr()) } != 0 {
+        return Err(io_failure());
+    }
+    fsync_fd(destination_dir)?;
+    Ok(())
+}
+
+/// Create one bundle directory, copy its children, then its metadata, and flush it.
+fn copy_carrier_directory(
+    path: &Path,
+    destination: &Path,
+    relative: &str,
+    destination_dir: c_int,
+    name: &OsStr,
+    entries: &mut usize,
+    total: &mut u64,
+) -> InstallResult<()> {
+    let name_c = c_component(name)?;
+    let child_relative = child_relative(relative, name);
+    // SAFETY: `destination_dir` is live and `name_c` outlives the call.
+    if unsafe { mkdirat(destination_dir, name_c.as_ptr(), 0o700) } != 0 {
+        return Err(io_failure());
+    }
+    let child_dir = open_dir_below(destination_dir, name)?;
+    let child_destination = destination.join(name);
+    let source_dir = fs::File::open(path).map_err(|_| io_failure())?;
+    copy_carrier_tree(
+        path,
+        &child_destination,
+        &child_relative,
+        child_dir,
+        entries,
+        total,
+    )?;
+    copy_directory_metadata(source_dir.as_raw_fd(), child_dir)?;
+    // Bottom-up flush: the directory's own entries are durable before the
+    // parent records it.
+    fsync_fd(child_dir)?;
+    // SAFETY: `child_dir` was opened here and is owned.
+    unsafe {
+        let _ = close(child_dir);
+    }
+    Ok(())
+}
+
+/// Copy one regular bundle file and flush it and its directory.
+fn copy_carrier_file(
+    path: &Path,
+    destination_dir: c_int,
+    name: &OsStr,
+    total: &mut u64,
+) -> InstallResult<()> {
+    let length = fs::symlink_metadata(path).map_err(|_| io_failure())?.len();
+    super::add_carrier_bytes(total, length)?;
+    // The copy is anchored: the destination is created relative to this
+    // directory's descriptor and flushed before the directory is.
+    copy_file_into(path, destination_dir, name)?;
+    let opened = open_leaf_fd(destination_dir, name, T8_O_RDONLY)?;
+    if mode_of(&stat_of(opened)?) != S_IFREG {
+        // SAFETY: `opened` was opened here and is owned.
+        unsafe {
+            let _ = close(opened);
+        }
+        return Err(unsafe_path());
+    }
+    sync_opened_file(opened)?;
+    // SAFETY: `opened` was opened here and is owned.
+    unsafe {
+        let _ = close(opened);
+    }
+    fsync_fd(destination_dir)?;
+    Ok(())
+}
+
+/// Remove a file `write_durable` created and could not finish.
+///
+/// Remove only the object this call created, bound to its descriptor:
+/// a file somebody else planted at the same name is not ours to delete.
+///
+/// The name here is the fresh one-shot staging name this call created
+/// exclusively, so the `stat`/`unlinkat` pair addresses a private name,
+/// not a caller-supplied one. The residual window between the identity
+/// comparison and the name-based `unlinkat` is a same-user race inside
+/// the private `0700` root and is out of scope (Task 2 policy: the
+/// installer does not defend against the account's own administrator).
+fn discard_created_leaf(directory: c_int, fd: c_int, name: &CString) {
+    if let Ok(created) = stat_of(fd)
+        && let Ok(named) = stat_at(directory, name)
+        && same_object(&created, &named)
+    {
+        // SAFETY: the parent descriptor is live and `name` is
+        // NUL-terminated.
+        unsafe {
+            let _ = unlinkat(directory, name.as_ptr(), 0);
+        }
+    }
+}
+
 /// Copy one carrier app bundle, entry by entry, anchored at the destination
 /// directory descriptor.
 ///
@@ -1553,86 +1682,19 @@ fn copy_carrier_tree(
         let path = child.path();
         let file_type = child.file_type().map_err(|_| io_failure())?;
         if file_type.is_symlink() {
-            let target = fs::read_link(&path).map_err(|_| io_failure())?;
-            if target.to_str().is_none() {
-                return Err(unsafe_path());
-            }
-            let target_text = target.to_str().ok_or_else(unsafe_path)?;
-            let child_relative = if relative.is_empty() {
-                name.to_string_lossy().into_owned()
-            } else {
-                format!("{relative}/{}", name.to_string_lossy())
-            };
-            // Re-prove confinement at install time as well: enumeration and the
-            // copy must agree about what stays inside the bundle.
-            super::confine_link_target(&child_relative, target_text)?;
-            *total = total
-                .checked_add(target_text.len() as u64)
-                .ok_or_else(invalid_package)?;
-            if *total > super::MAX_CARRIER_BYTES as u64 {
-                return Err(invalid_package());
-            }
-            let name = c_component(&name)?;
-            let target = c_component(target.as_os_str())?;
-            // SAFETY: `destination_dir` is a live directory descriptor and both
-            // names are NUL-terminated.
-            if unsafe { symlinkat(target.as_ptr(), destination_dir, name.as_ptr()) } != 0 {
-                return Err(io_failure());
-            }
-            fsync_fd(destination_dir)?;
+            copy_carrier_link(&path, relative, destination_dir, &name, total)?;
         } else if file_type.is_dir() {
-            let name_c = c_component(&name)?;
-            let child_relative = if relative.is_empty() {
-                name.to_string_lossy().into_owned()
-            } else {
-                format!("{relative}/{}", name.to_string_lossy())
-            };
-            // SAFETY: `destination_dir` is live and `name_c` outlives the call.
-            if unsafe { mkdirat(destination_dir, name_c.as_ptr(), 0o700) } != 0 {
-                return Err(io_failure());
-            }
-            let child_dir = open_dir_below(destination_dir, &name)?;
-            let child_destination = destination.join(&name);
-            let source_dir = fs::File::open(&path).map_err(|_| io_failure())?;
-            copy_carrier_tree(
+            copy_carrier_directory(
                 &path,
-                &child_destination,
-                &child_relative,
-                child_dir,
+                destination,
+                relative,
+                destination_dir,
+                &name,
                 entries,
                 total,
             )?;
-            copy_directory_metadata(source_dir.as_raw_fd(), child_dir)?;
-            // Bottom-up flush: the directory's own entries are durable before the
-            // parent records it.
-            fsync_fd(child_dir)?;
-            // SAFETY: `child_dir` was opened here and is owned.
-            unsafe {
-                let _ = close(child_dir);
-            }
         } else if file_type.is_file() {
-            let length = fs::symlink_metadata(&path).map_err(|_| io_failure())?.len();
-            *total = total.checked_add(length).ok_or_else(invalid_package)?;
-            if *total > super::MAX_CARRIER_BYTES as u64 {
-                return Err(invalid_package());
-            }
-            // The copy is anchored: the destination is created relative to this
-            // directory's descriptor and flushed before the directory is.
-            copy_file_into(&path, destination_dir, &name)?;
-            let opened = open_leaf_fd(destination_dir, &name, T8_O_RDONLY)?;
-            if mode_of(&stat_of(opened)?) != S_IFREG {
-                // SAFETY: `opened` was opened here and is owned.
-                unsafe {
-                    let _ = close(opened);
-                }
-                return Err(unsafe_path());
-            }
-            sync_opened_file(opened)?;
-            // SAFETY: `opened` was opened here and is owned.
-            unsafe {
-                let _ = close(opened);
-            }
-            fsync_fd(destination_dir)?;
+            copy_carrier_file(&path, destination_dir, &name, total)?;
         } else {
             return Err(unsafe_path());
         }
@@ -2173,25 +2235,7 @@ impl NativeFs for MacosPlatform {
             Ok(identity)
         })();
         if outcome.is_err() && create {
-            // Remove only the object this call created, bound to its descriptor:
-            // a file somebody else planted at the same name is not ours to delete.
-            //
-            // The name here is the fresh one-shot staging name this call created
-            // exclusively, so the `stat`/`unlinkat` pair addresses a private name,
-            // not a caller-supplied one. The residual window between the identity
-            // comparison and the name-based `unlinkat` is a same-user race inside
-            // the private `0700` root and is out of scope (Task 2 policy: the
-            // installer does not defend against the account's own administrator).
-            if let Ok(created) = stat_of(fd)
-                && let Ok(named) = stat_at(handle.fd(), &name)
-                && same_object(&created, &named)
-            {
-                // SAFETY: the parent descriptor is live and `name` is
-                // NUL-terminated.
-                unsafe {
-                    let _ = unlinkat(handle.fd(), name.as_ptr(), 0);
-                }
-            }
+            discard_created_leaf(handle.fd(), fd, &name);
         }
         outcome
     }

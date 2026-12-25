@@ -298,6 +298,41 @@ impl ResourceReader<'_> {
         self.walk(0, Stage::Type, resource_name, 0)
     }
 
+    /// Whether one entry of a directory level is on the way to the resource.
+    fn matches_stage(&self, stage: Stage, name_field: u32, resource_name: &str) -> bool {
+        match stage {
+            Stage::Type => name_field & 0x8000_0000 == 0 && name_field == RESOURCE_TYPE_RCDATA,
+            Stage::Name => {
+                name_field & 0x8000_0000 != 0
+                    && self
+                        .read_name((name_field & 0x7fff_ffff) as usize)
+                        .is_some_and(|name| name.eq_ignore_ascii_case(resource_name))
+            }
+            Stage::Language => true,
+        }
+    }
+
+    /// Follow one matching entry: a lower directory level, or the data entry.
+    fn descend(
+        &mut self,
+        stage: Stage,
+        offset_field: u32,
+        resource_name: &str,
+        depth: usize,
+    ) -> Option<(usize, usize)> {
+        let is_directory = offset_field & 0x8000_0000 != 0;
+        let offset = (offset_field & 0x7fff_ffff) as usize;
+        match stage {
+            Stage::Type if is_directory => self.walk(offset, Stage::Name, resource_name, depth + 1),
+            Stage::Name if is_directory => {
+                self.walk(offset, Stage::Language, resource_name, depth + 1)
+            }
+            Stage::Name if !is_directory => self.read_data_entry(offset),
+            Stage::Language if !is_directory => self.read_data_entry(offset),
+            _ => None,
+        }
+    }
+
     fn walk(
         &mut self,
         directory_offset: usize,
@@ -329,45 +364,11 @@ impl ResourceReader<'_> {
             }
             let name_field = u32_at(self.image, entry).ok()?;
             let offset_field = u32_at(self.image, entry + 4).ok()?;
-            let matched = match stage {
-                Stage::Type => name_field & 0x8000_0000 == 0 && name_field == RESOURCE_TYPE_RCDATA,
-                Stage::Name => {
-                    name_field & 0x8000_0000 != 0
-                        && self
-                            .read_name((name_field & 0x7fff_ffff) as usize)
-                            .is_some_and(|name| name.eq_ignore_ascii_case(resource_name))
-                }
-                Stage::Language => true,
-            };
-            if !matched {
+            if !self.matches_stage(stage, name_field, resource_name) {
                 continue;
             }
-            let is_directory = offset_field & 0x8000_0000 != 0;
-            let offset = (offset_field & 0x7fff_ffff) as usize;
-            match stage {
-                Stage::Type if is_directory => {
-                    if let Some(found) = self.walk(offset, Stage::Name, resource_name, depth + 1) {
-                        return Some(found);
-                    }
-                }
-                Stage::Name if is_directory => {
-                    if let Some(found) =
-                        self.walk(offset, Stage::Language, resource_name, depth + 1)
-                    {
-                        return Some(found);
-                    }
-                }
-                Stage::Name if !is_directory => {
-                    if let Some(found) = self.read_data_entry(offset) {
-                        return Some(found);
-                    }
-                }
-                Stage::Language if !is_directory => {
-                    if let Some(found) = self.read_data_entry(offset) {
-                        return Some(found);
-                    }
-                }
-                _ => {}
+            if let Some(found) = self.descend(stage, offset_field, resource_name, depth) {
+                return Some(found);
             }
         }
         None

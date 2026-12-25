@@ -472,6 +472,42 @@ const MAX_OWNED_IMAGE_NAMES: usize = 1 << 12;
 /// Upper bound on the owned-tree walk depth.
 const MAX_OWNED_IMAGE_DEPTH: usize = 16;
 
+/// Record one entry of the owned trees: a file gives a name, a directory is walked later.
+fn note_owned_image(
+    paths: &InstallPaths,
+    entry: &fs::DirEntry,
+    depth: usize,
+    names: &mut Vec<OsString>,
+    pending: &mut Vec<(PathBuf, usize)>,
+) -> io::Result<()> {
+    if names.len() >= MAX_OWNED_IMAGE_NAMES {
+        return Err(io::Error::other("implausible owned image tree"));
+    }
+    let metadata = fs::symlink_metadata(entry.path())
+        .map_err(|_| io::Error::other("owned image entry is unreadable"))?;
+    if is_link_like(&metadata) {
+        // The only links this installer ever writes into the owned trees
+        // are the contained links of a signed carrier bundle (for example
+        // a framework's `Versions/Current`). Such a link is neither
+        // followed nor descended into - its target is an ordinary entry
+        // enumerated on its own path - and it contributes no name. Any
+        // other link is not the private tree this installer wrote.
+        if is_sanctioned_carrier_link(paths, &entry.path()) {
+            return Ok(());
+        }
+        return Err(io::Error::other("owned image tree contains a link"));
+    }
+    if metadata.is_dir() {
+        if depth >= MAX_OWNED_IMAGE_DEPTH {
+            return Err(io::Error::other("owned image tree is too deep"));
+        }
+        pending.push((entry.path(), depth + 1));
+    } else {
+        names.push(entry.file_name());
+    }
+    Ok(())
+}
+
 /// The base names of every non-directory entry below `versions/` and
 /// `maintenance/`.
 ///
@@ -494,31 +530,7 @@ fn owned_image_names(paths: &InstallPaths) -> io::Result<Vec<OsString>> {
         };
         for entry in entries {
             let entry = entry.map_err(|_| io::Error::other("owned image entry is unreadable"))?;
-            if names.len() >= MAX_OWNED_IMAGE_NAMES {
-                return Err(io::Error::other("implausible owned image tree"));
-            }
-            let metadata = fs::symlink_metadata(entry.path())
-                .map_err(|_| io::Error::other("owned image entry is unreadable"))?;
-            if is_link_like(&metadata) {
-                // The only links this installer ever writes into the owned trees
-                // are the contained links of a signed carrier bundle (for example
-                // a framework's `Versions/Current`). Such a link is neither
-                // followed nor descended into - its target is an ordinary entry
-                // enumerated on its own path - and it contributes no name. Any
-                // other link is not the private tree this installer wrote.
-                if is_sanctioned_carrier_link(paths, &entry.path()) {
-                    continue;
-                }
-                return Err(io::Error::other("owned image tree contains a link"));
-            }
-            if metadata.is_dir() {
-                if depth >= MAX_OWNED_IMAGE_DEPTH {
-                    return Err(io::Error::other("owned image tree is too deep"));
-                }
-                pending.push((entry.path(), depth + 1));
-            } else {
-                names.push(entry.file_name());
-            }
+            note_owned_image(paths, &entry, depth, &mut names, &mut pending)?;
         }
     }
     Ok(names)
@@ -878,6 +890,55 @@ struct AncestorIdentity {
     identity: FileIdentity,
 }
 
+/// Capture one existing directory between the anchor and the leaf.
+fn captured_ancestor(rendered: &Path) -> InstallResult<AncestorIdentity> {
+    let metadata = fs::symlink_metadata(rendered).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            unsafe_path()
+        } else {
+            io_failure()
+        }
+    })?;
+    if is_link_like(&metadata) || !metadata.is_dir() {
+        return Err(unsafe_path());
+    }
+    Ok(AncestorIdentity {
+        path: rendered.to_path_buf(),
+        identity: identity_of(rendered, &metadata)?,
+    })
+}
+
+/// Capture the leaf. Only a path that is about to be created may be absent.
+fn captured_target(rendered: &Path, kind: PathKind) -> InstallResult<Option<FileIdentity>> {
+    match fs::symlink_metadata(rendered) {
+        Ok(metadata) => {
+            if kind != PathKind::Symlink && is_link_like(&metadata) {
+                return Err(unsafe_path());
+            }
+            let type_matches = match kind {
+                PathKind::File => metadata.is_file(),
+                PathKind::Directory => metadata.is_dir(),
+                PathKind::Symlink => metadata.file_type().is_symlink(),
+                PathKind::NewFile | PathKind::NewDirectory => false,
+            };
+            if !type_matches {
+                return Err(unsafe_path());
+            }
+            Ok(Some(identity_of(rendered, &metadata)?))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if matches!(
+                kind,
+                PathKind::File | PathKind::Directory | PathKind::Symlink
+            ) {
+                return Err(io_failure());
+            }
+            Ok(None)
+        }
+        Err(_) => Err(io_failure()),
+    }
+}
+
 /// A path below a trusted anchor whose ancestry and file identity were captured.
 ///
 /// The anchor is canonicalized once (the fixed install root or the fixed
@@ -1142,48 +1203,10 @@ impl ValidatedPath {
             rendered.push(part);
             let last = index + 1 == parts.len();
             if !last {
-                let metadata = fs::symlink_metadata(&rendered).map_err(|error| {
-                    if error.kind() == io::ErrorKind::NotFound {
-                        unsafe_path()
-                    } else {
-                        io_failure()
-                    }
-                })?;
-                if is_link_like(&metadata) || !metadata.is_dir() {
-                    return Err(unsafe_path());
-                }
-                ancestors.push(AncestorIdentity {
-                    path: rendered.clone(),
-                    identity: identity_of(&rendered, &metadata)?,
-                });
+                ancestors.push(captured_ancestor(&rendered)?);
                 continue;
             }
-            match fs::symlink_metadata(&rendered) {
-                Ok(metadata) => {
-                    if kind != PathKind::Symlink && is_link_like(&metadata) {
-                        return Err(unsafe_path());
-                    }
-                    let type_matches = match kind {
-                        PathKind::File => metadata.is_file(),
-                        PathKind::Directory => metadata.is_dir(),
-                        PathKind::Symlink => metadata.file_type().is_symlink(),
-                        PathKind::NewFile | PathKind::NewDirectory => false,
-                    };
-                    if !type_matches {
-                        return Err(unsafe_path());
-                    }
-                    target = Some(identity_of(&rendered, &metadata)?);
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    if matches!(
-                        kind,
-                        PathKind::File | PathKind::Directory | PathKind::Symlink
-                    ) {
-                        return Err(io_failure());
-                    }
-                }
-                Err(_) => return Err(io_failure()),
-            }
+            target = captured_target(&rendered, kind)?;
         }
 
         Ok(Self {
@@ -2767,17 +2790,10 @@ fn read_package_document(path: &Path) -> InstallResult<Option<Vec<u8>>> {
     }
 }
 
-/// Reject an unreferenced, linked or special file below the package payload.
-///
-/// `verify_inventory` only checks declared entries; the package itself can still
-/// hide a planted DLL next to the host. This walk requires the payload tree to be
-/// exactly the inventoried one, so an extra byte never reaches staging.
-fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> InstallResult<()> {
-    let metadata = fs::symlink_metadata(root).map_err(|_| invalid_package())?;
-    if is_link_like(&metadata) || !metadata.is_dir() {
-        return Err(invalid_package());
-    }
-
+/// The files an inventory lists and the directories that hold them.
+fn expected_payload_tree(
+    entries: &[InventoryEntry],
+) -> InstallResult<(HashSet<String>, HashSet<String>)> {
     let mut expected_files: HashSet<String> = HashSet::with_capacity(entries.len());
     let mut expected_directories: HashSet<String> = HashSet::with_capacity(entries.len());
     for entry in entries {
@@ -2793,6 +2809,46 @@ fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> Instal
             expected_directories.insert(prefix.clone());
         }
     }
+    Ok((expected_files, expected_directories))
+}
+
+/// Require that one entry of the payload tree is expected and of the expected kind.
+/// Returns whether it is a directory.
+fn check_payload_entry(
+    path: &Path,
+    relative: &str,
+    expected_files: &HashSet<String>,
+    expected_directories: &HashSet<String>,
+) -> InstallResult<bool> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| io_failure())?;
+    if is_link_like(&metadata) {
+        return Err(unsafe_path());
+    }
+    let expected = if metadata.is_file() {
+        expected_files.contains(relative)
+    } else if metadata.is_dir() {
+        expected_directories.contains(relative)
+    } else {
+        return Err(unsafe_path());
+    };
+    if !expected {
+        return Err(trust_denied());
+    }
+    Ok(metadata.is_dir())
+}
+
+/// Reject an unreferenced, linked or special file below the package payload.
+///
+/// `verify_inventory` only checks declared entries; the package itself can still
+/// hide a planted DLL next to the host. This walk requires the payload tree to be
+/// exactly the inventoried one, so an extra byte never reaches staging.
+fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> InstallResult<()> {
+    let metadata = fs::symlink_metadata(root).map_err(|_| invalid_package())?;
+    if is_link_like(&metadata) || !metadata.is_dir() {
+        return Err(invalid_package());
+    }
+
+    let (expected_files, expected_directories) = expected_payload_tree(entries)?;
 
     let mut stack = vec![(root.to_path_buf(), String::new())];
     let mut visited = 0usize;
@@ -2810,21 +2866,9 @@ fn verify_closed_payload_tree(root: &Path, entries: &[InventoryEntry]) -> Instal
             } else {
                 format!("{prefix}/{name}")
             };
-            let metadata = fs::symlink_metadata(entry.path()).map_err(|_| io_failure())?;
-            if is_link_like(&metadata) {
-                return Err(unsafe_path());
-            }
-            if metadata.is_file() {
-                if !expected_files.contains(&relative) {
-                    return Err(trust_denied());
-                }
-            } else if metadata.is_dir() {
-                if !expected_directories.contains(&relative) {
-                    return Err(trust_denied());
-                }
-                stack.push((entry.path(), relative));
-            } else {
-                return Err(unsafe_path());
+            let path = entry.path();
+            if check_payload_entry(&path, &relative, &expected_files, &expected_directories)? {
+                stack.push((path, relative));
             }
         }
     }
@@ -4865,6 +4909,15 @@ fn hash_carrier_file(
     Ok(hashed.digest)
 }
 
+/// Count `length` bytes against the bound of one carrier artifact.
+fn add_carrier_bytes(total: &mut u64, length: u64) -> InstallResult<()> {
+    *total = total.checked_add(length).ok_or_else(invalid_package)?;
+    if *total > MAX_CARRIER_BYTES as u64 {
+        return Err(invalid_package());
+    }
+    Ok(())
+}
+
 fn walk_carrier(
     directory: &Path,
     relative: &str,
@@ -4896,12 +4949,7 @@ fn walk_carrier(
             // inside the artifact root.
             let target = link_target_text(&path)?;
             confine_link_target(&child_relative, &target)?;
-            *total = total
-                .checked_add(target.len() as u64)
-                .ok_or_else(invalid_package)?;
-            if *total > MAX_CARRIER_BYTES as u64 {
-                return Err(invalid_package());
-            }
+            add_carrier_bytes(total, target.len() as u64)?;
             entries.push(CarrierEntry::link(&child_relative, &target)?);
         } else if metadata.is_dir() {
             entries.push(CarrierEntry::new(
@@ -4912,12 +4960,7 @@ fn walk_carrier(
             )?);
             walk_carrier(&path, &child_relative, entries, total, hash)?;
         } else if metadata.is_file() {
-            *total = total
-                .checked_add(metadata.len())
-                .ok_or_else(invalid_package)?;
-            if *total > MAX_CARRIER_BYTES as u64 {
-                return Err(invalid_package());
-            }
+            add_carrier_bytes(total, metadata.len())?;
             let digest = hash_carrier_file(hash, &path, metadata.len())?;
             entries.push(CarrierEntry::new(
                 &child_relative,
