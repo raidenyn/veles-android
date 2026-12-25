@@ -377,7 +377,7 @@ function assertWasmBeforeNpm(block, name) {
 }
 
 function assertWasmToolchain(block, name) {
-  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5/, `${name} must set up the pinned JDK for Gradle`);
+  assert.match(block, /uses: \.\/\.github\/actions\/setup-jdk$/m, `${name} must set up the pinned JDK for Gradle`);
   assert.match(block, /gradle\/actions\/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6/, `${name} must set up Gradle`);
   assert.match(block, /working-directory:\s*rust\s*\n\s*run:\s*rustup show active-toolchain/, `${name} must activate the pinned Rust toolchain`);
   assert.match(block, /path:\s*build\/rust-tools/, `${name} must cache the pinned Rust tools`);
@@ -1486,7 +1486,7 @@ function assertComplexityCheck(source) {
   const block = workflowJobBlocks(executable).check;
   assert.ok(block, 'check-complexity.yml must define the check job');
   assert.match(block, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n\s+with:\n\s+ref: \$\{\{ inputs\.commit-sha \}\}\n\s+fetch-depth: 0\n/, 'the check needs the full history');
-  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: temurin\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
+  assert.match(block, /uses: \.\/\.github\/actions\/setup-jdk$/m, 'the check needs the pinned JDK');
   const runs = shellCommands(executable).map((command) => command.trim()).filter((command) => command.startsWith('python3'));
   assert.deepEqual(runs, COMPLEXITY_COMMANDS, 'install, the tests, then the full check');
   assertStepsCanFail(executable, 'check-complexity.yml');
@@ -3086,7 +3086,7 @@ function assertPrInstallerCaller(source) {
   assert.match(approve, /^    environment: native-installer-debug$/m, `${name} approval must enter the secret-free native-installer-debug environment`);
   assert.match(approve, /^    permissions:\n      contents: read$/m, `${name} approval must be read-only`);
   assert.doesNotMatch(approve, /^\s+uses:/m, `${name} approval must call no action`);
-  assert.doesNotMatch(approve, /actions\/checkout|gradlew|bridgeInstaller|setup-java|setup-python/, `${name} approval must not check out or build anything`);
+  assert.doesNotMatch(approve, /actions\/checkout|gradlew|bridgeInstaller|setup-java|setup-jdk|setup-python/, `${name} approval must not check out or build anything`);
   assert.doesNotMatch(approve, /secrets/, `${name} approval must be secret-free`);
   assert.equal((executable.match(/^\s*environment:/gm) ?? []).length, 1, `${name} must assign a protected environment only to the approval job`);
   const approveIndex = source.search(/^  approve:\s*$/m);
@@ -3768,7 +3768,7 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_site\.py --root \.$/m, `${name} must run the documentation site guard from the repository root`);
   assert.match(jobs['unit-tests'], /^      - run: python3 -m unittest discover -s docs\/checks -p 'test_\*\.py' -v$/m, `${name} must run the agent-file check suite`);
 
-  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-gradle/]) {
+  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-jdk/, /setup-gradle/]) {
     assert.doesNotMatch(executable, forbidden, `${name} must install nothing but the pinned Node (found ${forbidden})`);
   }
 }
@@ -3884,5 +3884,21 @@ test('build-android reads the relocated APK', async () => {
     const mutated = mutate(source);
     assert.notEqual(mutated, source, `mutation "${label}" must change build-android.yml`);
     assert.throws(() => assertBuildAndroidArtifacts(mutated), `the contract must reject "${label}"`);
+  }
+});
+
+const JDK_ACTION = '.github/actions/setup-jdk/action.yml';
+
+test('the shared JDK action tries Azul Zulu first and Temurin only when Zulu fails', async () => {
+  const source = await readFile(new URL(JDK_ACTION, root), 'utf8');
+  assertActionsPinned(source, JDK_ACTION);
+  const pin = 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5';
+  assert.ok(source.includes(`    - id: zulu\n      continue-on-error: true\n      uses: ${pin}\n      with:\n        distribution: zulu\n        java-version-file: .java-version\n`), 'Zulu is the primary JDK and its failure does not end the job');
+  assert.ok(source.includes(`    - if: steps.zulu.outcome == 'failure'\n      uses: ${pin}\n      with:\n        distribution: temurin\n        java-version-file: .java-version\n`), 'Temurin runs only after Zulu failed, and its failure ends the job');
+});
+
+test('no workflow sets up Java except through the shared JDK action', async () => {
+  for (const name of await workflowFiles()) {
+    assert.doesNotMatch(await workflow(name), /actions\/setup-java@/, `${name} must use ./.github/actions/setup-jdk`);
   }
 });

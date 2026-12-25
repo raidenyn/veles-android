@@ -396,7 +396,7 @@ build/rust/jniLibs  android/app/build/outputs/apk
 | Gradle | `gradle/wrapper/gradle-wrapper.properties` |
 | AGP, Kotlin, KSP, plugins, libraries | `android/gradle/libs.versions.toml` |
 | Android NDK | `rust/ndk-version` |
-| JDK (Temurin) | `.java-version` — must match the base image in `verify/Dockerfile` (`verify.sh` enforces this) |
+| JDK | `.java-version` — must match the base image in `verify/Dockerfile` (`verify.sh` enforces this). CI takes it from Azul Zulu, or from Eclipse Temurin when Zulu cannot be set up (`.github/actions/setup-jdk`); the verifier image is Temurin |
 | Android cmdline-tools, platform, build-tools | `verify/Dockerfile` |
 | Docker base image | `verify/Dockerfile` (digest-pinned) |
 | apksigcopier | `verify/Dockerfile` |

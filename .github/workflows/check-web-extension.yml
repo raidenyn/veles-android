@@ -30,10 +30,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version-file: .java-version
+      - uses: ./.github/actions/setup-jdk
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: rust
@@ -69,10 +66,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version-file: .java-version
+      - uses: ./.github/actions/setup-jdk
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: rust
@@ -102,10 +96,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web-extension/package-lock.json
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version-file: .java-version
+      - uses: ./.github/actions/setup-jdk
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: rust
