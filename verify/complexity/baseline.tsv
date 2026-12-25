@@ -86,10 +86,6 @@ native-bridge/installer/scripts/test_release_gate.py	OrchestrationShapeTests.tes
 native-bridge/installer/scripts/test_release_gate.py	WorkflowContractTests.test_credentials_exist_only_in_protected_environment_jobs	20
 native-bridge/installer/scripts/test_release_gate.py	run_blocks	17
 native-bridge/installer/scripts/test_windows_package.py	strip_comments	16
-native-bridge/installer/src/cleanup.rs	parse_request	20
-native-bridge/installer/src/cleanup.rs	run	29
-native-bridge/installer/src/cleanup/native.rs	MacosChannel.parent_state	18
-native-bridge/installer/src/inventory.rs	verify_correspondence	17
 native-bridge/installer/src/operations.rs	RepairPlan<'a>.prepare	22
 native-bridge/installer/src/operations.rs	inspect	16
 native-bridge/installer/src/operations.rs	maintenance_repair_source	17
