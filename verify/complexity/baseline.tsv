@@ -37,17 +37,6 @@ native-bridge/host/scripts/test_build_contract.py	check_vendored_patch	22
 native-bridge/host/scripts/test_evidence.py	build_valid_run	32
 native-bridge/host/scripts/test_rig.py	World.js	45
 native-bridge/host/scripts/test_rig.py	WorldChrome.js	21
-native-bridge/host/scripts/validate-evidence.py	Checker.check_actions	19
-native-bridge/host/scripts/validate-evidence.py	Checker.check_captures	21
-native-bridge/host/scripts/validate-evidence.py	Checker.check_catalog	19
-native-bridge/host/scripts/validate-evidence.py	Checker.check_context	28
-native-bridge/host/scripts/validate-evidence.py	Checker.check_pending_handling	19
-native-bridge/host/scripts/validate-evidence.py	Checker.check_provenance	27
-native-bridge/host/scripts/validate-evidence.py	Checker.check_test_manifest	26
-native-bridge/host/scripts/validate-evidence.py	Checker.check_transfers	42
-native-bridge/host/scripts/validate-evidence.py	Checker.check_wrapper	17
-native-bridge/host/scripts/validate-evidence.py	list_regular	16
-native-bridge/host/scripts/validate-evidence.py	validate_run	23
 native-bridge/installer/scripts/assemble_unsigned.py	_tar_tree	21
 native-bridge/installer/scripts/assemble_unsigned.py	check_config	39
 native-bridge/installer/scripts/assemble_unsigned.py	main	17
