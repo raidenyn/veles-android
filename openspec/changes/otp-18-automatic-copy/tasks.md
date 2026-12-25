@@ -7,7 +7,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 ## 2. Page
 
-- [ ] 2.1 Add `AutomaticCopy` (design D3); tests with an injected clock prove the default, load, save order, failed saves, turning off during a copy, late and missing answers, and the result after a manual copy
+- [x] 2.1 Add `AutomaticCopy` (design D3); tests with an injected clock prove the default, load, save order, failed saves, turning off during a copy, late and missing answers, and the result after a manual copy (evidence: npm test, typecheck, lint at 7790596)
 - [ ] 2.2 Connect it in the app and the production bootstrap; app tests prove copies for pull and push of two phones, no copy when off, and that a failure keeps sessions, history and acknowledgements
 - [ ] 2.3 Add the section, the tab title and the announcements (design D5); component tests prove texts, button states, that no text holds a code, one announcement per result that leaves the one of the new code in place, and that a second tab hides the section
 

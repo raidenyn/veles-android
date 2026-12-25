@@ -5,6 +5,7 @@
 // into bounded, already-labelled rows and explicit guidance. No dynamic string
 // here is HTML: the DOM renderer always assigns it with `textContent`.
 
+import type { AutomaticCopyResult, AutomaticCopyState } from './automatic-copy';
 import type { LiveEvent } from '../delivery/history';
 import { codeCards, formatAmount, fullName, type CodeCard } from './code-cards';
 import { errorMessage, guidanceFor, phoneFailureText, type System } from './page-text';
@@ -57,6 +58,7 @@ export interface ViewModelContext {
     /** False until the stored codes were read. */
     codesLoaded?: boolean;
     copy?: CopyState;
+    automaticCopy?: { state: AutomaticCopyState; result: AutomaticCopyResult | null };
     notice?: Notice | null;
     trustStatus?: TrustStatus;
     phones?: readonly PhoneFacts[];
@@ -75,7 +77,8 @@ export type CopyState = { key: string; result: 'copied' | 'failed' } | null;
 export type Notice =
     | { kind: 'code_expired' }
     | { kind: 'removal_unconfirmed'; label: string }
-    | { kind: 'reset_failed' };
+    | { kind: 'reset_failed' }
+    | { kind: 'setting_not_saved'; on: boolean };
 
 export interface UserFailure {
     peerId: string;

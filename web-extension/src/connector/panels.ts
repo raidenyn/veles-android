@@ -114,5 +114,9 @@ export function noticeText(notice: Notice | null): string | null {
             return `${notice.label} is removed here. It may still list this computer: remove this computer on the phone too.`;
         case 'reset_failed':
             return 'The pairing data could not be reset. Reload this page and try again.';
+        case 'setting_not_saved':
+            return notice.on
+                ? 'Automatic copy stays off: the setting could not be saved. Try again.'
+                : 'Automatic copy is off on this page, but the setting could not be saved. It may be on again after a reload.';
     }
 }
