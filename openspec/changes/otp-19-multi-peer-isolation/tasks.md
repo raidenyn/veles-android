@@ -14,12 +14,12 @@
 ## 3. Evidence tools
 
 - [x] 3.1 Debug builds of the app record, save and end a trace on the running service, and occupy slots; the release guard passes. (evidence: unit tests and releaseHookGuard at 1d4d488)
-- [ ] 3.2 Development builds of the extension record a bounded trace of record hashes for each handle; the bundle guard passes.
-- [ ] 3.3 `docs/checks/multi_peer_evidence.py` accepts a good pair of traces and rejects each fault of design D5, shown by unit tests.
+- [x] 3.2 Development builds of the extension record a bounded trace of record hashes for each handle; the bundle guard passes. (evidence: npm test and test:bundle at f8cdfa6)
+- [x] 3.3 `docs/checks/multi_peer_evidence.py` accepts a good pair of traces and rejects each fault of design D5, shown by unit tests. (evidence: docs/checks unit tests at b2fee78)
 
 ## 4. Documentation and checks
 
-- [ ] 4.1 `docs/otp-19-multi-peer.md` holds topologies, limits, the best-effort rule for profiles and the runbook; `docs/otp-07-connector.md` and `docs/android.md` point to it or name the change.
+- [x] 4.1 `docs/otp-19-multi-peer.md` holds topologies, limits, the best-effort rule for profiles and the runbook; `docs/otp-07-connector.md` and `docs/android.md` point to it or name the change. (evidence: check_site and check_agent_files at 26fbd7c)
 - [ ] 4.2 All project checks pass and the whole branch is reviewed before the device runs; findings are fixed.
 
 ## 5. Real devices
