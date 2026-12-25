@@ -5,7 +5,7 @@ package me.nagaev.veles.debugprobe
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,12 +66,14 @@ class MultiPeerDebugReceiver : BroadcastReceiver() {
         val run = intent.getStringExtra(EXTRA_RUN)
         val slots = intent.getStringExtra(EXTRA_SLOTS)
         val folder = File(context.filesDir, "peer-trace")
+        val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, DeliveryDebugEntryPoint::class.java)
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val logger = entryPoint.velesLog()
             try {
                 val commands = PeerTraceCommands(folder) {
                     pending.setResultData(it)
-                    Log.d(PROBE_TAG, it)
+                    logger.d(PROBE_TAG, it)
                 }
                 when (action) {
                     ACTION_TRACE_START -> commands.start(run)
@@ -79,7 +81,7 @@ class MultiPeerDebugReceiver : BroadcastReceiver() {
                     ACTION_OCCUPY_SLOTS -> commands.occupy(slots)
                 }
             } catch (e: Exception) {
-                Log.d(PROBE_TAG, "peer trace command failed: ${e.javaClass.simpleName}")
+                logger.d(PROBE_TAG, "peer trace command failed: ${e.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }
