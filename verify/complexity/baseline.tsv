@@ -8,14 +8,6 @@ protocol/checks/contract.test.mjs	test("OTP2-GAT-010 canonical sender and strict
 protocol/checks/contract.test.mjs	test("every committed fragmentation fixture: outcomes, reassembly bytes, chained layouts")	27
 protocol/checks/crypto.mjs	checkNegative	75
 protocol/checks/crypto.mjs	verifyCryptoFixtures	36
-protocol/checks/envelope.mjs	createBridgeHost.deviceFound	24
-protocol/checks/envelope.mjs	createBridgeHost.dispatchPost	54
-protocol/checks/envelope.mjs	createBridgeHost.emit	25
-protocol/checks/envelope.mjs	createBridgeHost.feed	27
-protocol/checks/envelope.mjs	decodeBase64Bytes	20
-protocol/checks/envelope.mjs	traceAccept	225
-protocol/checks/envelope.mjs	validateEnvelope	35
-protocol/checks/envelope.mjs	validateEvent	29
 protocol/checks/evidence.mjs	extractTests	43
 protocol/checks/evidence.mjs	namedCheckMap	19
 protocol/checks/fixture.mjs	buildKeyMap	31
