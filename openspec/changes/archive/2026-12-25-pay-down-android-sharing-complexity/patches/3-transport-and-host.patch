@@ -1,0 +1,108 @@
+diff --git a/android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt b/android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt
+index 7b337b9..78f30cf 100644
+--- a/android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt
++++ b/android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt
+@@ -98,12 +98,7 @@ internal class GattTransport(private val clock: () -> Long) {
+         val length = ((frame[2].toInt() and 255) shl 8) or (frame[3].toInt() and 255)
+         if (transaction == 0) return reject(peer, "invalid_transaction")
+         peers.values.forEach(::expirePartials)
+-        if (index == 0 && transaction in peer.partials) return conflict(id, peer, transaction)
+-        if (index == 0) {
+-            if (length !in 1..4096) return reject(peer, "invalid_length")
+-            if (!canAllocate(peer, length)) return Received(diagnostic = "allocation_limit")
+-            peer.partials[transaction] = Partial(transaction, length, clock())
+-        }
++        if (index == 0) openPartial(id, peer, transaction, length)?.let { return it }
+         val partial = peer.partials[transaction] ?: return Received(diagnostic = "missing_partial")
+         val size = frame.size - HEADER
+         val ordered = partial.id == transaction && partial.index == index && (index == 0 || length == 0)
+@@ -121,6 +116,15 @@ internal class GattTransport(private val clock: () -> Long) {
+         return Received(record = partial.bytes, diagnostic = "complete")
+     }
+ 
++    /** Opens the partial of an index 0 frame; a result is the refusal that ends [receive]. */
++    private fun openPartial(id: String, peer: Peer, transaction: Int, length: Int): Received? {
++        if (transaction in peer.partials) return conflict(id, peer, transaction)
++        if (length !in 1..4096) return reject(peer, "invalid_length")
++        if (!canAllocate(peer, length)) return Received(diagnostic = "allocation_limit")
++        peer.partials[transaction] = Partial(transaction, length, clock())
++        return null
++    }
++
+     private fun validPayload(
+         final: Boolean,
+         size: Int,
+diff --git a/android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt b/android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt
+index 0283424..16c0ea2 100644
+--- a/android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt
++++ b/android/app/src/main/java/me/nagaev/veles/sharing/SessionHost.kt
+@@ -710,32 +710,11 @@ class SessionHost(
+ 
+     private suspend fun handleStep(live: Live, step: Step) {
+         when (step) {
+-            is Step.Inbound -> live.mutex.withLock {
+-                try {
+-                    if (isCurrent(live)) dispatchInbound(live, step.record.bytes)
+-                } finally {
+-                    eraseStep(live, step.record)
+-                }
+-            }
+-            is Step.Completion -> live.mutex.withLock {
+-                val engine = live.engine
+-                if (isCurrent(live) && engine != null) {
+-                    runStep(live) { engine.onSendComplete(step.token, step.ok) }
+-                }
+-            }
++            is Step.Inbound -> live.mutex.withLock { inboundLocked(live, step.record) }
++            is Step.Completion -> live.mutex.withLock { completionLocked(live, step) }
+             Step.Tick -> {
+                 live.tickQueued.set(false)
+-                live.mutex.withLock {
+-                    if (!isCurrent(live)) return@withLock
+-                    if (expireRemoval(live)) return@withLock
+-                    val pairing = live.pairing
+-                    if (pairing != null) {
+-                        runPairing(live) { pairing.onTick() }
+-                    } else {
+-                        val engine = live.engine
+-                        if (engine != null) runStep(live) { engine.onTick() }
+-                    }
+-                }
++                live.mutex.withLock { tickLocked(live) }
+             }
+             is Step.RemovalStart -> live.mutex.withLock { startRemovalLocked(live, step.wait) }
+             is Step.Awaited -> runAwaited(live, step)
+@@ -743,6 +722,33 @@ class SessionHost(
+         }
+     }
+ 
++    private suspend fun inboundLocked(live: Live, record: OwnedRecord) {
++        try {
++            if (isCurrent(live)) dispatchInbound(live, record.bytes)
++        } finally {
++            eraseStep(live, record)
++        }
++    }
++
++    private suspend fun completionLocked(live: Live, step: Step.Completion) {
++        val engine = live.engine
++        if (isCurrent(live) && engine != null) {
++            runStep(live) { engine.onSendComplete(step.token, step.ok) }
++        }
++    }
++
++    private suspend fun tickLocked(live: Live) {
++        if (!isCurrent(live)) return
++        if (expireRemoval(live)) return
++        val pairing = live.pairing
++        if (pairing != null) {
++            runPairing(live) { pairing.onTick() }
++        } else {
++            val engine = live.engine
++            if (engine != null) runStep(live) { engine.onTick() }
++        }
++    }
++
+     private suspend fun runAwaited(live: Live, step: Step.Awaited) {
+         val result = live.mutex.withLock {
+             when (step) {

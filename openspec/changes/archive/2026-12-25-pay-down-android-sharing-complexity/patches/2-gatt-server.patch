@@ -1,0 +1,348 @@
+diff --git a/android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt b/android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt
+index 98ca156..93fa4e0 100644
+--- a/android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt
++++ b/android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt
+@@ -159,28 +159,10 @@ internal class SharingGattServer(
+             }
+         }
+         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = post {
+-            val id = device.address
+             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+-                remove(id)
++                remove(device.address)
+             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+-                if (id in admitted) {
+-                    // Repeated STATE_CONNECTED for a healthy admitted link: not a capacity refusal, so
+-                    // it must neither cancel the link nor reset its setup state (#120 M3).
+-                    return@post
+-                }
+-                overflowed.remove(id) // a stale entry must never outlive the link it was raised for
+-                val serial = ++nextSerial
+-                if (!transport.connect(id)) {
+-                    server?.cancelConnection(device)
+-                } else {
+-                    devices[id] = device
+-                    admitted.add(id)
+-                    if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.connected(id)
+-                    connectedAt[id] = SystemClock.elapsedRealtime()
+-                    val gen = ConnectionGeneration(id, serial)
+-                    synchronized(stateLock) { generations[id] = gen }
+-                    listener.onConnected(gen)
+-                }
++                admitLink(device)
+             }
+         }
+         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = post {
+@@ -200,82 +182,25 @@ internal class SharingGattServer(
+             offset: Int,
+             value: ByteArray,
+         ) {
+-            if (BuildConfig.DEBUG) {
+-                SyntheticTransportFixture.telemetry?.let { telemetry ->
+-                    val header = if (value.size >= GattTransport.HEADER) {
+-                        val index = value[0].toInt() and FRAME_INDEX_MASK
+-                        val final = value[0].toInt() and FRAME_FINAL_FLAG != 0
+-                        val transaction = value[1].toInt() and BYTE_MASK
+-                        "index=$index;final=$final;transaction=$transaction"
+-                    } else {
+-                        "short"
+-                    }
+-                    val hash = if (value.size <= GattTransport.ATTRIBUTE_VALUE_MAX) SyntheticTransportFixture.sha256Hex(value) else null
+-                    telemetry.inbound(device.address, "fragment_received", header, value.size, hash)
+-                }
+-            }
++            if (BuildConfig.DEBUG) reportFragmentReceived(device.address, value)
+             // Never copy an oversized value. On the write characteristic it is a malformed frame
+             // (OTP2-GAT-010) and must discard the peer's partial transactions in arrival order; any other
+             // operation is rejected exactly like a normal invalid operation, without touching the transport.
+             if (value.size > GattTransport.ATTRIBUTE_VALUE_MAX) {
+-                val valid = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
++                val valid = isRecordWrite(characteristic, preparedWrite, responseNeeded, offset)
+                 if (valid) postMalformed(device) else postUnsupported(device, requestId, responseNeeded)
+                 return
+             }
+             val arrival = synchronized(stateLock) { generations[device.address] }
+             postValue(device, value, trackReceived = BuildConfig.DEBUG && SyntheticTransportFixture.telemetry != null) { copy, admission ->
+                 val id = device.address
+-                val validOperation = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
+-                var handedOff = false
++                val validOperation = isRecordWrite(characteristic, preparedWrite, responseNeeded, offset)
+                 if (!validOperation || id !in ready || id !in subscribed) {
+-                    if (BuildConfig.DEBUG) {
+-                        SyntheticTransportFixture.telemetry?.inbound(
+-                            id,
+-                            "fragment_rejected",
+-                            "invalid_operation_or_not_ready",
+-                            copy.size,
+-                            SyntheticTransportFixture.sha256Hex(copy),
+-                        )
+-                    }
+-                    if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
+-                } else if (arrival == null || synchronized(stateLock) { generations[id] } != arrival) {
+-                    // An ended generation's queued fragment must never seed the next link's parser.
+-                    if (BuildConfig.DEBUG) {
+-                        SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "stale_generation", copy.size, null)
+-                    }
++                    rejectFragment(device, requestId, responseNeeded, copy)
++                    false
+                 } else {
+-                    val result = transport.receive(id, copy)
+-                    if (BuildConfig.DEBUG) {
+-                        SyntheticTransportFixture.telemetry?.inbound(
+-                            id,
+-                            "fragment_processed",
+-                            result.diagnostic,
+-                            copy.size,
+-                            SyntheticTransportFixture.sha256Hex(copy),
+-                        )
+-                    }
+-                    if (result.disconnect) disconnect(id)
+-                    result.record?.let { record ->
+-                        val digest = if (BuildConfig.DEBUG) SyntheticTransportFixture.sha256Hex(record) else null
+-                        if (BuildConfig.DEBUG) {
+-                            SyntheticTransportFixture.telemetry?.inbound(id, "record_complete", null, record.size, digest)
+-                        }
+-                        // The callee owns a copy plus the ingress admission; the transport's
+-                        // reassembled buffer is erased here.
+-                        val owned = record.copyOf()
+-                        record.fill(0)
+-                        if (synchronized(stateLock) { generations[id] } == arrival) {
+-                            listener.onRecord(arrival, owned, admission)
+-                            handedOff = true
+-                            if (BuildConfig.DEBUG) {
+-                                SyntheticTransportFixture.telemetry?.inbound(id, "record_delegated", null, owned.size, digest)
+-                            }
+-                        } else {
+-                            owned.fill(0)
+-                        }
+-                    }
++                    receiveFragment(id, arrival, copy, admission)
+                 }
+-                handedOff
+             }
+         }
+         override fun onCharacteristicReadRequest(
+@@ -327,16 +252,7 @@ internal class SharingGattServer(
+                         copy.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ||
+                             copy.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+                         )
+-                if (valid) {
+-                    if (copy.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
+-                        if (subscribed.add(device.address) && BuildConfig.DEBUG) {
+-                            SyntheticTransportFixture.telemetry?.subscribed(device.address)
+-                            scheduleSyntheticPush(device.address)
+-                        }
+-                    } else {
+-                        disconnect(device.address)
+-                    }
+-                }
++                if (valid) applySubscription(device.address, copy)
+                 if (responseNeeded) {
+                     server?.sendResponse(
+                         device,
+@@ -363,51 +279,22 @@ internal class SharingGattServer(
+             if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.callback(device.address, status)
+             val id = device.address
+             val now = SystemClock.elapsedRealtime()
+-            var staleAck: Boolean? = null
+-            var completed: PendingSend? = null
+-            var ignored = false
+-            var failed = false
+-            synchronized(stateLock) {
+-                // One owed callback per ended generation. While any is outstanding the pump stays
+-                // fenced, so a callback arriving here can never be mistaken for the live
+-                // fragment's acknowledgement: it consumes exactly one owed callback instead.
+-                staleAck = stale[id]?.consume(now)
+-                if (staleAck == null) {
+-                    if (flight == null) {
+-                        // No fenced notification owns this address: a success acknowledges
+-                        // nothing, while a failure still fails the current link closed.
+-                        failed = status != BluetoothGatt.GATT_SUCCESS
+-                        ignored = !failed
+-                    } else if (inflight[id] !== flight || generations[id] != flight.gen) {
+-                        // A duplicate callback, or one bound to a superseded fragment.
+-                        ignored = true
+-                    } else {
+-                        inflight.remove(id)
+-                        if (status == BluetoothGatt.GATT_SUCCESS) {
+-                            if (transport.notificationComplete(id, true)) completed = completedRecordLocked(id)
+-                        } else {
+-                            failed = true
+-                        }
+-                    }
+-                }
+-            }
+-            val consumed = staleAck
+-            if (consumed != null) {
++            val outcome = synchronized(stateLock) { resolveNotificationLocked(id, status, flight, now) }
++            when (outcome) {
+                 // Keep this link's flight: remove() then counts its outstanding callback, so a
+                 // delayed ack for the closed replacement can never acknowledge the next
+                 // generation's fragment. A callback inside its quarantine releases the pump; one
+                 // that arrived too late fails the link closed.
+-                if (consumed) pump(id) else disconnect(id)
+-                return@post
+-            }
+-            if (ignored) return@post
+-            if (failed) {
+-                disconnect(id)
+-                return@post
++                is NotificationOutcome.Owed -> if (outcome.inQuarantine) pump(id) else disconnect(id)
++                NotificationOutcome.Ignored -> Unit
++                NotificationOutcome.Failed -> disconnect(id)
++                is NotificationOutcome.Acknowledged -> {
++                    val record = outcome.completed
++                    if (record?.token != null) listener.onSendComplete(record.gen, record.token, true)
++                    pump(id)
++                    finishCloseIfDrained(id)
++                }
+             }
+-            completed?.let { record -> if (record.token != null) listener.onSendComplete(record.gen, record.token, true) }
+-            pump(id)
+-            finishCloseIfDrained(id)
+         }
+     }
+     private val sweep = object : Runnable {
+@@ -431,6 +318,142 @@ internal class SharingGattServer(
+         }
+     }
+ 
++    /** What one notification callback means for its address, decided under [stateLock]. */
++    private sealed interface NotificationOutcome {
++        /** The callback was owed by an ended generation. */
++        data class Owed(val inQuarantine: Boolean) : NotificationOutcome
++        data object Ignored : NotificationOutcome
++        data object Failed : NotificationOutcome
++
++        /** The live fragment was acknowledged; [completed] is set when it ended its record. */
++        data class Acknowledged(val completed: PendingSend?) : NotificationOutcome
++    }
++
++    /** Consumes the callback's bookkeeping; the caller holds [stateLock]. */
++    private fun resolveNotificationLocked(id: String, status: Int, flight: Flight?, now: Long): NotificationOutcome {
++        // One owed callback per ended generation. While any is outstanding the pump stays
++        // fenced, so a callback arriving here can never be mistaken for the live
++        // fragment's acknowledgement: it consumes exactly one owed callback instead.
++        val owed = stale[id]?.consume(now)
++        if (owed != null) return NotificationOutcome.Owed(owed)
++        if (flight != null) return resolveFlightLocked(id, status, flight)
++        // No fenced notification owns this address: a success acknowledges
++        // nothing, while a failure still fails the current link closed.
++        return if (status == BluetoothGatt.GATT_SUCCESS) NotificationOutcome.Ignored else NotificationOutcome.Failed
++    }
++
++    /** Resolves a callback bound to [flight]; the caller holds [stateLock]. */
++    private fun resolveFlightLocked(id: String, status: Int, flight: Flight): NotificationOutcome {
++        // A duplicate callback, or one bound to a superseded fragment.
++        if (inflight[id] !== flight || generations[id] != flight.gen) return NotificationOutcome.Ignored
++        inflight.remove(id)
++        if (status != BluetoothGatt.GATT_SUCCESS) return NotificationOutcome.Failed
++        val completed = if (transport.notificationComplete(id, true)) completedRecordLocked(id) else null
++        return NotificationOutcome.Acknowledged(completed)
++    }
++
++    private fun admitLink(device: BluetoothDevice) {
++        val id = device.address
++        // Repeated STATE_CONNECTED for a healthy admitted link: not a capacity refusal, so
++        // it must neither cancel the link nor reset its setup state (#120 M3).
++        if (id in admitted) return
++        overflowed.remove(id) // a stale entry must never outlive the link it was raised for
++        val serial = ++nextSerial
++        if (!transport.connect(id)) {
++            server?.cancelConnection(device)
++            return
++        }
++        devices[id] = device
++        admitted.add(id)
++        if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.connected(id)
++        connectedAt[id] = SystemClock.elapsedRealtime()
++        val gen = ConnectionGeneration(id, serial)
++        synchronized(stateLock) { generations[id] = gen }
++        listener.onConnected(gen)
++    }
++
++    /** Applies a validated CCCD value: a repeated enable changes nothing, a disable ends the link. */
++    private fun applySubscription(id: String, value: ByteArray) {
++        if (!value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
++            disconnect(id)
++        } else if (subscribed.add(id) && BuildConfig.DEBUG) {
++            SyntheticTransportFixture.telemetry?.subscribed(id)
++            scheduleSyntheticPush(id)
++        }
++    }
++
++    /** The only write operation that may carry a record fragment. */
++    private fun isRecordWrite(
++        characteristic: BluetoothGattCharacteristic,
++        preparedWrite: Boolean,
++        responseNeeded: Boolean,
++        offset: Int,
++    ): Boolean = characteristic.uuid == WRITE_UUID && !preparedWrite && !responseNeeded && offset == 0
++
++    /** Answers a fragment that came by an invalid operation or before the link was ready. */
++    private fun rejectFragment(device: BluetoothDevice, requestId: Int, responseNeeded: Boolean, copy: ByteArray) {
++        if (BuildConfig.DEBUG) reportFragment(device.address, "fragment_rejected", "invalid_operation_or_not_ready", copy)
++        if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
++    }
++
++    /** Feeds one fragment to the transport; true when a completed record took over [admission]. */
++    private fun receiveFragment(id: String, arrival: ConnectionGeneration?, copy: ByteArray, admission: RecordAdmission): Boolean {
++        if (arrival == null || synchronized(stateLock) { generations[id] } != arrival) {
++            // An ended generation's queued fragment must never seed the next link's parser.
++            if (BuildConfig.DEBUG) {
++                SyntheticTransportFixture.telemetry?.inbound(id, "fragment_dropped", "stale_generation", copy.size, null)
++            }
++            return false
++        }
++        val result = transport.receive(id, copy)
++        if (BuildConfig.DEBUG) reportFragment(id, "fragment_processed", result.diagnostic, copy)
++        if (result.disconnect) disconnect(id)
++        val record = result.record ?: return false
++        return delegateRecord(arrival, record, admission)
++    }
++
++    /** Hands a copy of [record] to the listener while [arrival] is live; erases the transport's buffer. */
++    private fun delegateRecord(arrival: ConnectionGeneration, record: ByteArray, admission: RecordAdmission): Boolean {
++        val id = arrival.address
++        val digest = if (BuildConfig.DEBUG) SyntheticTransportFixture.sha256Hex(record) else null
++        if (BuildConfig.DEBUG) {
++            SyntheticTransportFixture.telemetry?.inbound(id, "record_complete", null, record.size, digest)
++        }
++        // The callee owns a copy plus the ingress admission; the transport's
++        // reassembled buffer is erased here.
++        val owned = record.copyOf()
++        record.fill(0)
++        if (synchronized(stateLock) { generations[id] } != arrival) {
++            owned.fill(0)
++            return false
++        }
++        listener.onRecord(arrival, owned, admission)
++        if (BuildConfig.DEBUG) {
++            SyntheticTransportFixture.telemetry?.inbound(id, "record_delegated", null, owned.size, digest)
++        }
++        return true
++    }
++
++    /** Debug evidence only: callers guard it with [BuildConfig.DEBUG]. */
++    private fun reportFragment(id: String, kind: String, label: String, value: ByteArray) {
++        SyntheticTransportFixture.telemetry?.inbound(id, kind, label, value.size, SyntheticTransportFixture.sha256Hex(value))
++    }
++
++    /** Debug evidence only: callers guard it with [BuildConfig.DEBUG]. An oversized value is not hashed. */
++    private fun reportFragmentReceived(id: String, value: ByteArray) {
++        val telemetry = SyntheticTransportFixture.telemetry ?: return
++        val header = if (value.size >= GattTransport.HEADER) {
++            val index = value[0].toInt() and FRAME_INDEX_MASK
++            val final = value[0].toInt() and FRAME_FINAL_FLAG != 0
++            val transaction = value[1].toInt() and BYTE_MASK
++            "index=$index;final=$final;transaction=$transaction"
++        } else {
++            "short"
++        }
++        val hash = if (value.size <= GattTransport.ATTRIBUTE_VALUE_MAX) SyntheticTransportFixture.sha256Hex(value) else null
++        telemetry.inbound(id, "fragment_received", header, value.size, hash)
++    }
++
+     fun start() {
+         check(Looper.myLooper() == Looper.getMainLooper())
+         server = manager.openGattServer(context, callbacks)
