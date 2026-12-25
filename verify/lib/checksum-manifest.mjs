@@ -63,6 +63,14 @@ export async function createStandardManifest(root, paths) {
   return `${records.join('\n')}\n`;
 }
 
+function parseRecord(line) {
+  const match = /^([^ ]+) {2}(.+)$/.exec(line);
+  if (!match || !digestPattern.test(match[1])) throw mismatch(`invalid manifest record: ${line}`);
+  const [, digest, path] = match;
+  validateRelativePath(path);
+  return { digest, path };
+}
+
 export function parseStandardManifest(text, options = {}) {
   if (typeof text !== 'string') throw error('manifest text must be a string');
   if (text.includes('\r') || !text.endsWith('\n')) {
@@ -74,10 +82,7 @@ export function parseStandardManifest(text, options = {}) {
   const checksums = new Map();
   let previousPath;
   for (const line of lines) {
-    const match = /^([^ ]+) {2}(.+)$/.exec(line);
-    if (!match || !digestPattern.test(match[1])) throw mismatch(`invalid manifest record: ${line}`);
-    const [, digest, path] = match;
-    validateRelativePath(path);
+    const { digest, path } = parseRecord(line);
     if (path === options.selfPath) throw mismatch(`self-referential manifest path: ${path}`);
     if (checksums.has(path)) throw mismatch(`duplicate manifest path: ${path}`);
     if (!options.allowUnsorted && previousPath !== undefined && comparePaths(previousPath, path) >= 0) {
