@@ -406,6 +406,24 @@ class SharingGattServerTest {
 
     private fun eightClients(): List<BluetoothDevice> = (0..7).map { device("$it").also { device -> subscribe(device) } }
 
+    @Test fun occupiedSlotsLetARealLinkBeTheRefusedOne() {
+        SyntheticTransportFixture.occupiedSlots = 7
+        try {
+            val first = device("0").also { subscribe(it) }
+            refusals.clear()
+
+            connectOnly(device("1"))
+            sendRecord(first)
+            acknowledge(first)
+
+            assertEquals(listOf(true), refusals)
+            assertEquals(1, connections.size)
+            assertEquals(1, records)
+        } finally {
+            SyntheticTransportFixture.occupiedSlots = 0
+        }
+    }
+
     @Test fun eightClientsKeepWorkingWhileTheNinthIsRefused() {
         val clients = eightClients()
         refusals.clear()

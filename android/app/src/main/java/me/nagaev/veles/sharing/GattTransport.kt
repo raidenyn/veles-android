@@ -46,9 +46,9 @@ internal class GattTransport(private val clock: () -> Long) {
         fun payloadBudget(mtu: Int): Int = attributeBudget(mtu) - HEADER
     }
 
-    @Synchronized fun connect(id: String): Boolean {
+    @Synchronized fun connect(id: String, occupied: Int = 0): Boolean {
         if (id in peers) return false
-        if (peers.size >= 8) return false
+        if (peers.size + occupied >= 8) return false
         peers[id] = Peer()
         return true
     }

@@ -9,7 +9,7 @@
 - [x] 2.1 A timeout of `connect`, `disconnect` or `send` reaches only the caller of the port; the other failures of the port are reported as before. (evidence: npm test at ebdae53)
 - [x] 2.2 `timeout` and `cap_exceeded` of a connect show on the phone's row with their texts; a full limit starts no search and drops no address. (evidence: npm test at ebdae53)
 - [x] 2.3 A failed disconnect shows on the phone's row, and a send without an answer leads to the reconnect of that phone only; the other phones keep their actions. (evidence: npm test at 400fa28)
-- [ ] 2.4 `multi-phone.test.ts` proves the isolation of two phones: slow, failed, removed, wrong handle, equal names, equal codes at one time.
+- [x] 2.4 `multi-phone.test.ts` proves the isolation of two phones: slow, failed, removed, wrong handle, equal names, equal codes at one time. (evidence: multi-phone.test.ts in npm test at 5717da1)
 
 ## 3. Evidence tools
 

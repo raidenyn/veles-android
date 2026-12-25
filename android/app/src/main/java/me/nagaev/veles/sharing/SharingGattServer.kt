@@ -361,7 +361,8 @@ internal class SharingGattServer(
         if (id in admitted) return
         overflowed.remove(id) // a stale entry must never outlive the link it was raised for
         val serial = ++nextSerial
-        if (!transport.connect(id)) {
+        val occupied = if (BuildConfig.DEBUG) SyntheticTransportFixture.occupiedSlots else 0
+        if (!transport.connect(id, occupied)) {
             server?.cancelConnection(device)
             onRefused(true)
             return
