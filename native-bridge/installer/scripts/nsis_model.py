@@ -21,6 +21,8 @@ SUPPORTED = (
     "MessageBox", "SetErrorLevel", "DeleteRegKey",
 )
 _TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'|`((?:[^`\\]|\\.)*)`|(\S+)')
+_LABEL = re.compile(r"[A-Za-z_][\w.]*:")
+_BLOCK_WORDS = ("${If}", "${Else}", "${EndIf}")
 
 
 class NsisError(Exception):
@@ -65,7 +67,7 @@ class Machine:
         self.run(self.functions[name])
 
     def run(self, body: list[str]) -> None:
-        labels = {line[:-1]: index for index, line in enumerate(body) if re.fullmatch(r"[A-Za-z_][\w.]*:", line)}
+        labels = {line[:-1]: index for index, line in enumerate(body) if _LABEL.fullmatch(line)}
         blocks = _if_blocks(body)
         pc = 0
         steps = 0
@@ -75,63 +77,83 @@ class Machine:
                 raise NsisError("runaway script")
             line = body[pc]
             pc += 1
-            if re.fullmatch(r"[A-Za-z_][\w.]*:", line):
+            if _LABEL.fullmatch(line):
                 continue
             words = _tokens(line)
             head = words[0]
-            if head == "${If}":
-                if not self._condition(words[1:]):
-                    pc = blocks[pc - 1]["else"] + 1 if blocks[pc - 1]["else"] is not None else blocks[pc - 1]["end"] + 1
-                continue
-            if head == "${Else}":
-                pc = blocks[_owner(blocks, pc - 1)]["end"] + 1
-                continue
-            if head == "${EndIf}":
+            if head in _BLOCK_WORDS:
+                pc = self._block_target(words, blocks, pc)
                 continue
             if head not in SUPPORTED:
                 raise NsisError(f"unsupported instruction: {line}")
-            if head == "StrCpy":
-                text = self.value(words[2])
-                if len(words) > 3:
-                    length = int(self.value(words[3]))
-                    start = int(self.value(words[4])) if len(words) > 4 else 0
-                    text = text[start:start + length] if length >= 0 else text[start:length]
-                self.set(words[1], text)
-            elif head == "StrLen":
-                self.set(words[1], str(len(self.value(words[2]))))
-            elif head == "IntOp":
-                left, right = int(self.value(words[2])), int(self.value(words[4]))
-                if words[3] not in ("+", "-"):
-                    raise NsisError(f"unsupported IntOp {words[3]}")
-                self.set(words[1], str(left + right if words[3] == "+" else left - right))
-            elif head == "IntCmp":
-                left, right = int(self.value(words[1])), int(self.value(words[2]))
-                target = words[3] if left == right else words[4] if left < right else words[5]
-                pc = self._jump(labels, target, pc)
-            elif head in ("StrCmp", "StrCmpS"):
-                # NSIS StrCmp ignores case, StrCmpS does not; the script uses the exact form for its closed vocabulary.
-                left, right = self.value(words[1]), self.value(words[2])
-                equal = left == right if head == "StrCmpS" else left.lower() == right.lower()
-                target = words[3] if equal else (words[4] if len(words) > 4 else "0")
-                pc = self._jump(labels, target, pc)
-            elif head == "Goto":
-                pc = self._jump(labels, words[1], pc)
-            elif head == "Call":
-                self.call(words[1])
-            elif head == "Return":
+            if head == "Return":
                 return
-            elif head == "Pop":
-                self.set(words[1], self.stack.pop())
-            elif head == "Push":
-                self.stack.append(self.value(words[1]))
-            elif head == "DetailPrint":
-                self.details.append(self.value(words[1]))
-            elif head == "MessageBox":
-                self.boxes.append(self.value(words[2]))
-            elif head == "SetErrorLevel":
-                self.error_level = int(self.value(words[1]))
-            elif head == "DeleteRegKey":
-                self.registry_deleted.append(self.value(words[-1]))
+            if head in _TARGETS:
+                pc = self._jump(labels, _TARGETS[head](self, words), pc)
+            else:
+                _EFFECTS[head](self, words)
+
+    def _block_target(self, words: list[str], blocks: dict[int, dict], pc: int) -> int:
+        """Where execution goes on after the ``${If}``, ``${Else}`` or ``${EndIf}`` before ``pc``."""
+        if words[0] == "${Else}":
+            return blocks[_owner(blocks, pc - 1)]["end"] + 1
+        if words[0] == "${EndIf}" or self._condition(words[1:]):
+            return pc
+        block = blocks[pc - 1]
+        return block["else"] + 1 if block["else"] is not None else block["end"] + 1
+
+    # -- jumps: the label an instruction names ------------------------------------------------
+    def _goto(self, words: list[str]) -> str:
+        return words[1]
+
+    def _int_cmp(self, words: list[str]) -> str:
+        left, right = int(self.value(words[1])), int(self.value(words[2]))
+        return words[3] if left == right else words[4] if left < right else words[5]
+
+    def _str_cmp(self, words: list[str]) -> str:
+        # NSIS StrCmp ignores case, StrCmpS does not; the script uses the exact form for its closed vocabulary.
+        left, right = self.value(words[1]), self.value(words[2])
+        equal = left == right if words[0] == "StrCmpS" else left.lower() == right.lower()
+        return words[3] if equal else (words[4] if len(words) > 4 else "0")
+
+    # -- effects ------------------------------------------------------------------------------
+    def _str_cpy(self, words: list[str]) -> None:
+        text = self.value(words[2])
+        if len(words) > 3:
+            length = int(self.value(words[3]))
+            start = int(self.value(words[4])) if len(words) > 4 else 0
+            text = text[start:start + length] if length >= 0 else text[start:length]
+        self.set(words[1], text)
+
+    def _str_len(self, words: list[str]) -> None:
+        self.set(words[1], str(len(self.value(words[2]))))
+
+    def _int_op(self, words: list[str]) -> None:
+        left, right = int(self.value(words[2])), int(self.value(words[4]))
+        if words[3] not in ("+", "-"):
+            raise NsisError(f"unsupported IntOp {words[3]}")
+        self.set(words[1], str(left + right if words[3] == "+" else left - right))
+
+    def _call_function(self, words: list[str]) -> None:
+        self.call(words[1])
+
+    def _pop(self, words: list[str]) -> None:
+        self.set(words[1], self.stack.pop())
+
+    def _push(self, words: list[str]) -> None:
+        self.stack.append(self.value(words[1]))
+
+    def _detail_print(self, words: list[str]) -> None:
+        self.details.append(self.value(words[1]))
+
+    def _message_box(self, words: list[str]) -> None:
+        self.boxes.append(self.value(words[2]))
+
+    def _set_error_level(self, words: list[str]) -> None:
+        self.error_level = int(self.value(words[1]))
+
+    def _delete_reg_key(self, words: list[str]) -> None:
+        self.registry_deleted.append(self.value(words[-1]))
 
     def _jump(self, labels: dict[str, int], target: str, pc: int) -> int:
         if target in ("0", ""):
@@ -145,6 +167,18 @@ class Machine:
             raise NsisError(f"unsupported condition: {' '.join(words)}")
         equal = self.value(words[0]) == self.value(words[2])
         return equal if words[1] == "==" else not equal
+
+
+# SUPPORTED without ``Return``: an instruction either names the label to go on at, or has an effect only.
+_TARGETS = {
+    "Goto": Machine._goto, "IntCmp": Machine._int_cmp, "StrCmp": Machine._str_cmp, "StrCmpS": Machine._str_cmp,
+}
+_EFFECTS = {
+    "StrCpy": Machine._str_cpy, "StrLen": Machine._str_len, "IntOp": Machine._int_op, "Call": Machine._call_function,
+    "Pop": Machine._pop, "Push": Machine._push, "DetailPrint": Machine._detail_print,
+    "MessageBox": Machine._message_box, "SetErrorLevel": Machine._set_error_level,
+    "DeleteRegKey": Machine._delete_reg_key,
+}
 
 
 def _owner(blocks: dict[int, dict], index: int) -> int:
@@ -187,9 +221,8 @@ def _strip(line: str) -> str:
     return line.strip()
 
 
-def load(source: str) -> Machine:
-    """Parse ``Function`` bodies, expanding ``!macro`` blocks, from the script text."""
-    lines = [_strip(raw) for raw in source.splitlines()]
+def _split_macros(lines: list[str]) -> tuple[dict[str, tuple[list[str], list[str]]], list[str]]:
+    """The ``!macro`` definitions as ``name -> (parameters, body)``, and the lines outside them."""
     macros: dict[str, tuple[list[str], list[str]]] = {}
     plain: list[str] = []
     index = 0
@@ -206,23 +239,28 @@ def load(source: str) -> Machine:
         else:
             plain.append(line)
         index += 1
-    expanded: list[str] = []
-    for line in plain:
-        if line.startswith("!insertmacro "):
-            words = _tokens(line)
-            name = words[1]
-            if name not in macros:
-                continue  # library macros (GetParameters, MUI pages, ...) are outside the subset
-            params, body = macros[name]
-            for text in body:
-                for param, argument in zip(params, words[2:]):
-                    text = text.replace(f"${{{param}}}", argument)
-                expanded.append(text)
-        else:
-            expanded.append(line)
+    return macros, plain
+
+
+def _expand_macro(line: str, macros: dict[str, tuple[list[str], list[str]]]) -> list[str]:
+    """The body an ``!insertmacro`` line stands for, with its arguments filled in."""
+    words = _tokens(line)
+    name = words[1]
+    if name not in macros:
+        return []  # library macros (GetParameters, MUI pages, ...) are outside the subset
+    params, body = macros[name]
+    expanded = []
+    for text in body:
+        for param, argument in zip(params, words[2:]):
+            text = text.replace(f"${{{param}}}", argument)
+        expanded.append(text)
+    return expanded
+
+
+def _function_bodies(lines: list[str]) -> dict[str, list[str]]:
     functions: dict[str, list[str]] = {}
     current: str | None = None
-    for line in expanded:
+    for line in lines:
         if line.startswith("Function "):
             current = line.split()[1]
             functions[current] = []
@@ -230,5 +268,16 @@ def load(source: str) -> Machine:
             current = None
         elif current is not None and line:
             functions[current].append(line)
+    return functions
+
+
+def load(source: str) -> Machine:
+    """Parse ``Function`` bodies, expanding ``!macro`` blocks, from the script text."""
+    lines = [_strip(raw) for raw in source.splitlines()]
+    macros, plain = _split_macros(lines)
+    expanded: list[str] = []
+    for line in plain:
+        expanded.extend(_expand_macro(line, macros) if line.startswith("!insertmacro ") else [line])
+    functions = _function_bodies(expanded)
     variables = {name: "" for name in re.findall(r"^Var\s+/GLOBAL\s+(\w+)", "\n".join(lines), re.M)}
     return Machine(functions=functions, variables=variables)

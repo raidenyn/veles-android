@@ -1,0 +1,1322 @@
+diff --git a/native-bridge/installer/scripts/test_build_contract.py b/native-bridge/installer/scripts/test_build_contract.py
+index 2189d45..62716fb 100644
+--- a/native-bridge/installer/scripts/test_build_contract.py
++++ b/native-bridge/installer/scripts/test_build_contract.py
+@@ -99,14 +99,14 @@ def kind_declaration(code, name):
+ # --------------------------------------------------------------------------- Gradle
+ 
+ 
+-def check_gradle(gradle, clean_script):
+-    errors = []
+-    block = producer_block(gradle)
+-    if block is None:
+-        return ["build.gradle.kts has no delimited OTP-25 installer producer section"]
+-    code = strip_kotlin_comments(block)
++def missing(text, expectations):
++    """The message of every ``(needle, message)`` whose needle the text lacks."""
++    return [message for needle, message in expectations if needle not in text]
+ 
+-    # 1. The graph registers every public task, and never touches the Tauri scaffold or Node.
++
++def _task_graph_errors(code):
++    """1. The graph registers every public task, and never touches the Tauri scaffold or Node."""
++    errors = []
+     for name in ONE_PUBLIC_TASKS:
+         if not re.search(r'["\s(]%s["\s)]' % re.escape(name), code):
+             errors.append("task %s is not registered" % name)
+@@ -115,12 +115,13 @@ def check_gradle(gradle, clean_script):
+                       "bridgeRustToolchainCheck", "bridgeNodeCheck"):
+         if re.search(r"(?i)(?<![\w])%s(?![\w])" % re.escape(forbidden), code):
+             errors.append("installer producer section references the scaffold/Node/Tauri path %r" % forbidden)
++    return errors
+ 
+-    # 2. Locked cargo, an explicit build kind for every producer (release has --release and the
+-    #    static CRT; debug is a plain debug profile with the one reviewed fixture-trust feature),
+-    #    explicit production binaries only, no simulator/test driver.
+-    release_kind = kind_declaration(code, "installerReleaseKind")
+-    debug_kind = kind_declaration(code, "installerDebugKind")
++
++def _build_kind_errors(release_kind, debug_kind):
++    """2. An explicit build kind for every producer: release has --release and the static CRT; debug is a
++    plain debug profile with the one reviewed fixture-trust feature."""
++    errors = []
+     if release_kind is None or "cargoProfileArguments = listOf(\"--release\")" not in release_kind:
+         errors.append("the release build kind does not pass cargo --release")
+     elif "cargoBinaryDirectory = \"release\"" not in release_kind:
+@@ -130,24 +131,32 @@ def check_gradle(gradle, clean_script):
+     if debug_kind is None:
+         errors.append("no debug build kind is declared")
+     else:
+-        if "cargoProfileArguments = emptyList()" not in debug_kind:
+-            errors.append("the debug build kind must not pass cargo --release")
+-        if "cargoBinaryDirectory = \"debug\"" not in debug_kind:
+-            errors.append("the debug build kind does not read the debug binary directory")
+-        if "cargoFeatures = listOf(\"--features\", \"debug-fixture-trust\")" not in debug_kind:
+-            errors.append("the debug build kind does not enable debug-fixture-trust")
+-        if "slots = listOf(\"a\")" not in debug_kind:
+-            errors.append("the debug build kind must build exactly one slot")
+-        if "swiftConfiguration = \"debug\"" not in debug_kind:
+-            errors.append("the debug build kind does not select the Swift debug configuration")
+-    if release_kind is not None and "cargoFeatures = emptyList()" not in release_kind:
+-        errors.append("the release build kind must not enable the debug feature")
+-    if release_kind is not None and "swiftConfiguration = \"release\"" not in release_kind:
+-        errors.append("the release build kind does not select the Swift release configuration")
+-    if 'mutableListOf("cargo", "build", "--locked")' not in code:
+-        errors.append("a cargo build does not pass --locked")
+-    if 'listOf("cargo", "build", "--locked")' not in code:
+-        errors.append("the host cargo build does not pass --locked")
++        errors += missing(debug_kind, (
++            ("cargoProfileArguments = emptyList()", "the debug build kind must not pass cargo --release"),
++            ("cargoBinaryDirectory = \"debug\"", "the debug build kind does not read the debug binary directory"),
++            ("cargoFeatures = listOf(\"--features\", \"debug-fixture-trust\")",
++             "the debug build kind does not enable debug-fixture-trust"),
++            ("slots = listOf(\"a\")", "the debug build kind must build exactly one slot"),
++            ("swiftConfiguration = \"debug\"", "the debug build kind does not select the Swift debug configuration"),
++        ))
++    if release_kind is not None:
++        errors += missing(release_kind, (
++            ("cargoFeatures = emptyList()", "the release build kind must not enable the debug feature"),
++            ("swiftConfiguration = \"release\"", "the release build kind does not select the Swift release configuration"),
++        ))
++    return errors
++
++
++def _producer_section(code):
++    return code[code.find("fun registerInstallerProducer"):]
++
++
++def _cargo_build_errors(code):
++    """2. Locked cargo and explicit production binaries only."""
++    errors = missing(code, (
++        ('mutableListOf("cargo", "build", "--locked")', "a cargo build does not pass --locked"),
++        ('listOf("cargo", "build", "--locked")', "the host cargo build does not pass --locked"),
++    ))
+     if code.count("kind.cargoProfileArguments") < 2:
+         errors.append("a cargo build does not use the build kind's profile arguments")
+     if "kind.cargoFeatures" not in code:
+@@ -158,22 +167,31 @@ def check_gradle(gradle, clean_script):
+     named = set(re.findall(r'"--bin",\s*"([^"]+)"', code))
+     if named - set(ALLOWED_BINS):
+         errors.append("a cargo build names a binary outside the production set: %s" % sorted(named - set(ALLOWED_BINS)))
+-    producer_section = code[code.find("fun registerInstallerProducer"):]
+-    if producer_section.count('"--target", installerRustTriple') != 3:
++    if _producer_section(code).count('"--target", installerRustTriple') != 3:
+         errors.append("a cargo build does not pin its --target triple")
++    return errors
++
++
++def _cargo_flag_errors(code, debug_kind):
++    """2. No simulator, test driver or other forbidden flag; --features only for the reviewed debug feature."""
++    errors = []
++    producer_section = _producer_section(code)
+     for flag in FORBIDDEN_CARGO_FLAGS:
+         if flag == "--features":
+             if code.count('"--features"') != 1:
+                 errors.append("--features may only carry the one reviewed debug feature")
+             elif debug_kind is None or 'listOf("--features", "debug-fixture-trust")' not in debug_kind:
+                 errors.append("a cargo build must not use --features")
+-        elif flag == "test-driver":
+-            if "test-driver" in producer_section:
+-                errors.append("a cargo build must not use test-driver")
+         elif flag in producer_section:
+             errors.append("a cargo build must not use %s" % flag)
+     if re.search(r'"cargo",\s*"install"', code):
+         errors.append("the producer graph must not cargo install anything")
++    return errors
++
++
++def _cargo_check_errors(code):
++    """2. The lint, test and format tasks are locked and strict."""
++    errors = []
+     lint = [call for call in command_lines(code) if '"clippy"' in call]
+     if not lint or any("--locked" not in call or '"-D"' not in call or '"warnings"' not in call for call in lint):
+         errors.append("bridgeInstallerLint must run locked clippy with -D warnings")
+@@ -183,12 +201,15 @@ def check_gradle(gradle, clean_script):
+     fmt = [call for call in command_lines(code) if '"fmt"' in call]
+     if not fmt or any('"--check"' not in call for call in fmt):
+         errors.append("bridgeInstallerFormat must run cargo fmt --check")
++    return errors
++
+ 
+-    # 3. All output under build/: every cargo target, swift scratch and output root derives from it.
+-    for variable in ("installerBuildRoot",):
+-        match = re.search(r"val %s\s*=\s*([^\n]+)" % variable, code)
+-        if not match or "layout.buildDirectory" not in match.group(1) or "native-bridge/installer" not in match.group(1):
+-            errors.append("%s is not build/native-bridge/installer under layout.buildDirectory" % variable)
++def _output_root_errors(code):
++    """3. All output under build/: every cargo target, swift scratch and output root derives from it."""
++    errors = []
++    match = re.search(r"val installerBuildRoot\s*=\s*([^\n]+)", code)
++    if not match or "layout.buildDirectory" not in match.group(1) or "native-bridge/installer" not in match.group(1):
++        errors.append("installerBuildRoot is not build/native-bridge/installer under layout.buildDirectory")
+     for env in re.finditer(r'environment\("CARGO_TARGET_DIR",([^\n]*)', code):
+         if "installerBuildRoot" not in env.group(1) and "TargetDir" not in env.group(1):
+             errors.append("a CARGO_TARGET_DIR is not derived from the build root: %s" % env.group(1).strip())
+@@ -196,9 +217,19 @@ def check_gradle(gradle, clean_script):
+         errors.append("a producer writes into the source tree (target or .build)")
+     if "--scratch-path" not in code and "swift" in code:
+         errors.append("the Swift build does not redirect its scratch path under build/")
++    return errors
++
++
++def _is_build_task(task):
++    if '"cargo"' in task and '"build"' in task:
++        return True
++    return "\"swift\"" in task and "--scratch-path" in task and "--show-bin-path" not in task
+ 
+-    # 4. Independent A/B for release, one slot for debug: explicit slots, each with its own target
+-    #    directories (scoped by build kind, channel and slot), wiped first.
++
++def _slot_errors(code):
++    """4. Independent A/B for release, one slot for debug: explicit slots, each with its own target
++    directories (scoped by build kind, channel and slot), wiped first."""
++    errors = []
+     if not re.search(r'listOf\("a",\s*"b"\)', code):
+         errors.append("the release build kind does not define the two explicit A/B slots")
+     if not re.search(r'slots = listOf\("a"\)', code):
+@@ -207,53 +238,66 @@ def check_gradle(gradle, clean_script):
+     if len(slot_dirs) < 3 or any("$channel" not in d or "$slot" not in d or "$buildName" not in d for d in slot_dirs):
+         errors.append("cargo target directories are not distinct per build kind, channel and slot")
+     for task in re.split(r"(?=tasks\.register)", code):
+-        if not task.startswith("tasks.register"):
+-            continue
+-        if ('"cargo"' in task and '"build"' in task) or "\"swift\"" in task and "--scratch-path" in task and "--show-bin-path" not in task:
+-            if "delete(" not in task:
+-                errors.append("a build task does not delete its target directory first (stale cache reuse)")
++        if task.startswith("tasks.register") and _is_build_task(task) and "delete(" not in task:
++            errors.append("a build task does not delete its target directory first (stale cache reuse)")
++    return errors
++
++
++def _reproducible_link_errors(code):
++    """4. The checkout path, the registry path, the link time and an ambient RUSTFLAGS leave no trace."""
++    errors = []
+     if code.count("--remap-path-prefix") < 2 or "cargoRegistryRemapRustFlags()" not in code:
+         errors.append("RUSTFLAGS do not remap both the checkout and the cargo registry paths")
+     if "projectDirectory" not in code or "/veles-src" not in code:
+         errors.append("the checkout path is not remapped to a fixed prefix")
+-    if "/Brepro" not in code:
+-        errors.append("the Windows link does not request deterministic output (/Brepro)")
+-    if "target-feature=+crt-static" not in code:
+-        errors.append("the Windows build does not link the static CRT (+crt-static)")
++    errors += missing(code, (
++        ("/Brepro", "the Windows link does not request deterministic output (/Brepro)"),
++        ("target-feature=+crt-static", "the Windows build does not link the static CRT (+crt-static)"),
++    ))
+     if not re.search(r'fun Exec\.installerCargoEnvironment\(\) \{(?:(?!\n\}).)*environment\("RUSTFLAGS"', code, re.S):
+         errors.append("RUSTFLAGS is not set explicitly (an ambient value could drop the remap)")
++    return errors
++
+ 
+-    # 4b. Both release slots must link a byte-identical Swift frontend. SwiftPM's release link
+-    #     records the per-slot scratch path (the object files' debug map) in the executable and
+-    #     `-file-prefix-map` only rewrites Swift source paths, so `ld -S` omits that debug map. The
+-    #     debug kind keeps its debug map for dsymutil, so the flag is release-only, and the bin-path
+-    #     query shares the same list so it can never rebuild a different frontend.
++def _swift_frontend_errors(code):
++    """4b. Both release slots must link a byte-identical Swift frontend. SwiftPM's release link
++    records the per-slot scratch path (the object files' debug map) in the executable and
++    `-file-prefix-map` only rewrites Swift source paths, so `ld -S` omits that debug map. The
++    debug kind keeps its debug map for dsymutil, so the flag is release-only, and the bin-path
++    query shares the same list so it can never rebuild a different frontend."""
++    errors = []
+     if code.count("installerSwiftArguments(") < 3:
+         errors.append("the Swift frontend build and the bin-path query do not share one argument list")
+     swift = re.search(r"fun installerSwiftArguments\(.*?\n    \}", code, re.S)
+     if swift is None:
+-        errors.append("no installerSwiftArguments helper")
+-    else:
+-        helper = swift.group(0)
+-        release = re.search(r'if \(kind\.name == "release"\) \{(.*?)\n        \}', helper, re.S)
+-        if release is None:
+-            errors.append("the release Swift frontend does not scope ld -S to the release kind")
+-        elif '"-Xswiftc", "-Xlinker", "-Xswiftc", "-S"' not in release.group(1):
+-            errors.append("the release Swift frontend does not drop the per-slot debug map (ld -S)")
+-        if helper.count('"-Xswiftc", "-Xlinker", "-Xswiftc", "-S"') != 1:
+-            errors.append("the per-slot debug map flag is not confined to the release branch")
+-
+-    # 5. The exact origin is a tracked build input of the host build.
++        return errors + ["no installerSwiftArguments helper"]
++    helper = swift.group(0)
++    release = re.search(r'if \(kind\.name == "release"\) \{(.*?)\n        \}', helper, re.S)
++    if release is None:
++        errors.append("the release Swift frontend does not scope ld -S to the release kind")
++    elif '"-Xswiftc", "-Xlinker", "-Xswiftc", "-S"' not in release.group(1):
++        errors.append("the release Swift frontend does not drop the per-slot debug map (ld -S)")
++    if helper.count('"-Xswiftc", "-Xlinker", "-Xswiftc", "-S"') != 1:
++        errors.append("the per-slot debug map flag is not confined to the release branch")
++    return errors
++
++
++def _origin_errors(code):
++    """5. The exact origin is a tracked build input of the host build."""
++    errors = []
+     if 'environment("VELES_ALLOWED_ORIGINS"' not in code or 'inputs.property("VELES_ALLOWED_ORIGINS"' not in code:
+         errors.append("VELES_ALLOWED_ORIGINS is not both a build input and the host build environment")
+     if '"origin"' not in code:
+         errors.append("the origin is not derived from the tracked config via assemble_unsigned.py origin")
+     if not re.search(r"inputs\.files?\(config\)", code):
+         errors.append("the release config is not declared as a task input")
++    return errors
+ 
+-    # 5a. One installer version: the production channel may take VELES_INSTALLER_VERSION (validated,
+-    # otherwise the config's version); the fixture channel always uses its config. The host, the
+-    # uninstaller and both assembly passes declare it as an input and receive it.
++
++def _version_source_errors(code):
++    """5a. One installer version: the production channel may take VELES_INSTALLER_VERSION (validated,
++    otherwise the config's version); the fixture channel always uses its config."""
++    errors = []
+     if 'providers.environmentVariable("VELES_INSTALLER_VERSION")' not in code:
+         errors.append("installerVersion is not read from VELES_INSTALLER_VERSION")
+     elif code.count('environmentVariable("VELES_INSTALLER_VERSION")') != 1:
+@@ -271,7 +315,15 @@ def check_gradle(gradle, clean_script):
+             errors.append("installerVersion is not validated as MAJOR.MINOR.PATCH")
+     if "releaseVersion" in code:
+         errors.append("a task still reads the config version directly instead of installerVersion")
+-    declaration = 'inputs.property("installerVersion", installerVersion)'
++    return errors
++
++
++VERSION_INPUT = 'inputs.property("installerVersion", installerVersion)'
++
++
++def _version_consumer_errors(code):
++    """5a. The host, the uninstaller and both assembly passes declare the version as an input and receive it."""
++    errors = []
+     for marker, label, passes in (
+         ('"${taskName}Host$suffix"', "host", 'environment("VELES_HOST_VERSION", installerVersion.get())'),
+         ('"${taskName}Uninstaller$suffix"', "uninstaller", '"-Version", installerVersion.get()'),
+@@ -279,45 +331,56 @@ def check_gradle(gradle, clean_script):
+         ('"${taskName}AssembleFinal$suffix"', "final assembly", "assemblerArguments("),
+     ):
+         task = object_block(code, marker)
+-        if task is None or declaration not in task:
++        if task is None or VERSION_INPUT not in task:
+             errors.append("the %s task does not declare inputs.property(\"installerVersion\", installerVersion)" % label)
+         elif passes not in task:
+             errors.append("the %s task does not receive installerVersion" % label)
+     if '"--version", installerVersion.get()' not in code:
+         errors.append("the assembler arguments do not pass --version installerVersion")
+-    # The release finalizer publishes tree.tar/provenance.json from both slots: it must re-run when
+-    # the version or either slot's final assembly changes, never stay UP-TO-DATE on a stale tree.
+-    finalizer = None
++    return errors
++
++
++def _finalizer_block(code):
++    """The registration that runs the release ``finalize``, or ``None``."""
+     position = code.find("tasks.register<Exec>(taskName)")
+     while position >= 0:
+         candidate = object_block(code[position:], "tasks.register<Exec>(taskName)")
+         if candidate is not None and '"finalize"' in candidate:
+-            finalizer = candidate
+-            break
++            return candidate
+         position = code.find("tasks.register<Exec>(taskName)", position + 1)
+-    if finalizer is None or declaration not in finalizer:
+-        errors.append("the release finalize task does not declare inputs.property(\"installerVersion\", installerVersion)")
+-    elif "inputs.files(slotOutputs.values)" not in finalizer:
+-        errors.append("the release finalize task does not declare the slot trees it publishes as inputs")
+-
+-    # 5b. The authenticated carrier is assembled FIRST, verified against the exact descriptor and
+-    # channel, and only then compiled into the engine that is published. A production build cannot
+-    # build without it; a fixture build consumes its own channel's assembly; no property may point
+-    # the engine at an unverified file.
++    return None
++
++
++def _finalizer_errors(code):
++    """5a. The release finalizer publishes tree.tar/provenance.json from both slots: it must re-run when
++    the version or either slot's final assembly changes, never stay UP-TO-DATE on a stale tree."""
++    finalizer = _finalizer_block(code)
++    if finalizer is None or VERSION_INPUT not in finalizer:
++        return ["the release finalize task does not declare inputs.property(\"installerVersion\", installerVersion)"]
++    return missing(finalizer, (
++        ("inputs.files(slotOutputs.values)",
++         "the release finalize task does not declare the slot trees it publishes as inputs"),
++    ))
++
++
++def _engine_errors(code):
++    """5b. The authenticated carrier is assembled FIRST, verified against the exact descriptor and
++    channel, and only then compiled into the engine that is published. A production build cannot
++    build without it; a fixture build consumes its own channel's assembly; no property may point
++    the engine at an unverified file."""
++    errors = []
+     if 'gradleProperty("installerEmbeddedCarrier")' in code:
+         errors.append("the embedded carrier must come from the assembler, never from a gradle property")
+     embedded = object_block(code, '"${taskName}EngineEmbedded$suffix"')
+     if embedded is None:
+         errors.append("no engine build compiles the assembled carrier in")
+     else:
+-        if 'environment("VELES_BUILD_CHANNEL", channel)' not in embedded:
+-            errors.append("the carrier-bearing engine build does not declare its channel")
+-        if 'environment("VELES_EMBEDDED_CARRIER"' not in embedded:
+-            errors.append("the carrier-bearing engine build does not pass VELES_EMBEDDED_CARRIER")
+-        if "embedded-carrier.bin" not in embedded:
+-            errors.append("the embedded carrier is not the assembler's embedded-carrier.bin")
+-        if "carrierCheck" not in embedded:
+-            errors.append("the carrier-bearing engine build does not consume a verified carrier")
++        errors += missing(embedded, (
++            ('environment("VELES_BUILD_CHANNEL", channel)', "the carrier-bearing engine build does not declare its channel"),
++            ('environment("VELES_EMBEDDED_CARRIER"', "the carrier-bearing engine build does not pass VELES_EMBEDDED_CARRIER"),
++            ("embedded-carrier.bin", "the embedded carrier is not the assembler's embedded-carrier.bin"),
++            ("carrierCheck", "the carrier-bearing engine build does not consume a verified carrier"),
++        ))
+     if code.count('environment("VELES_EMBEDDED_CARRIER"') != 1:
+         errors.append("exactly one engine build may compile a carrier in")
+     if 'it.dir("slots/$buildName/$channel/$slot")' not in code:
+@@ -327,6 +390,12 @@ def check_gradle(gradle, clean_script):
+         errors.append("the bootstrap engine build must embed no carrier")
+     elif bootstrap is None or 'environment.remove("VELES_EMBEDDED_CARRIER")' not in bootstrap:
+         errors.append("the bootstrap engine build does not clear an ambient carrier")
++    return errors
++
++
++def _carrier_assembly_errors(code):
++    """5b. The published tree carries the carrier-bearing engine, and both the carrier and the image are checked."""
++    errors = []
+     assembled_final = object_block(code, '"${taskName}AssembleFinal$suffix"')
+     if assembled_final is None:
+         errors.append("the published tree is not re-assembled from the carrier-bearing engine")
+@@ -340,8 +409,12 @@ def check_gradle(gradle, clean_script):
+     verify = object_block(code, '"${taskName}VerifyCarrier$suffix"')
+     if verify is None or '"--image"' not in verify or '"verify-carrier"' not in verify:
+         errors.append("the built engine image is not checked to contain the assembler's carrier bytes")
++    return errors
++
+ 
+-    # 6. Channel is hard-selected by the registration, never by the config or a property override.
++def _producer_channel_errors(code):
++    """6. Channel is hard-selected by the registration, never by the config or a property override."""
++    errors = []
+     unsigned = re.search(r'registerInstallerProducer\(\s*"bridgeInstallerUnsigned"([^)]*)\)', code)
+     fixture = re.search(r'registerInstallerProducer\(\s*"bridgeInstallerPackageFixture"([^)]*)\)', code)
+     if not unsigned or '"production"' not in unsigned.group(1) or "installerReleaseConfig" not in unsigned.group(1):
+@@ -352,6 +425,12 @@ def check_gradle(gradle, clean_script):
+         errors.append("bridgeInstallerPackageFixture is not registered as the fixture channel with the tracked fixture config")
+     elif "installerReleaseConfig" in fixture.group(1) or '"production"' in fixture.group(1):
+         errors.append("bridgeInstallerPackageFixture references a production input")
++    return errors
++
++
++def _debug_channel_errors(code):
++    """6. The debug producer is a fixture-channel registration, and there is no fourth one."""
++    errors = []
+     debug = re.search(r'registerInstallerProducer\(\s*"bridgeInstallerDebug"(.*?)\n\)', code, re.S)
+     if not debug or '"fixture"' not in debug.group(1) or "installerFixtureConfig" not in debug.group(1):
+         errors.append("bridgeInstallerDebug is not registered as the fixture channel with the tracked fixture config")
+@@ -361,6 +440,12 @@ def check_gradle(gradle, clean_script):
+         errors.append("bridgeInstallerDebug does not use the debug build kind")
+     if code.count("registerInstallerProducer(") != 4:  # the definition and the three registrations
+         errors.append("registerInstallerProducer must be defined once and called exactly three times")
++    return errors
++
++
++def _config_source_errors(code):
++    """6. Each channel reads its own tracked config, and the build checks it for the registered channel."""
++    errors = []
+     fixture_config = re.search(r"val installerFixtureConfig\s*=\s*([^\n]+)", code)
+     release_config = re.search(r"val installerReleaseConfig\s*=\s*([^\n]*(?:\n\s+\.[^\n]+)*)", code)
+     if not fixture_config or "gradleProperty" in fixture_config.group(1) or "fixture-" not in fixture_config.group(1):
+@@ -372,8 +457,12 @@ def check_gradle(gradle, clean_script):
+         errors.append("the producer does not check its config with --channel <registered channel> --require-tracked")
+     if 'dependsOn' in code and 'check-config' not in code:
+         errors.append("the config check is missing")
++    return errors
++
+ 
+-    # 7. Native-only, unsigned, and not wired to signing or publication.
++def _publication_errors(code, gradle):
++    """7. Native-only, unsigned, and not wired to signing or publication."""
++    errors = []
+     if "Windows or macOS runner" not in code:
+         errors.append("the producers do not refuse a Linux host")
+     for forbidden in ("signtool", "codesign", "notarytool", "stapler", "KEYSTORE", "secrets", "gh release", "release.yml",
+@@ -387,9 +476,12 @@ def check_gradle(gradle, clean_script):
+     supply = re.search(r'bridgeInstallerSupplyChain[^\n]*\{(.*?)\n\}', code, re.S)
+     if not supply or "verify-supply-chain.sh" not in supply.group(1):
+         errors.append("bridgeInstallerSupplyChain does not run verify/verify-supply-chain.sh")
++    return errors
++
+ 
+-    # 7b. Build-tool identity (F8): observed, checked against the lock before a production build, bound into
+-    # provenance, and the macOS SDK / deployment target selected explicitly from the lock.
++def _tool_observation_errors(code):
++    """7b. Build-tool identity (F8): observed, and checked against the lock before a production build."""
++    errors = []
+     observe = [call for call in command_lines(code) if "tool_observation" in call or "installerToolsScript" in call]
+     if not any('"observe"' in call and '"--target"' in call and '"--output"' in call for call in observe):
+         errors.append("no task observes the native tool identities (tool_observation.py observe)")
+@@ -402,6 +494,13 @@ def check_gradle(gradle, clean_script):
+         errors.append("the native tool observation does not run from the pinned installer crate context")
+     if not re.search(r'dependsOn\(\s*if \(channel == "production"\) bridgeInstallerToolCheck else bridgeInstallerToolObservation\s*\)', code):
+         errors.append("the production producer does not depend on the tool check (the fixture only on the observation)")
++    return errors
++
++
++def _tool_binding_errors(code):
++    """7b. The observation is bound into provenance, and the macOS SDK / deployment target are selected
++    explicitly from the lock."""
++    errors = []
+     finalize = [call for call in command_lines(code) if '"finalize"' in call]
+     if not finalize or any('"--tool-observation"' not in call for call in finalize):
+         errors.append("finalize does not bind the tool observation into provenance")
+@@ -409,8 +508,12 @@ def check_gradle(gradle, clean_script):
+         errors.append("the macOS SDK and deployment target are not selected explicitly")
+     if re.search(r'MACOSX_DEPLOYMENT_TARGET",\s*"', code):
+         errors.append("the macOS deployment target is hard-coded instead of read from tools.lock.json")
++    return errors
+ 
+-    # 7c. Channel identity (F2): a non-production engine is COMPILED for its channel; production never is.
++
++def _channel_identity_errors(code):
++    """7c. Channel identity (F2): a non-production engine is COMPILED for its channel; production never is."""
++    errors = []
+     channel_block = re.search(r'if \(channel != "production"\) \{(.*?)\n\s*\}', code, re.S)
+     if not channel_block or 'veles_channel=' not in channel_block.group(1) or 'environment("RUSTFLAGS"' not in channel_block.group(1):
+         errors.append("a non-production engine is not built with --cfg veles_channel=<channel> in RUSTFLAGS")
+@@ -418,9 +521,13 @@ def check_gradle(gradle, clean_script):
+         errors.append("veles_channel must be set exactly once, for the non-production engine build only")
+     if re.search(r'(?i)veles_channel=\\"production|veles_channel.*production', code.replace('if (channel != "production")', "")):
+         errors.append("production must never carry a veles_channel cfg")
++    return errors
++
+ 
+-    # 9. Debug packaging: a debug build produces the FINISHED installer through release_gate.py
+-    #    package-debug (never the A/B finalize step) and stages symbols for upload.
++def _debug_packaging_errors(code, debug_kind):
++    """9. Debug packaging: a debug build produces the FINISHED installer through release_gate.py
++    package-debug (never the A/B finalize step) and stages symbols for upload."""
++    errors = []
+     debug_branch = object_block(code, 'if (kind.name == "debug")')
+     if debug_branch is None:
+         errors.append("the registration does not branch on the debug build kind")
+@@ -428,10 +535,10 @@ def check_gradle(gradle, clean_script):
+         errors.append("the debug producer does not package a finished installer (package-debug)")
+     elif '"finalize"' in debug_branch:
+         errors.append("the debug producer must not run the release A/B finalize step")
+-    if '"package-debug"' not in code:
+-        errors.append("bridgeInstallerDebug does not package a finished installer (package-debug)")
+-    if "release_gate.py" not in code:
+-        errors.append("the debug packager is not release_gate.py")
++    errors += missing(code, (
++        ('"package-debug"', "bridgeInstallerDebug does not package a finished installer (package-debug)"),
++        ("release_gate.py", "the debug packager is not release_gate.py"),
++    ))
+     if 'environmentVariable("VELES_WORKFLOW_RUN_ID")' not in code or 'orElse("local")' not in code:
+         errors.append("the debug producer does not bind the workflow run id with a local default")
+     if 'environment("VELES_WORKFLOW_RUN_ID"' not in code:
+@@ -442,40 +549,53 @@ def check_gradle(gradle, clean_script):
+         errors.append("the debug packager is not given the staged symbols")
+     if code.count('"finalize"') != 1:
+         errors.append("exactly the release finalizer may call assemble_unsigned finalize")
+-    # Symbols: a plain, always-run task (a Sync would be NO-SOURCE on macOS and never generate
+-    # dSYMs), real binary inputs, the Swift frontend included on macOS, and a failing dsymutil.
++    return errors
++
++
++def _symbol_errors(code):
++    """9. Symbols: a plain, always-run task (a Sync would be NO-SOURCE on macOS and never generate
++    dSYMs), real binary inputs, the Swift frontend included on macOS, and a failing dsymutil."""
+     symbols = object_block(code, '"${taskName}Symbols"')
+     if symbols is None:
+-        errors.append("no debug symbol task is registered")
+-    else:
+-        if 'tasks.register("${taskName}Symbols")' not in code:
+-            errors.append("the symbol task must be a plain task, not a source-skipped Sync")
+-        if 'tasks.register<Sync>("${taskName}Symbols")' in code:
+-            errors.append("the symbol task must be a plain task, not a source-skipped Sync")
+-        if "outputs.upToDateWhen { false }" not in symbols:
+-            errors.append("the debug symbol task can be skipped as up to date")
+-        if 'inputs.files(lastEmbeddedTargetDir!!' not in symbols or 'inputs.files(lastHostTargetDir!!' not in symbols:
+-            errors.append("the debug symbol task does not declare its debug image inputs")
+-        if "lastFrontendScratchDir!!" not in symbols:
+-            errors.append("the debug symbol task does not include the Swift frontend")
+-        if '.endsWith(".pdb")' not in symbols:
+-            errors.append("the debug symbol task does not collect the available PDBs")
+-        if '"xcrun", "dsymutil"' not in symbols or "exitValue == 0" not in symbols:
+-            errors.append("dSYM generation is missing or its failure is ignored")
+-        if "walkTopDown().any { it.isFile }" not in symbols:
+-            errors.append("the debug symbol task does not require at least one symbol")
+-    # The packaging task depends on metadata/symbol/script inputs, not only the tree.
++        return ["no debug symbol task is registered"]
++    errors = []
++    if 'tasks.register("${taskName}Symbols")' not in code:
++        errors.append("the symbol task must be a plain task, not a source-skipped Sync")
++    if 'tasks.register<Sync>("${taskName}Symbols")' in code:
++        errors.append("the symbol task must be a plain task, not a source-skipped Sync")
++    if "outputs.upToDateWhen { false }" not in symbols:
++        errors.append("the debug symbol task can be skipped as up to date")
++    if 'inputs.files(lastEmbeddedTargetDir!!' not in symbols or 'inputs.files(lastHostTargetDir!!' not in symbols:
++        errors.append("the debug symbol task does not declare its debug image inputs")
++    if "lastFrontendScratchDir!!" not in symbols:
++        errors.append("the debug symbol task does not include the Swift frontend")
++    if '.endsWith(".pdb")' not in symbols:
++        errors.append("the debug symbol task does not collect the available PDBs")
++    if '"xcrun", "dsymutil"' not in symbols or "exitValue == 0" not in symbols:
++        errors.append("dSYM generation is missing or its failure is ignored")
++    if "walkTopDown().any { it.isFile }" not in symbols:
++        errors.append("the debug symbol task does not require at least one symbol")
++    return errors
++
++
++def _packaging_input_errors(code):
++    """9. The packaging task depends on metadata/symbol/script inputs, not only the tree."""
++    errors = []
+     packager = object_block(code, 'return tasks.register<Exec>(taskName)')
+     if packager is None or 'inputs.dir(lastSymbolsDir!!)' not in packager:
+         errors.append("the debug packaging task does not declare the symbol directory as an input")
+-    if 'inputs.property("VELES_WORKFLOW_RUN_ID", runId)' not in code:
+-        errors.append("the debug packaging task does not declare the workflow run id as an input")
+-    if 'installerDir.file("windows/installer.nsi")' not in code:
+-        errors.append("the debug packaging task does not declare the NSIS recipe as an input")
+-    if '"-Channel", channel' not in code:
+-        errors.append("the generated uninstaller is not compiled for the producer channel")
+-
+-    # 8. Clean contract.
++    return errors + missing(code, (
++        ('inputs.property("VELES_WORKFLOW_RUN_ID", runId)',
++         "the debug packaging task does not declare the workflow run id as an input"),
++        ('installerDir.file("windows/installer.nsi")',
++         "the debug packaging task does not declare the NSIS recipe as an input"),
++        ('"-Channel", channel', "the generated uninstaller is not compiled for the producer channel"),
++    ))
++
++
++def _clean_errors(gradle, clean_script):
++    """8. Clean contract."""
++    errors = []
+     clean = gradle.split('tasks.named<Delete>("clean")', 1)
+     for path in ("native-bridge/installer/target", "native-bridge/installer/macos/.build"):
+         if len(clean) != 2 or path not in clean[1]:
+@@ -487,6 +607,43 @@ def check_gradle(gradle, clean_script):
+     return errors
+ 
+ 
++def check_gradle(gradle, clean_script):
++    block = producer_block(gradle)
++    if block is None:
++        return ["build.gradle.kts has no delimited OTP-25 installer producer section"]
++    code = strip_kotlin_comments(block)
++    release_kind = kind_declaration(code, "installerReleaseKind")
++    debug_kind = kind_declaration(code, "installerDebugKind")
++    return [
++        *_task_graph_errors(code),
++        *_build_kind_errors(release_kind, debug_kind),
++        *_cargo_build_errors(code),
++        *_cargo_flag_errors(code, debug_kind),
++        *_cargo_check_errors(code),
++        *_output_root_errors(code),
++        *_slot_errors(code),
++        *_reproducible_link_errors(code),
++        *_swift_frontend_errors(code),
++        *_origin_errors(code),
++        *_version_source_errors(code),
++        *_version_consumer_errors(code),
++        *_finalizer_errors(code),
++        *_engine_errors(code),
++        *_carrier_assembly_errors(code),
++        *_producer_channel_errors(code),
++        *_debug_channel_errors(code),
++        *_config_source_errors(code),
++        *_publication_errors(code, gradle),
++        *_tool_observation_errors(code),
++        *_tool_binding_errors(code),
++        *_channel_identity_errors(code),
++        *_debug_packaging_errors(code, debug_kind),
++        *_symbol_errors(code),
++        *_packaging_input_errors(code),
++        *_clean_errors(gradle, clean_script),
++    ]
++
++
+ # --------------------------------------------------------------------------- producer workflows
+ 
+ PRODUCERS = {
+@@ -514,10 +671,8 @@ def upload_blocks(source):
+     return blocks
+ 
+ 
+-def check_producer_workflow(source, platform):
+-    spec = PRODUCERS[platform]
++def _producer_input_errors(body, spec):
+     errors = []
+-    body = strip_yaml_comments(source)
+     if "workflow_call:" not in body:
+         errors.append("%s is not reusable" % spec["file"])
+     if not re.search(r"commit-sha:\s*\n\s*required:\s*true", body):
+@@ -534,7 +689,12 @@ def check_producer_workflow(source, platform):
+     if re.search(r"(?i)tauri|\bnpm\b|setup-node|node-version|bridgePackage|bridgeBundle|bridgeBuild\b|bridgeManifests|"
+                  r"provision-windows-tools|NSIS_PATH|veles-native-bridge|verify/native/", body):
+         errors.append("the producer still uses the Tauri scaffold packaging path")
+-    # The build kind is explicit and validated before anything is built: no config-file probe.
++    return errors
++
++
++def _build_kind_selection_errors(body, platform):
++    """The build kind is explicit and validated before anything is built: no config-file probe."""
++    errors = []
+     if "build-kind must be release or debug" not in body:
+         errors.append("the workflow does not validate build-kind as release or debug")
+     else:
+@@ -543,7 +703,20 @@ def check_producer_workflow(source, platform):
+             errors.append("build-kind must be validated before any build runs")
+     if re.search(r"release-%s\.json" % platform, body):
+         errors.append("the producer must never select its channel from config-file existence")
+-    # Exactly one release build and one debug build, each for its own build kind.
++    return errors
++
++
++def _selected_for(body, kind_value):
++    index = body.find("bridgeInstallerDebug" if kind_value == "debug" else "bridgeInstallerUnsigned")
++    if index < 0:
++        return False
++    condition = body.rfind("inputs.build-kind == '%s'" % kind_value, 0, index)
++    return condition >= 0 and index - condition < 400
++
++
++def _producer_build_errors(body, spec):
++    """Exactly one release build and one debug build, each for its own build kind."""
++    errors = []
+     if body.count("bridgeInstallerUnsigned") != 1:
+         errors.append("bridgeInstallerUnsigned must be invoked exactly once (found %d)" % body.count("bridgeInstallerUnsigned"))
+     if body.count("bridgeInstallerDebug") != 1:
+@@ -555,55 +728,70 @@ def check_producer_workflow(source, platform):
+             errors.append("the producer invokes %s" % scaffold)
+     if "--offline" in body:
+         errors.append("the producer must not run offline (no wrapper)")
+-    def selected_for(kind_value):
+-        index = body.find("bridgeInstallerDebug" if kind_value == "debug" else "bridgeInstallerUnsigned")
+-        if index < 0:
+-            return False
+-        condition = body.rfind("inputs.build-kind == '%s'" % kind_value, 0, index)
+-        return condition >= 0 and index - condition < 400
+-
+-    if not selected_for("release"):
++    if not _selected_for(body, "release"):
+         errors.append("bridgeInstallerUnsigned must run only for build-kind release")
+-    if not selected_for("debug"):
++    if not _selected_for(body, "debug"):
+         errors.append("bridgeInstallerDebug must run only for build-kind debug")
+     if "VELES_WORKFLOW_RUN_ID: ${{ github.run_id }}" not in body:
+         errors.append("the debug build must receive the workflow run id")
+     for task in ("bridgeInstallerUnsigned", "bridgeInstallerDebug"):
+         if ("%s %s" % (spec["gradle"], task)) not in body:
+             errors.append("%s must invoke %s with the platform wrapper" % (spec["file"], task))
+-    # Pinned toolchains and runtimes.
++    return errors
++
++
++def _unpinned_action_errors(body):
++    errors = []
+     for line in body.splitlines():
+         stripped = line.strip().lstrip("- ")
+         if stripped.startswith("uses:") and not SHA_PINNED_USE.search(stripped):
+             errors.append("unpinned action: %s" % stripped)
+-    if platform == "macos":
+-        if not re.search(r"^    env:\n      DEVELOPER_DIR: /Applications/Xcode_26\.6\.app$", body, re.M):
+-            errors.append("macOS job must select the pinned Xcode at job level")
+-        for pin in ("17F113", "macosx26.5"):
+-            if pin not in body:
+-                errors.append("macOS job does not enforce %s" % pin)
+-    else:
+-        if "provision-nsis.ps1" not in body or "build/native-bridge/installer/tools/nsis" not in body:
+-            errors.append("Windows job does not provision the pinned NSIS under build/native-bridge/installer/tools/nsis")
+-        if "provision-nsis.ps1" in body and "bridgeInstaller" in body and body.index("provision-nsis.ps1") > body.index("bridgeInstaller"):
+-            errors.append("NSIS must be provisioned before the Gradle producer runs")
+-        # N6: the tool observation requires cl/link and VCToolsVersion,
+-        # WindowsSDKVersion and UCRTVersion. The producer must enter the selected
+-        # Visual Studio developer environment and export it to the build steps,
+-        # instead of relying on Rust's own MSVC discovery.
+-        if "Enter-VsDevShell" not in body or "vswhere" not in body:
+-            errors.append("the Windows producer never enters the Visual Studio developer environment")
+-        if "$env:GITHUB_ENV" not in body:
+-            errors.append("the Visual Studio developer environment is not exported to the build steps")
+-        for name in ("VCToolsVersion", "WindowsSDKVersion", "UCRTVersion"):
+-            if name not in body:
+-                errors.append("the Windows developer environment does not export %s" % name)
+-        if "Enter-VsDevShell" in body and "bridgeInstallerUnsigned" in body and body.index("Enter-VsDevShell") > body.index("bridgeInstallerUnsigned"):
+-            errors.append("the Visual Studio developer environment must be entered before the Gradle producer runs")
++    return errors
++
++
++def _macos_toolchain_errors(body):
++    errors = []
++    if not re.search(r"^    env:\n      DEVELOPER_DIR: /Applications/Xcode_26\.6\.app$", body, re.M):
++        errors.append("macOS job must select the pinned Xcode at job level")
++    for pin in ("17F113", "macosx26.5"):
++        if pin not in body:
++            errors.append("macOS job does not enforce %s" % pin)
++    return errors
++
++
++def _runs_after(body, first, later):
++    """Both are present, and ``first`` appears only after ``later``."""
++    return first in body and later in body and body.index(first) > body.index(later)
++
++
++def _windows_toolchain_errors(body):
++    errors = []
++    if "provision-nsis.ps1" not in body or "build/native-bridge/installer/tools/nsis" not in body:
++        errors.append("Windows job does not provision the pinned NSIS under build/native-bridge/installer/tools/nsis")
++    if _runs_after(body, "provision-nsis.ps1", "bridgeInstaller"):
++        errors.append("NSIS must be provisioned before the Gradle producer runs")
++    # N6: the tool observation requires cl/link and VCToolsVersion,
++    # WindowsSDKVersion and UCRTVersion. The producer must enter the selected
++    # Visual Studio developer environment and export it to the build steps,
++    # instead of relying on Rust's own MSVC discovery.
++    if "Enter-VsDevShell" not in body or "vswhere" not in body:
++        errors.append("the Windows producer never enters the Visual Studio developer environment")
++    if "$env:GITHUB_ENV" not in body:
++        errors.append("the Visual Studio developer environment is not exported to the build steps")
++    for name in ("VCToolsVersion", "WindowsSDKVersion", "UCRTVersion"):
++        if name not in body:
++            errors.append("the Windows developer environment does not export %s" % name)
++    if _runs_after(body, "Enter-VsDevShell", "bridgeInstallerUnsigned"):
++        errors.append("the Visual Studio developer environment must be entered before the Gradle producer runs")
++    return errors
++
++
++def _producer_trust_errors(body):
++    """Producers hold no credential and take no artifact from another run."""
++    errors = []
+     for directory in ("native-bridge/installer", "native-bridge/host"):
+         if not re.search(r"working-directory:\s*%s\s*\n\s*run:\s*rustup show active-toolchain" % re.escape(directory), body):
+             errors.append("the pinned Rust toolchain of %s is not activated" % directory)
+-    # Producers hold no credential and take no artifact from another run.
+     if re.search(r"secrets[.:]|environment:|\$\{\{\s*secrets", body):
+         errors.append("a producer must not accept secrets or enter a protected environment")
+     if "actions/download-artifact" in body or re.search(r"\bgh run\b|run-id", body):
+@@ -612,58 +800,96 @@ def check_producer_workflow(source, platform):
+     # only coherent supply point. The workflow must not point the engine at a file it did not assemble.
+     if "VELES_EMBEDDED_CARRIER" in body or "VELES_BUILD_CHANNEL" in body:
+         errors.append("the producer workflow must not set the carrier channel itself; the Gradle producer supplies the assembled carrier")
+-    # The planned installer version is an optional caller input that reaches ONLY the release build,
+-    # through the step environment (never interpolated into a shell line); the debug build keeps its
+-    # fixture config's version.
++    return errors
++
++
++def _version_step_errors(step):
++    errors = []
++    if not re.search(r"\n        env:\n          VELES_INSTALLER_VERSION: \$\{\{ inputs\.version \}\}\n", step):
++        errors.append("VELES_INSTALLER_VERSION must be a step env entry set from ${{ inputs.version }}")
++    if "if: inputs.build-kind == 'release'" not in step or "bridgeInstallerUnsigned" not in step:
++        errors.append("VELES_INSTALLER_VERSION must be exported only to the build-kind release bridgeInstallerUnsigned step")
++    if "bridgeInstallerDebug" in step or "build-kind == 'debug'" in step:
++        errors.append("the debug build must not receive VELES_INSTALLER_VERSION")
++    return errors
++
++
++def _version_input_errors(body):
++    """The planned installer version is an optional caller input that reaches ONLY the release build,
++    through the step environment (never interpolated into a shell line); the debug build keeps its
++    fixture config's version."""
++    errors = []
+     if not re.search(r"\n      version:\s*\n\s*required:\s*false\s*\n\s*type:\s*string\s*\n\s*default:\s*''\s*\n", body):
+         errors.append("the version input must be an optional string defaulting to ''")
+     version_steps = [step for step in re.split(r"\n(?=      - )", body) if "VELES_INSTALLER_VERSION" in step]
+     if body.count("VELES_INSTALLER_VERSION") != 1 or body.count("inputs.version") != 1 or len(version_steps) != 1:
+         errors.append("VELES_INSTALLER_VERSION must be exported exactly once, from inputs.version")
+     else:
+-        step = version_steps[0]
+-        if not re.search(r"\n        env:\n          VELES_INSTALLER_VERSION: \$\{\{ inputs\.version \}\}\n", step):
+-            errors.append("VELES_INSTALLER_VERSION must be a step env entry set from ${{ inputs.version }}")
+-        if "if: inputs.build-kind == 'release'" not in step or "bridgeInstallerUnsigned" not in step:
+-            errors.append("VELES_INSTALLER_VERSION must be exported only to the build-kind release bridgeInstallerUnsigned step")
+-        if "bridgeInstallerDebug" in step or "build-kind == 'debug'" in step:
+-            errors.append("the debug build must not receive VELES_INSTALLER_VERSION")
++        errors += _version_step_errors(version_steps[0])
+     if not re.search(r"permissions:\n  contents: read\n", body) or body.count("permissions:") != 1:
+         errors.append("permissions must be a single workflow-level contents: read")
+-    # Uploads: exactly the release input tree or the finished debug installer, exact files,
+-    # caller-selected names, bounded.
++    return errors
++
++
++def _upload_errors(source, spec):
++    """Uploads: exactly the release input tree or the finished debug installer, exact files,
++    caller-selected names, bounded."""
+     uploads = upload_blocks(source)
+     if len(uploads) != 2:
+-        errors.append("expected exactly two uploads (release input tree, debug installer), found %d" % len(uploads))
+-    else:
+-        release = next((b for b in uploads if "build/native-bridge/installer/out/production/" in b), None)
+-        debug = next((b for b in uploads if "build/native-bridge/installer/out/debug/" in b), None)
+-        if release is None or debug is None:
+-            errors.append("uploads must be the production input tree and the finished debug installer")
+-        else:
+-            for block, label in ((release, "release"), (debug, "debug")):
+-                if "name: ${{ inputs.artifact-name }}" not in block:
+-                    errors.append("the %s upload must use the caller-selected artifact name" % label)
+-            for name in ("tree.tar", "provenance.json", "report-ab.json", "SHA256SUMS"):
+-                if "build/native-bridge/installer/out/production/%s" % name not in release:
+-                    errors.append("the release upload omits %s" % name)
+-            for name in (spec["installer"], "metadata.json", "SHA256SUMS", "symbols"):
+-                if "build/native-bridge/installer/out/debug/%s" % name not in debug:
+-                    errors.append("the debug upload omits %s (the artifact must be a finished installer with metadata and symbols)" % name)
+-            if "if: inputs.build-kind == 'release'" not in release.split("with:")[0]:
+-                errors.append("the release upload must be conditional on build-kind release")
+-            if "if: inputs.build-kind == 'debug'" not in debug.split("with:")[0]:
+-                errors.append("the debug upload must be conditional on build-kind debug")
+-            if "out/debug/" in release or "out/production/" in debug:
+-                errors.append("a debug upload must never carry the production input tree")
+-            for block in (release, debug):
+-                if "if-no-files-found: error" not in block or not re.search(r"retention-days:\s*\d+", block):
+-                    errors.append("every upload must fail on missing files and be retention-bounded")
+-                if re.search(r"path:[^\n]*\*|veles-native-host(?:\.exe)?\s*$", block, re.M):
+-                    errors.append("uploads must name exact files, not globs or bare executables (exec bits are dropped)")
++        return ["expected exactly two uploads (release input tree, debug installer), found %d" % len(uploads)]
++    release = next((b for b in uploads if "build/native-bridge/installer/out/production/" in b), None)
++    debug = next((b for b in uploads if "build/native-bridge/installer/out/debug/" in b), None)
++    if release is None or debug is None:
++        return ["uploads must be the production input tree and the finished debug installer"]
++    return _upload_content_errors(release, debug, spec) + _upload_bound_errors(release, debug)
++
++
++def _upload_content_errors(release, debug, spec):
++    errors = []
++    for block, label in ((release, "release"), (debug, "debug")):
++        if "name: ${{ inputs.artifact-name }}" not in block:
++            errors.append("the %s upload must use the caller-selected artifact name" % label)
++    for name in ("tree.tar", "provenance.json", "report-ab.json", "SHA256SUMS"):
++        if "build/native-bridge/installer/out/production/%s" % name not in release:
++            errors.append("the release upload omits %s" % name)
++    for name in (spec["installer"], "metadata.json", "SHA256SUMS", "symbols"):
++        if "build/native-bridge/installer/out/debug/%s" % name not in debug:
++            errors.append("the debug upload omits %s (the artifact must be a finished installer with metadata and symbols)" % name)
+     return errors
+ 
+ 
++def _upload_bound_errors(release, debug):
++    errors = []
++    if "if: inputs.build-kind == 'release'" not in release.split("with:")[0]:
++        errors.append("the release upload must be conditional on build-kind release")
++    if "if: inputs.build-kind == 'debug'" not in debug.split("with:")[0]:
++        errors.append("the debug upload must be conditional on build-kind debug")
++    if "out/debug/" in release or "out/production/" in debug:
++        errors.append("a debug upload must never carry the production input tree")
++    for block in (release, debug):
++        if "if-no-files-found: error" not in block or not re.search(r"retention-days:\s*\d+", block):
++            errors.append("every upload must fail on missing files and be retention-bounded")
++        if re.search(r"path:[^\n]*\*|veles-native-host(?:\.exe)?\s*$", block, re.M):
++            errors.append("uploads must name exact files, not globs or bare executables (exec bits are dropped)")
++    return errors
++
++
++def check_producer_workflow(source, platform):
++    spec = PRODUCERS[platform]
++    body = strip_yaml_comments(source)
++    toolchain_errors = _macos_toolchain_errors if platform == "macos" else _windows_toolchain_errors
++    return [
++        *_producer_input_errors(body, spec),
++        *_build_kind_selection_errors(body, platform),
++        *_producer_build_errors(body, spec),
++        *_unpinned_action_errors(body),
++        *toolchain_errors(body),
++        *_producer_trust_errors(body),
++        *_version_input_errors(body),
++        *_upload_errors(source, spec),
++    ]
++
++
+ # --------------------------------------------------------------------------- callers
+ 
+ 
+@@ -722,27 +948,16 @@ def workflow_jobs(source):
+     return jobs
+ 
+ 
+-def check_gate_boundary(workflows):
+-    """The publisher authorizes one owner master dispatch, builds the same run's inputs, and maps
+-    credentials only in sign-windows / sign-macos (native-release) and sign-android (android-release)."""
++def _dispatch_errors(gate, body):
++    """Only the owner may start the release, by a manual dispatch on master, and every job checks it again."""
+     errors = []
+-    gate = workflows.get(PUBLISH_WORKFLOW, "")
+-    if not gate:
+-        return ["%s is missing" % PUBLISH_WORKFLOW]
+-    for retired in ("release-native-installers.yml", "release.yml"):
+-        if retired in workflows:
+-            errors.append("the retired %s is back" % retired)
+-    body = strip_yaml_comments(gate)
+     if 'github.event_name == \'workflow_dispatch\'' not in body or "github.ref == 'refs/heads/master'" not in body:
+         errors.append("the release caller no longer requires a manual dispatch on master")
+-    for condition in re.findall(r"(?m)^    if:\s*(.+)$", gate):
+-        if "github.actor == 'raidenyn'" not in condition or "github.triggering_actor == 'raidenyn'" not in condition:
+-            errors.append("a release job condition does not re-check the owner and rerun actor")
+-            break
+-    for condition in re.findall(r"(?m)^    if:\s*(.+)$", gate):
+-        if "github.event_name == 'workflow_dispatch'" not in condition or "github.ref == 'refs/heads/master'" not in condition:
+-            errors.append("a release job condition does not re-check the master dispatch")
+-            break
++    conditions = re.findall(r"(?m)^    if:\s*(.+)$", gate)
++    if any("github.actor == 'raidenyn'" not in condition or "github.triggering_actor == 'raidenyn'" not in condition for condition in conditions):
++        errors.append("a release job condition does not re-check the owner and rerun actor")
++    if any("github.event_name == 'workflow_dispatch'" not in condition or "github.ref == 'refs/heads/master'" not in condition for condition in conditions):
++        errors.append("a release job condition does not re-check the master dispatch")
+     guard = job_block(gate, "guard")
+     for check in (
+         '[ "$EVENT" = workflow_dispatch ]',
+@@ -754,6 +969,12 @@ def check_gate_boundary(workflows):
+             errors.append("the guard does not enforce %s before any build" % check)
+     if "- uses: actions/checkout@" in guard:
+         errors.append("the guard must reject before checkout")
++    return errors
++
++
++def _release_input_errors(gate, body):
++    """The release builds this run's own commit and reads nothing from another run or a pull request."""
++    errors = []
+     for platform in ("windows", "macos"):
+         build = job_block(gate, "build-%s" % platform)
+         if "build-kind: release" not in build:
+@@ -768,7 +989,12 @@ def check_gate_boundary(workflows):
+         errors.append("the obsolete manual descriptor approval variable is back")
+     if "pull_request" in body:
+         errors.append("the release workflow must not accept pull-request context")
+-    # One protected signing/packaging job per platform, and no debug packaging.
++    return errors
++
++
++def _release_job_errors(gate, body):
++    """One protected signing/packaging job per platform, and no debug packaging."""
++    errors = []
+     for platform in ("windows", "macos"):
+         if not job_block(gate, "sign-%s" % platform):
+             errors.append("the release path is missing sign-%s" % platform)
+@@ -778,49 +1004,96 @@ def check_gate_boundary(workflows):
+     for token in ("build-kind: debug", "bridgeInstallerDebug", "build-pr-installers"):
+         if token in body:
+             errors.append("the release path can invoke debug packaging (%s)" % token)
+-    # Credentials: exactly the three signing jobs map secrets, each in its own protected environment.
+-    jobs = workflow_jobs(gate)
++    return errors
++
++
++def _expected_environment(name):
++    if name in SIGNING_JOBS:
++        return [SIGNING_JOBS[name]]
++    return ["release-publish"] if name == "publish" else []
++
++
++def _job_credential_errors(name, job):
++    errors = []
++    environment = re.findall(r"(?m)^    environment:\s*(\S+)\s*$", job)
++    expected = _expected_environment(name)
++    if environment != expected:
++        errors.append("job %s runs in environment %s, expected %s" % (name, environment, expected))
++    executable = strip_yaml_comments(job)
++    if re.search(r"KEYSTORE_|KEY_ALIAS|KEY_PASSWORD", executable) and name != "sign-android":
++        errors.append("job %s references the Android keystore" % name)
++    if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_", executable) and name not in ("sign-windows", "sign-macos"):
++        errors.append("job %s references native signing credentials" % name)
++    if name in SIGNING_JOBS and re.search(r"(?m)^    uses:", job):
++        errors.append("signing job %s must be an ordinary job, not a reusable-workflow caller" % name)
++    return errors
++
++
++def _credential_errors(jobs):
++    """Credentials: exactly the three signing jobs map secrets, each in its own protected environment."""
++    errors = []
+     credentialed = sorted(name for name, job in jobs.items() if "secrets." in strip_yaml_comments(job))
+     if credentialed != sorted(SIGNING_JOBS):
+         errors.append("credentialed jobs are %s, not exactly %s" % (credentialed, sorted(SIGNING_JOBS)))
+     for name, job in jobs.items():
+-        environment = re.findall(r"(?m)^    environment:\s*(\S+)\s*$", job)
+-        expected = [SIGNING_JOBS[name]] if name in SIGNING_JOBS else (["release-publish"] if name == "publish" else [])
+-        if environment != expected:
+-            errors.append("job %s runs in environment %s, expected %s" % (name, environment, expected))
+-        executable = strip_yaml_comments(job)
+-        if re.search(r"KEYSTORE_|KEY_ALIAS|KEY_PASSWORD", executable) and name != "sign-android":
+-            errors.append("job %s references the Android keystore" % name)
+-        if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_", executable) and name not in ("sign-windows", "sign-macos"):
+-            errors.append("job %s references native signing credentials" % name)
+-        if name in SIGNING_JOBS and re.search(r"(?m)^    uses:", job):
+-            errors.append("signing job %s must be an ordinary job, not a reusable-workflow caller" % name)
+-    # Installer RELEASE runs both platforms: no platform input, every installer job gated on the plan.
++        errors += _job_credential_errors(name, job)
++    return errors
++
++
++def _installer_plan_errors(jobs, body):
++    """Installer RELEASE runs both platforms: no platform input, every installer job gated on the plan."""
++    errors = []
+     if re.search(r"(?<![\w-])inputs\.[A-Za-z_]", body):
+         errors.append("the publisher reads a dispatch input (inputs.platform is retired)")
+     for name in INSTALLER_JOBS:
+         condition = re.search(r"(?m)^    if:\s*(.+)$", jobs.get(name, ""))
+         if not condition or "needs.plan.outputs.installer == 'RELEASE'" not in condition.group(1):
+             errors.append("%s does not gate on needs.plan.outputs.installer == 'RELEASE'" % name)
+-    if not re.search(r"(?m)^      PLATFORM: both\s*$", jobs.get("gate-installer", "")):
++    gate_job = jobs.get("gate-installer", "")
++    if not re.search(r"(?m)^      PLATFORM: both\s*$", gate_job):
+         errors.append("gate-installer does not check both platforms")
+     # Every result the gate reads has a direct needs entry.
+-    gate_job = jobs.get("gate-installer", "")
+     needs = re.search(r"(?m)^    needs:\s*\[(.*?)\]\s*$", gate_job)
+     required = {"guard", "build-windows", "build-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"}
+     declared = {value.strip() for value in needs.group(1).split(",")} if needs else set()
+     if not required <= declared:
+         errors.append("the gate does not directly depend on every job whose result it reads: %s" % sorted(required - declared))
++    return errors
++
++
++def _other_workflow_errors(name, source):
++    """No other workflow touches the credentials, enters a release environment or publishes."""
++    errors = []
++    other = strip_yaml_comments(source)
++    if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_|native-release|VELES_APPROVED_|KEYSTORE_|apksigner", other):
++        errors.append("%s references signing credentials or the protected environment" % name)
++    if re.search(r"(?m)^\s*environment:\s*(?:android-release|release-publish)\s*$", other):
++        errors.append("%s enters a release environment" % name)
++    if re.search(r"gh release (?:create|edit|upload|delete)|git push[^\n]*(?:--tags|refs/tags)|git push --atomic", other):
++        errors.append("%s creates releases or pushes tags" % name)
++    return errors
++
++
++def check_gate_boundary(workflows):
++    """The publisher authorizes one owner master dispatch, builds the same run's inputs, and maps
++    credentials only in sign-windows / sign-macos (native-release) and sign-android (android-release)."""
++    gate = workflows.get(PUBLISH_WORKFLOW, "")
++    if not gate:
++        return ["%s is missing" % PUBLISH_WORKFLOW]
++    errors = []
++    for retired in ("release-native-installers.yml", "release.yml"):
++        if retired in workflows:
++            errors.append("the retired %s is back" % retired)
++    body = strip_yaml_comments(gate)
++    jobs = workflow_jobs(gate)
++    errors += _dispatch_errors(gate, body)
++    errors += _release_input_errors(gate, body)
++    errors += _release_job_errors(gate, body)
++    errors += _credential_errors(jobs)
++    errors += _installer_plan_errors(jobs, body)
+     for name, source in workflows.items():
+-        if name == PUBLISH_WORKFLOW or name in TOOLING_OWNED_WORKFLOWS:
+-            continue
+-        other = strip_yaml_comments(source)
+-        if re.search(r"VELES_WIN_|VELES_MAC_|VELES_NOTARY_|native-release|VELES_APPROVED_|KEYSTORE_|apksigner", other):
+-            errors.append("%s references signing credentials or the protected environment" % name)
+-        if re.search(r"(?m)^\s*environment:\s*(?:android-release|release-publish)\s*$", other):
+-            errors.append("%s enters a release environment" % name)
+-        if re.search(r"gh release (?:create|edit|upload|delete)|git push[^\n]*(?:--tags|refs/tags)|git push --atomic", other):
+-            errors.append("%s creates releases or pushes tags" % name)
++        if name != PUBLISH_WORKFLOW and name not in TOOLING_OWNED_WORKFLOWS:
++            errors += _other_workflow_errors(name, source)
+     return errors
+ 
+ 
+diff --git a/native-bridge/installer/scripts/test_evidence.py b/native-bridge/installer/scripts/test_evidence.py
+index 3370d21..3c57ec8 100644
+--- a/native-bridge/installer/scripts/test_evidence.py
++++ b/native-bridge/installer/scripts/test_evidence.py
+@@ -148,6 +148,16 @@ class Bundle:
+         self.clock_tick += 1
+         return f"2026-12-01T10:{self.clock_tick // 60:02d}:{self.clock_tick % 60:02d}Z"
+ 
++    @staticmethod
++    def _action_result(case: dict, action: str, n: int) -> tuple[str, str]:
++        """The capture text and the observed return that the case expects of this action."""
++        disposition = case.get("dispositions", {}).get(action)
++        if disposition is None:
++            return f"{action} output {n}\n", "0"
++        if disposition["result"] == "clean":
++            return report(disposition["operation"], disposition["state"]), "0"
++        return report(disposition["operations"][0], "failed", failure=disposition["failures"][0]), "1"
++
+     def attempt(self, family: str, outcome: str = "PASS", *, account: str = "std-1",
+                 drop_action: str | None = None, drop_observation: str | None = None,
+                 reason: str | None = None, resolves: list[str] | None = None) -> dict:
+@@ -157,40 +167,38 @@ class Bundle:
+         started = self.stamp()
+         actions, observations = [], []
+         retention = case["requires"].get("retention_action")
+-        retention_obs = {"grant-before", "grant-after"}
++        retention_obs = {"grant-before", "grant-after"} if retention else set()
++        kept = [obs for obs in case["observations"] if obs != drop_observation]
+ 
+         def observe(obs: str) -> None:
+             path = self.add_capture(f"{attempt_id}-{obs}.txt", f"{obs} observed {n}\n")
+             observations.append({"id": obs, "at": self.stamp(), "capture": path})
+ 
++        def act(action: str) -> None:
++            text, returns = self._action_result(case, action, n)
++            path = self.add_capture(f"{attempt_id}-{action}.txt", text)
++            actions.append({"id": action, "at": self.stamp(), "step": f"controlled step {action}",
++                            "capture": path, "returns": returns, "elevated": False})
++
+         for action in case["actions"]:
+             if action == drop_action:
+                 continue
+-            if action == retention and "grant-before" in case["observations"] and drop_observation != "grant-before":
++            if action == retention and "grant-before" in kept:
+                 observe("grant-before")
+-            disposition = case.get("dispositions", {}).get(action)
+-            if disposition is None:
+-                text, returns = f"{action} output {n}\n", "0"
+-            elif disposition["result"] == "clean":
+-                text = report(disposition["operation"], disposition["state"])
+-                returns = "0"
+-            else:
+-                text = report(disposition["operations"][0], "failed", failure=disposition["failures"][0])
+-                returns = "1"
+-            path = self.add_capture(f"{attempt_id}-{action}.txt", text)
+-            actions.append({"id": action, "at": self.stamp(), "step": f"controlled step {action}",
+-                            "capture": path, "returns": returns, "elevated": False})
+-            if action == retention and "grant-after" in case["observations"] and drop_observation != "grant-after":
++            act(action)
++            if action == retention and "grant-after" in kept:
+                 observe("grant-after")
+-        for obs in case["observations"]:
+-            if obs == drop_observation or (retention and obs in retention_obs):
+-                continue
+-            observe(obs)
++        for obs in kept:
++            if obs not in retention_obs:
++                observe(obs)
+         entry = {"seq": n, "attempt_id": attempt_id, "case": case["id"], "account": account,
+                  "started": started, "ended": self.stamp(), "outcome": outcome,
+                  "actions": actions, "observations": observations}
+-        if outcome != "PASS":
+-            entry["reason"] = reason if reason is not None else f"{outcome} fixture reason"
++        return self._record(entry, reason, resolves)
++
++    def _record(self, entry: dict, reason: str | None, resolves: list[str] | None) -> dict:
++        if entry["outcome"] != "PASS":
++            entry["reason"] = reason if reason is not None else f"{entry['outcome']} fixture reason"
+         if resolves:
+             entry["resolves"] = resolves
+         self.entries.append(entry)
+diff --git a/native-bridge/installer/scripts/test_macos_package.py b/native-bridge/installer/scripts/test_macos_package.py
+index aac9e71..4fd127e 100644
+--- a/native-bridge/installer/scripts/test_macos_package.py
++++ b/native-bridge/installer/scripts/test_macos_package.py
+@@ -75,46 +75,46 @@ FORBIDDEN_ENTITLEMENTS = (
+ )
+ 
+ 
++def _string_literal_end(text: str, start: int) -> int:
++    """The index after the string literal that opens at ``start`` (the end of the text if it never closes)."""
++    i, n = start + 1, len(text)
++    while i < n:
++        if text[i] == '"':
++            return i + 1
++        i += 2 if text[i] == "\\" else 1
++    return n
++
++
++def _block_comment_end(text: str, start: int) -> int:
++    """The index after the (nested) block comment that opens at ``start``."""
++    i, n, depth = start + 2, len(text), 1
++    while i < n and depth:
++        two = text[i : i + 2]
++        if two == "/*":
++            depth += 1
++        elif two == "*/":
++            depth -= 1
++        i += 2 if two in ("/*", "*/") else 1
++    return i
++
++
+ def strip_swift_comments(text: str) -> str:
+     """Remove ``//`` and (nested) ``/* */`` comments outside string literals."""
+     out: list[str] = []
+-    i, n, depth = 0, len(text), 0
+-    in_string = False
++    i, n = 0, len(text)
+     while i < n:
+         two = text[i : i + 2]
+-        char = text[i]
+-        if depth:
+-            if two == "/*":
+-                depth += 1
+-                i += 2
+-            elif two == "*/":
+-                depth -= 1
+-                i += 2
+-            else:
+-                i += 1
+-            continue
+-        if in_string:
+-            out.append(char)
+-            if char == "\\" and i + 1 < n:
+-                out.append(text[i + 1])
+-                i += 2
+-                continue
+-            if char == '"':
+-                in_string = False
+-            i += 1
+-            continue
+-        if char == '"':
+-            in_string = True
+-            out.append(char)
+-            i += 1
++        if text[i] == '"':
++            end = _string_literal_end(text, i)
++            out.append(text[i:end])
++            i = end
+         elif two == "//":
+-            while i < n and text[i] != "\n":
+-                i += 1
++            newline = text.find("\n", i)
++            i = n if newline < 0 else newline
+         elif two == "/*":
+-            depth = 1
+-            i += 2
++            i = _block_comment_end(text, i)
+         else:
+-            out.append(char)
++            out.append(text[i])
+             i += 1
+     return "".join(out)
+ 
+diff --git a/native-bridge/installer/scripts/test_windows_package.py b/native-bridge/installer/scripts/test_windows_package.py
+index 7c0d769..526882b 100644
+--- a/native-bridge/installer/scripts/test_windows_package.py
++++ b/native-bridge/installer/scripts/test_windows_package.py
+@@ -33,28 +33,23 @@ NSI = HERE.parent / "windows" / "installer.nsi"
+ ENGINE_COMMAND = re.compile(r"""nsExec::ExecToStack\s+'(?P<command>[^']*)'""")
+ 
+ 
++def _strip_line_comment(raw: str) -> str:
++    quote = None
++    for index, char in enumerate(raw):
++        if quote:
++            if char == quote:
++                quote = None
++        elif char in "\"'`":
++            quote = char
++        elif char in ";#":
++            return raw[:index].rstrip()
++    return raw.rstrip()
++
++
+ def strip_comments(text: str) -> str:
+     """Remove NSIS ``;``/``#`` line comments (outside quotes) and ``/* */`` blocks."""
+     text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+-    lines = []
+-    for raw in text.splitlines():
+-        quote = None
+-        kept = []
+-        for char in raw:
+-            if quote:
+-                kept.append(char)
+-                if char == quote:
+-                    quote = None
+-                continue
+-            if char in "\"'`":
+-                quote = char
+-                kept.append(char)
+-                continue
+-            if char in ";#":
+-                break
+-            kept.append(char)
+-        lines.append("".join(kept).rstrip())
+-    return "\n".join(lines)
++    return "\n".join(_strip_line_comment(raw) for raw in text.splitlines())
+ 
+ 
+ def expand_defines(text: str, code: str) -> str:

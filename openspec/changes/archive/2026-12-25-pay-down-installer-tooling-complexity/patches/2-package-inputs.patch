@@ -1,0 +1,648 @@
+diff --git a/native-bridge/installer/scripts/package_inputs.py b/native-bridge/installer/scripts/package_inputs.py
+index 67d681d..b8f86bd 100644
+--- a/native-bridge/installer/scripts/package_inputs.py
++++ b/native-bridge/installer/scripts/package_inputs.py
+@@ -182,6 +182,25 @@ def is_executable(path: Path, mode: int, *, windows: bool | None = None) -> bool
+     return windows and Path(path).suffix.lower() in WINDOWS_EXECUTABLE_SUFFIXES
+ 
+ 
++def _path_prefixes(name: str, kind: str):
++    """Every ``(prefix, kind, is_whole_path)`` of a listed path, shortest first; parents are directories."""
++    parts = name.split("/")
++    for index in range(1, len(parts) + 1):
++        whole = index == len(parts)
++        yield "/".join(parts[:index]), kind if whole else "directory", whole
++
++
++def _check_repeated_prefix(known: tuple[str, str], prefix: str, kind: str, whole: bool) -> None:
++    """A prefix met again must have the same spelling and kind, and must not be a listed path itself."""
++    spelling, existing_kind = known
++    if spelling != prefix:
++        raise InventoryError(f"case/Unicode-normalisation alias: {spelling!r} / {prefix!r}", "case-folded-alias")
++    if existing_kind != kind:
++        raise InventoryError(f"{prefix!r} is both a file and a directory", "duplicate-archive-member")
++    if whole:
++        raise InventoryError(f"duplicate path: {prefix!r}", "duplicate-archive-member")
++
++
+ def _finish(entries: list[dict], empty_directories: list[str]) -> dict:
+     entries.sort(key=lambda entry: entry["path"].encode("utf-8"))
+     empty_directories.sort(key=lambda value: value.encode("utf-8"))
+@@ -191,21 +210,12 @@ def _finish(entries: list[dict], empty_directories: list[str]) -> dict:
+     seen: dict[str, tuple[str, str]] = {}
+     listed = [(entry["path"], "file") for entry in entries] + [(d.rstrip("/"), "directory") for d in empty_directories]
+     for name, kind in listed:
+-        parts = name.split("/")
+-        for index in range(1, len(parts) + 1):
+-            prefix = "/".join(parts[:index])
+-            prefix_kind = kind if index == len(parts) else "directory"
++        for prefix, prefix_kind, whole in _path_prefixes(name, kind):
+             key = alias_key(prefix)
+-            if key not in seen:
++            if key in seen:
++                _check_repeated_prefix(seen[key], prefix, prefix_kind, whole)
++            else:
+                 seen[key] = (prefix, prefix_kind)
+-                continue
+-            spelling, existing_kind = seen[key]
+-            if spelling != prefix:
+-                raise InventoryError(f"case/Unicode-normalisation alias: {spelling!r} / {prefix!r}", "case-folded-alias")
+-            if existing_kind != prefix_kind:
+-                raise InventoryError(f"{prefix!r} is both a file and a directory", "duplicate-archive-member")
+-            if index == len(parts):
+-                raise InventoryError(f"duplicate path: {prefix!r}", "duplicate-archive-member")
+     body = {"schema": SCHEMA, "entries": entries, "empty_directories": empty_directories}
+     return {**body, "inventory_sha256": hashlib.sha256(canonical_json(body)).hexdigest()}
+ 
+@@ -225,75 +235,96 @@ def _hash_open_file(fd: int, expected_size: int) -> str:
+     return digest.hexdigest()
+ 
+ 
+-def build_inventory(root: Path) -> dict:
+-    """Inventory of the regular files below ``root`` (see module docstring)."""
+-    root = Path(root)
++def _open_unchanged(child: os.DirEntry, relative: str, info: os.stat_result) -> tuple[int, int]:
++    """``(descriptor, size)`` of the regular file that ``info`` described, opened without following links."""
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+     try:
+-        root_stat = os.lstat(root)
++        fd = os.open(child.path, flags)
+     except OSError as error:
+-        raise InputError(f"cannot read input root {root}: {error.strerror}") from error
+-    if not stat.S_ISDIR(root_stat.st_mode):
+-        raise InputError(f"input root is not a directory: {root}")
++        raise InventoryError(f"cannot open {relative} without following links: {error.strerror}", "symlink") from error
++    opened = os.fstat(fd)
++    if not stat.S_ISREG(opened.st_mode) or opened.st_size != info.st_size:
++        os.close(fd)
++        raise InventoryError(f"{relative} changed while being inventoried", "changed-during-inventory")
++    return fd, opened.st_size
+ 
+-    entries: list[dict] = []
+-    empty_directories: list[str] = []
+-    total = 0
+-    nodes = 0
+-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+-    pending: list[tuple[Path, str, int]] = [(root, "", 0)]
+-    while pending:
+-        directory, prefix, depth = pending.pop()
++
++class _TreeWalk:
++    """One bounded walk below an input root; the bounds count over the whole tree."""
++
++    def __init__(self, root: Path) -> None:
++        self.entries: list[dict] = []
++        self.empty_directories: list[str] = []
++        self.pending: list[tuple[Path, str, int]] = [(root, "", 0)]
++        self._total = 0
++        self._nodes = 0
++
++    def visit(self, directory: Path, prefix: str, depth: int) -> None:
+         if depth > MAX_DEPTH:
+             raise InventoryError(f"directory nesting deeper than {MAX_DEPTH}", "bound-exceeded")
++        children = self._children(directory)
++        if not children and prefix:
++            self.empty_directories.append(normalize_relative_path(prefix.rstrip("/")) + "/")
++        for child in children:
++            relative = prefix + child.name
++            normalize_relative_path(relative)
++            info = child.stat(follow_symlinks=False)
++            if stat.S_ISLNK(info.st_mode):
++                raise InventoryError(f"symbolic link in input tree: {relative}", "symlink")
++            if stat.S_ISDIR(info.st_mode):
++                self.pending.append((Path(child.path), relative + "/", depth + 1))
++                continue
++            if not stat.S_ISREG(info.st_mode):
++                raise InventoryError(f"non-regular file in input tree: {relative}", "special-file")
++            self._add_file(child, relative, info)
++
++    def _children(self, directory: Path) -> list[os.DirEntry]:
+         children = []
+         try:
+             with os.scandir(directory) as scanner:
+                 for item in scanner:
+                     # Counted as they stream in, so a hostile directory is refused after
+                     # ~2 * MAX_ENTRIES names instead of being materialised and sorted first.
+-                    nodes += 1
+-                    if nodes > MAX_ENTRIES * 2:
++                    self._nodes += 1
++                    if self._nodes > MAX_ENTRIES * 2:
+                         raise InventoryError(f"more than {MAX_ENTRIES * 2} files and directories", "bound-exceeded")
+                     children.append(item)
+         except OSError as error:
+             raise InputError(f"cannot list {directory}: {error.strerror}") from error
+         children.sort(key=lambda item: item.name)
+-        if not children and prefix:
+-            empty_directories.append(normalize_relative_path(prefix.rstrip("/")) + "/")
+-        for child in children:
+-            relative = prefix + child.name
+-            normalize_relative_path(relative)
+-            info = child.stat(follow_symlinks=False)
+-            mode = info.st_mode
+-            if stat.S_ISLNK(mode):
+-                raise InventoryError(f"symbolic link in input tree: {relative}", "symlink")
+-            if stat.S_ISDIR(mode):
+-                pending.append((Path(child.path), relative + "/", depth + 1))
+-                continue
+-            if not stat.S_ISREG(mode):
+-                raise InventoryError(f"non-regular file in input tree: {relative}", "special-file")
+-            if len(entries) >= MAX_ENTRIES:
+-                raise InventoryError(f"more than {MAX_ENTRIES} entries", "bound-exceeded")
+-            total += info.st_size
+-            if total > MAX_TOTAL_BYTES:
+-                raise InventoryError(f"inventory larger than {MAX_TOTAL_BYTES} bytes", "bound-exceeded")
+-            try:
+-                fd = os.open(child.path, flags)
+-            except OSError as error:
+-                raise InventoryError(f"cannot open {relative} without following links: {error.strerror}", "symlink") from error
+-            opened = os.fstat(fd)
+-            if not stat.S_ISREG(opened.st_mode) or opened.st_size != info.st_size:
+-                os.close(fd)
+-                raise InventoryError(f"{relative} changed while being inventoried", "changed-during-inventory")
+-            entries.append(
+-                {
+-                    "path": relative,
+-                    "size": opened.st_size,
+-                    "sha256": _hash_open_file(fd, opened.st_size),
+-                    "executable": is_executable(Path(child.path), mode),
+-                }
+-            )
+-    return _finish(entries, empty_directories)
++        return children
++
++    def _add_file(self, child: os.DirEntry, relative: str, info: os.stat_result) -> None:
++        if len(self.entries) >= MAX_ENTRIES:
++            raise InventoryError(f"more than {MAX_ENTRIES} entries", "bound-exceeded")
++        self._total += info.st_size
++        if self._total > MAX_TOTAL_BYTES:
++            raise InventoryError(f"inventory larger than {MAX_TOTAL_BYTES} bytes", "bound-exceeded")
++        fd, size = _open_unchanged(child, relative, info)
++        self.entries.append(
++            {
++                "path": relative,
++                "size": size,
++                "sha256": _hash_open_file(fd, size),
++                "executable": is_executable(Path(child.path), info.st_mode),
++            }
++        )
++
++
++def build_inventory(root: Path) -> dict:
++    """Inventory of the regular files below ``root`` (see module docstring)."""
++    root = Path(root)
++    try:
++        root_stat = os.lstat(root)
++    except OSError as error:
++        raise InputError(f"cannot read input root {root}: {error.strerror}") from error
++    if not stat.S_ISDIR(root_stat.st_mode):
++        raise InputError(f"input root is not a directory: {root}")
++
++    walk = _TreeWalk(root)
++    while walk.pending:
++        walk.visit(*walk.pending.pop())
++    return _finish(walk.entries, walk.empty_directories)
+ 
+ 
+ def _bad(message: str, code: str = "malformed-archive") -> InventoryError:
+@@ -337,6 +368,32 @@ class _ZipMember:
+     __slots__ = ("name", "method", "flags", "crc", "csize", "usize", "offset", "mode", "data_offset", "need", "ut_flags")
+ 
+ 
++def _bad_extra(ident: int, what: str, why: str) -> InventoryError:
++    return _bad(f"malformed zip extra field {ident:#06x} in {what}: {why}")
++
++
++def _zip_ut_body(ident: int, body: bytes, central: bool, what: str) -> None:
++    """UT: flags, then mtime/atime/ctime (local: those flagged; central: mtime only)."""
++    if not body or body[0] & ~0x07:
++        raise _bad_extra(ident, what, "missing or reserved flag bits")
++    flags = body[0]
++    expected = 1 + 4 * (1 if flags & 1 else 0) if central else 1 + 4 * bin(flags).count("1")
++    if len(body) != expected:
++        raise _bad_extra(ident, what, f"length {len(body)} does not match flags {flags:#x}")
++
++
++def _zip_ux_body(ident: int, body: bytes, what: str) -> None:
++    """ux: version 1, uid size, uid, gid size, gid (same layout in both headers)."""
++    if len(body) < 3 or body[0] != 1:
++        raise _bad_extra(ident, what, "unsupported version or truncated")
++    uid_size = body[1]
++    if not 1 <= uid_size <= 8 or len(body) < 3 + uid_size:
++        raise _bad_extra(ident, what, "invalid uid size")
++    gid_size = body[2 + uid_size]
++    if not 1 <= gid_size <= 8 or len(body) != 3 + uid_size + gid_size:
++        raise _bad_extra(ident, what, "invalid gid size or trailing bytes")
++
++
+ def _zip_extra_body(ident: int, body: bytes, central: bool, what: str) -> None:
+     """The internal structure of one allowlisted extra field (Info-ZIP ``proginfo/extrafld.txt``).
+ 
+@@ -345,28 +402,12 @@ def _zip_extra_body(ident: int, body: bytes, central: bool, what: str) -> None:
+     is validated identically in both headers (the empty-central convention belongs to the obsolete 0x7855).
+     The values themselves are not interpreted: they are normalised metadata.
+     """
+-
+-    def bad(why: str) -> InventoryError:
+-        return _bad(f"malformed zip extra field {ident:#06x} in {what}: {why}")
+-
+-    if ident == 0x5455:  # UT: flags, then mtime/atime/ctime (local: those flagged; central: mtime only)
+-        if not body or body[0] & ~0x07:
+-            raise bad("missing or reserved flag bits")
+-        flags = body[0]
+-        expected = 1 + 4 * (1 if flags & 1 else 0) if central else 1 + 4 * bin(flags).count("1")
+-        if len(body) != expected:
+-            raise bad(f"length {len(body)} does not match flags {flags:#x}")
+-    elif ident == 0x7875:  # ux: version 1, uid size, uid, gid size, gid (same layout in both headers)
+-        if len(body) < 3 or body[0] != 1:
+-            raise bad("unsupported version or truncated")
+-        uid_size = body[1]
+-        if not 1 <= uid_size <= 8 or len(body) < 3 + uid_size:
+-            raise bad("invalid uid size")
+-        gid_size = body[2 + uid_size]
+-        if not 1 <= gid_size <= 8 or len(body) != 3 + uid_size + gid_size:
+-            raise bad("invalid gid size or trailing bytes")
++    if ident == 0x5455:
++        _zip_ut_body(ident, body, central, what)
++    elif ident == 0x7875:
++        _zip_ux_body(ident, body, what)
+     else:  # pragma: no cover - ZIP_ALLOWED_EXTRA_IDS and these rules must stay in step
+-        raise bad("no structure rule for this field")
++        raise _bad_extra(ident, what, "no structure rule for this field")
+ 
+ 
+ def _zip_extra_ok(extra: bytes, what: str, *, central: bool) -> int | None:
+@@ -439,65 +480,81 @@ def _zip_locate_end(handle, size: int) -> tuple[int, tuple]:
+     raise _bad("no zip end record")
+ 
+ 
++def _zip_check_features(flags: int, method: int, need: int, disk: int) -> None:
++    """Only plain stored or deflated members of a single-disk archive are accepted."""
++    if flags & ZIP_FLAG_ENCRYPTED:
++        raise InventoryError("encrypted archive member", "encrypted-member")
++    if method not in (ZIP_METHOD_STORED, ZIP_METHOD_DEFLATE):
++        raise InventoryError(
++            f"zip compression method {method} is not supported (only stored and deflate have an enforceable output bound)",
++            "unsupported-compression",
++        )
++    if flags & ~ZIP_FLAG_UTF8:
++        raise _bad(f"unsupported zip general-purpose flags {flags:#x}")
++    if need > 20 or disk != 0:
++        raise _bad("zip64, multi-disk or newer-feature archives are not supported")
++
++
++def _zip_check_directory_member(member: _ZipMember, file_type: int) -> None:
++    if file_type == stat.S_IFREG:
++        raise _bad(f"directory member {member.name!r} is typed as a regular file")
++    if member.csize or member.usize or member.crc or member.method != ZIP_METHOD_STORED:
++        raise _bad(f"directory member {member.name!r} carries a payload")
++
++
++def _zip_check_type(member: _ZipMember, external: int) -> None:
++    """The member's name, Unix type and DOS attribute must agree on what it is."""
++    file_type = stat.S_IFMT(member.mode)
++    if file_type == stat.S_IFLNK:
++        raise InventoryError(f"symbolic link member: {member.name!r}", "symlink")
++    if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
++        raise InventoryError(f"special member: {member.name!r}", "special-file")
++    dos_directory = bool(external & 0x10)
++    if member.name.endswith("/"):
++        _zip_check_directory_member(member, file_type)
++    elif file_type == stat.S_IFDIR or dos_directory:
++        raise _bad(f"member {member.name!r} is typed as a directory but is not named like one")
++
++
++def _zip_central_member(directory: bytes, cursor: int) -> tuple[_ZipMember, int]:
++    """The central record at ``cursor`` as a validated member, and the offset of the next record."""
++    if cursor + ZIP_CENTRAL.size > len(directory):
++        raise _bad("central directory is shorter than its member count")
++    (signature, made, need, flags, method, _time, _date, crc, csize, usize, name_len, extra_len, comment_len, disk,
++     _internal, external, offset) = ZIP_CENTRAL.unpack_from(directory, cursor)
++    if signature != b"PK\x01\x02":
++        raise _bad("bad central directory record")
++    end = cursor + ZIP_CENTRAL.size + name_len + extra_len + comment_len
++    if end > len(directory) or extra_len > ZIP_MAX_EXTRA or name_len > MAX_PATH_BYTES or name_len == 0:
++        raise _bad("central directory record has implausible lengths")
++    if comment_len:
++        raise InventoryError("zip member comment", "unauthenticated-data")
++    raw_name = directory[cursor + ZIP_CENTRAL.size : cursor + ZIP_CENTRAL.size + name_len]
++    member = _ZipMember()
++    member.ut_flags = _zip_extra_ok(directory[cursor + ZIP_CENTRAL.size + name_len : end], "the central directory", central=True)
++    _zip_check_features(flags, method, need, disk)
++    if 0xFFFFFFFF in (csize, usize, offset):
++        raise _bad("zip64 sizes are not supported")
++    try:
++        member.name = raw_name.decode("utf-8" if flags & ZIP_FLAG_UTF8 else "ascii")
++    except UnicodeDecodeError as error:
++        raise InventoryError("zip member name is not valid UTF-8 (or undeclared non-ASCII)", "unsafe-path") from error
++    member.method, member.flags, member.crc, member.need = method, flags, crc, need
++    member.csize, member.usize, member.offset = csize, usize, offset
++    # Unix mode bits are only meaningful when the writer was Unix (create_system 3).
++    member.mode = external >> 16 if (made >> 8) == 3 else 0
++    _zip_check_type(member, external)
++    if method == ZIP_METHOD_STORED and csize != usize:
++        raise _bad(f"stored member {member.name!r}: compressed size {csize} != size {usize}")
++    return member, end
++
++
+ def _zip_parse_central(directory: bytes, count: int) -> list[_ZipMember]:
+     members: list[_ZipMember] = []
+     cursor = 0
+     for _ in range(count):
+-        if cursor + ZIP_CENTRAL.size > len(directory):
+-            raise _bad("central directory is shorter than its member count")
+-        (signature, made, need, flags, method, _time, _date, crc, csize, usize, name_len, extra_len, comment_len, disk,
+-         _internal, external, offset) = ZIP_CENTRAL.unpack_from(directory, cursor)
+-        if signature != b"PK\x01\x02":
+-            raise _bad("bad central directory record")
+-        end = cursor + ZIP_CENTRAL.size + name_len + extra_len + comment_len
+-        if end > len(directory) or extra_len > ZIP_MAX_EXTRA or name_len > MAX_PATH_BYTES or name_len == 0:
+-            raise _bad("central directory record has implausible lengths")
+-        if comment_len:
+-            raise InventoryError("zip member comment", "unauthenticated-data")
+-        raw_name = directory[cursor + ZIP_CENTRAL.size : cursor + ZIP_CENTRAL.size + name_len]
+-        central_ut = _zip_extra_ok(directory[cursor + ZIP_CENTRAL.size + name_len : end], "the central directory", central=True)
+-        if flags & ZIP_FLAG_ENCRYPTED:
+-            raise InventoryError("encrypted archive member", "encrypted-member")
+-        if method not in (ZIP_METHOD_STORED, ZIP_METHOD_DEFLATE):
+-            raise InventoryError(
+-                f"zip compression method {method} is not supported (only stored and deflate have an enforceable output bound)",
+-                "unsupported-compression",
+-            )
+-        if flags & ~ZIP_FLAG_UTF8:
+-            raise _bad(f"unsupported zip general-purpose flags {flags:#x}")
+-        if need > 20 or disk != 0:
+-            raise _bad("zip64, multi-disk or newer-feature archives are not supported")
+-        if csize in (0xFFFFFFFF,) or usize in (0xFFFFFFFF,) or offset == 0xFFFFFFFF:
+-            raise _bad("zip64 sizes are not supported")
+-        member = _ZipMember()
+-        try:
+-            member.name = raw_name.decode("utf-8" if flags & ZIP_FLAG_UTF8 else "ascii")
+-        except UnicodeDecodeError as error:
+-            raise InventoryError("zip member name is not valid UTF-8 (or undeclared non-ASCII)", "unsafe-path") from error
+-        member.method, member.flags, member.crc, member.need = method, flags, crc, need
+-        member.ut_flags = central_ut
+-        member.csize, member.usize, member.offset = csize, usize, offset
+-        # Unix mode bits are only meaningful when the writer was Unix (create_system 3).
+-        unix_mode = external >> 16 if (made >> 8) == 3 else 0
+-        member.mode = unix_mode
+-        file_type = stat.S_IFMT(unix_mode)
+-        is_directory_name = member.name.endswith("/")
+-        if file_type == stat.S_IFLNK:
+-            raise InventoryError(f"symbolic link member: {member.name!r}", "symlink")
+-        if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+-            raise InventoryError(f"special member: {member.name!r}", "special-file")
+-        dos_directory = bool(external & 0x10)
+-        if is_directory_name:
+-            if file_type == stat.S_IFREG:
+-                raise _bad(f"directory member {member.name!r} is typed as a regular file")
+-            if csize or usize or crc or method != ZIP_METHOD_STORED:
+-                raise _bad(f"directory member {member.name!r} carries a payload")
+-        elif file_type == stat.S_IFDIR or dos_directory:
+-            raise _bad(f"member {member.name!r} is typed as a directory but is not named like one")
+-        if method == ZIP_METHOD_STORED and csize != usize:
+-            raise _bad(f"stored member {member.name!r}: compressed size {csize} != size {usize}")
++        member, cursor = _zip_central_member(directory, cursor)
+         members.append(member)
+-        cursor = end
+     if cursor != len(directory):
+         raise InventoryError("bytes in the central directory beyond its members", "unauthenticated-data")
+     return members
+@@ -538,48 +595,56 @@ class _Source:
+         return open(self.path, "rb") if self.data is None else io.BytesIO(self.data)
+ 
+ 
++def _zip_stored_chunks(handle, member: _ZipMember):
++    remaining = member.csize
++    while remaining > 0:
++        chunk = handle.read(min(CHUNK, remaining))
++        if not chunk:
++            raise _bad(f"archive member {member.name!r} is shorter than declared")
++        remaining -= len(chunk)
++        yield chunk
++
++
++def _zip_check_stream_end(member: _ZipMember, inflater, remaining_in: int, produced: int) -> None:
++    if inflater.unused_data or inflater.unconsumed_tail or remaining_in:
++        raise _bad(f"archive member {member.name!r}: bytes follow the end of its deflate stream")
++    if produced != member.usize:
++        raise _bad(f"archive member {member.name!r} expands to {produced} bytes, not the declared {member.usize}")
++
++
++def _zip_inflated_chunks(handle, member: _ZipMember):
++    inflater = zlib.decompressobj(-15)
++    remaining_in, produced = member.csize, 0
++    while not inflater.eof:
++        pending = inflater.unconsumed_tail
++        if not pending and remaining_in:
++            pending = handle.read(min(CHUNK, remaining_in))
++            if not pending:
++                raise _bad(f"archive member {member.name!r} is shorter than declared")
++            remaining_in -= len(pending)
++        # Output budget: never more than one byte past the declared size, so surplus is
++        # detected without ever materialising it (max_length=0 would mean "unlimited").
++        out = inflater.decompress(pending, min(CHUNK, member.usize - produced + 1))
++        produced += len(out)
++        if produced > member.usize:
++            raise _bad(f"archive member {member.name!r} expands past its declared size {member.usize}")
++        if out:
++            yield out
++        elif not (inflater.eof or pending or inflater.unconsumed_tail):
++            raise _bad(f"archive member {member.name!r}: deflate stream ends before its end marker")
++    _zip_check_stream_end(member, inflater, remaining_in, produced)
++
++
+ def _zip_member_chunks(handle, member: _ZipMember):
+     """The member's content as verified chunks; size, extent, codec and CRC-32 are enforced before the last returns."""
+     if member.usize > MAX_ARCHIVE_MEMBER_BYTES:
+         raise InventoryError(f"archive member {member.name!r} declares an unreasonable size", "bound-exceeded")
+     crc = 0
+     handle.seek(member.data_offset)
+-    if member.method == ZIP_METHOD_STORED:
+-        remaining = member.csize
+-        while remaining > 0:
+-            chunk = handle.read(min(CHUNK, remaining))
+-            if not chunk:
+-                raise _bad(f"archive member {member.name!r} is shorter than declared")
+-            crc = zlib.crc32(chunk, crc)
+-            remaining -= len(chunk)
+-            yield chunk
+-    else:
+-        inflater = zlib.decompressobj(-15)
+-        remaining_in, produced = member.csize, 0
+-        while True:
+-            pending = inflater.unconsumed_tail
+-            if not pending and remaining_in:
+-                pending = handle.read(min(CHUNK, remaining_in))
+-                if not pending:
+-                    raise _bad(f"archive member {member.name!r} is shorter than declared")
+-                remaining_in -= len(pending)
+-            # Output budget: never more than one byte past the declared size, so surplus is
+-            # detected without ever materialising it (max_length=0 would mean "unlimited").
+-            out = inflater.decompress(pending, min(CHUNK, member.usize - produced + 1))
+-            produced += len(out)
+-            if produced > member.usize:
+-                raise _bad(f"archive member {member.name!r} expands past its declared size {member.usize}")
+-            crc = zlib.crc32(out, crc)
+-            if out:
+-                yield out
+-            if inflater.eof:
+-                break
+-            if not pending and not out and not inflater.unconsumed_tail:
+-                raise _bad(f"archive member {member.name!r}: deflate stream ends before its end marker")
+-        if inflater.unused_data or inflater.unconsumed_tail or remaining_in:
+-            raise _bad(f"archive member {member.name!r}: bytes follow the end of its deflate stream")
+-        if produced != member.usize:
+-            raise _bad(f"archive member {member.name!r} expands to {produced} bytes, not the declared {member.usize}")
++    decode = _zip_stored_chunks if member.method == ZIP_METHOD_STORED else _zip_inflated_chunks
++    for chunk in decode(handle, member):
++        crc = zlib.crc32(chunk, crc)
++        yield chunk
+     if crc != member.crc:
+         raise _bad(f"archive member {member.name!r} does not match its recorded CRC-32")
+ 
+@@ -602,20 +667,28 @@ def _read_zip_member(source: _Source, member: _ZipMember) -> bytes:
+         return b"".join(_zip_member_chunks(handle, member))
+ 
+ 
++def _zip_directory_extent(record: tuple, eocd_offset: int) -> tuple[int, int, int]:
++    """``(member count, size, offset)`` of the central directory.
++
++    Decided from the 22-byte end record alone, before the central directory is read,
++    so a forged count or size cannot drive an allocation.
++    """
++    (_sig, disk, cd_disk, on_disk, count, cd_size, cd_offset, _comment) = record
++    if disk or cd_disk or on_disk != count or 0xFFFF in (count, on_disk) or 0xFFFFFFFF in (cd_size, cd_offset):
++        raise _bad("multi-disk or zip64 archives are not supported")
++    if count > MAX_ENTRIES * 2:
++        raise InventoryError("too many archive members", "bound-exceeded")
++    if cd_size < count * ZIP_CENTRAL.size or cd_size > count * (ZIP_CENTRAL.size + MAX_PATH_BYTES + ZIP_MAX_EXTRA):
++        raise InventoryError("central directory size is implausible for its member count", "bound-exceeded")
++    if cd_offset + cd_size != eocd_offset:
++        raise InventoryError("bytes before the zip members or between the members and the end record", "unauthenticated-data")
++    return count, cd_size, cd_offset
++
++
+ def _scan_zip(source: _Source, size: int, admit) -> None:
+     with source.open() as handle:
+         eocd_offset, record = _zip_locate_end(handle, size)
+-        (_sig, disk, cd_disk, on_disk, count, cd_size, cd_offset, _comment) = record
+-        if disk or cd_disk or on_disk != count or 0xFFFF in (count, on_disk) or 0xFFFFFFFF in (cd_size, cd_offset):
+-            raise _bad("multi-disk or zip64 archives are not supported")
+-        # Everything below is decided from the 22-byte end record alone, before the
+-        # central directory is read, so a forged count or size cannot drive an allocation.
+-        if count > MAX_ENTRIES * 2:
+-            raise InventoryError("too many archive members", "bound-exceeded")
+-        if cd_size < count * ZIP_CENTRAL.size or cd_size > count * (ZIP_CENTRAL.size + MAX_PATH_BYTES + ZIP_MAX_EXTRA):
+-            raise InventoryError("central directory size is implausible for its member count", "bound-exceeded")
+-        if cd_offset + cd_size != eocd_offset:
+-            raise InventoryError("bytes before the zip members or between the members and the end record", "unauthenticated-data")
++        count, cd_size, cd_offset = _zip_directory_extent(record, eocd_offset)
+         handle.seek(cd_offset)
+         directory = handle.read(cd_size)
+         if len(directory) != cd_size:
+@@ -694,6 +767,53 @@ def _check_pax_records(body: bytes) -> None:
+         cursor = end
+ 
+ 
++def _tar_header(handle, offset: int) -> tarfile.TarInfo | None:
++    """The accepted header block at ``offset``, or ``None`` at the end of the archive."""
++    handle.seek(offset)
++    block = handle.read(TAR_BLOCK)
++    if not block:
++        if offset == 0:
++            raise _bad("empty tar file")
++        return None
++    if block.count(b"\x00") == TAR_BLOCK:
++        return None
++    info = tarfile.TarInfo.frombuf(block, "utf-8", "surrogateescape")
++    if info.size < 0:  # checked before any accounting, boundary arithmetic or read can use it
++        raise _bad(f"tar header declares a negative size ({info.size})")
++    if info.type in TAR_REFUSED_TYPES:
++        raise _bad(f"tar header type {info.type!r} (global, sparse or Solaris extension) is not accepted")
++    return info
++
++
++def _tar_extension(handle, offset: int, info: tarfile.TarInfo, metadata_total: int, physical_size: int) -> int:
++    """Check the extension record whose header was just read at ``offset``; returns the next header's offset.
++
++    ``metadata_total`` counts the extension records so far, this one included.
++    """
++    if metadata_total > MAX_TAR_METADATA_TOTAL:
++        raise InventoryError("tar extension records exceed the metadata budget", "bound-exceeded")
++    if offset + TAR_BLOCK + info.size > physical_size:
++        raise _bad("tar extension record is truncated")
++    if info.type == tarfile.XHDTYPE:
++        body = handle.read(info.size)
++        if len(body) != info.size:
++            raise _bad("tar extension record is truncated")
++        _check_pax_records(body)
++    _tar_check_padding(handle, offset + TAR_BLOCK, info.size, physical_size)
++    return offset + TAR_BLOCK + _tar_block(info.size)
++
++
++def _tar_payload(handle, data_offset: int, info: tarfile.TarInfo, physical_size: int) -> int:
++    """Check that the member's data exists; returns the next header's offset."""
++    # Mirror tarfile: data follows regular (and unknown) types only.
++    if not (info.isreg() or info.type not in tarfile.SUPPORTED_TYPES):
++        return data_offset
++    if data_offset + info.size > physical_size:
++        raise _bad("tar member data is truncated")
++    _tar_check_padding(handle, data_offset, info.size, physical_size)
++    return data_offset + _tar_block(info.size)
++
++
+ def _tar_preflight(source: _Source, physical_size: int) -> tuple[list[tuple[int, int, int]], int]:
+     """Walk the raw 512-byte headers before ``tarfile`` allocates for any of them.
+ 
+@@ -710,47 +830,21 @@ def _tar_preflight(source: _Source, physical_size: int) -> tuple[list[tuple[int,
+             blocks += 1
+             if blocks > 4 * MAX_ENTRIES + 8 or len(records) > MAX_ENTRIES * 2:
+                 raise InventoryError("too many archive members", "bound-exceeded")
+-            handle.seek(offset)
+-            block = handle.read(TAR_BLOCK)
+-            if not block:
+-                if offset == 0:
+-                    raise _bad("empty tar file")
+-                return records, offset
+-            if block.count(b"\x00") == TAR_BLOCK:
++            info = _tar_header(handle, offset)
++            if info is None:
+                 return records, offset
+-            info = tarfile.TarInfo.frombuf(block, "utf-8", "surrogateescape")
+-            if info.size < 0:  # checked before any accounting, boundary arithmetic or read can use it
+-                raise _bad(f"tar header declares a negative size ({info.size})")
+-            if info.type in TAR_REFUSED_TYPES:
+-                raise _bad(f"tar header type {info.type!r} (global, sparse or Solaris extension) is not accepted")
+             if start is None:
+                 start = offset
+             if info.type in TAR_EXTENSION_TYPES:
+                 if info.size > MAX_TAR_METADATA_BYTES:
+                     raise InventoryError(f"tar extension record of {info.size} bytes", "bound-exceeded")
+                 metadata_total += info.size
+-                if metadata_total > MAX_TAR_METADATA_TOTAL:
+-                    raise InventoryError("tar extension records exceed the metadata budget", "bound-exceeded")
+-                if offset + TAR_BLOCK + info.size > physical_size:
+-                    raise _bad("tar extension record is truncated")
+-                if info.type == tarfile.XHDTYPE:
+-                    body = handle.read(info.size)
+-                    if len(body) != info.size:
+-                        raise _bad("tar extension record is truncated")
+-                    _check_pax_records(body)
+-                _tar_check_padding(handle, offset + TAR_BLOCK, info.size, physical_size)
+-                offset += TAR_BLOCK + _tar_block(info.size)
++                offset = _tar_extension(handle, offset, info, metadata_total, physical_size)
+                 continue
+             data_offset = offset + TAR_BLOCK
+-            # Mirror tarfile: data follows regular (and unknown) types only.
+-            skips_data = info.isreg() or info.type not in tarfile.SUPPORTED_TYPES
+-            if skips_data and data_offset + info.size > physical_size:
+-                raise _bad("tar member data is truncated")
+-            if skips_data:
+-                _tar_check_padding(handle, data_offset, info.size, physical_size)
++            offset = _tar_payload(handle, data_offset, info, physical_size)
+             records.append((start, data_offset, info.size))
+             start = None
+-            offset = data_offset + (_tar_block(info.size) if skips_data else 0)
+ 
+ 
+ def _read_tar_member(source: _Source, offset: int, size: int) -> bytes:

@@ -132,6 +132,35 @@ def load_cases(path: Path) -> dict[str, dict]:
     return out
 
 
+def _blocked_row_errors(row: dict, row_id: str, case: dict, blockers: dict) -> list[str]:
+    """A row without a run names a known blocker, and its case says how to settle it."""
+    errors: list[str] = []
+    named = row.get("blockers")
+    if not isinstance(named, list) or not named or any(b not in blockers for b in named):
+        errors.append(f"matrix row {row_id} needs at least one known blocker")
+    settle = _obj(case.get("settle"))
+    if not settle.get("commands") or not settle.get("manual"):
+        errors.append(f"case {row_id} has no exact settling command and manual step")
+    if row.get("attempts"):
+        errors.append(f"matrix row {row_id} lists attempts but is {row.get('outcome')}")
+    return errors
+
+
+def _matrix_row_errors(row: dict, row_id: str, case: dict, blockers: dict) -> list[str]:
+    errors: list[str] = []
+    outcome = row.get("outcome")
+    if outcome not in OUTCOMES:
+        errors.append(f"matrix row {row_id} has outcome {outcome!r}")
+    elif outcome == "PASS":
+        errors.append(f"matrix row {row_id} records PASS: a physical PASS needs an adjudicated bundle "
+                      "and the owner's decision, and none exists in this repository")
+    elif outcome == "FAIL" and not row.get("attempts"):
+        errors.append(f"matrix row {row_id} records FAIL with no attempt history")
+    if outcome in ("BLOCKED", "NOT_RUN"):
+        errors.extend(_blocked_row_errors(row, row_id, case, blockers))
+    return errors
+
+
 def check_matrix(cases_path: Path, matrix_path: Path) -> list[str]:
     """Matrix rows must cover the cases exactly; no physical PASS may be recorded here."""
     cases = load_cases(cases_path)
@@ -156,23 +185,7 @@ def check_matrix(cases_path: Path, matrix_path: Path) -> list[str]:
         if row_id not in cases:
             errors.append(f"matrix row {row_id!r} has no case")
             continue
-        outcome = row.get("outcome")
-        if outcome not in OUTCOMES:
-            errors.append(f"matrix row {row_id} has outcome {outcome!r}")
-        elif outcome == "PASS":
-            errors.append(f"matrix row {row_id} records PASS: a physical PASS needs an adjudicated bundle "
-                          "and the owner's decision, and none exists in this repository")
-        elif outcome == "FAIL" and not row.get("attempts"):
-            errors.append(f"matrix row {row_id} records FAIL with no attempt history")
-        if outcome in ("BLOCKED", "NOT_RUN"):
-            named = row.get("blockers")
-            if not isinstance(named, list) or not named or any(b not in blockers for b in named):
-                errors.append(f"matrix row {row_id} needs at least one known blocker")
-            settle = _obj(cases[row_id].get("settle"))
-            if not settle.get("commands") or not settle.get("manual"):
-                errors.append(f"case {row_id} has no exact settling command and manual step")
-        if row.get("attempts") and outcome in ("BLOCKED", "NOT_RUN"):
-            errors.append(f"matrix row {row_id} lists attempts but is {outcome}")
+        errors.extend(_matrix_row_errors(row, row_id, cases[row_id], blockers))
     for case_id in cases:
         if case_id not in seen:
             errors.append(f"matrix is missing case {case_id}")
@@ -202,43 +215,57 @@ class _Run:
             return
         root = (self.run / "captures").resolve()
         for item in listed:
-            item = _obj(item)
-            path, digest = _str(item.get("path")), _str(item.get("sha256"))
-            if path in self.indexed:
-                self.err(f"capture {path} is indexed twice")
-                continue
-            self.indexed[path] = item
-            if not path.startswith("captures/") or ".." in Path(path).parts:
-                self.err(f"capture path {path!r} escapes captures/")
-                continue
-            if (self.run / path).is_symlink():
-                self.err(f"capture {path} is a symbolic link; raw captures must be regular files")
-                continue
-            file = (self.run / path).resolve()
-            if root not in file.parents:
-                self.err(f"capture path {path!r} escapes captures/")
-                continue
-            if not SHA_RE.match(digest):
-                self.err(f"capture {path} has no valid sha256")
-                continue
-            try:
-                data = file.read_bytes() if file.is_file() else None
-            except OSError:
-                data = None
-            if data is None:
-                self.err(f"capture {path} is missing from the run")
-                continue
-            if sha256_bytes(data) != digest or item.get("bytes") != len(data):
-                self.err(f"capture {path} fails its checksum (index says {digest[:12]}...)")
-                continue
-            self.capture_bytes[path] = data
+            self._index_capture(_obj(item), root)
+        self._check_unlisted_captures()
+
+    def _index_capture(self, item: dict, root: Path) -> None:
+        """Record one index entry; its bytes count only when the path, the digest and the size hold."""
+        path, digest = _str(item.get("path")), _str(item.get("sha256"))
+        if path in self.indexed:
+            self.err(f"capture {path} is indexed twice")
+            return
+        self.indexed[path] = item
+        file = self._capture_file(path, root)
+        if file is None:
+            return
+        if not SHA_RE.match(digest):
+            self.err(f"capture {path} has no valid sha256")
+            return
+        try:
+            data = file.read_bytes() if file.is_file() else None
+        except OSError:
+            data = None
+        if data is None:
+            self.err(f"capture {path} is missing from the run")
+            return
+        if sha256_bytes(data) != digest or item.get("bytes") != len(data):
+            self.err(f"capture {path} fails its checksum (index says {digest[:12]}...)")
+            return
+        self.capture_bytes[path] = data
+
+    def _capture_file(self, path: str, root: Path) -> Path | None:
+        """The resolved file below ``root``, or ``None`` (reported) when the path leaves it."""
+        if not path.startswith("captures/") or ".." in Path(path).parts:
+            self.err(f"capture path {path!r} escapes captures/")
+            return None
+        if (self.run / path).is_symlink():
+            self.err(f"capture {path} is a symbolic link; raw captures must be regular files")
+            return None
+        file = (self.run / path).resolve()
+        if root not in file.parents:
+            self.err(f"capture path {path!r} escapes captures/")
+            return None
+        return file
+
+    def _check_unlisted_captures(self) -> None:
         captures_dir = self.run / "captures"
-        if captures_dir.is_dir():
-            for file in sorted(captures_dir.rglob("*")):
-                if file.is_file() or file.is_symlink():
-                    rel = file.relative_to(self.run).as_posix()
-                    if rel not in self.indexed:
-                        self.err(f"unlisted raw capture {rel}: every file must be in the checksummed index")
+        if not captures_dir.is_dir():
+            return
+        for file in sorted(captures_dir.rglob("*")):
+            if file.is_file() or file.is_symlink():
+                rel = file.relative_to(self.run).as_posix()
+                if rel not in self.indexed:
+                    self.err(f"unlisted raw capture {rel}: every file must be in the checksummed index")
 
     def capture(self, path: Any, what: str) -> bytes | None:
         if not isinstance(path, str) or path not in self.capture_bytes:
@@ -259,12 +286,22 @@ class _Run:
             if not isinstance(want, str) or not want:
                 self.err(f"anchor has no {field} for {platform}")
                 continue
-            valid = COMMIT_RE.match(want) if field == "source_commit" else (SHA_RE.match(want) and want != GENESIS) if field in DIGEST_FIELDS else bool(want.strip())
-            if not valid:
+            if not self._is_valid_anchor(field, want):
                 self.err(f"anchor {field} is not a valid value")
             if got != want:
                 self.err(f"binding {field} does not equal the externally supplied anchor")
-        captures = _obj(binding.get("captures"))
+        self._check_binding_captures(_obj(binding.get("captures")), anchor, platform)
+
+    @staticmethod
+    def _is_valid_anchor(field: str, want: str) -> bool:
+        if field == "source_commit":
+            return bool(COMMIT_RE.match(want))
+        if field in DIGEST_FIELDS:
+            return bool(SHA_RE.match(want)) and want != GENESIS
+        return bool(want.strip())
+
+    def _check_binding_captures(self, captures: dict, anchor: dict, platform: str) -> None:
+        """The raw captures must show the anchored values; the binding alone is self-attested."""
         needed = {"package_digest": "package_sha256", "signature": "signer"}
         if platform == "macos":
             needed["gatekeeper"] = None  # type: ignore[assignment]
@@ -421,7 +458,6 @@ class _Run:
 
     def check_attempts(self, entries: list[dict], platform: str, accounts: dict[str, dict],
                        window: tuple[datetime | None, datetime | None]) -> None:
-        start, end = window
         failures: dict[str, list[str]] = {}
         seen_ids: set[str] = set()
         last_started: datetime | None = None
@@ -431,105 +467,146 @@ class _Run:
             if not attempt_id or attempt_id in seen_ids:
                 self.err(f"{label}: attempt_id must be unique and non-empty")
             seen_ids.add(attempt_id)
-            case = self.cases.get(_str(entry.get("case")))
-            if case is None:
-                self.err(f"{label}: unknown case {entry.get('case')!r}")
+            basics = self._attempt_basics(entry, label, platform)
+            if basics is None:
                 continue
-            if case.get("platform") != platform:
-                self.err(f"{label}: case {case['id']} platform differs from the run platform {platform}")
-                continue
-            outcome = entry.get("outcome")
-            if outcome not in OUTCOMES:
-                self.err(f"{label}: outcome {outcome!r} is not one of {', '.join(OUTCOMES)}")
-                continue
-            started, ended = _time(entry.get("started")), _time(entry.get("ended"))
-            if started is None or ended is None or started > ended:
-                self.err(f"{label}: started/ended must be ordered UTC timestamps")
-                continue
+            case, started, ended = basics
             if last_started and started < last_started:
                 self.err(f"{label}: ledger clock moves backwards")
             last_started = started
-            if start and end and not (start <= started and ended <= end):
-                self.err(f"{label}: outside the recorded clock window of the run")
-            if outcome in ("BLOCKED", "NOT_RUN", "FAIL") and not _str(entry.get("reason")).strip():
-                self.err(f"{label}: {outcome} needs a recorded reason")
-            if outcome == "FAIL":
+            self._check_window_and_reason(entry, label, started, ended, window)
+            if entry.get("outcome") == "FAIL":
                 failures.setdefault(case["id"], []).append(attempt_id)
-            if outcome != "PASS":
-                continue
-            prior = failures.get(case["id"], [])
-            prior = [f for f in prior if f != attempt_id]
-            resolved = entry.get("resolves") if isinstance(entry.get("resolves"), list) else []
-            missing = [f for f in prior if f not in resolved]
-            if missing:
-                self.err(f"{label}: PASS after prior failure(s) {', '.join(missing)} that it does not acknowledge in resolves")
-            self.check_pass(entry, case, label, platform, accounts, started, ended)
+            if entry.get("outcome") == "PASS":
+                self._check_resolves(entry, label, attempt_id, failures.get(case["id"], []))
+                self.check_pass(entry, case, label, platform, accounts, started, ended)
+
+    def _attempt_basics(self, entry: dict, label: str, platform: str) -> tuple[dict, datetime, datetime] | None:
+        """The attempt's case and times; ``None`` (reported) when the entry cannot be judged further."""
+        case = self.cases.get(_str(entry.get("case")))
+        if case is None:
+            self.err(f"{label}: unknown case {entry.get('case')!r}")
+            return None
+        if case.get("platform") != platform:
+            self.err(f"{label}: case {case['id']} platform differs from the run platform {platform}")
+            return None
+        outcome = entry.get("outcome")
+        if outcome not in OUTCOMES:
+            self.err(f"{label}: outcome {outcome!r} is not one of {', '.join(OUTCOMES)}")
+            return None
+        started, ended = _time(entry.get("started")), _time(entry.get("ended"))
+        if started is None or ended is None or started > ended:
+            self.err(f"{label}: started/ended must be ordered UTC timestamps")
+            return None
+        return case, started, ended
+
+    def _check_window_and_reason(self, entry: dict, label: str, started: datetime, ended: datetime,
+                                 window: tuple[datetime | None, datetime | None]) -> None:
+        start, end = window
+        outcome = entry.get("outcome")
+        if start and end and not (start <= started and ended <= end):
+            self.err(f"{label}: outside the recorded clock window of the run")
+        if outcome in ("BLOCKED", "NOT_RUN", "FAIL") and not _str(entry.get("reason")).strip():
+            self.err(f"{label}: {outcome} needs a recorded reason")
+
+    def _check_resolves(self, entry: dict, label: str, attempt_id: str, failures: list[str]) -> None:
+        """A PASS must acknowledge every earlier failure of its case."""
+        prior = [f for f in failures if f != attempt_id]
+        resolved = entry.get("resolves") if isinstance(entry.get("resolves"), list) else []
+        missing = [f for f in prior if f not in resolved]
+        if missing:
+            self.err(f"{label}: PASS after prior failure(s) {', '.join(missing)} that it does not acknowledge in resolves")
 
     def check_pass(self, entry: dict, case: dict, label: str, platform: str, accounts: dict[str, dict],
                    started: datetime, ended: datetime) -> None:
         requires = _obj(case.get("requires"))
+        self._check_pass_account(entry, requires, label, platform, accounts)
+        seen_actions = self._check_actions(entry, case, label, started, ended)
+        seen_obs = self._check_observations(entry, case, label, started, ended)
+        if requires.get("retention_claim") and "grant-before" in seen_obs and "grant-after" in seen_obs:
+            maintenance = _time(_obj(seen_actions.get(_str(requires.get("retention_action")))).get("at"))
+            self._check_retention(requires, label, seen_obs, maintenance)
+
+    def _check_pass_account(self, entry: dict, requires: dict, label: str, platform: str,
+                            accounts: dict[str, dict]) -> None:
         account = accounts.get(_str(entry.get("account")))
         if account is None:
             self.err(f"{label}: account {entry.get('account')!r} is not declared in run.json")
-        else:
-            if requires.get("standard_account"):
-                self.prove_standard(account, platform, label)
-            if requires.get("fresh_account"):
-                if account.get("fresh") is not True or self.capture(account.get("fresh_evidence"), f"{label}: fresh account evidence") is None:
-                    self.err(f"{label}: this case needs a fresh account with captured freshness evidence")
-        seen_actions: dict[str, dict] = {}
+            return
+        if requires.get("standard_account"):
+            self.prove_standard(account, platform, label)
+        if requires.get("fresh_account"):
+            if account.get("fresh") is not True or self.capture(account.get("fresh_evidence"), f"{label}: fresh account evidence") is None:
+                self.err(f"{label}: this case needs a fresh account with captured freshness evidence")
+
+    def _check_moment(self, what: str, value: Any, started: datetime, ended: datetime) -> None:
+        when = _time(value)
+        if when is None or not (started <= when <= ended):
+            self.err(f"{what} has a timestamp outside the attempt (clock)")
+
+    def _check_actions(self, entry: dict, case: dict, label: str, started: datetime, ended: datetime) -> dict[str, dict]:
+        """Check every recorded action; returns them by id."""
+        seen: dict[str, dict] = {}
         for action in entry.get("actions") if isinstance(entry.get("actions"), list) else []:
             action = _obj(action)
             aid = _str(action.get("id"))
-            when = _time(action.get("at"))
-            if when is None or not (started <= when <= ended):
-                self.err(f"{label}: action {aid} has a timestamp outside the attempt (clock)")
+            self._check_moment(f"{label}: action {aid}", action.get("at"), started, ended)
             if action.get("elevated") is not False:
                 self.err(f"{label}: action {aid} was or may have been elevated; elevation disqualifies a standard-user PASS")
             if not _str(action.get("step")).strip() or not _str(action.get("returns")).strip():
                 self.err(f"{label}: action {aid} needs the controlled step and its observed return")
             captured = self.capture(action.get("capture"), f"{label}: action {aid}")
-            declared = case.get("dispositions", {})
-            if not isinstance(declared, dict):
-                self.err(f"{label}: case {case.get('id')!r} dispositions must be an object")
-            elif aid in declared:
-                # A declared expectation that is malformed is a broken contract, never a check to skip.
-                if not isinstance(declared[aid], dict):
-                    self.err(f"{label}: action {aid} has a malformed disposition (must be an object)")
-                else:
-                    self.check_disposition(label, aid, action, captured, declared[aid])
-            seen_actions[aid] = action
+            self._check_declared_disposition(label, aid, action, captured, case)
+            seen[aid] = action
         for needed in case.get("actions", []):
-            if needed not in seen_actions:
+            if needed not in seen:
                 self.err(f"{label}: required action {needed} is missing")
-        seen_obs: dict[str, dict] = {}
+        return seen
+
+    def _check_declared_disposition(self, label: str, aid: str, action: dict, captured: bytes | None,
+                                    case: dict) -> None:
+        declared = case.get("dispositions", {})
+        if not isinstance(declared, dict):
+            self.err(f"{label}: case {case.get('id')!r} dispositions must be an object")
+        elif aid in declared:
+            # A declared expectation that is malformed is a broken contract, never a check to skip.
+            if not isinstance(declared[aid], dict):
+                self.err(f"{label}: action {aid} has a malformed disposition (must be an object)")
+            else:
+                self.check_disposition(label, aid, action, captured, declared[aid])
+
+    def _check_observations(self, entry: dict, case: dict, label: str, started: datetime,
+                            ended: datetime) -> dict[str, dict]:
+        """Check every recorded observation; returns them by id."""
+        seen: dict[str, dict] = {}
         for obs in entry.get("observations") if isinstance(entry.get("observations"), list) else []:
             obs = _obj(obs)
             oid = _str(obs.get("id"))
-            when = _time(obs.get("at"))
-            if when is None or not (started <= when <= ended):
-                self.err(f"{label}: observation {oid} has a timestamp outside the attempt (clock)")
+            self._check_moment(f"{label}: observation {oid}", obs.get("at"), started, ended)
             self.capture(obs.get("capture"), f"{label}: observation {oid}")
-            seen_obs[oid] = obs
+            seen[oid] = obs
         for needed in case.get("observations", []):
-            if needed not in seen_obs:
+            if needed not in seen:
                 suffix = " (a retention claim needs both grant-before and grant-after observations)" if needed.startswith("grant-") else ""
                 self.err(f"{label}: required observation {needed} is missing{suffix}")
-        if requires.get("retention_claim") and "grant-before" in seen_obs and "grant-after" in seen_obs:
-            before, after = seen_obs["grant-before"], seen_obs["grant-after"]
-            if before.get("capture") == after.get("capture"):
-                self.err(f"{label}: grant-before and grant-after must be distinct captures (retention)")
-            tb, ta = _time(before.get("at")), _time(after.get("at"))
-            if tb is None or ta is None or not tb < ta:
-                self.err(f"{label}: grant-before must be observed strictly before grant-after (retention)")
-            maintenance = _time(_obj(seen_actions.get(_str(requires.get("retention_action")))).get("at"))
-            if maintenance is None:
-                self.err(f"{label}: the case's maintenance action {requires.get('retention_action')!r} has no "
-                         "timestamp to bracket (retention)")
-            elif tb is None or ta is None or not (tb < maintenance < ta):
-                self.err(f"{label}: grant-before must be observed strictly before and grant-after strictly after "
-                         f"the maintenance action {requires.get('retention_action')} - a one-sided bracket does not "
-                         "show retention across it (retention)")
+        return seen
+
+    def _check_retention(self, requires: dict, label: str, seen_obs: dict[str, dict],
+                         maintenance: datetime | None) -> None:
+        """The two grant observations must bracket the maintenance action."""
+        before, after = seen_obs["grant-before"], seen_obs["grant-after"]
+        if before.get("capture") == after.get("capture"):
+            self.err(f"{label}: grant-before and grant-after must be distinct captures (retention)")
+        tb, ta = _time(before.get("at")), _time(after.get("at"))
+        if tb is None or ta is None or not tb < ta:
+            self.err(f"{label}: grant-before must be observed strictly before grant-after (retention)")
+        if maintenance is None:
+            self.err(f"{label}: the case's maintenance action {requires.get('retention_action')!r} has no "
+                     "timestamp to bracket (retention)")
+        elif tb is None or ta is None or not (tb < maintenance < ta):
+            self.err(f"{label}: grant-before must be observed strictly before and grant-after strictly after "
+                     f"the maintenance action {requires.get('retention_action')} - a one-sided bracket does not "
+                     "show retention across it (retention)")
 
     def check_disposition(self, label: str, aid: str, action: dict, captured: bytes | None,
                           disposition: dict) -> None:
@@ -547,21 +624,9 @@ class _Run:
             self.err(f"{where}: disposition result {result!r} is not 'clean' or 'refused'")
             return
         clean = result == "clean"
-        if clean:
-            operations = [disposition.get("operation")]
-            if operations[0] not in REPORT_OPERATIONS or not _str(disposition.get("state")).strip():
-                self.err(f"{where}: a clean disposition needs an engine operation and its settled state")
-                return
-        else:
-            operations = disposition.get("operations")
-            failures = disposition.get("failures")
-            if (not isinstance(operations, list) or not operations
-                    or any(operation not in REPORT_OPERATIONS for operation in operations)
-                    or not isinstance(failures, list) or not failures
-                    or any(failure not in REPORT_FAILURES for failure in failures)):
-                self.err(f"{where}: a refused disposition needs a non-empty operations and failures list "
-                         "from the engine's own vocabulary")
-                return
+        operations = self._expected_operations(where, disposition, clean)
+        if operations is None:
+            return
         returns = action.get("returns")
         want = "0" if clean else "1"
         if returns != want:
@@ -574,16 +639,38 @@ class _Run:
             return
         if doc["operation"] not in operations:
             self.err(f"{where}: report operation {doc['operation']!r} is not the expected {'/'.join(operations)}")
-        pending = "cleanup-pending" in doc["warnings"] or doc["failure"] == "cleanup-pending"
         if clean:
-            if doc["failure"] is not None or pending:
-                self.err(f"{where}: report records failure {doc['failure']!r}"
-                         f"{' and a pending cleanup' if pending else ''}; that is not a clean maintenance result")
-            if doc["state"] != disposition.get("state"):
-                self.err(f"{where}: report state {doc['state']!r} is not the settled {disposition.get('state')!r}")
-        elif doc["failure"] not in failures:
+            self._check_clean_report(where, doc, disposition)
+        elif doc["failure"] not in disposition.get("failures"):
             self.err(f"{where}: report failure {doc['failure']!r} is not an expected refusal "
-                     f"({', '.join(failures)}); the action must be refused, not completed")
+                     f"({', '.join(disposition.get('failures'))}); the action must be refused, not completed")
+
+    def _expected_operations(self, where: str, disposition: dict, clean: bool) -> list | None:
+        """The operations the disposition allows, or ``None`` (reported) when it is malformed."""
+        if clean:
+            operation = disposition.get("operation")
+            if operation not in REPORT_OPERATIONS or not _str(disposition.get("state")).strip():
+                self.err(f"{where}: a clean disposition needs an engine operation and its settled state")
+                return None
+            return [operation]
+        operations = disposition.get("operations")
+        failures = disposition.get("failures")
+        if (not isinstance(operations, list) or not operations
+                or any(operation not in REPORT_OPERATIONS for operation in operations)
+                or not isinstance(failures, list) or not failures
+                or any(failure not in REPORT_FAILURES for failure in failures)):
+            self.err(f"{where}: a refused disposition needs a non-empty operations and failures list "
+                     "from the engine's own vocabulary")
+            return None
+        return operations
+
+    def _check_clean_report(self, where: str, doc: dict, disposition: dict) -> None:
+        pending = "cleanup-pending" in doc["warnings"] or doc["failure"] == "cleanup-pending"
+        if doc["failure"] is not None or pending:
+            self.err(f"{where}: report records failure {doc['failure']!r}"
+                     f"{' and a pending cleanup' if pending else ''}; that is not a clean maintenance result")
+        if doc["state"] != disposition.get("state"):
+            self.err(f"{where}: report state {doc['state']!r} is not the settled {disposition.get('state')!r}")
 
     def parse_report(self, data: bytes, where: str) -> dict | None:
         if len(data) > MAX_REPORT_BYTES:
