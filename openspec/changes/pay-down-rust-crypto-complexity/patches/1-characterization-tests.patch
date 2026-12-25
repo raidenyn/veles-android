@@ -1,0 +1,106 @@
+diff --git a/rust/veles-crypto/src/api_tests.rs b/rust/veles-crypto/src/api_tests.rs
+index 78ddd81..bdbac4e 100644
+--- a/rust/veles-crypto/src/api_tests.rs
++++ b/rust/veles-crypto/src/api_tests.rs
+@@ -111,6 +111,101 @@ fn malformed_command_destroys_referenced_state() {
+     }
+ }
+ 
++#[test]
++fn oversized_or_unversioned_command_destroys_only_a_referenced_handle() {
++    for malform in [(|cmd| cmd[0] = 2) as fn(&mut Vec<u8>), |cmd| {
++        cmd.resize(4106, 0)
++    }] {
++        for (opcode, survives) in [(1, true), (2, false), (5, false), (127, false)] {
++            let mut r = Registry::default();
++            let a = r.dispatch_at(&start(1), Duration::ZERO);
++            let mut cmd = op(opcode, &a[1..9], &[]);
++            malform(&mut cmd);
++            assert_eq!(r.dispatch_at(&cmd, Duration::ZERO), [1]);
++            let close = r.dispatch_at(&op(5, &a[1..9], &[]), Duration::ZERO);
++            assert_eq!(close, [u8::from(!survives)], "opcode {opcode}");
++        }
++    }
++}
++
++fn confirmed_pair(r: &mut Registry) -> [Vec<u8>; 2] {
++    let now = Duration::ZERO;
++    let a = r.dispatch_at(&start(1), now);
++    let b = r.dispatch_at(&start(2), now);
++    let ca = r.dispatch_at(&op(2, &a[1..9], &b[9..]), now);
++    assert_eq!(r.dispatch_at(&op(2, &b[1..9], &a[9..]), now), [0]);
++    let cb = r.dispatch_at(&op(3, &b[1..9], &ca[1..]), now);
++    assert_eq!(r.dispatch_at(&op(3, &a[1..9], &cb[1..]), now), [0]);
++    [a[1..9].to_vec(), b[1..9].to_vec()]
++}
++
++#[test]
++fn finish_and_close_end_the_execution() {
++    let mut r = Registry::default();
++    let [a, b] = confirmed_pair(&mut r);
++    assert_eq!(r.dispatch_at(&op(4, &a, &[0]), Duration::ZERO), [1]);
++    assert_eq!(r.dispatch_at(&op(4, &a, &[]), Duration::ZERO), [1]);
++    assert_eq!(r.dispatch_at(&op(4, &b, &[]), Duration::ZERO).len(), 17);
++    assert_eq!(r.dispatch_at(&op(5, &b, &[]), Duration::ZERO), [1]);
++    let c = r.dispatch_at(&start(1), Duration::ZERO);
++    assert_eq!(r.dispatch_at(&op(5, &c[1..9], &[]), Duration::ZERO), [0]);
++    assert_eq!(r.dispatch_at(&op(5, &c[1..9], &[]), Duration::ZERO), [1]);
++}
++
++#[test]
++fn use_does_not_extend_the_lifetime_and_a_clock_step_back_ends_it() {
++    let mut r = Registry::default();
++    let begin = Duration::from_secs(10);
++    let a = r.dispatch_at(&start(1), begin);
++    let b = r.dispatch_at(&start(2), begin);
++    let last = Duration::from_millis(309_999);
++    let ca = r.dispatch_at(&op(2, &a[1..9], &b[9..]), last);
++    assert_eq!(r.dispatch_at(&op(2, &b[1..9], &a[9..]), last), [0]);
++    let cb = r.dispatch_at(&op(3, &b[1..9], &ca[1..]), last);
++    assert_eq!(r.dispatch_at(&op(3, &a[1..9], &cb[1..]), last), [0]);
++    let end = Duration::from_secs(310);
++    assert_eq!(r.dispatch_at(&op(4, &a[1..9], &[]), end), [1]);
++    let c = r.dispatch_at(&start(1), begin);
++    let earlier = Duration::from_secs(9);
++    assert_eq!(r.dispatch_at(&op(5, &c[1..9], &[]), earlier), [1]);
++}
++
++#[test]
++fn refused_start_uses_no_handle_and_capacity_is_checked_before_the_code() {
++    let mut r = Registry::default();
++    let mut bad_role = start(3);
++    let mut bad_code = start(1);
++    bad_code[3] = b'x';
++    for cmd in [&bad_role, &bad_code] {
++        assert_eq!(r.dispatch_at(cmd, Duration::ZERO), [1]);
++    }
++    for expected in 1..=8u64 {
++        let started = r.dispatch_at(&start(1), Duration::ZERO);
++        assert_eq!(started[1..9], expected.to_be_bytes());
++    }
++    assert_eq!(r.dispatch_at(&bad_code, Duration::ZERO), [4]);
++    assert_eq!(r.dispatch_at(&bad_role, Duration::ZERO), [1]);
++    bad_role.truncate(8);
++    assert_eq!(r.dispatch_at(&bad_role, Duration::ZERO), [1]);
++}
++
++#[cfg(feature = "conformance")]
++#[test]
++fn conformance_start_checks_its_input_before_the_capacity() {
++    let mut r = Registry::default();
++    for _ in 0..8 {
++        assert_eq!(r.dispatch_at(&start(1), Duration::ZERO)[0], 0);
++    }
++    let mut cmd = vec![1, 127, 1];
++    for _ in 0..2 {
++        cmd.extend([0; 31]);
++        cmd.push(1);
++    }
++    assert_eq!(r.dispatch_at(&cmd, Duration::ZERO), [1]);
++    cmd.extend([0, 0]);
++    assert_eq!(r.dispatch_at(&cmd, Duration::ZERO), [4]);
++}
++
+ #[test]
+ fn malformed_input_campaign_is_bounded_and_never_panics() {
+     let mut r = Registry::default();

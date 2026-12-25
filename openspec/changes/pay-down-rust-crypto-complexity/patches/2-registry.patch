@@ -1,0 +1,175 @@
+diff --git a/rust/veles-crypto/src/api.rs b/rust/veles-crypto/src/api.rs
+index 31b7ad7..6ebc048 100644
+--- a/rust/veles-crypto/src/api.rs
++++ b/rust/veles-crypto/src/api.rs
+@@ -19,78 +19,86 @@ impl Registry {
+             now.checked_sub(*created)
+                 .is_some_and(|age| age < Duration::from_secs(300))
+         });
+-        let handle = input
+-            .get(2..10)
+-            .and_then(|s| <[u8; 8]>::try_from(s).ok())
+-            .map(u64::from_be_bytes);
+         if input.len() > 4105 || input.first() != Some(&1) || input.len() < 2 {
+-            if input.get(1) != Some(&1)
+-                && let Some(h) = handle
+-            {
+-                self.entries.remove(&h);
+-            }
+-            return vec![1];
++            return self.refuse(input);
+         }
+         #[cfg(feature = "conformance")]
+         if matches!(input[1], 127 | 128) {
+-            let pairing = match conformance_start(input) {
+-                Ok(p) => p,
+-                Err(e) => return error(e),
+-            };
+-            if self.entries.len() >= 8 {
+-                return vec![4];
+-            }
+-            let Some(next) = self.next.checked_add(1) else {
+-                return vec![4];
+-            };
+-            self.next = next;
+-            let mut out = vec![0];
+-            out.extend(next.to_be_bytes());
+-            out.extend(pairing.public_point());
+-            self.entries.insert(next, (now, pairing));
+-            return out;
++            return self.start_conformance(input, now);
+         }
+         if input[1] == 1 {
+-            if input.len() < 9 {
+-                return vec![1];
+-            }
+-            let role = match input[2] {
+-                1 => Role::A,
+-                2 => Role::B,
+-                _ => return vec![1],
+-            };
+-            if self.entries.len() >= 8 {
+-                return vec![4];
+-            }
+-            let Some(next) = self.next.checked_add(1) else {
+-                return vec![4];
+-            };
+-            let pairing = match Pairing::start(role, &input[3..9], &input[9..]) {
+-                Ok(p) => p,
+-                Err(e) => return error(e),
+-            };
+-            self.next = next;
+-            let mut out = vec![0];
+-            out.extend(next.to_be_bytes());
+-            out.extend(pairing.public_point());
+-            self.entries.insert(next, (now, pairing));
+-            return out;
++            return self.start(input, now);
+         }
+-        let Some(h) = handle else {
++        self.advance(input)
++    }
++
++    /// Answers a malformed command. A start holds code bytes where the others hold a handle.
++    fn refuse(&mut self, input: &[u8]) -> Vec<u8> {
++        if input.get(1) != Some(&1)
++            && let Some(h) = handle_of(input)
++        {
++            self.entries.remove(&h);
++        }
++        vec![1]
++    }
++
++    /// The next handle, or `None` when no further execution may start.
++    fn free_handle(&self) -> Option<u64> {
++        if self.entries.len() >= 8 {
++            return None;
++        }
++        self.next.checked_add(1)
++    }
++
++    fn admit(&mut self, handle: u64, now: Duration, pairing: Pairing) -> Vec<u8> {
++        self.next = handle;
++        let mut out = vec![0];
++        out.extend(handle.to_be_bytes());
++        out.extend(pairing.public_point());
++        self.entries.insert(handle, (now, pairing));
++        out
++    }
++
++    fn start(&mut self, input: &[u8], now: Duration) -> Vec<u8> {
++        if input.len() < 9 {
+             return vec![1];
++        }
++        let role = match input[2] {
++            1 => Role::A,
++            2 => Role::B,
++            _ => return vec![1],
+         };
+-        let Some((created, mut pairing)) = self.entries.remove(&h) else {
++        // Capacity is checked before the code and context, and before entropy is drawn.
++        let Some(handle) = self.free_handle() else {
++            return vec![4];
++        };
++        match Pairing::start(role, &input[3..9], &input[9..]) {
++            Ok(pairing) => self.admit(handle, now, pairing),
++            Err(e) => error(e),
++        }
++    }
++
++    #[cfg(feature = "conformance")]
++    fn start_conformance(&mut self, input: &[u8], now: Duration) -> Vec<u8> {
++        let pairing = match conformance_start(input) {
++            Ok(p) => p,
++            Err(e) => return error(e),
++        };
++        let Some(handle) = self.free_handle() else {
++            return vec![4];
++        };
++        self.admit(handle, now, pairing)
++    }
++
++    /// Runs a command on a live execution, which survives only a successful exchange or confirm.
++    fn advance(&mut self, input: &[u8]) -> Vec<u8> {
++        let Some(h) = handle_of(input) else {
+             return vec![1];
+         };
+-        let body = &input[10..];
+-        let result = match input[1] {
+-            2 => pairing.exchange(body).map(Zeroizing::new),
+-            3 => pairing.confirm(body).map(Zeroizing::new),
+-            4 if body.is_empty() => pairing.finish().map(|ke| Zeroizing::new(ke.to_vec())),
+-            5 if body.is_empty() => Ok(Zeroizing::new(vec![])),
+-            _ => Err(Error::Failed),
++        let Some((created, mut pairing)) = self.entries.remove(&h) else {
++            return vec![1];
+         };
+-        match result {
++        match step(&mut pairing, input[1], &input[10..]) {
+             Ok(bytes) => {
+                 if matches!(input[1], 2 | 3) {
+                     self.entries.insert(h, (created, pairing));
+@@ -104,6 +112,23 @@ impl Registry {
+     }
+ }
+ 
++fn handle_of(input: &[u8]) -> Option<u64> {
++    input
++        .get(2..10)
++        .and_then(|s| <[u8; 8]>::try_from(s).ok())
++        .map(u64::from_be_bytes)
++}
++
++fn step(pairing: &mut Pairing, opcode: u8, body: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
++    match opcode {
++        2 => pairing.exchange(body).map(Zeroizing::new),
++        3 => pairing.confirm(body).map(Zeroizing::new),
++        4 if body.is_empty() => pairing.finish().map(|ke| Zeroizing::new(ke.to_vec())),
++        5 if body.is_empty() => Ok(Zeroizing::new(vec![])),
++        _ => Err(Error::Failed),
++    }
++}
++
+ // Compiled ONLY in separate test artifacts. Not part of the product ABI.
+ #[cfg(feature = "conformance")]
+ fn conformance_start(input: &[u8]) -> Result<Pairing, Error> {

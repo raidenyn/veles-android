@@ -1,0 +1,15 @@
+## 1. Pin the behaviour
+
+- [ ] 1.1 Add five characterization tests to `api_tests.rs`; they pass on the code before the split
+
+## 2. Split
+
+- [ ] 2.1 Split `Registry.dispatch_at`; each function scores 15 or less, the Rust tests pass with and without the `conformance` feature and the baseline entry is gone
+- [ ] 2.2 Split the two listed test functions; the same number of tests passes and the two baseline entries are gone
+
+## 3. Prove
+
+- [ ] 3.1 Run the full complexity check, the Rust checks, the WASM boundary and vector tests and the Kotlin loopback; all pass
+- [ ] 3.2 Run the JNI tests and vectors on an Android emulator and the pairing flow between a real phone and Chrome on Windows, and record the results for the pull request
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

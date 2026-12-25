@@ -1,0 +1,71 @@
+## Design Summary
+
+Three functions of the shared Rust crypto core score above the cognitive complexity limit of 15: the FFI command
+dispatcher `Registry.dispatch_at`, which ships in the Android app and the browser extension, and two test functions.
+Split each into functions of the same file, with no behaviour change, and remove their entries from
+`verify/complexity/baseline.tsv`. Before the split, five new tests pin dispatcher branches that move and that no test
+pinned.
+
+## Outcome
+
+Outcome: ready
+Authority: the change's input, https://github.com/raidenyn/veles-android/issues/223, filed as part of the pay-down that #210 started and started by the owner through the project board; `docs/cognitive-complexity.md` "Pay the list down" and the archived change `2026-12-25-pay-down-extension-session-complexity` are the precedents for the method. One viable approach, established and permitted.
+Assumptions:
+- Every function reaches 15 or less by extraction alone: proved in a scratch clone at `7e90df4`. No split or new function scores above 10, `cli.py update` removes the three entries and adds none, and `cli.py check --full` passes.
+- The split keeps behaviour: in the clone all existing Rust tests pass unchanged, with and without the `conformance` feature, and the five new tests pass on the code before the split and after it.
+- Old and new dispatcher agree on the same commands: 120 000 generated commands (truncated, oversized, bit-flipped, wrong version, clock jumps, full registry) and 1500 full handshakes with one step disturbed. Answers that depend on no fresh entropy are compared byte for byte, the others by status, length and handle.
+- The tests notice a broken split: of 18 deliberate faults in the moved code, the suite with the new tests finds 17. The other one is the overflow of the 64-bit handle counter, which no caller can reach.
+- `cargo clippy` with denied warnings passes for the host, `host-jni`, `conformance` and WASM builds in the clone. The WASM, JNI and loopback runs were not made there; they are tasks of the plan.
+Constraints:
+- Split, rename or move only, no behaviour change (issue; `docs/cognitive-complexity.md`).
+- New functions score at most 15, no exemption, no number raised by hand (`.agents/rules/repo-cognitive-complexity.md`).
+- The command interface stays as `protocol/docs/otp-03-api.md` describes it: status bytes, eight executions, 300 seconds, destruction of a handle after a failure.
+- Clippy runs with denied warnings, `arithmetic_side_effects` included (`rust/Cargo.toml`, `rust/build.gradle.kts`).
+- Tests never sleep or read the wall clock (`.agents/rules/repo-no-time-based-tests.md`); `dispatch_at` takes the time as a parameter.
+- Shared Rust code changes, so it runs through both consumers, on an Android phone and in a real Chrome, with the end-to-end scenario across them (`.agents/hooked-rules/repo-real-device-testing.md`, issue).
+- Signing keys are reused, never regenerated or replaced (`.agents/rules/repo-signing-keys.md`).
+- `task-end` passes for HEAD before a push (`.agents/hooked-rules/repo-pre-push-checks.md`).
+
+## Approach and alternatives
+
+Extract private methods and functions into the file that holds the code today. A new module for the registry was not
+chosen: `api.rs` holds nothing else, and a move would only make the comparison with the old code harder.
+
+## Key Decisions
+
+- One pull request for all three functions: about 275 added and 140 removed lines in one crate, and one device run covers them.
+- The normal start and the `conformance` start share `free_handle` and `admit`, but each keeps its own order of checks, because the two orders differ today.
+- `advance` keeps the execution in one local variable and lends it to `step`, so the commands on a live execution copy no secret state more often than before. `admit` takes the new execution by value, which can leave one more temporary copy on the stack; `protocol/docs/otp-03-api.md` already says that compiler temporaries carry no erasure promise.
+
+## Work decisions
+
+Design: inline — the approach is extraction inside each file, and the order rules are written down.
+Planning: detailed — the decision policy has no tasks-only row.
+Execution: direct — the tasks run in order and share the baseline file, so there is no independent split.
+
+## Review mode
+
+Mode: batch
+Source: criteria
+- Downstream cost: holds — the approach is measured, and no later work builds on an open decision.
+- Reversible: holds — source, tests and a generated list only; a revert restores everything.
+- No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
+Re-check: holds
+Batched review: 2 rounds, clean
+
+## Decided without you
+
+- Review mode: batch (criteria).
+- Re-check: holds
+- Batched review: 2 rounds, clean
+- Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Specs skipped (`skip_specs: true`): no requirement changes.
+- Five characterization tests are added, although the issue asks only for the split.
+- The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
+- `crypto_fixture_outputs_decode_byte_for_byte_and_negatives_bind_to_existing_positives` scores exactly 15 and stays as it is: it is within the limit and not on the list.
+- The JNI test script runs on an emulator, not on a phone: it installs `me.nagaev.veles.debug`, which the phones hold with a signer whose key is not on this machine. The phone runs the JNI library in the end-to-end flow.
+- The end-to-end run uses one phone and Chrome on Windows: the changed code is the same WASM file on macOS.
+
+## Open Questions
+
+None.
