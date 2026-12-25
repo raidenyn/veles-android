@@ -36,6 +36,22 @@ function readReport(name) {
     return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+function validateEvidenceIds(entry) {
+    const ids = entry.evidence_ids;
+    if (entry.status === 'specified_evidence_collected' && (!Array.isArray(ids) || ids.length < 2)) {
+        throw new Error(`manifest ${entry.id}: collected status requires fixture/check evidence`);
+    }
+    if (entry.status === 'specified_awaiting_controller_review' && (!Array.isArray(ids) || ids.length !== 1)) {
+        throw new Error(`manifest ${entry.id}: awaiting-review entries are documentary-only (anchor evidence)`);
+    }
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length) {
+        throw new Error(`manifest ${entry.id} has invalid evidence_ids`);
+    }
+    if ((entry.status === 'reviewed' || entry.status === 'accepted') && ids.length === 0) {
+        throw new Error(`manifest ${entry.id} cannot be ${entry.status} without evidence`);
+    }
+}
+
 function validateManifestEvidence() {
     const value = JSON.parse(readFileSync(manifest, 'utf8'));
     const statuses = new Set(value.status_values);
@@ -44,18 +60,7 @@ function validateManifestEvidence() {
         if (ids.has(entry.id)) throw new Error(`manifest has duplicate requirement id ${entry.id}`);
         ids.add(entry.id);
         if (!statuses.has(entry.status)) throw new Error(`manifest ${entry.id} has unknown status ${entry.status}`);
-        if (entry.status === 'specified_evidence_collected' && (!Array.isArray(entry.evidence_ids) || entry.evidence_ids.length < 2)) {
-            throw new Error(`manifest ${entry.id}: collected status requires fixture/check evidence`);
-        }
-        if (entry.status === 'specified_awaiting_controller_review' && (!Array.isArray(entry.evidence_ids) || entry.evidence_ids.length !== 1)) {
-            throw new Error(`manifest ${entry.id}: awaiting-review entries are documentary-only (anchor evidence)`);
-        }
-        if (!Array.isArray(entry.evidence_ids) || new Set(entry.evidence_ids).size !== entry.evidence_ids.length) {
-            throw new Error(`manifest ${entry.id} has invalid evidence_ids`);
-        }
-        if ((entry.status === 'reviewed' || entry.status === 'accepted') && entry.evidence_ids.length === 0) {
-            throw new Error(`manifest ${entry.id} cannot be ${entry.status} without evidence`);
-        }
+        validateEvidenceIds(entry);
     }
     if (value.entries.some((entry) => entry.status === 'accepted')) {
         throw new Error('manifest cannot claim OTP-02 acceptance before Task 7 review evidence');
