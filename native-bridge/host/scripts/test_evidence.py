@@ -111,18 +111,95 @@ def seal(run):
         write(run / "adjudication.json", json.dumps(adj, indent=2))
 
 
-def build_valid_run(run, case):
-    """A complete synthetic run for `case`; the shape the validator is specified to accept."""
-    plat = case["platform"]
-    chrome_case = case["requires_chrome"]
+def synthetic_captures(run, case):
     caps = []
     for kind in ("host_events", "process"):
         caps.append(capture(run, f"{kind}", kind, f"synthetic {kind} capture\n"))
-    if chrome_case:
+    if case["requires_chrome"]:
         caps.append(capture(run, "chrome_cdp", "chrome_cdp", "synthetic cdp capture\n"))
         caps.append(capture(run, "hygiene", "hygiene", "synthetic hygiene capture\n"))
     if case["phones"] != "none":
         caps.append(capture(run, "phone_telemetry", "phone_telemetry", "synthetic phone telemetry\n"))
+    return caps
+
+
+def synthetic_phones(slots):
+    phones = []
+    for s in slots:
+        phones.append({"slot": s, "source_hash": H("phone-" + s), "apk_sha256": H("apk"), "apk_cert_sha256": H("cert"),
+                       "fixture_version": "synthetic-1", "clock_offset_ms": 12.0, "clock_uncertainty_ms": 40.0,
+                       "clock_source": "synthetic-validator-fixture"})
+    return phones
+
+
+def synthetic_callbacks(case):
+    callbacks = [{"seq": 1, "source": "host", "code": "ready", "t": ts(12)}]
+    rc = case.get("required_callbacks")
+    if rc:
+        callbacks.append({"seq": 2, "source": "host", "code": rc["any_of_codes"][0], "native_code": "synthetic-0x1",
+                          "classification": "radio_unavailable", "recoverability": "retryable", "t": ts(14)})
+    return callbacks
+
+
+def synthetic_transfers(case, slots):
+    """(links, transfers, receipts, rejections) of a case with record sizes; all empty for another case."""
+    links, transfers, receipts, rejections = [], [], [], []
+    if not case.get("sizes"):
+        return links, transfers, receipts, rejections
+    link_table = MAC_LINKS if case["platform"] == "macos" else LINKS
+    for s in slots:
+        capacity, payload = link_table[s]
+        links.append({"slot": s, "capacity": capacity, "payload_budget": payload, "capture_ref": "host_events"})
+        for entry in case["sizes"]["accept"]:
+            size = independent_resolve(entry, payload)
+            d = H(f"{s}-{entry}-{size}")
+            transfers.append({"slot": s, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": d,
+                              "received_sha256": d, "outcome": "ok"})
+            receipts.append({"slot": s, "source_hash": H("phone-" + s), "size": size, "sha256": d,
+                             "phone_time": ts(20), "host_time": ts(20)})
+    for size in case["sizes"]["reject_without_writes"]:
+        rejections.append({"size": size, "error_code": "oversize_record" if size else "invalid_request", "gatt_writes": 0})
+    return links, transfers, receipts, rejections
+
+
+def synthetic_pending(spec):
+    """The disposition of the pending request that the case's rule asks for."""
+    if spec["mode"] == "eof_unobservable":
+        return {"mode": spec["mode"], "trigger": spec["trigger"], "per_request_outcome": "unknown",
+                "host_correlated_cancellation_claimed": False, "capture_ref": "host_events",
+                "reason": "abrupt EOF: the connector is detached and Chrome owns the pipe; no per-request terminal event is observable"}
+    code, stage = spec["terminal_error"][0]
+    pending = {"mode": spec["mode"], "trigger": spec["trigger"], "request_id": "r-armed", "armed_pending_proven": True,
+               "terminal": {"type": "error", "request_id": "r-armed", "code": code, "stage": stage, "synthesized": False},
+               "capture_ref": "host_events"}
+    if spec["ordering"] == "terminal_error_before_shutdown_complete":
+        pending["terminal_before_shutdown_complete"] = True
+    return pending
+
+
+def add_chrome_blocks(run, manifest, plat):
+    """The test manifest file and the blocks of run.json that only a Chrome case has."""
+    tm = {"kind": "test_manifest", "name": "test-manifest.json"}
+    content = json.dumps({"name": "me.nagaev.veles.bridge.test", "path": manifest["binary"]["path"], "type": "stdio",
+                          "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]})
+    write(run / "test-manifest.json", content)
+    manifest["test_manifest"] = {"path": "test-manifest.json", "sha256": sha(content.encode()),
+                                 "host_sha256": manifest["binary"]["sha256"], "allowed_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+                                 "scope": "test_only_not_production_registration"}
+    manifest["chrome"] = {"version": "synthetic-1", "channel": "stable", "path": "/abs/chrome", "sha256": H("chrome"),
+                          "profile": {"disposable": True, "is_default_profile": False},
+                          "launch_args_sha256": H("args"), "extension_id": "abcdefghijklmnopabcdefghijklmnop",
+                          "extension_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+                          "provenance": {"source": "synthetic-validator-fixture", "recorded_at": ts(5), "capture_ref": "chrome_cdp"}}
+    if plat == "windows":
+        manifest["wrapper_exception"] = {"used": False, "scope": "windows_chrome_never_visible_wrapper_only"}
+
+
+def build_valid_run(run, case):
+    """A complete synthetic run for `case`; the shape the validator is specified to accept."""
+    plat = case["platform"]
+    chrome_case = case["requires_chrome"]
+    caps = synthetic_captures(run, case)
     cap_names = {c["name"]: c for c in caps}
     ref = "hygiene" if chrome_case else "process"
 
@@ -132,51 +209,15 @@ def build_valid_run(run, case):
     last = ts(10 + len(actions) * 2)
 
     slots = [] if case["phones"] == "none" else list(case["phones"])
-    phones = []
-    for s in slots:
-        phones.append({"slot": s, "source_hash": H("phone-" + s), "apk_sha256": H("apk"), "apk_cert_sha256": H("cert"),
-                       "fixture_version": "synthetic-1", "clock_offset_ms": 12.0, "clock_uncertainty_ms": 40.0,
-                       "clock_source": "synthetic-validator-fixture"})
+    phones = synthetic_phones(slots)
 
     controls = [{"name": n, "result": "pass", "evidence_ref": ref} for n in case["required_controls"]]
     observations = [{"name": n, "result": "none_observed", "evidence_ref": "hygiene"} for n in case["observations"]]
 
-    callbacks = [{"seq": 1, "source": "host", "code": "ready", "t": ts(12)}]
-    rc = case.get("required_callbacks")
-    if rc:
-        callbacks.append({"seq": 2, "source": "host", "code": rc["any_of_codes"][0], "native_code": "synthetic-0x1",
-                          "classification": "radio_unavailable", "recoverability": "retryable", "t": ts(14)})
-
-    transfers, rejections, receipts, links = [], [], [], []
-    link_table = MAC_LINKS if plat == "macos" else LINKS
-    if case.get("sizes"):
-        for s in slots:
-            capacity, payload = link_table[s]
-            links.append({"slot": s, "capacity": capacity, "payload_budget": payload, "capture_ref": "host_events"})
-            for entry in case["sizes"]["accept"]:
-                size = independent_resolve(entry, payload)
-                d = H(f"{s}-{entry}-{size}")
-                transfers.append({"slot": s, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": d,
-                                  "received_sha256": d, "outcome": "ok"})
-                receipts.append({"slot": s, "source_hash": H("phone-" + s), "size": size, "sha256": d,
-                                 "phone_time": ts(20), "host_time": ts(20)})
-        for size in case["sizes"]["reject_without_writes"]:
-            rejections.append({"size": size, "error_code": "oversize_record" if size else "invalid_request", "gatt_writes": 0})
+    links, transfers, receipts, rejections = synthetic_transfers(case, slots)
 
     process = {"exit_code": (case.get("expected_exit_codes") or [0])[0], "exited_at": last, "wrapper_exit_code": None}
-    pending = None
     spec = case.get("pending_request_handling")
-    if spec and spec["mode"] == "eof_unobservable":
-        pending = {"mode": spec["mode"], "trigger": spec["trigger"], "per_request_outcome": "unknown",
-                   "host_correlated_cancellation_claimed": False, "capture_ref": "host_events",
-                   "reason": "abrupt EOF: the connector is detached and Chrome owns the pipe; no per-request terminal event is observable"}
-    elif spec:
-        code, stage = spec["terminal_error"][0]
-        pending = {"mode": spec["mode"], "trigger": spec["trigger"], "request_id": "r-armed", "armed_pending_proven": True,
-                   "terminal": {"type": "error", "request_id": "r-armed", "code": code, "stage": stage, "synthesized": False},
-                   "capture_ref": "host_events"}
-        if spec["ordering"] == "terminal_error_before_shutdown_complete":
-            pending["terminal_before_shutdown_complete"] = True
 
     manifest = {
         "schema": "veles-otp24-physical-evidence/1",
@@ -198,7 +239,7 @@ def build_valid_run(run, case):
         "account": {"kind": "standard", "id_sha256": H("account")},
         "phones": phones,
         "actions": actions,
-        "callbacks": callbacks,
+        "callbacks": synthetic_callbacks(case),
         "controls": controls,
         "observations": observations,
         "links": links,
@@ -210,23 +251,10 @@ def build_valid_run(run, case):
         "failed_setups": [],
         "adjudication": {"path": "adjudication.json"},
     }
-    if pending is not None:
-        manifest["pending_request_handling"] = pending
+    if spec:
+        manifest["pending_request_handling"] = synthetic_pending(spec)
     if chrome_case:
-        tm = {"kind": "test_manifest", "name": "test-manifest.json"}
-        content = json.dumps({"name": "me.nagaev.veles.bridge.test", "path": manifest["binary"]["path"], "type": "stdio",
-                              "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]})
-        write(run / "test-manifest.json", content)
-        manifest["test_manifest"] = {"path": "test-manifest.json", "sha256": sha(content.encode()),
-                                     "host_sha256": manifest["binary"]["sha256"], "allowed_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
-                                     "scope": "test_only_not_production_registration"}
-        manifest["chrome"] = {"version": "synthetic-1", "channel": "stable", "path": "/abs/chrome", "sha256": H("chrome"),
-                              "profile": {"disposable": True, "is_default_profile": False},
-                              "launch_args_sha256": H("args"), "extension_id": "abcdefghijklmnopabcdefghijklmnop",
-                              "extension_origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
-                              "provenance": {"source": "synthetic-validator-fixture", "recorded_at": ts(5), "capture_ref": "chrome_cdp"}}
-        if plat == "windows":
-            manifest["wrapper_exception"] = {"used": False, "scope": "windows_chrome_never_visible_wrapper_only"}
+        add_chrome_blocks(run, manifest, plat)
     write(run / "run.json", json.dumps(manifest, indent=2))
     adj = {"adjudicator": "reviewer-synthetic", "at": ts(40), "verdict": "PASS", "reasons": ["synthetic fixture"],
            "run_manifest_sha256": "", "separate_from_operator": True,
