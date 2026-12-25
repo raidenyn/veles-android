@@ -118,6 +118,32 @@ function nonce(prefix: Uint8Array, sequence: bigint): Uint8Array {
     return value;
 }
 
+function requireAppErrorBody(body: Uint8Array): void {
+    if (body.length < APP_ERROR_HEADER_BYTES) reject();
+    if (appErrorCodeFromWire(u8(body, 0)) === null) reject();
+    const reasonLength = u16(body, 1);
+    if (reasonLength > APP_ERROR_MAX_REASON) reject();
+    if (body.length !== APP_ERROR_HEADER_BYTES + reasonLength) reject();
+    let reason: string;
+    try {
+        reason = utf8Decoder.decode(body.subarray(APP_ERROR_HEADER_BYTES));
+    } catch {
+        reject();
+    }
+    // OTP2-ENC-003: no U+0000..U+001F and no U+007F in any Veles string.
+    if (
+        Array.from(reason).some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
+    ) {
+        reject();
+    }
+}
+
+function requirePolicyStateBody(body: Uint8Array): void {
+    if (body.length !== POLICY_STATE_BYTES) reject();
+    if (u8(body, 0) > POLICY_ALWAYS) reject();
+    if ((u8(body, 1) & POLICY_RESERVED_MASK) !== 0) reject();
+}
+
 /**
  * The fixed body rules of the §7.3 table, applied to every seal and every successful open:
  * empty bodies, fixed widths, `enroll_identity` bounds, the `phone_policy_state` reserved bits,
@@ -146,32 +172,11 @@ export function requireBody(type: number, body: Uint8Array): void {
         case RecordType.ENROLL_IDENTITY:
             if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_IDENTITY_MAX) reject();
             return;
-        case RecordType.APP_ERROR: {
-            if (body.length < APP_ERROR_HEADER_BYTES) reject();
-            if (appErrorCodeFromWire(u8(body, 0)) === null) reject();
-            const reasonLength = u16(body, 1);
-            if (reasonLength > APP_ERROR_MAX_REASON) reject();
-            if (body.length !== APP_ERROR_HEADER_BYTES + reasonLength) reject();
-            let reason: string;
-            try {
-                reason = utf8Decoder.decode(body.subarray(APP_ERROR_HEADER_BYTES));
-            } catch {
-                reject();
-            }
-            // OTP2-ENC-003: no U+0000..U+001F and no U+007F in any Veles string.
-            if (
-                Array.from(reason).some(
-                    (char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f,
-                )
-            ) {
-                reject();
-            }
+        case RecordType.APP_ERROR:
+            requireAppErrorBody(body);
             return;
-        }
         case RecordType.PHONE_POLICY_STATE:
-            if (body.length !== POLICY_STATE_BYTES) reject();
-            if (u8(body, 0) > POLICY_ALWAYS) reject();
-            if ((u8(body, 1) & POLICY_RESERVED_MASK) !== 0) reject();
+            requirePolicyStateBody(body);
             return;
         default:
             // `pull_events` and `push_event` payloads are parsed by their handlers.

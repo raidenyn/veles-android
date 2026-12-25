@@ -104,12 +104,6 @@ verify/verify-sboms.mjs	cargoDevOnlyPackages	16
 verify/verify-sboms.mjs	selectShippedCargoComponents	17
 verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
 verify/verify-sboms.mjs	validateSboms	44
-web-extension/src/session/engine.ts	ClientSessionEngine.#authenticate	19
-web-extension/src/session/engine.ts	ClientSessionEngine.#deliver	29
-web-extension/src/session/engine.ts	ClientSessionEngine.#onPhoneConfirm	27
-web-extension/src/session/engine.ts	ClientSessionEngine.#onPhoneSignature	26
-web-extension/src/session/engine.ts	ClientSessionEngine.#onProtectedRecord	18
-web-extension/src/session/record.ts	requireBody	28
 web-extension/src/trust/repository.ts	ChromeTrustRepository.update.lock(callback)	28
 web-extension/test/connector/contract-oracle.ts	assertOutgoingEnvelope	25
 web-extension/test/gate-b/import-guard.test.ts	closureOf	22
