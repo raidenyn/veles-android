@@ -111,6 +111,10 @@ Source: criteria
 - An answer of the bridge that arrives after its request timed out, other than an error, still closes the port and so
   affects all phones. The contract asks for this, and the host has the same 30-second limit, so it needs an exact race.
 - An overflow of the host's output queue ends all links of that computer, as the contract says.
+- Windows `access_denied` of a connect was treated as the computer's Bluetooth and disabled every phone's controls; the
+  physical runs showed it, and it is fixed in the extension as a failure of that phone only. macOS is unchanged.
+- The physical runs did not meet some expected results as planned: no automatic reconnect after Bluetooth returns on
+  Windows or after sharing restarts (filed as #241), and background copy on macOS stays unproven.
 
 ## Open Questions
 
