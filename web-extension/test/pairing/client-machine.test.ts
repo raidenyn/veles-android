@@ -911,6 +911,31 @@ describe('client enrollment machine', () => {
         }
     });
 
+    it('link_installs_its_tick_only_for_a_positive_interval', async () => {
+        for (const tickIntervalMs of [0, 250]) {
+            const clock = new SessionClock();
+            const trust = await createTestTrust(clock);
+            const intervals: number[] = [];
+            const cleared: unknown[] = [];
+            const link = await PairingLink.start({
+                controller: new FakeTransport(),
+                repo: trust.repository,
+                code: '000042',
+                clock: clock.now,
+                deviceHandle: 'device-tick',
+                tickIntervalMs,
+                setInterval: (_fn, ms) => {
+                    intervals.push(ms);
+                    return 'tick';
+                },
+                clearInterval: (handle) => cleared.push(handle),
+            });
+            await link.dispose();
+            expect(intervals).toEqual(tickIntervalMs === 0 ? [] : [250]);
+            expect(cleared).toEqual(tickIntervalMs === 0 ? [] : ['tick']);
+        }
+    });
+
     it('link_sends_the_activation_commit_after_a_verified_prepare', async () => {
         const clock = new SessionClock();
         const trust = await createTestTrust(clock);

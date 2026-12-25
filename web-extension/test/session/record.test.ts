@@ -382,6 +382,23 @@ describe('protected records', () => {
         ).rejects.toBeInstanceOf(SessionReject);
     });
 
+    it('rejects a control character in an app error reason', async () => {
+        const v = await vector(RECORD_CONFIRM);
+        const bodyOf = (code: number): Uint8Array =>
+            Uint8Array.of(AppErrorCode.PROTOCOL_VIOLATION, 0x00, 0x01, code);
+        for (const code of [0x00, 0x1f, 0x7f]) {
+            const record = await sealRaw(v, RecordType.APP_ERROR, bodyOf(code));
+            await expect(
+                openRecord(v.key, v.prefix, v.sid, v.direction, 0n, record),
+                `code ${code}`,
+            ).rejects.toBeInstanceOf(SessionReject);
+        }
+        const printable = await sealRaw(v, RecordType.APP_ERROR, bodyOf(0x20));
+        expect((await openRecord(v.key, v.prefix, v.sid, v.direction, 0n, printable)).body).toEqual(
+            bodyOf(0x20),
+        );
+    });
+
     it('rejects an unknown app error code', async () => {
         const v = await vector(RECORD_CONFIRM);
         const unknownCode = Uint8Array.of(0x06, 0x00, 0x00);
