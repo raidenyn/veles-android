@@ -6,6 +6,7 @@ import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.IntentSender
 import android.content.pm.PackageManager
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -48,29 +49,31 @@ class CompanionAssociationService(
                 cdm.associate(
                     buildRequest(),
                     executor ?: context.mainExecutor,
-                    object : CompanionDeviceManager.Callback() {
-                        override fun onAssociationPending(intentSender: IntentSender) {
-                            intentSenderLauncher.launch(intentSender) { resultOk ->
-                                if (cont.isActive) {
-                                    cont.resume(
-                                        if (resultOk) AssociationOutcome.Associated else AssociationOutcome.Cancelled,
-                                    )
-                                }
-                            }
-                        }
-
-                        override fun onAssociationCreated(associationInfo: AssociationInfo) {
-                            if (cont.isActive) cont.resume(AssociationOutcome.Associated)
-                        }
-
-                        override fun onFailure(error: CharSequence?) {
-                            if (cont.isActive) cont.resume(AssociationOutcome.Failed(error?.toString()))
-                        }
-                    },
+                    associationCallback(cont),
                 )
             }
         } catch (e: Exception) { // resilience boundary: CDM can throw SecurityException, NPE, etc.
             AssociationOutcome.Failed(e.message)
+        }
+    }
+
+    private fun associationCallback(cont: CancellableContinuation<AssociationOutcome>) = object : CompanionDeviceManager.Callback() {
+        override fun onAssociationPending(intentSender: IntentSender) {
+            intentSenderLauncher.launch(intentSender) { resultOk ->
+                if (cont.isActive) {
+                    cont.resume(
+                        if (resultOk) AssociationOutcome.Associated else AssociationOutcome.Cancelled,
+                    )
+                }
+            }
+        }
+
+        override fun onAssociationCreated(associationInfo: AssociationInfo) {
+            if (cont.isActive) cont.resume(AssociationOutcome.Associated)
+        }
+
+        override fun onFailure(error: CharSequence?) {
+            if (cont.isActive) cont.resume(AssociationOutcome.Failed(error?.toString()))
         }
     }
 

@@ -1,0 +1,599 @@
+diff --git a/android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt b/android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt
+index 4f04810..d8a5dbd 100644
+--- a/android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt
++++ b/android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt
+@@ -92,8 +92,6 @@ private fun PairingDebugContent() {
+     val actions = remember { debugPeerActions() }
+     val cleared = stringResource(R.string.pairing_debug_cleared)
+     val clearFailed = stringResource(R.string.pairing_debug_clear_failed)
+-    val connectedLabel = stringResource(R.string.pairing_debug_peer_connected)
+-    val disconnectedLabel = stringResource(R.string.pairing_debug_peer_disconnected)
+     var peerId by remember { mutableStateOf("") }
+     var clearStatus by remember { mutableStateOf("") }
+     var peers by remember { mutableStateOf<List<PeerSummary>?>(emptyList()) }
+@@ -122,29 +120,7 @@ private fun PairingDebugContent() {
+         verticalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+         Text(stringResource(R.string.pairing_debug_title), style = MaterialTheme.typography.headlineSmall)
+-        if (state.open) {
+-            // The one permitted readout: on-screen text, never a log or broadcast result.
+-            Text(stringResource(R.string.pairing_debug_code, state.code.orEmpty()))
+-        } else {
+-            Text(stringResource(R.string.pairing_debug_closed))
+-        }
+-        Text(stringResource(R.string.pairing_debug_id, state.pairingId.orEmpty()))
+-        state.fingerprint?.let { fingerprint ->
+-            Text(stringResource(R.string.pairing_debug_fingerprint, fingerprint))
+-        }
+-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-            Button(
+-                onClick = {
+-                    PairingDebugHooks.start()
+-                    PairingDebugHooks.refresh()
+-                },
+-            ) {
+-                Text(stringResource(R.string.pairing_debug_start))
+-            }
+-            Button(onClick = { PairingDebugHooks.cancel() }) {
+-                Text(stringResource(R.string.pairing_debug_cancel))
+-            }
+-        }
++        PairingWindow(state)
+ 
+         HorizontalDivider()
+ 
+@@ -157,30 +133,13 @@ private fun PairingDebugContent() {
+         )
+ 
+         Text(stringResource(R.string.pairing_debug_peers_title), style = MaterialTheme.typography.titleMedium)
+-        when (val listed = peers) {
+-            null -> Text(stringResource(R.string.pairing_debug_peers_failed))
+-            else -> if (listed.isEmpty()) {
+-                Text(stringResource(R.string.pairing_debug_no_peers))
+-            } else {
+-                listed.forEach { peer ->
+-                    PeerRow(
+-                        peer = peer,
+-                        connectedLabel = connectedLabel,
+-                        disconnectedLabel = disconnectedLabel,
+-                        onRevoke = {
+-                            run(PeerNotice.REVOKED, PeerNotice.REVOKE_FAILED) {
+-                                actions.revoke(peer.installationId)
+-                            }
+-                        },
+-                        onMutualRemove = {
+-                            run(PeerNotice.MUTUAL_REMOVED, PeerNotice.MUTUAL_FAILED) {
+-                                actions.removeMutually(peer.installationId)
+-                            }
+-                        },
+-                    )
+-                }
+-            }
+-        }
++        PeerList(
++            peers = peers,
++            onRevoke = { id -> run(PeerNotice.REVOKED, PeerNotice.REVOKE_FAILED) { actions.revoke(id) } },
++            onMutualRemove = { id ->
++                run(PeerNotice.MUTUAL_REMOVED, PeerNotice.MUTUAL_FAILED) { actions.removeMutually(id) }
++            },
++        )
+         notice?.let { Text(noticeText(it)) }
+ 
+         OutlinedTextField(
+@@ -220,31 +179,83 @@ private fun PairingDebugContent() {
+     }
+ 
+     if (resetArmed) {
+-        AlertDialog(
+-            onDismissRequest = { resetArmed = false },
+-            title = { Text(stringResource(R.string.pairing_debug_reset)) },
+-            text = { Text(stringResource(R.string.pairing_debug_reset_warning)) },
+-            confirmButton = {
+-                TextButton(
+-                    onClick = {
+-                        resetArmed = false
+-                        run(PeerNotice.RESET_DONE, PeerNotice.RESET_FAILED) {
+-                            actions.reset(confirmed = true)
+-                        }
+-                    },
+-                ) {
+-                    Text(stringResource(R.string.pairing_debug_reset_confirm))
+-                }
+-            },
+-            dismissButton = {
+-                TextButton(onClick = { resetArmed = false }) {
+-                    Text(stringResource(R.string.pairing_debug_reset_cancel))
+-                }
++        ResetDialog(
++            onDismiss = { resetArmed = false },
++            onConfirm = {
++                resetArmed = false
++                run(PeerNotice.RESET_DONE, PeerNotice.RESET_FAILED) { actions.reset(confirmed = true) }
+             },
+         )
+     }
+ }
+ 
++/** Emits into the screen's column. */
++@Composable
++private fun PairingWindow(state: PairingDebugState) {
++    if (state.open) {
++        // The one permitted readout: on-screen text, never a log or broadcast result.
++        Text(stringResource(R.string.pairing_debug_code, state.code.orEmpty()))
++    } else {
++        Text(stringResource(R.string.pairing_debug_closed))
++    }
++    Text(stringResource(R.string.pairing_debug_id, state.pairingId.orEmpty()))
++    state.fingerprint?.let { fingerprint ->
++        Text(stringResource(R.string.pairing_debug_fingerprint, fingerprint))
++    }
++    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++        Button(
++            onClick = {
++                PairingDebugHooks.start()
++                PairingDebugHooks.refresh()
++            },
++        ) {
++            Text(stringResource(R.string.pairing_debug_start))
++        }
++        Button(onClick = { PairingDebugHooks.cancel() }) {
++            Text(stringResource(R.string.pairing_debug_cancel))
++        }
++    }
++}
++
++/** Emits into the screen's column. Null [peers] means that the list could not be read. */
++@Composable
++private fun PeerList(peers: List<PeerSummary>?, onRevoke: (String) -> Unit, onMutualRemove: (String) -> Unit) {
++    val connectedLabel = stringResource(R.string.pairing_debug_peer_connected)
++    val disconnectedLabel = stringResource(R.string.pairing_debug_peer_disconnected)
++    when {
++        peers == null -> Text(stringResource(R.string.pairing_debug_peers_failed))
++        peers.isEmpty() -> Text(stringResource(R.string.pairing_debug_no_peers))
++        else -> peers.forEach { peer ->
++            PeerRow(
++                peer = peer,
++                connectedLabel = connectedLabel,
++                disconnectedLabel = disconnectedLabel,
++                onRevoke = { onRevoke(peer.installationId) },
++                onMutualRemove = { onMutualRemove(peer.installationId) },
++            )
++        }
++    }
++}
++
++@Composable
++private fun ResetDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(stringResource(R.string.pairing_debug_reset)) },
++        text = { Text(stringResource(R.string.pairing_debug_reset_warning)) },
++        confirmButton = {
++            TextButton(onClick = onConfirm) {
++                Text(stringResource(R.string.pairing_debug_reset_confirm))
++            }
++        },
++        dismissButton = {
++            TextButton(onClick = onDismiss) {
++                Text(stringResource(R.string.pairing_debug_reset_cancel))
++            }
++        },
++    )
++}
++
+ @Composable
+ private fun PeerRow(
+     peer: PeerSummary,
+diff --git a/android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt b/android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt
+index 1e26690..d573b0a 100644
+--- a/android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt
++++ b/android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt
+@@ -11,6 +11,7 @@ import android.net.Uri
+ import android.provider.Settings
+ import android.view.WindowManager
+ import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.ActivityResultLauncher
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+@@ -52,16 +53,7 @@ internal fun ConnectionsRoute(onBack: () -> Unit, viewModel: ConnectionsViewMode
+     }
+     RecheckEffect(viewModel::recheck)
+ 
+-    val actions = remember(viewModel) {
+-        object : ConnectionsActions by viewModel {
+-            override fun setEnabled(value: Boolean) {
+-                val missing = NEARBY.any {
+-                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+-                }
+-                if (value && missing) permissions.launch(NEARBY) else viewModel.setEnabled(value)
+-            }
+-        }
+-    }
++    val actions = remember(viewModel) { connectionsActions(viewModel, context, permissions) }
+     val phase = state.pairing
+     // The code lives only here, for as long as its window is shown.
+     val code = if (phase is PairingPhase.Open) remember(phase.generation) { viewModel.code() } else null
+@@ -83,6 +75,20 @@ internal fun ConnectionsRoute(onBack: () -> Unit, viewModel: ConnectionsViewMode
+     )
+ }
+ 
++/** The view model's actions, with the permission request before sharing is switched on. */
++private fun connectionsActions(
++    viewModel: ConnectionsViewModel,
++    context: Context,
++    permissions: ActivityResultLauncher<Array<String>>,
++): ConnectionsActions = object : ConnectionsActions by viewModel {
++    override fun setEnabled(value: Boolean) {
++        val missing = NEARBY.any {
++            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
++        }
++        if (value && missing) permissions.launch(NEARBY) else viewModel.setEnabled(value)
++    }
++}
++
+ /** Keeps screenshots and the recent-apps preview free of the code while it is shown. */
+ @Composable
+ private fun SecureWindow(secure: Boolean) {
+diff --git a/android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt b/android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt
+index d477435..4f754d9 100644
+--- a/android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt
++++ b/android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt
+@@ -105,66 +105,8 @@ private fun VelesNavHost(
+         composable(Routes.CONNECTIONS) {
+             ConnectionsRoute(onBack = { navController.popBackStack() })
+         }
+-        composable(Routes.TEST) {
+-            val testViewModel: TestViewModel = hiltViewModel()
+-            val testState by testViewModel.uiState.collectAsStateWithLifecycle()
+-            TestScreen(
+-                state = testState,
+-                onTextChanged = testViewModel::onTextChanged,
+-                onSend = testViewModel::send,
+-                logRawContent = testState.logRawContent,
+-                onLogRawContentToggled = testViewModel::onLogRawContentToggled,
+-            )
+-        }
+-        composable(Routes.BANK_CONFIGS) {
+-            val context = LocalContext.current
+-            val vm: BankConfigsViewModel = hiltViewModel()
+-            val state by vm.state.collectAsStateWithLifecycle()
+-            val lifecycleOwner = LocalLifecycleOwner.current
+-            DisposableEffect(lifecycleOwner) {
+-                val observer = LifecycleEventObserver { _, event ->
+-                    if (event == Lifecycle.Event.ON_RESUME) {
+-                        vm.refresh()
+-                    }
+-                }
+-                lifecycleOwner.lifecycle.addObserver(observer)
+-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+-            }
+-
+-            val createDocumentLauncher = rememberLauncherForActivityResult(
+-                contract = ActivityResultContracts.CreateDocument("application/json"),
+-            ) { uri ->
+-                if (uri != null) vm.writeExportToUri(context, uri) else vm.cancelExport()
+-            }
+-            val openDocumentLauncher = rememberLauncherForActivityResult(
+-                contract = ActivityResultContracts.OpenDocument(),
+-            ) { uri ->
+-                if (uri != null) vm.onImportUri(context, uri)
+-            }
+-
+-            LaunchedEffect(state.pendingExportJson) {
+-                if (state.pendingExportJson != null) {
+-                    createDocumentLauncher.launch("veles-bank-configs.json")
+-                }
+-            }
+-
+-            BankConfigsScreen(
+-                state = state,
+-                onAdd = { navController.navigate("bank-config-edit") },
+-                onEdit = { id -> navController.navigate("bank-config-edit?id=$id") },
+-                onRequestDelete = vm::requestDelete,
+-                onCancelDelete = vm::cancelDelete,
+-                onConfirmDelete = vm::confirmDelete,
+-                onExport = vm::onExportRequested,
+-                onToggleExportItem = vm::toggleExportItem,
+-                onCancelExportSelection = vm::cancelExportSelection,
+-                onConfirmExportSelection = vm::confirmExportSelection,
+-                onImport = { openDocumentLauncher.launch(arrayOf("application/json", "*/*")) },
+-                onConfirmImport = vm::confirmImport,
+-                onCancelImport = vm::cancelImport,
+-                onDismissMessage = vm::dismissMessage,
+-            )
+-        }
++        composable(Routes.TEST) { TestDestination() }
++        composable(Routes.BANK_CONFIGS) { BankConfigsDestination(navController) }
+         composable(
+             route = Routes.BANK_CONFIG_EDIT,
+             arguments = listOf(
+@@ -174,23 +116,96 @@ private fun VelesNavHost(
+                 },
+             ),
+         ) { backStackEntry ->
+-            val rawId = backStackEntry.arguments?.getLong("id") ?: -1L
+-            val configId: Long? = if (rawId == -1L) null else rawId
+-            val vm: BankConfigEditViewModel = hiltViewModel()
+-            val state by vm.state.collectAsStateWithLifecycle()
+-            BankConfigEditScreen(
+-                state = state,
+-                isNew = configId == null,
+-                onNameChanged = vm::onNameChanged,
+-                onOtpRegexChanged = vm::onOtpRegexChanged,
+-                onMoneyRegexChanged = vm::onMoneyRegexChanged,
+-                onMerchantRegexChanged = vm::onMerchantRegexChanged,
+-                onSave = vm::save,
+-                onNavigateBack = { navController.popBackStack() },
+-            )
++            BankConfigEditDestination(navController, configId = backStackEntry.arguments?.getLong("id") ?: -1L)
+         }
+     }
+     // After NavHost, which gives the controller its graph.
++    OpenConnectionsEffect(navController, openConnections)
++}
++
++@Composable
++private fun TestDestination() {
++    val testViewModel: TestViewModel = hiltViewModel()
++    val testState by testViewModel.uiState.collectAsStateWithLifecycle()
++    TestScreen(
++        state = testState,
++        onTextChanged = testViewModel::onTextChanged,
++        onSend = testViewModel::send,
++        logRawContent = testState.logRawContent,
++        onLogRawContentToggled = testViewModel::onLogRawContentToggled,
++    )
++}
++
++@Composable
++private fun BankConfigsDestination(navController: NavHostController) {
++    val context = LocalContext.current
++    val vm: BankConfigsViewModel = hiltViewModel()
++    val state by vm.state.collectAsStateWithLifecycle()
++    val lifecycleOwner = LocalLifecycleOwner.current
++    DisposableEffect(lifecycleOwner) {
++        val observer = LifecycleEventObserver { _, event ->
++            if (event == Lifecycle.Event.ON_RESUME) {
++                vm.refresh()
++            }
++        }
++        lifecycleOwner.lifecycle.addObserver(observer)
++        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
++    }
++
++    val createDocumentLauncher = rememberLauncherForActivityResult(
++        contract = ActivityResultContracts.CreateDocument("application/json"),
++    ) { uri ->
++        if (uri != null) vm.writeExportToUri(context, uri) else vm.cancelExport()
++    }
++    val openDocumentLauncher = rememberLauncherForActivityResult(
++        contract = ActivityResultContracts.OpenDocument(),
++    ) { uri ->
++        if (uri != null) vm.onImportUri(context, uri)
++    }
++
++    LaunchedEffect(state.pendingExportJson) {
++        if (state.pendingExportJson != null) {
++            createDocumentLauncher.launch("veles-bank-configs.json")
++        }
++    }
++
++    BankConfigsScreen(
++        state = state,
++        onAdd = { navController.navigate("bank-config-edit") },
++        onEdit = { id -> navController.navigate("bank-config-edit?id=$id") },
++        onRequestDelete = vm::requestDelete,
++        onCancelDelete = vm::cancelDelete,
++        onConfirmDelete = vm::confirmDelete,
++        onExport = vm::onExportRequested,
++        onToggleExportItem = vm::toggleExportItem,
++        onCancelExportSelection = vm::cancelExportSelection,
++        onConfirmExportSelection = vm::confirmExportSelection,
++        onImport = { openDocumentLauncher.launch(arrayOf("application/json", "*/*")) },
++        onConfirmImport = vm::confirmImport,
++        onCancelImport = vm::cancelImport,
++        onDismissMessage = vm::dismissMessage,
++    )
++}
++
++/** A [configId] of -1, the default of the route's argument, means a new config. */
++@Composable
++private fun BankConfigEditDestination(navController: NavHostController, configId: Long) {
++    val vm: BankConfigEditViewModel = hiltViewModel()
++    val state by vm.state.collectAsStateWithLifecycle()
++    BankConfigEditScreen(
++        state = state,
++        isNew = configId == -1L,
++        onNameChanged = vm::onNameChanged,
++        onOtpRegexChanged = vm::onOtpRegexChanged,
++        onMoneyRegexChanged = vm::onMoneyRegexChanged,
++        onMerchantRegexChanged = vm::onMerchantRegexChanged,
++        onSave = vm::save,
++        onNavigateBack = { navController.popBackStack() },
++    )
++}
++
++@Composable
++private fun OpenConnectionsEffect(navController: NavHostController, openConnections: Flow<Unit>) {
+     LaunchedEffect(openConnections) {
+         openConnections.collect {
+             if (navController.currentDestination?.route != Routes.CONNECTIONS) {
+diff --git a/android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt b/android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt
+index 75daf89..729781e 100644
+--- a/android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt
++++ b/android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt
+@@ -61,11 +61,7 @@ fun SensitiveNotificationsCard(
+     onOpenAppInfo: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
+-    if (state == SensitiveNotificationsUiState.NotApplicable ||
+-        state == SensitiveNotificationsUiState.Granted
+-    ) {
+-        return
+-    }
++    if (state.needsNoCard()) return
+     val uriHandler = LocalUriHandler.current
+     var fallbacksExpanded by rememberSaveable { mutableStateOf(false) }
+     val showFallbacks =
+@@ -85,59 +81,15 @@ fun SensitiveNotificationsCard(
+         Column(modifier = Modifier.padding(16.dp)) {
+             StatusRow(state)
+             Spacer(Modifier.height(12.dp))
+-            if (state == SensitiveNotificationsUiState.Verifying ||
+-                state == SensitiveNotificationsUiState.ApplyingGrant
+-            ) {
+-                Row(verticalAlignment = Alignment.CenterVertically) {
+-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+-                    Spacer(Modifier.width(8.dp))
+-                    Text(
+-                        text = if (state == SensitiveNotificationsUiState.Verifying) {
+-                            stringResource(R.string.sensitive_card_checking)
+-                        } else {
+-                            stringResource(R.string.sensitive_card_applying)
+-                        },
+-                        fontSize = 13.sp,
+-                        color = MaterialTheme.colorScheme.onErrorContainer,
+-                    )
+-                }
++            if (state.isInProgress()) {
++                ProgressRow(state)
+             } else {
+-                if (showForceStopButton) {
+-                    Text(
+-                        text = stringResource(R.string.sensitive_card_force_stop_help),
+-                        fontSize = 13.sp,
+-                        color = MaterialTheme.colorScheme.onErrorContainer,
+-                    )
+-                    Spacer(Modifier.height(4.dp))
+-                    OutlinedButton(
+-                        onClick = onOpenAppInfo,
+-                        shape = MaterialTheme.shapes.small,
+-                        modifier = Modifier.testTag(TestTags.SENSITIVE_FORCE_STOP_BUTTON),
+-                    ) { Text(stringResource(R.string.sensitive_card_open_app_info)) }
+-                    Spacer(Modifier.height(8.dp))
+-                }
+-                if (cdmSupported && (state == SensitiveNotificationsUiState.NotGranted || state == SensitiveNotificationsUiState.Unknown)) {
+-                    Text(
+-                        text = stringResource(R.string.sensitive_card_pairing_explanation),
+-                        fontSize = 13.sp,
+-                        color = MaterialTheme.colorScheme.onErrorContainer,
+-                    )
+-                    TextButton(
+-                        onClick = { uriHandler.openUri(VelesLinks.PAIRING) },
+-                        modifier = Modifier.testTag(TestTags.SENSITIVE_PAIRING_GUIDE),
+-                    ) { Text(stringResource(R.string.sensitive_card_pairing_guide)) }
+-                    Spacer(Modifier.height(12.dp))
+-                    Button(
+-                        onClick = onEnableViaCompanion,
+-                        shape = MaterialTheme.shapes.small,
+-                        colors = ButtonDefaults.buttonColors(
+-                            containerColor = MaterialTheme.colorScheme.error,
+-                            contentColor = MaterialTheme.colorScheme.onError,
+-                        ),
+-                        modifier = Modifier.testTag(TestTags.SENSITIVE_ENABLE_BUTTON),
+-                    ) { Text(stringResource(R.string.sensitive_card_enable)) }
+-                    Spacer(Modifier.height(8.dp))
+-                }
++                GrantSections(
++                    offerForceStop = showForceStopButton,
++                    offerCompanion = cdmSupported && state.canEnableViaCompanion(),
++                    onOpenAppInfo = onOpenAppInfo,
++                    onEnableViaCompanion = onEnableViaCompanion,
++                )
+                 if (showFallbacks) {
+                     FallbackSection(
+                         settingsLocation = settingsLocation,
+@@ -162,6 +114,92 @@ fun SensitiveNotificationsCard(
+     }
+ }
+ 
++private fun SensitiveNotificationsUiState.needsNoCard(): Boolean = this == SensitiveNotificationsUiState.NotApplicable ||
++    this == SensitiveNotificationsUiState.Granted
++
++private fun SensitiveNotificationsUiState.isInProgress(): Boolean = this == SensitiveNotificationsUiState.Verifying ||
++    this == SensitiveNotificationsUiState.ApplyingGrant
++
++private fun SensitiveNotificationsUiState.canEnableViaCompanion(): Boolean = this == SensitiveNotificationsUiState.NotGranted ||
++    this == SensitiveNotificationsUiState.Unknown
++
++@Composable
++private fun ProgressRow(state: SensitiveNotificationsUiState) {
++    Row(verticalAlignment = Alignment.CenterVertically) {
++        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
++        Spacer(Modifier.width(8.dp))
++        Text(
++            text = if (state == SensitiveNotificationsUiState.Verifying) {
++                stringResource(R.string.sensitive_card_checking)
++            } else {
++                stringResource(R.string.sensitive_card_applying)
++            },
++            fontSize = 13.sp,
++            color = MaterialTheme.colorScheme.onErrorContainer,
++        )
++    }
++}
++
++/** Emits into the card's column. */
++@Composable
++private fun GrantSections(
++    offerForceStop: Boolean,
++    offerCompanion: Boolean,
++    onOpenAppInfo: () -> Unit,
++    onEnableViaCompanion: () -> Unit,
++) {
++    val uriHandler = LocalUriHandler.current
++    if (offerForceStop) ForceStopHelp(onOpenAppInfo)
++    if (offerCompanion) {
++        CompanionOffer(
++            onOpenPairingGuide = { uriHandler.openUri(VelesLinks.PAIRING) },
++            onEnableViaCompanion = onEnableViaCompanion,
++        )
++    }
++}
++
++/** Emits into the card's column. */
++@Composable
++private fun ForceStopHelp(onOpenAppInfo: () -> Unit) {
++    Text(
++        text = stringResource(R.string.sensitive_card_force_stop_help),
++        fontSize = 13.sp,
++        color = MaterialTheme.colorScheme.onErrorContainer,
++    )
++    Spacer(Modifier.height(4.dp))
++    OutlinedButton(
++        onClick = onOpenAppInfo,
++        shape = MaterialTheme.shapes.small,
++        modifier = Modifier.testTag(TestTags.SENSITIVE_FORCE_STOP_BUTTON),
++    ) { Text(stringResource(R.string.sensitive_card_open_app_info)) }
++    Spacer(Modifier.height(8.dp))
++}
++
++/** Emits into the card's column. */
++@Composable
++private fun CompanionOffer(onOpenPairingGuide: () -> Unit, onEnableViaCompanion: () -> Unit) {
++    Text(
++        text = stringResource(R.string.sensitive_card_pairing_explanation),
++        fontSize = 13.sp,
++        color = MaterialTheme.colorScheme.onErrorContainer,
++    )
++    TextButton(
++        onClick = onOpenPairingGuide,
++        modifier = Modifier.testTag(TestTags.SENSITIVE_PAIRING_GUIDE),
++    ) { Text(stringResource(R.string.sensitive_card_pairing_guide)) }
++    Spacer(Modifier.height(12.dp))
++    Button(
++        onClick = onEnableViaCompanion,
++        shape = MaterialTheme.shapes.small,
++        colors = ButtonDefaults.buttonColors(
++            containerColor = MaterialTheme.colorScheme.error,
++            contentColor = MaterialTheme.colorScheme.onError,
++        ),
++        modifier = Modifier.testTag(TestTags.SENSITIVE_ENABLE_BUTTON),
++    ) { Text(stringResource(R.string.sensitive_card_enable)) }
++    Spacer(Modifier.height(8.dp))
++}
++
+ @Composable
+ private fun StatusRow(state: SensitiveNotificationsUiState) {
+     Row(verticalAlignment = Alignment.Top) {

@@ -1,19 +1,6 @@
 # Cognitive complexity baseline: the functions above the limit. See docs/cognitive-complexity.md.
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
-android/app/src/androidTest/java/me/nagaev/veles/crypto/PairingInstrumentedTest.kt	PairingInstrumentedTest.separateConformanceLibraryMatchesEveryFrozenPairingVector	17
-android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingFeasibilityTest.kt	SharingFeasibilityTest.holdSyntheticPeripheralForWindowsCentral	17
-android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingInteropPhysicalTest.kt	SharingInteropPhysicalTest.holdObservedPeripheral	24
-android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt	PairingDebugContent	21
-android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt	ConnectionsRoute	18
-android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt	HandlerChainReloader.start	21
-android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt	CompanionAssociationService.associate	17
-android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt	VelesNavHost	25
-android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt	SensitiveNotificationsCard	29
-android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.deliver	16
-android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.sealApplication	18
-android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
-android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
 protocol/checks/binary.mjs	readField	58
 protocol/checks/binary.mjs	reassembleTransaction	58
