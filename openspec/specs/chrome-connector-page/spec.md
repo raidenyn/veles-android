@@ -1,0 +1,239 @@
+# chrome-connector-page Specification
+
+## Purpose
+
+TBD - created by archiving change otp-17-chrome-connector-ux. Update Purpose after archive.
+
+## Requirements
+
+### Requirement: Remembered phones are listed and told apart
+The connector page MUST show one row per phone in the trust store with its name, its connection state and the result
+of its last pull. The state MUST be one of: connected, connecting, reconnecting, searching, not connected, connected
+without codes (a session that is not `full`), or setup not finished. When two phones have the same name, both rows
+MUST show the first six bytes of their pairing fingerprint. A row MUST NOT show an installation id, a saved
+Bluetooth address or a native handle.
+
+#### Scenario: Two phones with one name
+- **WHEN** two remembered phones are both called "Pixel 8"
+- **THEN** each row shows its own short fingerprint, and the code cards of each phone show it too
+
+#### Scenario: One phone is lost
+- **WHEN** two phones are connected and the link to one of them ends
+- **THEN** only that row changes its state, and the other phone can still be refreshed
+
+#### Scenario: Incomplete pairing record
+- **WHEN** the trust store holds a record in state `pending` and no pairing is running
+- **THEN** its row says that setup is not finished and offers Connect, which tries to finish it without a code, and Remove
+
+#### Scenario: Incomplete record that the phone does not know
+- **WHEN** the user chooses Connect for a record in state `pending` and the phone does not know this computer
+- **THEN** the page says to remove the phone here and to pair again
+
+### Requirement: Actions of a phone row
+A row MUST offer Connect while the phone is not connected and no search or pairing uses the bridge for it, Disconnect
+while it is connected, Refresh codes while a `full` session is open and neither a pull nor a removal is running, and
+Remove at any time except during a removal. An action that is not possible now MUST be hidden or disabled.
+
+#### Scenario: Connected phone
+- **WHEN** a phone has a `full` session and its last pull ended
+- **THEN** its row offers Disconnect, Refresh codes and Remove, and not Connect
+
+#### Scenario: Pull is running
+- **WHEN** a pull to the phone is unanswered
+- **THEN** Refresh codes cannot be used on that row, and still works on the row of another connected phone
+
+#### Scenario: Bridge is missing
+- **WHEN** the Native Bridge is missing
+- **THEN** the rows stay visible, Connect cannot be used, and Remove works
+
+### Requirement: Remembered phones reconnect without a user action
+When the Native Bridge becomes ready, the page MUST try to connect every remembered phone that has a saved address,
+at most three times per phone, and MUST run at most one connect per phone at a time. It MUST NOT do so for a phone
+that the user disconnected on this page, or whose last pull failed, until the user connects or pairs it again. A
+Native Bridge that keeps ending MUST NOT be restarted more than three times in a row without a success in between:
+an authenticated phone, a search that the user started, or 60 seconds of an open port.
+
+#### Scenario: Page is opened
+- **WHEN** the page opens, the bridge is ready and two phones with a saved address are in reach
+- **THEN** both connect and are asked for their codes without a click
+
+#### Scenario: User disconnected a phone
+- **WHEN** the user disconnects a phone and the bridge restarts afterwards
+- **THEN** that phone is not connected until the user chooses Connect
+
+#### Scenario: Bridge ends during every connect
+- **WHEN** the bridge answers `hello` and ends each time a phone is being connected
+- **THEN** it is restarted three times and then stays closed with an error and Retry
+
+#### Scenario: Connect during an automatic attempt
+- **WHEN** the user chooses Connect while an automatic connect to that phone is in flight
+- **THEN** no second connect is sent, and the result of the running one counts as the result of the click
+
+### Requirement: Search replaces an address that no longer works
+The page MUST search and let the user choose the phone when the user chose Connect and the phone has no saved
+address or did not connect at it, and when three automatic attempts failed. When the bridge becomes ready, it MUST
+do the same for a phone whose setup is finished, that has no saved address, and that this page may connect by
+itself. No search starts while Bluetooth is unavailable. A search that starts by itself MUST NOT change a running
+search or pairing; the row MUST then say to choose Connect. Connect chosen by the user MUST move a running search to
+that phone, but MUST NOT interrupt a pairing. A chosen device
+MUST be accepted as the phone only after authentication. A failed connect to one phone MUST NOT disable the search,
+other phones or the pairing.
+
+#### Scenario: Stale address
+- **WHEN** the user chooses Connect and the phone does not answer at its saved address
+- **THEN** the page searches, and choosing the right device connects the phone and saves the new address
+
+#### Scenario: Wrong device chosen
+- **WHEN** the user chooses a device that is not the wanted phone
+- **THEN** authentication fails, the page says so, the search stays open and no stored data changes
+
+#### Scenario: Bluetooth is unavailable
+- **WHEN** three automatic attempts fail because Bluetooth is off
+- **THEN** no search starts, and the page asks to turn Bluetooth on
+
+#### Scenario: Second phone fails during a search
+- **WHEN** a search for one phone runs and the automatic attempts to another phone fail
+- **THEN** the running search stays as it is, and the other row says to choose Connect
+
+#### Scenario: Connect during a search for another phone
+- **WHEN** a search for phone A runs and the user chooses Connect for phone B, which has no saved address
+- **THEN** the page searches for phone B, and choosing a device connects it as phone B
+
+#### Scenario: No phone found
+- **WHEN** a search runs and finds nothing
+- **THEN** the page says that no phone was found yet and how to make the phone visible
+
+#### Scenario: Failure reported as fatal
+- **WHEN** the bridge reports that the phone could not be reached and marks this as not retryable
+- **THEN** the search for that phone starts
+
+### Requirement: Pairing from the page
+The page MUST offer pairing in every build: search, choice of a device, entry of the six digits shown on the phone,
+result. It MUST accept exactly six digits and MUST NOT connect before. After success it MUST show the fingerprint
+with the request to compare it with the phone, and MUST connect to the phone. After a failure it MUST offer to try
+again. The user MUST be able to cancel at every step before the result.
+
+#### Scenario: Successful pairing
+- **WHEN** the user chooses the phone and types the code that it shows
+- **THEN** the page shows the same fingerprint as the phone, the phone appears in the list and its codes are pulled
+
+#### Scenario: Wrong code
+- **WHEN** the typed code differs from the one on the phone
+- **THEN** the page says that pairing did not work and offers to try again, and no phone is added
+
+#### Scenario: Not six digits
+- **WHEN** the user submits five digits or a letter
+- **THEN** the page asks for six digits and sends nothing
+
+#### Scenario: First connect after pairing
+- **WHEN** the bridge still releases the pairing link while the page connects to the new phone
+- **THEN** the page waits and tries again, and shows no bridge error
+
+### Requirement: The pairing code stays out of page state
+The typed code MUST go only to the pairing exchange. It MUST NOT appear in a view model, a diagnostic entry, a log,
+storage or an error text. The input MUST be emptied when the code is submitted, when pairing is cancelled and when
+it ends.
+
+#### Scenario: Search for the code after pairing
+- **WHEN** a pairing ended, with or without success
+- **THEN** the input is empty, and diagnostics, storage and page text do not hold the code
+
+### Requirement: Removing a phone
+Remove MUST ask for a confirmation. Then it MUST ask a connected phone to remove this computer, and MUST delete the
+phone here whatever the phone answers. When the phone did not confirm, the page MUST say that the phone may still
+list this computer. Removal MUST end every attempt to connect to that phone and a search for it.
+
+#### Scenario: Connected phone
+- **WHEN** the user confirms Remove for a connected phone and the phone answers
+- **THEN** the phone and its codes are gone from the page, and the phone no longer lists this computer
+
+#### Scenario: Phone out of reach
+- **WHEN** the user confirms Remove for a phone that is not connected
+- **THEN** the phone is deleted here, and the page says to remove this computer on the phone too
+
+#### Scenario: Removal during automatic attempts
+- **WHEN** a phone is removed while the page tries to reconnect it
+- **THEN** no further attempt is made and no search for it starts
+
+#### Scenario: Confirmation declined
+- **WHEN** the user closes the confirmation without confirming
+- **THEN** nothing changes
+
+### Requirement: Reset only when trust cannot be read
+The page MUST offer to reset this computer's pairing data only while the trust store is unusable. It MUST ask for a
+confirmation that says that every phone must be paired again. It MUST NOT reset without that confirmation.
+
+#### Scenario: Trust store is healthy
+- **WHEN** the trust store can be read
+- **THEN** the page offers no reset
+
+#### Scenario: Trust store is corrupt
+- **WHEN** the trust store cannot be read and the user confirms the reset
+- **THEN** pairing works again without reloading the page
+
+### Requirement: Bridge install and repair guidance
+When the Native Bridge is missing or shares no API version with the extension, the page MUST say which of the two it
+is, MUST name the package for the user's system, MUST link to the download page and MUST offer Retry. On a system
+other than Windows or macOS it MUST say that the bridge is not available there. Retry MUST keep the remembered
+phones and the live codes.
+
+#### Scenario: Install, then retry
+- **WHEN** the bridge is missing, the user installs it and chooses Retry without reloading the page
+- **THEN** the bridge connects, the remembered phones are still there, and codes that were on the page stay until they expire
+
+#### Scenario: Outdated bridge
+- **WHEN** the bridge supports only another API version
+- **THEN** the page says that an update is needed and does not say that the bridge is missing
+
+### Requirement: Errors are specific and hold no secret
+The page MUST word these cases differently: bridge missing, bridge outdated, bridge ended, Bluetooth off, no
+Bluetooth adapter, Bluetooth Low Energy not supported, Bluetooth access denied, no phone found, phone did not
+answer, phone could not be verified, phone does not share in its current state, no recent codes, and copy failed. An
+error about one phone MUST name that phone. On Windows, after three failed connects to one phone in a row, its row
+MUST add the hint that removing an old Bluetooth pairing of the phone in Windows can help. No error MUST contain a code, a merchant, an amount, a pairing code,
+key material, an installation id or a native handle.
+
+#### Scenario: Bluetooth is off
+- **WHEN** a search or a connect fails because the radio is off
+- **THEN** the page asks to turn Bluetooth on, and does not say that the phone did not answer
+
+#### Scenario: One of two phones fails
+- **WHEN** the user connects two phones and one cannot be verified
+- **THEN** the error names that phone, and the other phone stays usable
+
+#### Scenario: Old Bluetooth pairing in Windows
+- **WHEN** the bridge runs on Windows and the third connect in a row to a phone fails
+- **THEN** its row shows the hint, and the hint is gone after the next successful connect
+
+#### Scenario: Unsupported system error
+- **WHEN** the bridge reports a stage that the page has no text for
+- **THEN** the page shows a general text with the next step and no raw record or handle
+
+### Requirement: Usable on a narrow page, by keyboard and by screen reader
+The page MUST work at a width of 320 CSS pixels without sideways scrolling. Every action MUST be reachable by
+keyboard with a visible focus, have a target of at least 44 by 44 CSS pixels, and have a name that says which phone
+or code it belongs to. Text MUST have a contrast of at least 4.5 to 1 in the light and the dark scheme. In forced colours, buttons, their
+focus and the borders of cards MUST stay visible. An update
+that the user did not cause MUST NOT move the focus, drop a text selection or reorder the focus. New codes MUST be
+announced once, with the phone's name and without the code. When the element with the focus disappears, the focus
+MUST move to the heading of its section.
+
+#### Scenario: Update while a button has the focus
+- **WHEN** the Copy button of a card has the focus and another phone delivers a code
+- **THEN** the focus stays on that button
+
+#### Scenario: Focused card expires
+- **WHEN** the card with the focus expires
+- **THEN** the focus moves to the heading of the recent codes
+
+#### Scenario: New code
+- **WHEN** a phone delivers one new code
+- **THEN** the status line says that there is one new code from that phone, and does not contain the code
+
+#### Scenario: Search opens by itself
+- **WHEN** a search starts after three automatic attempts
+- **THEN** the status line says so and the focus does not move
+
+#### Scenario: Narrow page
+- **WHEN** the page is 320 CSS pixels wide with two phones and five codes
+- **THEN** nothing is cut off and the page does not scroll sideways
