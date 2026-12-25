@@ -29,6 +29,8 @@ class Case:
         self.phones = {name: self.trace() for name in phones}
         self.pages = {name: {"entries": [], "truncated": False, "phones": {}} for name in pages}
         self.count = 0
+        # A second file of the first phone, as after its app was killed.
+        self.later = None
 
     @staticmethod
     def trace():
@@ -43,6 +45,9 @@ class Case:
         self.record(page, handle, "out", phone, peer, at)
 
     def record(self, page, handle, direction, phone, peer, at):
+        events = self.phones[phone]["transport_events"]
+        if not any(e["peer"] == peer for e in events):
+            events.append(phone_event(peer, "connected", at, None))
         self.count += 1
         sha = "sha-%d" % self.count
         kind, label = ("reply_queue", "accepted") if direction == "in" else ("record_complete", None)
@@ -59,7 +64,11 @@ class Case:
                     "pages": [{"name": n, "file": n + ".json"} for n in self.pages]}
             if self.fault:
                 spec["fault"] = self.fault
-            for name, content in [("case", spec), *self.phones.items(), *self.pages.items()]:
+            extra = []
+            if self.later:
+                spec["phones"][0]["files"].append("later.json")
+                extra = [("later", self.later)]
+            for name, content in [("case", spec), *self.phones.items(), *self.pages.items(), *extra]:
                 with open(os.path.join(folder, name + ".json"), "w") as handle:
                     json.dump(content, handle)
             return run(os.path.join(folder, "case.json"))
@@ -137,14 +146,38 @@ class VerdictTest(unittest.TestCase):
         case.pages["windows"]["truncated"] = True
         self.assert_fails(case, "truncated")
 
+    def test_trace_that_starts_in_the_middle_of_a_session_fails(self):
+        case = two_computers()
+        case.phones["phone-1"]["transport_events"] = [
+            e for e in events(case) if e["kind"] != "connected"]
+        self.assert_fails(case, "starts in the middle of a session")
+
+    def test_a_connect_after_the_first_record_is_too_late(self):
+        case = two_computers()
+        events(case).append(events(case).pop(0))
+        self.assert_fails(case, "starts in the middle of a session")
+
+    def test_later_file_of_the_killed_phone_may_start_in_a_session(self):
+        case = faulted()
+        later = case.trace()
+        later["transport_events"] = [
+            e for e in events(case) if e["peer"] == "peer-macos" and e["kind"] != "connected"
+            and e["elapsed_ms"] == 2000]
+        case.phones["phone-1"]["transport_events"] = [
+            e for e in events(case) if e not in later["transport_events"]]
+        case.later = later
+        self.assert_passes(case)
+        case.fault = None
+        self.assert_fails(case, "starts in the middle of a session")
+
     def test_page_record_without_twin_fails(self):
         case = two_computers()
-        events(case).pop(0)
+        events(case).pop(1)
         self.assert_fails(case, "page record without a twin")
 
     def test_twin_of_another_size_fails(self):
         case = two_computers()
-        events(case)[0]["bytes"] = 11
+        events(case)[1]["bytes"] = 11
         self.assert_fails(case, "size or direction")
 
     def test_twin_of_the_other_direction_fails(self):
@@ -154,7 +187,7 @@ class VerdictTest(unittest.TestCase):
 
     def test_one_hash_at_two_peers_fails(self):
         case = two_computers()
-        events(case).append(dict(events(case)[0], peer="peer-other"))
+        events(case).append(dict(events(case)[1], peer="peer-other"))
         self.assert_fails(case, "two phone peers")
 
     def test_one_hash_on_two_handles_fails(self):
@@ -164,7 +197,7 @@ class VerdictTest(unittest.TestCase):
 
     def test_handle_with_records_of_two_peers_fails(self):
         case = two_computers()
-        events(case)[0]["peer"] = "peer-other"
+        events(case)[1]["peer"] = "peer-other"
         self.assert_fails(case, "records of two peers")
 
     def test_handle_with_the_label_of_the_other_phone_fails(self):

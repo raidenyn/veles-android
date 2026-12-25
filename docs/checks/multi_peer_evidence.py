@@ -69,6 +69,27 @@ def check_complete(case):
             case.fail("truncated trace of %s" % page)
 
 
+def late_peers(trace):
+    """The peers of one phone file whose first record comes before their connection."""
+    connected, late = set(), set()
+    for event in trace["transport_events"]:
+        if event["kind"] == "connected":
+            connected.add(event["peer"])
+        elif (event["kind"], event["label"]) in PHONE_KINDS and event["peer"] not in connected:
+            late.add(event["peer"])
+    return late
+
+
+def check_started_in_time(case):
+    """A trace that starts in a session misses the handshake. Only the later files of the
+    disturbed phone, taken after its app came back, may do so."""
+    for phone, files in case.phones.items():
+        disturbed = case.fault is not None and phone == case.fault["phone"]
+        for trace in files[:1] if disturbed else files:
+            for peer in sorted(late_peers(trace)):
+                case.fail("the trace of %s starts in the middle of a session of %s" % (phone, peer))
+
+
 def phone_records(case):
     """hash -> (direction, size, (phone, peer)) of every record the phones saw."""
     records = {}
@@ -261,6 +282,7 @@ def link_report(case, records, pages, peer):
 
 def verdict(case):
     check_complete(case)
+    check_started_in_time(case)
     records = phone_records(case)
     check_one_handle(case)
     pages = links(case, twins(case, records))

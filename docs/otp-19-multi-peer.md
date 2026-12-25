@@ -48,7 +48,8 @@ The check uses debug builds of the app and development builds of the extension f
    <package>/me.nagaev.veles.debugprobe.MultiPeerDebugReceiver -a
    me.nagaev.veles.debug.PEER_TRACE_START --es run <name>`.
 2. On each connector page, in the DevTools console: `velesDebug.startTrace()`. Then connect, so
-   that the handshakes are in both traces, and act.
+   that the handshakes are in both traces, and act. The evaluator refuses a phone trace that starts
+   in the middle of a session.
 3. Disconnect every healthy link on its page and wait for "Not connected". A heartbeat between the
    two saves would have no counterpart.
 4. Save the phone's trace with the action `me.nagaev.veles.debug.PEER_TRACE_SAVE` and read it with
