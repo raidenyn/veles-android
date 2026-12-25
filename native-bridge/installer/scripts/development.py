@@ -129,6 +129,46 @@ def validate_extension_id(value: object, *, production_ids: frozenset[str] | set
     return value
 
 
+def _read_production_config(config_dir: Path, name: str) -> dict | None:
+    """One approved producer release config, or ``None`` when it does not exist."""
+    try:
+        with (config_dir / name).open("rb") as handle:
+            raw = handle.read(MAX_DESCRIPTOR_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refusal(f"approved release config {name} is unreadable") from error
+    if len(raw) > MAX_DESCRIPTOR_BYTES:
+        raise Refusal(f"approved release config {name} is oversized")
+    try:
+        config = json.loads(raw)
+    except ValueError as error:
+        raise Refusal(f"approved release config {name} is not valid JSON") from error
+    if not isinstance(config, dict):
+        raise Refusal(f"approved release config {name} must be an object")
+    return config
+
+
+def _production_extension_id(config: dict, name: str) -> str:
+    """The 32-character extension ID a production config names, by alias or raw."""
+    raw = config.get("extension_id")
+    if not isinstance(raw, str):
+        raise Refusal(f"approved release config {name} has no string extension_id")
+    try:
+        resolved = assemble_unsigned.resolve_extension_id(raw)
+    except ValueError as error:
+        raise Refusal(f"approved release config {name} has an unreadable extension allowlist") from error
+    if resolved is not None:
+        return resolved
+    # A raw id is a declared production id even if the packaging allowlist
+    # does not name it yet; an unknown alias or a malformed value is refused.
+    if not re.fullmatch(r"[a-p]{32}", raw):
+        raise Refusal(
+            f"approved release config {name} names an extension id that is neither an allowlist alias nor a 32-character id"
+        )
+    return raw
+
+
 def production_extension_ids(config_dir: Path = _CONFIG_DIR) -> frozenset[str]:
     """Extension IDs every approved producer release config names (empty when none exists).
 
@@ -137,38 +177,9 @@ def production_extension_ids(config_dir: Path = _CONFIG_DIR) -> frozenset[str]:
     """
     found: set[str] = set()
     for name in PRODUCTION_CONFIG_NAMES:
-        try:
-            with (config_dir / name).open("rb") as handle:
-                raw = handle.read(MAX_DESCRIPTOR_BYTES + 1)
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            raise Refusal(f"approved release config {name} is unreadable") from error
-        if len(raw) > MAX_DESCRIPTOR_BYTES:
-            raise Refusal(f"approved release config {name} is oversized")
-        try:
-            config = json.loads(raw)
-        except ValueError as error:
-            raise Refusal(f"approved release config {name} is not valid JSON") from error
-        if not isinstance(config, dict):
-            raise Refusal(f"approved release config {name} must be an object")
-        if config.get("channel") == "production":
-            raw = config.get("extension_id")
-            if not isinstance(raw, str):
-                raise Refusal(f"approved release config {name} has no string extension_id")
-            try:
-                resolved = assemble_unsigned.resolve_extension_id(raw)
-            except ValueError as error:
-                raise Refusal(f"approved release config {name} has an unreadable extension allowlist") from error
-            if resolved is None:
-                # A raw id is a declared production id even if the packaging allowlist
-                # does not name it yet; an unknown alias or a malformed value is refused.
-                if not re.fullmatch(r"[a-p]{32}", raw):
-                    raise Refusal(
-                        f"approved release config {name} names an extension id that is neither an allowlist alias nor a 32-character id"
-                    )
-                resolved = raw
-            found.add(resolved)
+        config = _read_production_config(config_dir, name)
+        if config is not None and config.get("channel") == "production":
+            found.add(_production_extension_id(config, name))
     return frozenset(found)
 
 
@@ -257,6 +268,50 @@ def _origins_in(data: bytes) -> set[bytes]:
     return set(_ORIGIN_RE.findall(data))
 
 
+def _check_descriptor_identity(descriptor: dict, extension_id: str, expected_origin: str) -> None:
+    if descriptor["schema"] != 1 or isinstance(descriptor["schema"], bool):
+        raise Refusal("unsupported dev build descriptor schema")
+    if descriptor["channel"] != "development":
+        raise Refusal("the build descriptor is not a development build")
+    if descriptor["host_name"] != DEV_HOST_NAME:
+        raise Refusal("the build descriptor names a host other than the development host")
+    if descriptor["extension_id"] != extension_id:
+        raise Refusal("the build descriptor was made for a different extension id")
+    if descriptor["allowed_origins"] != [expected_origin]:
+        raise Refusal("the build descriptor must allow exactly the one declared extension origin")
+
+
+def _check_host_image(host_binary: Path, descriptor: dict, expected_origin: str) -> None:
+    host_bytes = read_file(host_binary, "host binary")
+    if hashlib.sha256(host_bytes).hexdigest() != descriptor["host_sha256"]:
+        raise Refusal("the host binary does not match the build descriptor digest")
+    origins = _origins_in(host_bytes)
+    if origins != {expected_origin.encode()}:
+        raise Refusal("the host binary's embedded origin allowlist does not equal the declared extension origin")
+
+
+def _check_maintenance_image(maintenance_path: Path, descriptor: dict, expected_origin: str) -> None:
+    maintenance_bytes = read_file(maintenance_path, "dev maintenance binary")
+    if hashlib.sha256(maintenance_bytes).hexdigest() != descriptor["maintenance_sha256"]:
+        raise Refusal("the dev maintenance binary does not match the build descriptor digest")
+    if DEV_HOST_NAME.encode() not in maintenance_bytes:
+        raise Refusal("the maintenance binary was not compiled for the development host")
+    if _origins_in(maintenance_bytes) != {expected_origin.encode()}:
+        raise Refusal("the maintenance binary was compiled for a different extension origin")
+    if not os.access(maintenance_path, os.X_OK):
+        raise Refusal("the dev maintenance binary is not executable")
+
+
+def _checked_package_dir(package_dir: Path, host_file: str, descriptor: dict) -> Path:
+    """The absolute package directory, once its packaged host is the descriptor's host."""
+    if package_dir.is_symlink() or not package_dir.is_dir():
+        raise Refusal("the dev package directory is missing")
+    payload = package_dir / "payload" / host_file
+    if hashlib.sha256(read_file(payload, "packaged host binary")).hexdigest() != descriptor["host_sha256"]:
+        raise Refusal("the packaged host binary is not the descriptor's host")
+    return Path(os.path.abspath(package_dir))
+
+
 def validate_dev_build(
     extension_id: str,
     host_binary: Path,
@@ -272,16 +327,7 @@ def validate_dev_build(
     descriptor = load_descriptor(build_dir)
 
     expected_origin = origin_for(extension_id)
-    if descriptor["schema"] != 1 or isinstance(descriptor["schema"], bool):
-        raise Refusal("unsupported dev build descriptor schema")
-    if descriptor["channel"] != "development":
-        raise Refusal("the build descriptor is not a development build")
-    if descriptor["host_name"] != DEV_HOST_NAME:
-        raise Refusal("the build descriptor names a host other than the development host")
-    if descriptor["extension_id"] != extension_id:
-        raise Refusal("the build descriptor was made for a different extension id")
-    if descriptor["allowed_origins"] != [expected_origin]:
-        raise Refusal("the build descriptor must allow exactly the one declared extension origin")
+    _check_descriptor_identity(descriptor, extension_id, expected_origin)
 
     host_file = _safe_name(descriptor["host_file"], "host_file")
     maintenance_file = _safe_name(descriptor["maintenance_file"], "maintenance_file")
@@ -292,33 +338,13 @@ def validate_dev_build(
         if not isinstance(descriptor[field], str) or not _SHA_RE.fullmatch(descriptor[field]):
             raise Refusal(f"{field} must be a lowercase SHA-256 digest")
 
-    host_bytes = read_file(host_binary, "host binary")
-    if hashlib.sha256(host_bytes).hexdigest() != descriptor["host_sha256"]:
-        raise Refusal("the host binary does not match the build descriptor digest")
-    origins = _origins_in(host_bytes)
-    if origins != {expected_origin.encode()}:
-        raise Refusal("the host binary's embedded origin allowlist does not equal the declared extension origin")
-
+    _check_host_image(host_binary, descriptor, expected_origin)
     maintenance_path = build_dir / maintenance_file
-    maintenance_bytes = read_file(maintenance_path, "dev maintenance binary")
-    if hashlib.sha256(maintenance_bytes).hexdigest() != descriptor["maintenance_sha256"]:
-        raise Refusal("the dev maintenance binary does not match the build descriptor digest")
-    if DEV_HOST_NAME.encode() not in maintenance_bytes:
-        raise Refusal("the maintenance binary was not compiled for the development host")
-    if _origins_in(maintenance_bytes) != {expected_origin.encode()}:
-        raise Refusal("the maintenance binary was compiled for a different extension origin")
-    if not os.access(maintenance_path, os.X_OK):
-        raise Refusal("the dev maintenance binary is not executable")
+    _check_maintenance_image(maintenance_path, descriptor, expected_origin)
 
     package_dir: Path | None = None
     if need_package:
-        package_dir = build_dir / package_name
-        if package_dir.is_symlink() or not package_dir.is_dir():
-            raise Refusal("the dev package directory is missing")
-        payload = package_dir / "payload" / host_file
-        if hashlib.sha256(read_file(payload, "packaged host binary")).hexdigest() != descriptor["host_sha256"]:
-            raise Refusal("the packaged host binary is not the descriptor's host")
-        package_dir = Path(os.path.abspath(package_dir))
+        package_dir = _checked_package_dir(build_dir / package_name, host_file, descriptor)
     return maintenance_path, package_dir
 
 

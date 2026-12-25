@@ -202,12 +202,7 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
-    """Why this config may not be packaged as ``channel`` for ``platform`` (empty: it may)."""
-    if channel not in PACKAGEABLE_CHANNELS:
-        raise ValueError(f"channel {channel!r} is not packageable (production or fixture only)")
-    if platform not in PLATFORM_TARGET:
-        raise ValueError(f"unknown platform {platform!r}")
+def _field_set_problems(config: dict) -> list[str]:
     problems: list[str] = []
     keys = set(config)
     for name in COMPUTED_KEYS:
@@ -217,6 +212,46 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
         problems.append(f"unknown field {name!r}")
     for name in sorted(CONFIG_KEYS - keys):
         problems.append(f"missing field {name!r}")
+    return problems
+
+
+def _minimum_os_problems(minimum: Any, platform: str) -> list[str]:
+    if not (isinstance(minimum, str) and OS_RE.match(minimum)):
+        return ["minimum_os is malformed"]
+    parts = tuple(int(part) for part in minimum.split("."))
+    floor = MINIMUM_OS[platform]
+    if parts + (0,) * (len(floor) - len(parts)) < floor:
+        return [f"minimum_os {minimum} is below the supported floor {'.'.join(map(str, floor))}"]
+    return []
+
+
+def _policy_problems(policy: Any) -> list[str]:
+    if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
+        return ["policy must have exactly publishers, denied_payloads, rollback_payloads and epoch"]
+    problems: list[str] = []
+    publishers = policy["publishers"]
+    if not (
+        isinstance(publishers, list)
+        and 1 <= len(publishers) <= MAX_PUBLISHERS
+        and all(_valid_publisher(item) for item in publishers)
+        and len(set(publishers)) == len(publishers)
+    ):
+        problems.append("policy.publishers must be 1-64 unique trimmed publisher identities without control characters")
+    for name in ("denied_payloads", "rollback_payloads"):
+        if not _digest_list(policy[name]):
+            problems.append(f"policy.{name} must be unique lowercase SHA-256 digests")
+    if not (_is_int(policy["epoch"]) and policy["epoch"] >= 0):
+        problems.append("policy.epoch must be a non-negative integer")
+    return problems
+
+
+def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
+    """Why this config may not be packaged as ``channel`` for ``platform`` (empty: it may)."""
+    if channel not in PACKAGEABLE_CHANNELS:
+        raise ValueError(f"channel {channel!r} is not packageable (production or fixture only)")
+    if platform not in PLATFORM_TARGET:
+        raise ValueError(f"unknown platform {platform!r}")
+    problems = _field_set_problems(config)
     if problems:
         return problems
     if config["schema"] != SCHEMA or not _is_int(config["schema"]):
@@ -231,14 +266,7 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
         problems.append(f"target {config['target']!r} is not {PLATFORM_TARGET[platform]!r}")
     if not (isinstance(config["version"], str) and VERSION_RE.match(config["version"])):
         problems.append("version must be three unsigned numeric components without leading zeros")
-    minimum = config["minimum_os"]
-    if not (isinstance(minimum, str) and OS_RE.match(minimum)):
-        problems.append("minimum_os is malformed")
-    else:
-        parts = tuple(int(part) for part in minimum.split("."))
-        floor = MINIMUM_OS[platform]
-        if parts + (0,) * (len(floor) - len(parts)) < floor:
-            problems.append(f"minimum_os {minimum} is below the supported floor {'.'.join(map(str, floor))}")
+    problems += _minimum_os_problems(config["minimum_os"], platform)
     extension = config["extension_id"]
     if resolve_extension_id(extension) is None:
         problems.append(
@@ -247,24 +275,7 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
     api_min, api_max = config["api_min"], config["api_max"]
     if not (_is_int(api_min) and _is_int(api_max) and 1 <= api_min <= api_max <= 1000):
         problems.append("api_min/api_max must be integers with 1 <= api_min <= api_max <= 1000")
-    policy = config["policy"]
-    if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
-        problems.append("policy must have exactly publishers, denied_payloads, rollback_payloads and epoch")
-    else:
-        publishers = policy["publishers"]
-        if not (
-            isinstance(publishers, list)
-            and 1 <= len(publishers) <= MAX_PUBLISHERS
-            and all(_valid_publisher(item) for item in publishers)
-            and len(set(publishers)) == len(publishers)
-        ):
-            problems.append("policy.publishers must be 1-64 unique trimmed publisher identities without control characters")
-        for name in ("denied_payloads", "rollback_payloads"):
-            if not _digest_list(policy[name]):
-                problems.append(f"policy.{name} must be unique lowercase SHA-256 digests")
-        if not (_is_int(policy["epoch"]) and policy["epoch"] >= 0):
-            problems.append("policy.epoch must be a non-negative integer")
-    return problems
+    return problems + _policy_problems(config["policy"])
 
 
 def tracked_problems(path: Path) -> list[str]:
@@ -518,6 +529,23 @@ def _assemble_macos(
 # ---------------------------------------------------------------------------
 
 
+def _carrier_section(data: bytes) -> tuple[int, int, int]:
+    """``(flags, offset, end)`` of the descriptor section, once the header and its bounds hold."""
+    if len(data) < CARRIER_HEADER_LEN or data[:8] != CARRIER_MAGIC:
+        raise AssemblyError("the carrier document does not start with the carrier magic")
+    version = int.from_bytes(data[8:10], "little")
+    flags = int.from_bytes(data[10:12], "little")
+    header_len = int.from_bytes(data[12:16], "little")
+    offset = int.from_bytes(data[16:24], "little")
+    length = int.from_bytes(data[24:32], "little")
+    if version != CARRIER_VERSION or flags not in (0, CARRIER_FLAG_SEALED) or header_len != CARRIER_HEADER_LEN:
+        raise AssemblyError("unsupported carrier header")
+    end = offset + length
+    if offset < CARRIER_HEADER_LEN or length == 0 or end > len(data):
+        raise AssemblyError("the carrier descriptor section is out of bounds")
+    return flags, offset, end
+
+
 def verify_carrier(
     *, carrier: Path, descriptor: Path, channel: str, image: Path | None = None
 ) -> None:  # fmt: skip
@@ -532,18 +560,7 @@ def verify_carrier(
         raise AssemblyError(f"channel {channel!r} is not packageable")
     data = _regular_file(Path(carrier), "carrier document").read_bytes()
     expected = _regular_file(Path(descriptor), "descriptor.json").read_bytes()
-    if len(data) < CARRIER_HEADER_LEN or data[:8] != CARRIER_MAGIC:
-        raise AssemblyError("the carrier document does not start with the carrier magic")
-    version = int.from_bytes(data[8:10], "little")
-    flags = int.from_bytes(data[10:12], "little")
-    header_len = int.from_bytes(data[12:16], "little")
-    offset = int.from_bytes(data[16:24], "little")
-    length = int.from_bytes(data[24:32], "little")
-    if version != CARRIER_VERSION or flags not in (0, CARRIER_FLAG_SEALED) or header_len != CARRIER_HEADER_LEN:
-        raise AssemblyError("unsupported carrier header")
-    end = offset + length
-    if offset < CARRIER_HEADER_LEN or length == 0 or end > len(data):
-        raise AssemblyError("the carrier descriptor section is out of bounds")
+    flags, offset, end = _carrier_section(data)
     if data[offset:end] != expected:
         raise AssemblyError("the carrier's descriptor is not the package descriptor")
     try:
@@ -589,8 +606,8 @@ def _slot_tree(slot: Path, platform: str, commit: str) -> Path:
     return tree
 
 
-def _tar_tree(tree: Path) -> bytes:
-    """A deterministic GNU tar: byte-ordered, mode 0755/0644 from the execute bit, no time or owner."""
+def _tree_nodes(tree: Path) -> list[tuple[str, Path, bool]]:
+    """Every ``(relative path, path, is_directory)`` below ``tree``; links and special files are refused."""
     nodes: list[tuple[str, Path, bool]] = []
     for current, directories, names in os.walk(tree, followlinks=False):
         base = Path(current)
@@ -604,6 +621,12 @@ def _tar_tree(tree: Path) -> bytes:
             if path.is_symlink() or not path.is_file():
                 raise AssemblyError(f"non-regular file in tree: {path}")
             nodes.append((path.relative_to(tree).as_posix(), path, False))
+    return nodes
+
+
+def _tar_tree(tree: Path) -> bytes:
+    """A deterministic GNU tar: byte-ordered, mode 0755/0644 from the execute bit, no time or owner."""
+    nodes = _tree_nodes(tree)
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.GNU_FORMAT) as archive:
         for relative, path, is_directory in sorted(nodes, key=lambda node: node[0].encode("utf-8")):
@@ -743,38 +766,46 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _cmd_check_config(args: argparse.Namespace) -> int:
+    if args.channel not in PACKAGEABLE_CHANNELS:
+        print(f"assemble_unsigned: channel {args.channel!r} is not packageable", file=sys.stderr)
+        return 2
+    problems = check_config(load_config(args.config), channel=args.channel, platform=args.platform)
+    if args.require_tracked:
+        problems += tracked_problems(args.config)
+    for problem in problems:
+        print(f"assemble_unsigned: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def _run_command(args: argparse.Namespace) -> int:
+    if args.command == "check-config":
+        return _cmd_check_config(args)
+    if args.command == "origin":
+        print(origin(load_config(args.config)))
+        return 0
+    if args.command == "assemble":
+        assemble(
+            platform=args.platform, channel=args.channel, config=args.config, commit=args.commit,
+            binaries=args.binaries, output=args.output, frontend=args.frontend, packager=args.packager,
+            version=args.version,
+        )  # fmt: skip
+        return 0
+    if args.command == "verify-carrier":
+        verify_carrier(carrier=args.carrier, descriptor=args.descriptor, channel=args.channel, image=args.image)
+        return 0
+    finalize(platform=args.platform, slot_a=args.slot_a, slot_b=args.slot_b, output=args.output, commit=args.commit,
+             tool_observation=load_config(args.tool_observation))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _parser().parse_args(argv)
     except SystemExit as exit_:
         return 2 if exit_.code else 0
     try:
-        if args.command == "check-config":
-            if args.channel not in PACKAGEABLE_CHANNELS:
-                print(f"assemble_unsigned: channel {args.channel!r} is not packageable", file=sys.stderr)
-                return 2
-            problems = check_config(load_config(args.config), channel=args.channel, platform=args.platform)
-            if args.require_tracked:
-                problems += tracked_problems(args.config)
-            for problem in problems:
-                print(f"assemble_unsigned: {problem}", file=sys.stderr)
-            return 1 if problems else 0
-        if args.command == "origin":
-            print(origin(load_config(args.config)))
-            return 0
-        if args.command == "assemble":
-            assemble(
-                platform=args.platform, channel=args.channel, config=args.config, commit=args.commit,
-                binaries=args.binaries, output=args.output, frontend=args.frontend, packager=args.packager,
-                version=args.version,
-            )  # fmt: skip
-            return 0
-        if args.command == "verify-carrier":
-            verify_carrier(carrier=args.carrier, descriptor=args.descriptor, channel=args.channel, image=args.image)
-            return 0
-        finalize(platform=args.platform, slot_a=args.slot_a, slot_b=args.slot_b, output=args.output, commit=args.commit,
-                 tool_observation=load_config(args.tool_observation))
-        return 0
+        return _run_command(args)
     except AssemblyError as error:
         print(f"assemble_unsigned: refused: {error}", file=sys.stderr)
         return 1

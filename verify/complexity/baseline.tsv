@@ -15,10 +15,6 @@ android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSes
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
-native-bridge/installer/scripts/assemble_unsigned.py	_tar_tree	21
-native-bridge/installer/scripts/assemble_unsigned.py	check_config	39
-native-bridge/installer/scripts/assemble_unsigned.py	main	17
-native-bridge/installer/scripts/assemble_unsigned.py	verify_carrier	16
 native-bridge/installer/scripts/correspondence.py	DerReader.tlv	16
 native-bridge/installer/scripts/correspondence.py	DerReader.value	20
 native-bridge/installer/scripts/correspondence.py	MachSlice.__init__	22
@@ -38,10 +34,6 @@ native-bridge/installer/scripts/correspondence.py	parse_macho_container	21
 native-bridge/installer/scripts/correspondence.py	parse_signature	39
 native-bridge/installer/scripts/correspondence.py	parse_win_certificates	16
 native-bridge/installer/scripts/correspondence.py	validate_code_directory	65
-native-bridge/installer/scripts/development.py	production_extension_ids	26
-native-bridge/installer/scripts/development.py	validate_dev_build	23
-native-bridge/installer/scripts/nsis_model.py	Machine.run	70
-native-bridge/installer/scripts/nsis_model.py	load	27
 native-bridge/installer/scripts/release_gate.py	_check_correspondence	17
 native-bridge/installer/scripts/release_gate.py	_codesign_check	19
 native-bridge/installer/scripts/release_gate.py	_macos_outer	18
