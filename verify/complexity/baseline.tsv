@@ -24,15 +24,6 @@ protocol/checks/fixture.mjs	checkFixture	90
 protocol/checks/fixture.mjs	scanString	19
 protocol/checks/gate-b-journeys.test.mjs	schemaFailures.forEach(callback)	52
 protocol/checks/gate-b-matrix-journeys.test.mjs	citationFailures.forEach(callback)	16
-protocol/checks/state.mjs	applyPersistedState	29
-protocol/checks/state.mjs	applyStepToInstance	62
-protocol/checks/state.mjs	applyTransition	140
-protocol/checks/state.mjs	evaluateGuards	175
-protocol/checks/state.mjs	runResourceTrace	83
-protocol/checks/state.mjs	runTrace	44
-protocol/checks/state.mjs	validateDescriptor	140
-protocol/checks/state.mjs	validateDescriptor.checkLimits	25
-protocol/checks/state.mjs	validateTraceShape.forEach(callback)	42
 protocol/checks/state.test.mjs	test("descriptor guard limits reference names defined in limits.json").walk	16
 protocol/tools/crosscheck-vectors/oracle.py	check_negative	77
 protocol/tools/crosscheck-vectors/oracle.py	main	43
