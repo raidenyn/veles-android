@@ -513,38 +513,16 @@ export class ConnectorState {
                     type: 'connected',
                     connection_handle: event.connection_handle,
                 });
-                if (this.connections.has(event.connection_handle)) return 'applied';
-                return this.connectionTombstones.has(event.connection_handle)
-                    ? 'stale'
-                    : 'protocol_violation';
-            case 'disconnected': {
-                this.diagnostics.push({
-                    direction: 'inbound',
-                    type: 'disconnected',
-                    connection_handle: event.connection_handle,
-                });
-                const connection = this.connections.get(event.connection_handle);
-                if (connection !== undefined) {
-                    this.closeConnection(
-                        event.connection_handle,
-                        connection.status === 'disconnecting' ? 'user' : 'loss',
-                    );
-                    return 'applied';
-                }
-                return this.connectionTombstones.has(event.connection_handle)
-                    ? 'stale'
-                    : 'protocol_violation';
-            }
+                return this.connectionApplication(event.connection_handle);
+            case 'disconnected':
+                return this.applyDisconnected(event);
             case 'sent':
                 this.diagnostics.push({
                     direction: 'inbound',
                     type: 'sent',
                     connection_handle: event.connection_handle,
                 });
-                if (this.connections.has(event.connection_handle)) return 'applied';
-                return this.connectionTombstones.has(event.connection_handle)
-                    ? 'stale'
-                    : 'protocol_violation';
+                return this.connectionApplication(event.connection_handle);
             case 'message': {
                 const bytes = decodedBase64Length(event.record_base64);
                 this.diagnostics.push({
@@ -553,10 +531,7 @@ export class ConnectorState {
                     connection_handle: event.connection_handle,
                     bytes,
                 });
-                if (this.connections.has(event.connection_handle)) return 'applied';
-                return this.connectionTombstones.has(event.connection_handle)
-                    ? 'stale'
-                    : 'protocol_violation';
+                return this.connectionApplication(event.connection_handle);
             }
             case 'shutdown_complete':
                 this.diagnostics.push({
@@ -565,31 +540,7 @@ export class ConnectorState {
                 });
                 return 'applied';
             case 'error':
-                this.diagnostics.push({
-                    direction: 'inbound',
-                    type: 'error',
-                    ...(event.code === undefined ? {} : { code: event.code }),
-                    ...(event.stage === undefined ? {} : { stage: event.stage }),
-                    ...(event.scan_handle === undefined ? {} : { scan_handle: event.scan_handle }),
-                    ...(event.connection_handle === undefined
-                        ? {}
-                        : { connection_handle: event.connection_handle }),
-                });
-                if (
-                    event.connection_handle !== undefined &&
-                    !this.connections.has(event.connection_handle) &&
-                    !this.connectionTombstones.has(event.connection_handle)
-                ) {
-                    return 'protocol_violation';
-                }
-                if (
-                    event.scan_handle !== undefined &&
-                    !this.scans.has(event.scan_handle) &&
-                    !this.scanTombstones.has(event.scan_handle)
-                ) {
-                    return 'protocol_violation';
-                }
-                return 'applied';
+                return this.applyError(event);
         }
     }
 
@@ -678,6 +629,59 @@ export class ConnectorState {
         this.diagnostics.clear();
     }
 
+    /** What an event for this connection is when the connection is live, closed or unknown. */
+    private connectionApplication(handle: string): EventApplication {
+        if (this.connections.has(handle)) return 'applied';
+        return this.connectionTombstones.has(handle) ? 'stale' : 'protocol_violation';
+    }
+
+    private applyDisconnected(
+        event: Extract<WireEvent, { type: 'disconnected' }>,
+    ): EventApplication {
+        this.diagnostics.push({
+            direction: 'inbound',
+            type: 'disconnected',
+            connection_handle: event.connection_handle,
+        });
+        const application = this.connectionApplication(event.connection_handle);
+        const connection = this.connections.get(event.connection_handle);
+        if (connection !== undefined) {
+            this.closeConnection(
+                event.connection_handle,
+                connection.status === 'disconnecting' ? 'user' : 'loss',
+            );
+        }
+        return application;
+    }
+
+    private applyError(event: Extract<WireEvent, { type: 'error' }>): EventApplication {
+        this.diagnostics.push({
+            direction: 'inbound',
+            type: 'error',
+            ...(event.code === undefined ? {} : { code: event.code }),
+            ...(event.stage === undefined ? {} : { stage: event.stage }),
+            ...(event.scan_handle === undefined ? {} : { scan_handle: event.scan_handle }),
+            ...(event.connection_handle === undefined
+                ? {}
+                : { connection_handle: event.connection_handle }),
+        });
+        if (
+            event.connection_handle !== undefined &&
+            !this.connections.has(event.connection_handle) &&
+            !this.connectionTombstones.has(event.connection_handle)
+        ) {
+            return 'protocol_violation';
+        }
+        if (
+            event.scan_handle !== undefined &&
+            !this.scans.has(event.scan_handle) &&
+            !this.scanTombstones.has(event.scan_handle)
+        ) {
+            return 'protocol_violation';
+        }
+        return 'applied';
+    }
+
     private applyScanState(event: Extract<WireEvent, { type: 'scan_state' }>): EventApplication {
         this.diagnostics.push({
             direction: 'inbound',
@@ -712,46 +716,9 @@ export class ConnectorState {
             event.advertisement === undefined ? 0 : decodedBase64Length(event.advertisement);
         const existing = this.devices.get(event.device_handle);
         if (existing !== undefined) {
-            existing.label = event.label;
-            existing.advertisementBytes = advertisementBytes;
-            if (event.platform_hint === undefined) {
-                delete existing.platformHint;
-            } else {
-                existing.platformHint = event.platform_hint;
-            }
-            if (existing.scanHandle !== event.scan_handle) {
-                this.scans.get(existing.scanHandle)?.devices.delete(existing.handle);
-                existing.scanHandle = event.scan_handle;
-            }
-            scan.devices.add(existing.handle);
-        } else {
-            if (this.devices.size >= CONNECTOR_DISCOVERED_DEVICES_MAX) {
-                const connected = new Set(
-                    [...this.connections.values()]
-                        .map((connection) => connection.deviceHandle)
-                        .filter((handle): handle is string => handle !== undefined),
-                );
-                let evicted: string | undefined;
-                for (const handle of this.devices.keys()) {
-                    if (!connected.has(handle)) {
-                        evicted = handle;
-                        break;
-                    }
-                }
-                if (evicted === undefined) return 'protocol_violation';
-                this.evictDevice(evicted);
-            }
-            this.nextDeviceGeneration += 1;
-            const device: DeviceRecord = {
-                handle: event.device_handle,
-                label: event.label,
-                advertisementBytes,
-                scanHandle: event.scan_handle,
-                generation: this.nextDeviceGeneration,
-            };
-            if (event.platform_hint !== undefined) device.platformHint = event.platform_hint;
-            this.devices.set(device.handle, device);
-            scan.devices.add(device.handle);
+            this.updateDevice(existing, scan, event, advertisementBytes);
+        } else if (!this.addDevice(scan, event, advertisementBytes)) {
+            return 'protocol_violation';
         }
 
         this.diagnostics.push({
@@ -762,6 +729,63 @@ export class ConnectorState {
             bytes: advertisementBytes,
         });
         return 'applied';
+    }
+
+    private updateDevice(
+        existing: DeviceRecord,
+        scan: ScanRecord,
+        event: Extract<WireEvent, { type: 'device_found' }>,
+        advertisementBytes: number,
+    ): void {
+        existing.label = event.label;
+        existing.advertisementBytes = advertisementBytes;
+        if (event.platform_hint === undefined) {
+            delete existing.platformHint;
+        } else {
+            existing.platformHint = event.platform_hint;
+        }
+        if (existing.scanHandle !== event.scan_handle) {
+            this.scans.get(existing.scanHandle)?.devices.delete(existing.handle);
+            existing.scanHandle = event.scan_handle;
+        }
+        scan.devices.add(existing.handle);
+    }
+
+    /** False when the cache is full of devices that hold a connection. */
+    private addDevice(
+        scan: ScanRecord,
+        event: Extract<WireEvent, { type: 'device_found' }>,
+        advertisementBytes: number,
+    ): boolean {
+        if (this.devices.size >= CONNECTOR_DISCOVERED_DEVICES_MAX) {
+            const evicted = this.oldestUnconnectedDevice();
+            if (evicted === undefined) return false;
+            this.evictDevice(evicted);
+        }
+        this.nextDeviceGeneration += 1;
+        const device: DeviceRecord = {
+            handle: event.device_handle,
+            label: event.label,
+            advertisementBytes,
+            scanHandle: event.scan_handle,
+            generation: this.nextDeviceGeneration,
+        };
+        if (event.platform_hint !== undefined) device.platformHint = event.platform_hint;
+        this.devices.set(device.handle, device);
+        scan.devices.add(device.handle);
+        return true;
+    }
+
+    private oldestUnconnectedDevice(): string | undefined {
+        const connected = new Set(
+            [...this.connections.values()]
+                .map((connection) => connection.deviceHandle)
+                .filter((handle): handle is string => handle !== undefined),
+        );
+        for (const handle of this.devices.keys()) {
+            if (!connected.has(handle)) return handle;
+        }
+        return undefined;
     }
 
     private stopScanRecord(scan: ScanRecord): void {

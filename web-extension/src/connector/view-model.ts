@@ -362,47 +362,42 @@ function pageParts(
     };
 }
 
-export function buildViewModel(
-    snapshot: ConnectorSnapshot,
-    context: ViewModelContext = {},
-): ConnectorViewModel {
-    const ready = context.ready ?? null;
-    const failure = context.failure ?? null;
-    const phase = derivePhase(context, ready);
-    const guidance = guidanceFor(failure, {
-        platform: ready?.platform ?? null,
-        system: context.system ?? 'other',
-        macPermissionDenied: context.macPermissionDenied === true,
-    });
+type Scan = ConnectorSnapshot['scans'][number];
 
-    const bleAllowed =
+function mayUseBle(
+    phase: ConnectorPhase,
+    guidance: Guidance | null,
+    context: ViewModelContext,
+): boolean {
+    return (
         (phase === 'ready' || (phase === 'failed' && guidance?.bleControlsEnabled === true)) &&
         guidance?.bleControlsEnabled !== false &&
-        context.shuttingDown !== true;
-
-    const activeScan = snapshot.scans.find(
-        (scan) => scan.status === 'started' || scan.status === 'stopping',
+        context.shuttingDown !== true
     );
-    const hasRunningScan = snapshot.scans.some(
-        (scan) => scan.status === 'starting' || scan.status === 'started',
-    );
+}
 
+function deviceRows(snapshot: ConnectorSnapshot, ble: boolean): DeviceRow[] {
     const connectedDevices = new Set(
         snapshot.connections
             .map((connection) => connection.deviceHandle)
             .filter((handle): handle is string => handle !== undefined),
     );
-
-    const devices = snapshot.devices.map((device) => ({
+    return snapshot.devices.map((device) => ({
         handle: device.handle,
         label: device.label,
         ...(device.platformHint === undefined ? {} : { platformHint: device.platformHint }),
         hintLabel: hintLabel(device.platformHint),
-        canConnect: bleAllowed && !connectedDevices.has(device.handle),
+        canConnect: ble && !connectedDevices.has(device.handle),
     }));
+}
 
+function connectionRows(
+    snapshot: ConnectorSnapshot,
+    context: ViewModelContext,
+    ble: boolean,
+): ConnectionRow[] {
     const devicesByHandle = new Map(snapshot.devices.map((device) => [device.handle, device]));
-    const connections = snapshot.connections.map((connection) => {
+    return snapshot.connections.map((connection) => {
         const device =
             connection.deviceHandle === undefined
                 ? undefined
@@ -418,107 +413,157 @@ export function buildViewModel(
             hintLabel: hintLabel(connection.platformHint),
             queuedOperations: connection.queuedOperations,
             queuedBytes: connection.queuedBytes,
-            canDisconnect: bleAllowed && connection.status !== 'disconnecting',
+            canDisconnect: ble && connection.status !== 'disconnecting',
             pullText: pullText(session?.pull),
             canRefresh: canRefresh(connection.status, session),
         };
     });
+}
 
-    let scanStatusText = 'Not searching.';
+function scanText(snapshot: ConnectorSnapshot, activeScan: Scan | undefined): string {
     if (activeScan !== undefined) {
         const label = activeScan.status === 'stopping' ? 'Stopping search' : 'Searching';
-        scanStatusText = `${label} · ${activeScan.deviceCount} phone${activeScan.deviceCount === 1 ? '' : 's'} found.`;
-    } else if (snapshot.scans.some((scan) => scan.status === 'starting')) {
-        scanStatusText = 'Starting search…';
+        return `${label} · ${activeScan.deviceCount} phone${activeScan.deviceCount === 1 ? '' : 's'} found.`;
     }
+    if (snapshot.scans.some((scan) => scan.status === 'starting')) return 'Starting search…';
+    return 'Not searching.';
+}
 
-    const reconnect = context.reconnect ?? null;
-    const reconnectStatusText =
-        reconnect === null
-            ? null
-            : reconnect.inFlight
-              ? `Reconnect attempt ${Math.min(reconnect.attempts, reconnect.maxAttempts)} of ${reconnect.maxAttempts} in progress.`
-              : reconnect.scheduled
-                ? `Reconnect attempt ${Math.min(reconnect.attempts + 1, reconnect.maxAttempts)} of ${reconnect.maxAttempts} pending.`
-                : reconnect.exhausted
-                  ? `Reconnect stopped after ${reconnect.attempts} of ${reconnect.maxAttempts} attempts.`
-                  : null;
+function reconnectText(reconnect: ReconnectView | null): string | null {
+    if (reconnect === null) return null;
+    const { attempts, maxAttempts } = reconnect;
+    if (reconnect.inFlight) {
+        return `Reconnect attempt ${Math.min(attempts, maxAttempts)} of ${maxAttempts} in progress.`;
+    }
+    if (reconnect.scheduled) {
+        return `Reconnect attempt ${Math.min(attempts + 1, maxAttempts)} of ${maxAttempts} pending.`;
+    }
+    return reconnect.exhausted
+        ? `Reconnect stopped after ${attempts} of ${maxAttempts} attempts.`
+        : null;
+}
 
-    const actionLabel =
-        guidance?.kind === 'missing_host' ||
-        guidance?.kind === 'incompatible_api' ||
-        guidance?.kind === 'macos_permission'
-            ? 'Retry'
-            : 'Reconnect';
+function phaseText(phase: ConnectorPhase): string {
+    switch (phase) {
+        case 'ready':
+            return 'Connector ready.';
+        case 'connecting_host':
+            return 'Connecting to the Veles Native Bridge…';
+        case 'shut_down':
+            return 'Native bridge shut down.';
+        default:
+            return 'Starting connector…';
+    }
+}
 
-    const statusText =
-        guidance?.title ??
-        (phase === 'ready'
-            ? 'Connector ready.'
-            : phase === 'connecting_host'
-              ? 'Connecting to the Veles Native Bridge…'
-              : phase === 'shut_down'
-                ? 'Native bridge shut down.'
-                : 'Starting connector…');
+function hostState(phase: ConnectorPhase): ConnectorHostView['state'] {
+    switch (phase) {
+        case 'connecting_host':
+            return 'connecting';
+        case 'ready':
+        case 'starting':
+        case 'failed':
+            return phase;
+        default:
+            return 'closed';
+    }
+}
+
+function hostView(phase: ConnectorPhase, ready: ReadySummary | null): ConnectorHostView {
+    return {
+        state: hostState(phase),
+        ...(ready === null
+            ? {}
+            : {
+                  platform: ready.platform,
+                  bridgeVersion: ready.bridgeVersion,
+                  apiVersion: ready.apiVersion,
+              }),
+        capabilities: ready?.capabilities ?? [],
+    };
+}
+
+function reconnectLabel(guidance: Guidance | null): string {
+    switch (guidance?.kind) {
+        case 'missing_host':
+        case 'incompatible_api':
+        case 'macos_permission':
+            return 'Retry';
+        default:
+            return 'Reconnect';
+    }
+}
+
+function controls(
+    snapshot: ConnectorSnapshot,
+    activeScan: Scan | undefined,
+    ble: boolean,
+    page: { phase: ConnectorPhase; guidance: Guidance | null; shuttingDown: boolean },
+): ConnectorControls {
+    const hasRunningScan = snapshot.scans.some(
+        (scan) => scan.status === 'starting' || scan.status === 'started',
+    );
+    return {
+        ble,
+        search: {
+            enabled: ble && !hasRunningScan,
+            visible: true,
+            label: hasRunningScan ? 'Search running' : 'Search for phones',
+        },
+        stopScan: {
+            enabled: ble && activeScan?.status === 'started' && !activeScan.locallyExpired,
+            visible: activeScan !== undefined,
+            label: 'Stop search',
+        },
+        reconnect: {
+            enabled: !page.shuttingDown,
+            visible: true,
+            label: reconnectLabel(page.guidance),
+        },
+        shutdown: {
+            enabled: !page.shuttingDown && page.phase !== 'shut_down',
+            visible: true,
+            label: 'Shut down',
+        },
+    };
+}
+
+export function buildViewModel(
+    snapshot: ConnectorSnapshot,
+    context: ViewModelContext = {},
+): ConnectorViewModel {
+    const ready = context.ready ?? null;
+    const failure = context.failure ?? null;
+    const phase = derivePhase(context, ready);
+    const guidance = guidanceFor(failure, {
+        platform: ready?.platform ?? null,
+        system: context.system ?? 'other',
+        macPermissionDenied: context.macPermissionDenied === true,
+    });
+    const ble = mayUseBle(phase, guidance, context);
+    const activeScan = snapshot.scans.find(
+        (scan) => scan.status === 'started' || scan.status === 'stopping',
+    );
+    const devices = deviceRows(snapshot, ble);
+    const connections = connectionRows(snapshot, context, ble);
 
     return {
         phase,
-        statusText,
+        statusText: guidance?.title ?? phaseText(phase),
         hostStatusText: hostText(phase, ready, failure),
-        scanStatusText,
-        reconnectStatusText,
-        host: {
-            state:
-                phase === 'ready'
-                    ? 'ready'
-                    : phase === 'connecting_host'
-                      ? 'connecting'
-                      : phase === 'starting'
-                        ? 'starting'
-                        : phase === 'failed'
-                          ? 'failed'
-                          : 'closed',
-            ...(ready === null
-                ? {}
-                : {
-                      platform: ready.platform,
-                      bridgeVersion: ready.bridgeVersion,
-                      apiVersion: ready.apiVersion,
-                  }),
-            capabilities: ready?.capabilities ?? [],
-        },
+        scanStatusText: scanText(snapshot, activeScan),
+        reconnectStatusText: reconnectText(context.reconnect ?? null),
+        host: hostView(phase, ready),
         guidance,
         error: errorView(failure, context),
-        controls: {
-            ble: bleAllowed,
-            search: {
-                enabled: bleAllowed && !hasRunningScan,
-                visible: true,
-                label: hasRunningScan ? 'Search running' : 'Search for phones',
-            },
-            stopScan: {
-                enabled:
-                    bleAllowed &&
-                    activeScan !== undefined &&
-                    activeScan.status === 'started' &&
-                    !activeScan.locallyExpired,
-                visible: activeScan !== undefined,
-                label: 'Stop search',
-            },
-            reconnect: {
-                enabled: context.shuttingDown !== true,
-                visible: true,
-                label: actionLabel,
-            },
-            shutdown: {
-                enabled: context.shuttingDown !== true && phase !== 'shut_down',
-                visible: true,
-                label: 'Shut down',
-            },
-        },
+        controls: controls(snapshot, activeScan, ble, {
+            phase,
+            guidance,
+            shuttingDown: context.shuttingDown === true,
+        }),
         devices,
         connections,
-        ...pageParts(context, devices, connections, bleAllowed),
+        ...pageParts(context, devices, connections, ble),
         scanHandle: scanHandle(snapshot),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)

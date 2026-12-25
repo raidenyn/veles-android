@@ -1,0 +1,670 @@
+diff --git a/web-extension/src/connector/port.ts b/web-extension/src/connector/port.ts
+index 8899a08..b5b175d 100644
+--- a/web-extension/src/connector/port.ts
++++ b/web-extension/src/connector/port.ts
+@@ -155,22 +155,26 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
+     const hasRange = Object.hasOwn(fields, 'api_version_range');
+     if (hasVersions === hasRange) return false;
+ 
+-    if (hasVersions) {
+-        const versions = fields.api_versions;
+-        if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
+-        const seen = new Set<number>();
+-        let previous = 0;
+-        for (const version of versions) {
+-            if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
+-            if (version <= previous) return false;
+-            if (seen.has(version)) return false;
+-            seen.add(version);
+-            previous = version;
+-        }
+-        return true;
++    return hasVersions
++        ? validVersionList(fields.api_versions)
++        : validVersionRange(fields.api_version_range);
++}
++
++function validVersionList(versions: unknown): boolean {
++    if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
++    const seen = new Set<number>();
++    let previous = 0;
++    for (const version of versions) {
++        if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
++        if (version <= previous) return false;
++        if (seen.has(version)) return false;
++        seen.add(version);
++        previous = version;
+     }
++    return true;
++}
+ 
+-    const range = fields.api_version_range;
++function validVersionRange(range: unknown): boolean {
+     if (!isPlainObject(range) || !hasOnlyFields(range, ['min', 'max'])) return false;
+     const min = range.min;
+     const max = range.max;
+@@ -179,68 +183,53 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
+     return min <= max;
+ }
+ 
+-function validateRequestFields(
+-    kind: PendingKind,
+-    fields: Record<string, unknown>,
+-): { ok: true } | { ok: false } {
+-    if (!isPlainObject(fields)) return { ok: false };
++function validConnectTarget(fields: Record<string, unknown>): boolean {
++    const hasDevice = Object.hasOwn(fields, 'device_handle');
++    const hasHint = Object.hasOwn(fields, 'platform_hint');
++    if (hasDevice === hasHint) return false;
++    if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint'])) return false;
++    return hasDevice ? isHandle(fields.device_handle) : isPlatformHint(fields.platform_hint);
++}
++
++function validRequestFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
++    if (!isPlainObject(fields)) return false;
+     for (const key of Object.keys(fields)) {
+-        if (RESERVED_REQUEST_FIELDS.has(key)) return { ok: false };
++        if (RESERVED_REQUEST_FIELDS.has(key)) return false;
+         const value = fields[key];
+-        if (value === null || value === undefined) return { ok: false };
++        if (value === null || value === undefined) return false;
+     }
++    return validKindFields(kind, fields);
++}
+ 
++function validKindFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
+     switch (kind) {
+         case 'hello':
+-            if (
+-                !hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) ||
+-                !validApiOffer(fields)
+-            ) {
+-                return { ok: false };
+-            }
+-            return { ok: true };
++            return (
++                hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) &&
++                validApiOffer(fields)
++            );
+         case 'start_scan':
+-            if (
+-                !hasOnlyFields(fields, ['service_uuid']) ||
+-                !isServiceUuid(fields.service_uuid) ||
+-                fields.service_uuid !== VELES_SERVICE_UUID
+-            ) {
+-                return { ok: false };
+-            }
+-            return { ok: true };
++            return (
++                hasOnlyFields(fields, ['service_uuid']) &&
++                isServiceUuid(fields.service_uuid) &&
++                fields.service_uuid === VELES_SERVICE_UUID
++            );
+         case 'stop_scan':
+-            if (!hasOnlyFields(fields, ['scan_handle']) || !isHandle(fields.scan_handle)) {
+-                return { ok: false };
+-            }
+-            return { ok: true };
+-        case 'connect': {
+-            const hasDevice = Object.hasOwn(fields, 'device_handle');
+-            const hasHint = Object.hasOwn(fields, 'platform_hint');
+-            if (hasDevice === hasHint) return { ok: false };
+-            if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint']))
+-                return { ok: false };
+-            if (hasDevice) return isHandle(fields.device_handle) ? { ok: true } : { ok: false };
+-            return isPlatformHint(fields.platform_hint) ? { ok: true } : { ok: false };
+-        }
++            return hasOnlyFields(fields, ['scan_handle']) && isHandle(fields.scan_handle);
++        case 'connect':
++            return validConnectTarget(fields);
+         case 'disconnect':
+-            if (
+-                !hasOnlyFields(fields, ['connection_handle']) ||
+-                !isHandle(fields.connection_handle)
+-            ) {
+-                return { ok: false };
+-            }
+-            return { ok: true };
++            return (
++                hasOnlyFields(fields, ['connection_handle']) && isHandle(fields.connection_handle)
++            );
+         case 'send':
+-            if (
+-                !hasOnlyFields(fields, ['connection_handle', 'record_base64']) ||
+-                !isHandle(fields.connection_handle) ||
+-                !isCanonicalBase64(fields.record_base64, 1, 5120)
+-            ) {
+-                return { ok: false };
+-            }
+-            return { ok: true };
++            return (
++                hasOnlyFields(fields, ['connection_handle', 'record_base64']) &&
++                isHandle(fields.connection_handle) &&
++                isCanonicalBase64(fields.record_base64, 1, 5120)
++            );
+         case 'shutdown':
+-            return hasOnlyFields(fields, []) ? { ok: true } : { ok: false };
++            return hasOnlyFields(fields, []);
+     }
+ }
+ 
+@@ -254,6 +243,16 @@ function operationHandle(kind: PendingKind, fields: Record<string, unknown>): st
+     return undefined;
+ }
+ 
++function requestIdOf(message: unknown): string | undefined {
++    return isPlainObject(message) && isRequestId(message.request_id)
++        ? message.request_id
++        : undefined;
++}
++
++function localFailure<T extends WireEvent>(error: ConnectorFailure): ConnectorResult<T> {
++    return { ok: false, source: 'local', error };
++}
++
+ function normalizeRequestNumber(value: number | undefined): number {
+     if (value === undefined || !Number.isSafeInteger(value) || value < 0) return 0;
+     return Math.min(value, MAX_REQUEST_NUMBER);
+@@ -379,74 +378,45 @@ export class NativeConnectorPort {
+         return this.intent !== null;
+     }
+ 
+-    private startRequest<T extends WireEvent>(
++    /** Why this request may not be posted now; null when it may. */
++    private requestRefusal(
+         kind: PendingKind,
+         fields: Record<string, unknown>,
+-    ): Promise<ConnectorResult<T>> {
+-        if (this.closed) {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizePortClosed(kind),
+-            });
+-        }
+-        if (this.port === null) {
+-            if (this.createFailure !== null) {
+-                return Promise.resolve({ ok: false, source: 'local', error: this.createFailure });
+-            }
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizePortClosed(kind),
+-            });
+-        }
++    ): ConnectorFailure | null {
++        if (this.closed) return synthesizePortClosed(kind);
++        if (this.port === null) return this.createFailure ?? synthesizePortClosed(kind);
+         if (this.phase === 'pre_ready' && kind !== 'hello') {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizeProtocolViolation('pre_ready'),
+-            });
++            return synthesizeProtocolViolation('pre_ready');
+         }
+         if (this.phase === 'ready' && kind === 'hello') {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizeProtocolViolation('repeated_hello'),
+-            });
+-        }
+-        if (!validateRequestFields(kind, fields).ok) {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizeProtocolViolation('request_fields'),
+-            });
+-        }
+-        if (this.pending.size >= PENDING_MAX) {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizeCapExceeded(),
+-            });
++            return synthesizeProtocolViolation('repeated_hello');
+         }
++        if (!validRequestFields(kind, fields)) return synthesizeProtocolViolation('request_fields');
++        if (this.pending.size >= PENDING_MAX) return synthesizeCapExceeded();
++        return null;
++    }
++
++    private startRequest<T extends WireEvent>(
++        kind: PendingKind,
++        fields: Record<string, unknown>,
++    ): Promise<ConnectorResult<T>> {
++        const refusal = this.requestRefusal(kind, fields);
++        if (refusal !== null) return Promise.resolve(localFailure(refusal));
+ 
+         const requestId = this.nextToken();
+         if (requestId === null) {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: this.closed
+-                    ? synthesizePortClosed(kind)
+-                    : synthesizeInternal('request_id_overflow'),
+-            });
++            return Promise.resolve(
++                localFailure(
++                    this.closed
++                        ? synthesizePortClosed(kind)
++                        : synthesizeInternal('request_id_overflow'),
++                ),
++            );
+         }
+         try {
+             this.deps.onRequestIssued?.(requestId, kind);
+         } catch {
+-            return Promise.resolve({
+-                ok: false,
+-                source: 'local',
+-                error: synthesizeInternal('request_id_hook'),
+-            });
++            return Promise.resolve(localFailure(synthesizeInternal('request_id_hook')));
+         }
+ 
+         const handle = operationHandle(kind, fields);
+@@ -531,40 +501,13 @@ export class NativeConnectorPort {
+         if (generation !== this.generation || this.port === null || this.closed) return;
+ 
+         if (this.isIncompatibleReady(message)) {
+-            const requestId =
+-                isPlainObject(message) && isRequestId(message.request_id)
+-                    ? message.request_id
+-                    : undefined;
+-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+-            if (entry !== undefined) {
+-                this.failPending(entry, synthesizeIncompatibleApi());
+-            } else {
+-                this.emitFailure(synthesizeIncompatibleApi());
+-            }
+-            this.closeSync('protocol');
++            this.rejectIncompatible(message);
+             return;
+         }
+ 
+         const validation = validateInbound(message, this.currentValidationContext());
+         if (!validation.ok) {
+-            const requestId =
+-                isPlainObject(message) && isRequestId(message.request_id)
+-                    ? message.request_id
+-                    : undefined;
+-            const stage =
+-                requestId !== undefined && this.tombstones.has(requestId)
+-                    ? 'duplicate_terminal'
+-                    : validation.stage;
+-            const failure = synthesizeProtocolViolation(stage);
+-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+-            if (entry !== undefined) {
+-                this.failPending(entry, failure);
+-            } else {
+-                this.emitFailure(
+-                    requestId === undefined ? failure : { ...failure, request_id: requestId },
+-                );
+-            }
+-            this.closeSync('protocol');
++            this.rejectInvalid(message, validation.stage);
+             return;
+         }
+ 
+@@ -594,6 +537,35 @@ export class NativeConnectorPort {
+         }
+     }
+ 
++    private rejectIncompatible(message: unknown): void {
++        const requestId = requestIdOf(message);
++        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
++        if (entry !== undefined) {
++            this.failPending(entry, synthesizeIncompatibleApi());
++        } else {
++            this.emitFailure(synthesizeIncompatibleApi());
++        }
++        this.closeSync('protocol');
++    }
++
++    private rejectInvalid(message: unknown, invalidStage: string): void {
++        const requestId = requestIdOf(message);
++        const stage =
++            requestId !== undefined && this.tombstones.has(requestId)
++                ? 'duplicate_terminal'
++                : invalidStage;
++        const failure = synthesizeProtocolViolation(stage);
++        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
++        if (entry !== undefined) {
++            this.failPending(entry, failure);
++        } else {
++            this.emitFailure(
++                requestId === undefined ? failure : { ...failure, request_id: requestId },
++            );
++        }
++        this.closeSync('protocol');
++    }
++
+     /**
+      * The host's own request timeout is as long as this port's, so its error can arrive just
+      * after the request ended here: its `timeout`, or the failure of a send that the disconnect
+diff --git a/web-extension/src/connector/protocol.ts b/web-extension/src/connector/protocol.ts
+index fdf32ef..145d1c3 100644
+--- a/web-extension/src/connector/protocol.ts
++++ b/web-extension/src/connector/protocol.ts
+@@ -125,10 +125,16 @@ export type WireEvent =
+           connection_handle?: string;
+       };
+ 
++interface PendingRequest {
++    kind: PendingKind;
++    handle?: string;
++    generation?: number;
++}
++
+ export interface ValidationContext {
+     phase: 'pre_ready' | 'ready';
+     apiVersion: number | null;
+-    pending: ReadonlyMap<string, { kind: PendingKind; handle?: string; generation?: number }>;
++    pending: ReadonlyMap<string, PendingRequest>;
+     scans: ReadonlyMap<string, { status: 'starting' | 'started' | 'stopping' | 'stopped' }>;
+     connections: ReadonlyMap<string, { status: string; generation: number }>;
+ }
+@@ -186,6 +192,10 @@ export function isHandle(value: unknown): value is string {
+     return typeof value === 'string' && HANDLE_PATTERN.test(value);
+ }
+ 
++function isOptionalHandle(value: unknown): value is string | undefined {
++    return value === undefined || isHandle(value);
++}
++
+ export function isRequestId(value: unknown): value is string {
+     return typeof value === 'string' && REQUEST_ID_PATTERN.test(value);
+ }
+@@ -392,25 +402,34 @@ function validateScanState(value: Record<string, unknown>, context: ValidationCo
+     if (!isHandle(value.scan_handle)) return invalid('schema');
+     if (value.status !== 'started' && value.status !== 'stopped') return invalid('schema');
+ 
+-    if (value.request_id !== undefined) {
+-        if (!isRequestId(value.request_id)) return invalid('schema');
+-        const pending = context.pending.get(value.request_id);
+-        if (pending === undefined) return unexpected('request_id');
+-        if (value.status === 'started') {
+-            if (pending.kind !== 'start_scan') return unexpected('request_kind');
+-            if (context.scans.has(value.scan_handle)) return unexpected('scan_handle');
+-        } else {
+-            if (pending.kind !== 'stop_scan') return unexpected('request_kind');
+-            if (pending.handle !== value.scan_handle) return unexpected('scan_handle');
+-            if (!context.scans.has(value.scan_handle)) return unexpected('scan_handle');
+-        }
+-    } else {
++    if (value.request_id === undefined) {
+         // A started scan is only a correlated completion; an unsolicited
+         // scan_state is a stop/interruption/expiry event.
+         if (value.status !== 'stopped') return unexpected('request_id');
+         if (!context.scans.has(value.scan_handle)) return unexpected('scan_handle');
++        return accept(value);
+     }
+-    return accept(value);
++    if (!isRequestId(value.request_id)) return invalid('schema');
++    const pending = context.pending.get(value.request_id);
++    if (pending === undefined) return unexpected('request_id');
++    const mismatch = scanRequestMismatch(value.status, value.scan_handle, pending, context);
++    return mismatch === null ? accept(value) : unexpected(mismatch);
++}
++
++/** The stage at which a correlated scan_state contradicts its request; null when it fits. */
++function scanRequestMismatch(
++    status: 'started' | 'stopped',
++    handle: string,
++    pending: PendingRequest,
++    context: ValidationContext,
++): string | null {
++    if (status === 'started') {
++        if (pending.kind !== 'start_scan') return 'request_kind';
++        return context.scans.has(handle) ? 'scan_handle' : null;
++    }
++    if (pending.kind !== 'stop_scan') return 'request_kind';
++    if (pending.handle !== handle) return 'scan_handle';
++    return context.scans.has(handle) ? null : 'scan_handle';
+ }
+ 
+ function validateConnected(value: Record<string, unknown>, context: ValidationContext): Validation {
+@@ -525,99 +544,131 @@ function validateShutdownComplete(
+     return accept(value);
+ }
+ 
++/** The handles that an error names; the shape check allows at most one of them. */
++interface ErrorHandles {
++    scan: string | undefined;
++    connection: string | undefined;
++}
++
+ function validateError(value: Record<string, unknown>, context: ValidationContext): Validation {
+-    if (
+-        !hasExactFields(
++    if (!hasErrorFields(value)) return invalid('schema');
++    const { scan_handle: scan, connection_handle: connection } = value;
++    if (scan !== undefined && connection !== undefined) return invalid('schema');
++    if (!isOptionalHandle(scan) || !isOptionalHandle(connection)) return invalid('schema');
++    const handles: ErrorHandles = { scan, connection };
++
++    if (value.request_id === undefined) {
++        // Before ready only a correlated error is a valid host response.
++        if (context.phase === 'pre_ready') return unexpected('request_id');
++        const unknown = unknownErrorHandle(handles, context);
++        return unknown === null ? accept(value) : unexpected(unknown);
++    }
++    if (!isRequestId(value.request_id)) return invalid('schema');
++    const pending = context.pending.get(value.request_id);
++    if (pending === undefined) return unexpected('request_id');
++    const mismatch =
++        errorRequestMismatch(value.code, handles, pending, context) ??
++        unknownErrorHandle(handles, context) ??
++        errorGenerationMismatch(handles, pending, context);
++    return mismatch === null ? accept(value) : unexpected(mismatch);
++}
++
++function hasErrorFields(value: Record<string, unknown>): boolean {
++    return (
++        hasExactFields(
+             value,
+             ['envelope_version', 'type', 'code', 'recoverability', 'stage'],
+             ['api_version', 'request_id', 'scan_handle', 'connection_handle'],
+-        )
+-    ) {
+-        return invalid('schema');
+-    }
+-    if (typeof value.code !== 'string' || !WIRE_ERROR_CODES.has(value.code)) {
+-        return invalid('schema');
+-    }
+-    if (value.recoverability !== 'retryable' && value.recoverability !== 'fatal') {
+-        return invalid('schema');
+-    }
+-    if (typeof value.stage !== 'string' || !STAGE_PATTERN.test(value.stage)) {
+-        return invalid('schema');
++        ) &&
++        typeof value.code === 'string' &&
++        WIRE_ERROR_CODES.has(value.code) &&
++        (value.recoverability === 'retryable' || value.recoverability === 'fatal') &&
++        typeof value.stage === 'string' &&
++        STAGE_PATTERN.test(value.stage)
++    );
++}
++
++// The four checks below return the stage of the first contradiction, or null.
++
++function unknownErrorHandle(handles: ErrorHandles, context: ValidationContext): string | null {
++    if (handles.scan !== undefined && !context.scans.has(handles.scan)) return 'scan_handle';
++    if (handles.connection !== undefined && !context.connections.has(handles.connection)) {
++        return 'connection_handle';
+     }
+-    const hasScan = value.scan_handle !== undefined;
+-    const hasConnection = value.connection_handle !== undefined;
+-    if (hasScan && hasConnection) return invalid('schema');
+-    if (hasScan && !isHandle(value.scan_handle)) return invalid('schema');
+-    if (hasConnection && !isHandle(value.connection_handle)) return invalid('schema');
++    return null;
++}
+ 
+-    if (value.request_id !== undefined) {
+-        if (!isRequestId(value.request_id)) return invalid('schema');
+-        const pending = context.pending.get(value.request_id);
+-        if (pending === undefined) return unexpected('request_id');
++function errorGenerationMismatch(
++    handles: ErrorHandles,
++    pending: PendingRequest,
++    context: ValidationContext,
++): string | null {
++    if (handles.connection === undefined || pending.generation === undefined) return null;
++    const connection = context.connections.get(handles.connection);
++    return connection?.generation === pending.generation ? null : 'generation';
++}
+ 
+-        if (pending.handle === undefined) {
+-            // hello/start_scan/connect/shutdown never own a scan or
+-            // connection handle, so an error naming one is cross-routed.
+-            if (hasScan || hasConnection) {
+-                return unexpected(hasScan ? 'scan_handle' : 'connection_handle');
+-            }
+-        } else if (pending.kind === 'stop_scan') {
+-            if (hasConnection) return unexpected('scan_handle');
+-            if (hasScan && value.scan_handle !== pending.handle) {
+-                return unexpected('scan_handle');
+-            }
+-        } else {
+-            if (hasScan) return unexpected('connection_handle');
+-            if (hasConnection && value.connection_handle !== pending.handle) {
+-                return unexpected('connection_handle');
+-            }
+-            // The operation handle and its captured generation remain part of
+-            // the request identity even when the host omits the optional
+-            // handle from a correlated error. A handle-less `unknown_handle`
+-            // is still a legitimate terminal when the connection was never
+-            // live (no captured generation); it must settle this request, not
+-            // turn into a process-level protocol violation.
+-            const pendingConnection = context.connections.get(pending.handle);
+-            if (pendingConnection === undefined) {
+-                // The live record may have disappeared after this request was
+-                // posted (unsolicited release before host admission). A
+-                // handle-less unknown_handle is then still the correct
+-                // correlated terminal even though a generation was captured.
+-                if (hasConnection) return unexpected('connection_handle');
+-                if (value.code !== 'unknown_handle') return unexpected('connection_handle');
+-            } else if (pending.generation !== undefined) {
+-                // A still-live record with a different generation is stale;
+-                // success paths separately require the record to exist.
+-                if (pendingConnection.generation !== pending.generation) {
+-                    return unexpected('generation');
+-                }
+-            }
+-        }
++function errorRequestMismatch(
++    code: unknown,
++    handles: ErrorHandles,
++    pending: PendingRequest,
++    context: ValidationContext,
++): string | null {
++    if (pending.handle === undefined) {
++        // hello/start_scan/connect/shutdown never own a scan or
++        // connection handle, so an error naming one is cross-routed.
++        if (handles.scan !== undefined) return 'scan_handle';
++        return handles.connection === undefined ? null : 'connection_handle';
++    }
++    if (pending.kind === 'stop_scan') {
++        if (handles.connection !== undefined) return 'scan_handle';
++        return handles.scan === undefined || handles.scan === pending.handle ? null : 'scan_handle';
++    }
++    if (handles.scan !== undefined) return 'connection_handle';
++    if (handles.connection !== undefined && handles.connection !== pending.handle) {
++        return 'connection_handle';
++    }
++    return errorOperationMismatch(code, handles, pending, pending.handle, context);
++}
+ 
+-        if (hasScan && !context.scans.has(value.scan_handle as string)) {
+-            return unexpected('scan_handle');
+-        }
+-        if (hasConnection) {
+-            const connection = context.connections.get(value.connection_handle as string);
+-            if (connection === undefined) return unexpected('connection_handle');
+-            if (pending.generation !== undefined && pending.generation !== connection.generation) {
+-                return unexpected('generation');
+-            }
+-        }
+-        return accept(value);
+-    }
++/**
++ * The operation handle and its captured generation remain part of the request identity even
++ * when the host omits the optional handle from a correlated error. A handle-less
++ * `unknown_handle` is still a legitimate terminal when the connection was never live (no
++ * captured generation); it must settle this request, not turn into a process-level protocol
++ * violation.
++ */
++function errorOperationMismatch(
++    code: unknown,
++    handles: ErrorHandles,
++    pending: PendingRequest,
++    operationHandle: string,
++    context: ValidationContext,
++): string | null {
++    const connection = context.connections.get(operationHandle);
++    if (connection === undefined) {
++        // The live record may have disappeared after this request was
++        // posted (unsolicited release before host admission). A
++        // handle-less unknown_handle is then still the correct
++        // correlated terminal even though a generation was captured.
++        const settles = handles.connection === undefined && code === 'unknown_handle';
++        return settles ? null : 'connection_handle';
++    }
++    // A still-live record with a different generation is stale;
++    // success paths separately require the record to exist.
++    const stale = pending.generation !== undefined && connection.generation !== pending.generation;
++    return stale ? 'generation' : null;
++}
+ 
+-    if (context.phase === 'pre_ready') {
+-        // Before ready only a correlated error is a valid host response.
+-        return unexpected('request_id');
+-    }
+-    if (hasScan && !context.scans.has(value.scan_handle as string)) {
+-        return unexpected('scan_handle');
+-    }
+-    if (hasConnection && !context.connections.has(value.connection_handle as string)) {
+-        return unexpected('connection_handle');
+-    }
+-    return accept(value);
++/** Whether an event of this type may arrive in the phase, with the negotiated API version. */
++function fitsPhase(value: Record<string, unknown>, context: ValidationContext): boolean {
++    if (value.type === 'ready') return context.phase === 'pre_ready';
++    if (value.type === 'error' && context.phase !== 'ready') return value.api_version === undefined;
++    return (
++        context.phase === 'ready' &&
++        context.apiVersion !== null &&
++        value.api_version === context.apiVersion
++    );
+ }
+ 
+ export function validateInbound(value: unknown, context: ValidationContext): Validation {
+@@ -626,23 +677,7 @@ export function validateInbound(value: unknown, context: ValidationContext): Val
+     if (typeof value.type !== 'string' || !EVENT_TYPES.has(value.type)) {
+         return invalid('schema');
+     }
+-
+-    if (value.type === 'ready') {
+-        if (context.phase !== 'pre_ready') return invalid('phase');
+-    } else if (value.type === 'error') {
+-        if (context.phase === 'ready') {
+-            if (context.apiVersion === null || value.api_version !== context.apiVersion) {
+-                return invalid('phase');
+-            }
+-        } else if (value.api_version !== undefined) {
+-            return invalid('phase');
+-        }
+-    } else {
+-        if (context.phase !== 'ready') return invalid('phase');
+-        if (context.apiVersion === null || value.api_version !== context.apiVersion) {
+-            return invalid('phase');
+-        }
+-    }
++    if (!fitsPhase(value, context)) return invalid('phase');
+ 
+     switch (value.type) {
+         case 'ready':

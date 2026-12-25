@@ -12,11 +12,14 @@ import {
     HANDLE_DEVICE,
     HANDLE_DEVICE_2,
     HANDLE_SCAN,
+    HANDLE_SCAN_2,
     deviceFoundEvent,
     disconnectedEvent,
     messageEvent,
     scanStartedEvent,
     scanStoppedEvent,
+    sentEvent,
+    wireErrorEvent,
 } from './fixtures';
 
 function event(value: Record<string, unknown>): WireEvent {
@@ -430,5 +433,61 @@ describe('BoundedQueue — accounting and non-mutating rejection', () => {
         queue.clear();
         expect(queue.size).toBe(0);
         expect(queue.bytes).toBe(0);
+    });
+});
+
+describe('ConnectorState — what an inbound event does', () => {
+    it('separates a close that the user asked for from a lost link', () => {
+        const reasons = [true, false].map((asked) => {
+            const state = new ConnectorState();
+            startScan(state);
+            state.apply(event(deviceFoundEvent()));
+            const generation = connectDevice(state, HANDLE_DEVICE, HANDLE_CONNECTION);
+            const posted = operation(1, generation);
+            expect(state.enqueueSend(HANDLE_CONNECTION, generation, posted)).toBe('ok');
+            const waiting = operation(1, generation);
+            expect(state.enqueueSend(HANDLE_CONNECTION, generation, waiting)).toBe('ok');
+            if (asked) state.beginDisconnect(HANDLE_CONNECTION);
+            expect(state.apply(event(disconnectedEvent()))).toBe('applied');
+            expect(state.apply(event(disconnectedEvent()))).toBe('stale');
+            return waiting.cancelled;
+        });
+        expect(reasons).toEqual([['user'], ['loss']]);
+    });
+
+    it('calls an event for a handle that never existed a violation', () => {
+        const state = new ConnectorState();
+        for (const value of [
+            disconnectedEvent(),
+            sentEvent(),
+            messageEvent(),
+            deviceFoundEvent(),
+            wireErrorEvent({ connection_handle: HANDLE_CONNECTION }),
+            wireErrorEvent({ scan_handle: HANDLE_SCAN }),
+        ]) {
+            expect(state.apply(event(value))).toBe('protocol_violation');
+        }
+        expect(state.apply(event(wireErrorEvent()))).toBe('applied');
+    });
+
+    it('moves a device to the scan that found it last and drops a hint it no longer has', () => {
+        const state = new ConnectorState();
+        startScan(state);
+        startScan(state, HANDLE_SCAN_2);
+        state.apply(event(deviceFoundEvent({ platform_hint: 'hint' })));
+        const first = state.snapshot().devices[0];
+        expect(first).toMatchObject({ platformHint: 'hint', scanHandle: HANDLE_SCAN });
+        state.apply(event(deviceFoundEvent({ scan_handle: HANDLE_SCAN_2, label: 'Renamed' })));
+        const { devices, scans } = state.snapshot();
+        expect(devices).toEqual([
+            {
+                handle: HANDLE_DEVICE,
+                label: 'Renamed',
+                advertisementBytes: 0,
+                scanHandle: HANDLE_SCAN_2,
+                generation: first?.generation,
+            },
+        ]);
+        expect(scans.map((scan) => scan.deviceCount)).toEqual([0, 1]);
     });
 });

@@ -1,0 +1,332 @@
+diff --git a/web-extension/test/connector/lifecycle.test.ts b/web-extension/test/connector/lifecycle.test.ts
+index 0f2f014..00735b2 100644
+--- a/web-extension/test/connector/lifecycle.test.ts
++++ b/web-extension/test/connector/lifecycle.test.ts
+@@ -209,4 +209,18 @@ describe('native callback generation boundary', () => {
+         expect(r.closes()).toBe(1);
+         expect(r.emitted).toEqual([]);
+     });
++    it('fails closed when a listener throws', async () => {
++        const r = rig();
++        r.gated.onMessage.addListener(() => {
++            throw new Error('listener');
++        });
++        r.receive({ type: 'first' });
++        r.receive({ type: 'second' });
++        await tick();
++        r.pending.shift()?.(true);
++        await tick();
++        expect(r.emitted).toEqual([{ type: 'first' }]);
++        expect(r.closes()).toBe(1);
++        expect(r.losses()).toBe(1);
++    });
+ });
+diff --git a/web-extension/test/connector/port.test.ts b/web-extension/test/connector/port.test.ts
+index e5cdea4..bf66e47 100644
+--- a/web-extension/test/connector/port.test.ts
++++ b/web-extension/test/connector/port.test.ts
+@@ -18,6 +18,7 @@ import {
+     connectedEvent,
+     disconnectedEvent,
+     messageEvent,
++    preReadyContext,
+     readyEvent,
+     scanStartedEvent,
+     sentEvent,
+@@ -910,3 +911,37 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
+         expect(context.port.isOpen()).toBe(false);
+     });
+ });
++
++describe('NativeConnectorPort — local refusals and uncorrelated failures', () => {
++    it('refuses a request whose id hook throws, without posting it', async () => {
++        const mock = new MockNativePort();
++        const port = new NativeConnectorPort({
++            connectNative: () => mock,
++            validationContext: () => preReadyContext(),
++            onRequestIssued: () => {
++                throw new Error('hook');
++            },
++        });
++        port.open();
++        expect(await port.hello()).toMatchObject({
++            ok: false,
++            error: { code: 'internal', stage: 'request_id_hook' },
++        });
++        expect(mock.posted).toEqual([]);
++    });
++
++    it('fails closed on an unsupported ready that answers no request', async () => {
++        const mock = new MockNativePort();
++        const failures: unknown[] = [];
++        const port = new NativeConnectorPort({
++            connectNative: () => mock,
++            validationContext: () => preReadyContext(),
++        });
++        port.onFailure((failure) => failures.push(failure));
++        port.open();
++        await mock.emit(readyEvent({ request_id: 'other', api_version: 2 }));
++        expect(failures).toHaveLength(1);
++        expect(failures[0]).toMatchObject({ code: 'incompatible_api' });
++        expect(port.isOpen()).toBe(false);
++    });
++});
+diff --git a/web-extension/test/connector/protocol.test.ts b/web-extension/test/connector/protocol.test.ts
+index 8a53d89..abf114d 100644
+--- a/web-extension/test/connector/protocol.test.ts
++++ b/web-extension/test/connector/protocol.test.ts
+@@ -591,3 +591,109 @@ describe('validateInbound — API phase and correlation', () => {
+         );
+     });
+ });
++
++describe('validateInbound — the stage of each correlation failure', () => {
++    const live = readyWithPending({
++        pending: pendingOf({
++            [CONNECT_REQUEST_ID]: { kind: 'connect' },
++            [START_SCAN_REQUEST_ID]: { kind: 'start_scan' },
++            [STOP_SCAN_REQUEST_ID]: { kind: 'stop_scan', handle: HANDLE_SCAN },
++            [SEND_REQUEST_ID]: { kind: 'send', handle: HANDLE_CONNECTION, generation: 1 },
++        }),
++    });
++    const gone = readyWithPending({
++        pending: pendingOf({
++            [STOP_SCAN_REQUEST_ID]: { kind: 'stop_scan', handle: HANDLE_SCAN },
++            [SEND_REQUEST_ID]: { kind: 'send', handle: HANDLE_CONNECTION, generation: 1 },
++        }),
++        scans: new Map(),
++        connections: new Map(),
++    });
++    const replaced = readyWithPending({
++        pending: live.pending,
++        connections: new Map([[HANDLE_CONNECTION, { status: 'connected', generation: 2 }]]),
++    });
++    const scan = { scan_handle: HANDLE_SCAN };
++    const connection = { connection_handle: HANDLE_CONNECTION };
++
++    it.each([
++        ['connect error names a scan', live, CONNECT_REQUEST_ID, scan, 'scan_handle'],
++        [
++            'connect error names a connection',
++            live,
++            CONNECT_REQUEST_ID,
++            connection,
++            'connection_handle',
++        ],
++        ['stop error names a connection', live, STOP_SCAN_REQUEST_ID, connection, 'scan_handle'],
++        [
++            'stop error names another scan',
++            live,
++            STOP_SCAN_REQUEST_ID,
++            { scan_handle: HANDLE_SCAN_2 },
++            'scan_handle',
++        ],
++        ['stop error names a scan that is gone', gone, STOP_SCAN_REQUEST_ID, scan, 'scan_handle'],
++        ['send error names a scan', live, SEND_REQUEST_ID, scan, 'connection_handle'],
++        [
++            'send error names another connection',
++            live,
++            SEND_REQUEST_ID,
++            { connection_handle: HANDLE_CONNECTION_2 },
++            'connection_handle',
++        ],
++        ['send error without its connection', gone, SEND_REQUEST_ID, {}, 'connection_handle'],
++        ['send error of a replaced connection', replaced, SEND_REQUEST_ID, {}, 'generation'],
++        ['error of an unknown request', live, ERROR_REQUEST_ID, {}, 'request_id'],
++    ])('%s', (_name, context, requestId, handles, stage) => {
++        expect(rejected(wireErrorEvent({ request_id: requestId, ...handles }), context)).toEqual({
++            ok: false,
++            code: 'unexpected_correlation',
++            stage,
++        });
++    });
++
++    it.each([
++        ['handle-less error of a stop', STOP_SCAN_REQUEST_ID, {}],
++        ['error of a stop that names its scan', STOP_SCAN_REQUEST_ID, scan],
++        ['error of a send that names its connection', SEND_REQUEST_ID, connection],
++    ])('accepts the %s', (_name, requestId, handles) => {
++        accepted(wireErrorEvent({ request_id: requestId, ...handles }), live);
++    });
++
++    it.each([
++        ['started answers a stop', { ...scan, status: 'started' }, 'request_kind'],
++        [
++            'stopped names another scan',
++            { scan_handle: HANDLE_SCAN_2, status: 'stopped' },
++            'scan_handle',
++        ],
++    ])('%s', (_name, fields, stage) => {
++        const value = scanStoppedEvent({ request_id: STOP_SCAN_REQUEST_ID, ...fields });
++        expect(rejected(value, live).stage).toBe(stage);
++    });
++
++    it('keeps the stages of a scan that is known twice, gone or unsolicited', () => {
++        expect(rejected(scanStartedEvent(), live).stage).toBe('scan_handle');
++        expect(rejected(scanStoppedEvent(), gone).stage).toBe('scan_handle');
++        expect(rejected(scanStartedEvent({ request_id: undefined }), live).stage).toBe(
++            'request_id',
++        );
++    });
++
++    it('refuses an event of the wrong phase or API version at stage phase', () => {
++        const early = preReadyContext();
++        for (const [value, context] of [
++            [readyEvent(), live],
++            [messageEvent(), early],
++            [messageEvent({ api_version: 2 }), live],
++            [wireErrorEvent({ request_id: HELLO_REQUEST_ID }), early],
++            [wireErrorEvent({ request_id: undefined, api_version: undefined }), live],
++        ] as const) {
++            expect(rejected(value, context)).toMatchObject({
++                code: 'invalid_event',
++                stage: 'phase',
++            });
++        }
++    });
++});
+diff --git a/web-extension/test/connector/state.test.ts b/web-extension/test/connector/state.test.ts
+index b92ff4a..aa9853d 100644
+--- a/web-extension/test/connector/state.test.ts
++++ b/web-extension/test/connector/state.test.ts
+@@ -12,11 +12,14 @@ import {
+     HANDLE_DEVICE,
+     HANDLE_DEVICE_2,
+     HANDLE_SCAN,
++    HANDLE_SCAN_2,
+     deviceFoundEvent,
+     disconnectedEvent,
+     messageEvent,
+     scanStartedEvent,
+     scanStoppedEvent,
++    sentEvent,
++    wireErrorEvent,
+ } from './fixtures';
+ 
+ function event(value: Record<string, unknown>): WireEvent {
+@@ -432,3 +435,59 @@ describe('BoundedQueue — accounting and non-mutating rejection', () => {
+         expect(queue.bytes).toBe(0);
+     });
+ });
++
++describe('ConnectorState — what an inbound event does', () => {
++    it('separates a close that the user asked for from a lost link', () => {
++        const reasons = [true, false].map((asked) => {
++            const state = new ConnectorState();
++            startScan(state);
++            state.apply(event(deviceFoundEvent()));
++            const generation = connectDevice(state, HANDLE_DEVICE, HANDLE_CONNECTION);
++            const posted = operation(1, generation);
++            expect(state.enqueueSend(HANDLE_CONNECTION, generation, posted)).toBe('ok');
++            const waiting = operation(1, generation);
++            expect(state.enqueueSend(HANDLE_CONNECTION, generation, waiting)).toBe('ok');
++            if (asked) state.beginDisconnect(HANDLE_CONNECTION);
++            expect(state.apply(event(disconnectedEvent()))).toBe('applied');
++            expect(state.apply(event(disconnectedEvent()))).toBe('stale');
++            return waiting.cancelled;
++        });
++        expect(reasons).toEqual([['user'], ['loss']]);
++    });
++
++    it('calls an event for a handle that never existed a violation', () => {
++        const state = new ConnectorState();
++        for (const value of [
++            disconnectedEvent(),
++            sentEvent(),
++            messageEvent(),
++            deviceFoundEvent(),
++            wireErrorEvent({ connection_handle: HANDLE_CONNECTION }),
++            wireErrorEvent({ scan_handle: HANDLE_SCAN }),
++        ]) {
++            expect(state.apply(event(value))).toBe('protocol_violation');
++        }
++        expect(state.apply(event(wireErrorEvent()))).toBe('applied');
++    });
++
++    it('moves a device to the scan that found it last and drops a hint it no longer has', () => {
++        const state = new ConnectorState();
++        startScan(state);
++        startScan(state, HANDLE_SCAN_2);
++        state.apply(event(deviceFoundEvent({ platform_hint: 'hint' })));
++        const first = state.snapshot().devices[0];
++        expect(first).toMatchObject({ platformHint: 'hint', scanHandle: HANDLE_SCAN });
++        state.apply(event(deviceFoundEvent({ scan_handle: HANDLE_SCAN_2, label: 'Renamed' })));
++        const { devices, scans } = state.snapshot();
++        expect(devices).toEqual([
++            {
++                handle: HANDLE_DEVICE,
++                label: 'Renamed',
++                advertisementBytes: 0,
++                scanHandle: HANDLE_SCAN_2,
++                generation: first?.generation,
++            },
++        ]);
++        expect(scans.map((scan) => scan.deviceCount)).toEqual([0, 1]);
++    });
++});
+diff --git a/web-extension/test/connector/view-model.test.ts b/web-extension/test/connector/view-model.test.ts
+index 972da71..56492c7 100644
+--- a/web-extension/test/connector/view-model.test.ts
++++ b/web-extension/test/connector/view-model.test.ts
+@@ -567,3 +567,61 @@ describe('the page model', () => {
+         expect(view.codeCards[0]?.code).toBe('Q7X9Z1');
+     });
+ });
++
++describe('status texts and controls by state', () => {
++    const reconnect = {
++        attempts: 1,
++        maxAttempts: 3,
++        scheduled: false,
++        inFlight: false,
++        suppressed: false,
++        exhausted: false,
++    };
++
++    it.each([
++        [{ inFlight: true, scheduled: true }, 'Reconnect attempt 1 of 3 in progress.'],
++        [{ scheduled: true }, 'Reconnect attempt 2 of 3 pending.'],
++        [{ scheduled: true, attempts: 3 }, 'Reconnect attempt 3 of 3 pending.'],
++        [{ exhausted: true, attempts: 3 }, 'Reconnect stopped after 3 of 3 attempts.'],
++        [{}, null],
++    ])('reconnect %o', (state, text) => {
++        const view = buildViewModel(snapshot(), { reconnect: { ...reconnect, ...state } });
++        expect(view.reconnectStatusText).toBe(text);
++    });
++
++    it.each([
++        ['starting', 'starting', 'Starting connector…', true],
++        ['connecting_host', 'connecting', 'Connecting to the Veles Native Bridge…', true],
++        ['ready', 'ready', 'Connector ready.', true],
++        ['failed', 'failed', 'Starting connector…', true],
++        ['disconnected', 'closed', 'Starting connector…', true],
++        ['shut_down', 'closed', 'Native bridge shut down.', false],
++    ] as const)('phase %s', (phase, host, text, canShutDown) => {
++        const view = buildViewModel(snapshot(), { phase });
++        expect(view.host.state).toBe(host);
++        expect(view.statusText).toBe(text);
++        expect(view.controls.shutdown.enabled).toBe(canShutDown);
++        expect(view.controls.search.enabled).toBe(phase === 'ready');
++    });
++
++    it.each([
++        ['starting', false, 'Starting search…', false, false],
++        ['started', false, 'Searching · 1 phone found.', true, true],
++        ['started', true, 'Searching · 1 phone found.', true, false],
++        ['stopping', false, 'Stopping search · 1 phone found.', true, false],
++        ['stopped', false, 'Not searching.', false, false],
++    ] as const)('scan %s, expired %s', (status, locallyExpired, text, visible, enabled) => {
++        const scan = {
++            handle: 'a000000000000001',
++            status,
++            generation: 1,
++            deviceCount: 1,
++            startedAt: 0,
++            expiresAt: 1,
++            locallyExpired,
++        };
++        const view = buildViewModel(snapshot({ scans: [scan] }), { phase: 'ready' });
++        expect(view.scanStatusText).toBe(text);
++        expect(view.controls.stopScan).toMatchObject({ visible, enabled });
++    });
++});

@@ -6,7 +6,13 @@ import { decodeFrame } from '../../src/session/frames';
 import type { ApplicationHandler } from '../../src/session/engine';
 import { Direction, FrameType, RecordType } from '../../src/session/wire';
 import type { TrustedPeer } from '../../src/trust/model';
-import { HANDLE_CONNECTION, HANDLE_CONNECTION_2, HANDLE_DEVICE, HANDLE_DEVICE_2 } from './fixtures';
+import {
+    HANDLE_CONNECTION,
+    HANDLE_CONNECTION_2,
+    HANDLE_DEVICE,
+    HANDLE_DEVICE_2,
+    disconnectedEvent,
+} from './fixtures';
 import {
     PhoneSide,
     ackDisconnect,
@@ -16,6 +22,7 @@ import {
     createManagerFixture,
     decodeRecordHeader,
     emitRecord,
+    type ManagerFixture,
     flush,
     nextSend,
     postedSends,
@@ -771,5 +778,132 @@ describe('session deadlines, pipeline and verifier negatives', () => {
         const peer = (await fixture.trust.peers())[0];
         expect(peer?.lastSeenMillis).toBeNull();
         expect(peer?.platformHint).toBe('winrt:phone-a');
+    });
+});
+
+/** Records every send of the session and keeps the result of the first matching one back. */
+function holdSend(fixture: ManagerFixture, matches: (record: Uint8Array) => boolean) {
+    const calls: Uint8Array[] = [];
+    const gate = deferred();
+    let held = false;
+    const controller = fixture.controller as unknown as { send: typeof fixture.controller.send };
+    const original = fixture.controller.send.bind(fixture.controller);
+    controller.send = async (handle, record) => {
+        calls.push(record);
+        const result = await original(handle, record);
+        if (!held && matches(record)) {
+            held = true;
+            await gate.promise;
+        }
+        return result;
+    };
+    return { calls, release: () => gate.resolve() };
+}
+
+async function endLink(fixture: ManagerFixture): Promise<void> {
+    await fixture
+        .currentPort()
+        .emit(disconnectedEvent({ request_id: undefined, connection_handle: HANDLE_CONNECTION }));
+    await flush();
+}
+
+function owing(...bodies: Uint8Array[]): ApplicationHandler {
+    return {
+        handles: () => false,
+        handle: async () => undefined,
+        unprompted: () => bodies.map((body) => ({ type: RecordType.ACTIVATION_ACK, body })),
+    };
+}
+
+describe('a link that ends in the middle of a session step', () => {
+    it('sends no later frame of the step, and the phone can connect again', async () => {
+        const fixture = await createManagerFixture();
+        const sends = holdSend(fixture, (record) => record[0] === FrameType.RECONNECT_SIGNATURE);
+        await connectForSession(fixture);
+        const port = fixture.currentPort();
+        const opened = fixture.manager.open(HANDLE_CONNECTION, fixture.peerId);
+        const hello = await nextSend(port);
+        await ackSend(port, hello);
+        const side = new PhoneSide(fixture.phone);
+        await emitRecord(
+            port,
+            HANDLE_CONNECTION,
+            await side.acceptClientHello(decodeFrame(hello.bytes).payload),
+        );
+        await emitRecord(port, HANDLE_CONNECTION, await side.signatureFrame());
+        await flush();
+        await ackSend(port, await nextSend(port));
+
+        await endLink(fixture);
+        sends.release();
+        await flush();
+
+        await expect(opened).resolves.toEqual({ result: 'failed' });
+        expect(sends.calls, 'the hello and the signature, but no confirm').toHaveLength(2);
+
+        // A new link has a new handle.
+        await connectForSession(fixture, HANDLE_CONNECTION_2);
+        const again = fixture.manager.open(HANDLE_CONNECTION_2, fixture.peerId);
+        await answerHandshake(fixture, {
+            phone: fixture.phone,
+            connectionHandle: HANDLE_CONNECTION_2,
+        });
+        await expect(again).resolves.toMatchObject({ result: 'authenticated' });
+    });
+
+    it('sends nothing owed when the link ends during the trust write, and erases it', async () => {
+        const owed = new Uint8Array(32).fill(0x33);
+        const fixture = await createManagerFixture({ handler: owing(owed) });
+        const sends = holdSend(fixture, () => false);
+        const gate = deferred();
+        const repository = fixture.trust.repository;
+        const original = repository.authenticated.bind(repository);
+        repository.authenticated = async (...args: Parameters<typeof original>) => {
+            await original(...args);
+            await gate.promise;
+        };
+        await connectForSession(fixture);
+        const opened = fixture.manager.open(HANDLE_CONNECTION, fixture.peerId);
+        await answerHandshake(fixture, {
+            phone: fixture.phone,
+            peerState: PEER_STATE_BELOW_ACTIVE,
+        });
+        const before = sends.calls.length;
+
+        await endLink(fixture);
+        gate.resolve();
+        await flush();
+
+        await expect(opened).resolves.toEqual({ result: 'failed' });
+        expect(sends.calls).toHaveLength(before);
+        expect(owed).toEqual(new Uint8Array(32));
+    });
+
+    it('sends no second owed record when the link ends during the first', async () => {
+        const first = new Uint8Array(32).fill(0x33);
+        const second = new Uint8Array(32).fill(0x44);
+        const fixture = await createManagerFixture({ handler: owing(first, second) });
+        const sends = holdSend(
+            fixture,
+            (record) => decodeRecordHeader(record)?.type === RecordType.ACTIVATION_ACK,
+        );
+        await connectForSession(fixture);
+        const port = fixture.currentPort();
+        const opened = fixture.manager.open(HANDLE_CONNECTION, fixture.peerId);
+        await answerHandshake(fixture, {
+            phone: fixture.phone,
+            peerState: PEER_STATE_BELOW_ACTIVE,
+        });
+        await expect(opened).resolves.toMatchObject({ result: 'authenticated' });
+        await ackSend(port, await nextSend(port));
+        const before = sends.calls.length;
+
+        await endLink(fixture);
+        sends.release();
+        await flush();
+
+        expect(sends.calls).toHaveLength(before);
+        expect(first).toEqual(new Uint8Array(32));
+        expect(second).toEqual(new Uint8Array(32));
     });
 });

@@ -208,30 +208,36 @@ export class SessionManager {
         this.verifier = async (peer, stage, proof) => {
             if (stage !== 'phone_active' && stage !== 'authenticated') return false;
             for (const session of this.byHandle.values()) {
-                if (session.peerId !== peer.installationId) continue;
-                if (!this.isCurrent(session, session.generation)) continue;
-                // The proof is the engine's immutable, fully verified phone
-                // confirm; raw inbound bytes are never used as evidence.
-                const confirm = session.engine.verifiedPhoneConfirm;
-                if (confirm === null || !equalBytes(confirm, proof)) continue;
-                if (
-                    stage === 'phone_active' &&
-                    session.phase === 'handshake' &&
-                    session.engine.phoneConfirmFinalizing &&
-                    // OTP2-SID-001: only a proof that the phone reported itself active
-                    // (`peer_state = 0x01`) may upgrade a durable mirror; a below-active
-                    // confirm still opens the session but proves nothing to the mirror.
-                    session.engine.verifiedPeerState === PEER_STATE_ACTIVE
-                ) {
-                    return true;
-                }
-                if (stage === 'authenticated' && session.phase === 'open') return true;
+                if (this.provesPeer(session, peer.installationId, stage, proof)) return true;
             }
             return false;
         };
         this.controller.onRecord((record) => this.handleRecord(record));
         this.controller.onChange((snapshot) => this.prune(snapshot));
         this.controller.onClose(() => this.abortAll());
+    }
+
+    private provesPeer(
+        session: Session,
+        peerId: string,
+        stage: 'phone_active' | 'authenticated',
+        proof: Uint8Array,
+    ): boolean {
+        if (session.peerId !== peerId) return false;
+        if (!this.isCurrent(session, session.generation)) return false;
+        // The proof is the engine's immutable, fully verified phone
+        // confirm; raw inbound bytes are never used as evidence.
+        const confirm = session.engine.verifiedPhoneConfirm;
+        if (confirm === null || !equalBytes(confirm, proof)) return false;
+        if (stage === 'authenticated') return session.phase === 'open';
+        return (
+            session.phase === 'handshake' &&
+            session.engine.phoneConfirmFinalizing &&
+            // OTP2-SID-001: only a proof that the phone reported itself active
+            // (`peer_state = 0x01`) may upgrade a durable mirror; a below-active
+            // confirm still opens the session but proves nothing to the mirror.
+            session.engine.verifiedPeerState === PEER_STATE_ACTIVE
+        );
     }
 
     /**
@@ -503,50 +509,12 @@ export class SessionManager {
         for (const effect of effects) {
             if (!this.isCurrent(session, generation)) return;
             switch (effect.kind) {
-                case 'send': {
-                    const sent = await this.controller.send(session.handle, effect.bytes);
-                    if (!this.isCurrent(session, generation)) return;
-                    if (effect.completionToken !== undefined) {
-                        // Completion belongs to this serialized step: applying it
-                        // inline opens the gate before any buffered inbound record
-                        // (e.g. the phone confirm and its first application record)
-                        // is dequeued, so nothing is rejected merely because the
-                        // local confirm acknowledgement was still pending.
-                        const token = effect.completionToken;
-                        const completion = await session.engine.onSendComplete(token, sent.ok);
-                        if (!this.isCurrent(session, generation)) return;
-                        await this.apply(session, generation, completion);
-                    } else if (!sent.ok) {
-                        this.terminate(session, 'send_failed', true);
-                        return;
-                    }
+                case 'send':
+                    if (!(await this.applySend(session, generation, effect))) return;
                     break;
-                }
-                case 'authenticated': {
-                    const applications = effect.unprompted ?? [];
-                    try {
-                        await this.authenticated(session, effect.peerId);
-                        if (!this.isCurrent(session, generation)) return;
-                        // OTP2-STA-010b steps 0/5: the owner sends what the session owes only
-                        // after it handled the gate, never from inside the handler's context hook.
-                        for (const application of applications) {
-                            const sent = await session.engine.sendApplication(
-                                application.type,
-                                application.body,
-                            );
-                            await this.apply(session, generation, sent);
-                            if (
-                                session.phase === 'closed' ||
-                                !this.isCurrent(session, generation)
-                            ) {
-                                return;
-                            }
-                        }
-                    } finally {
-                        for (const application of applications) application.body.fill(0);
-                    }
+                case 'authenticated':
+                    await this.applyAuthenticated(session, generation, effect);
                     return;
-                }
                 case 'terminated': {
                     this.terminate(session, effect.reason, true, effect.holdForDelivery === true);
                     return;
@@ -560,6 +528,55 @@ export class SessionManager {
                 case 'deliver':
                     break;
             }
+        }
+    }
+
+    /** False when the session ended, so that no later effect of the step may run. */
+    private async applySend(
+        session: Session,
+        generation: number,
+        effect: Extract<SessionEffect, { kind: 'send' }>,
+    ): Promise<boolean> {
+        const sent = await this.controller.send(session.handle, effect.bytes);
+        if (!this.isCurrent(session, generation)) return false;
+        if (effect.completionToken !== undefined) {
+            // Completion belongs to this serialized step: applying it
+            // inline opens the gate before any buffered inbound record
+            // (e.g. the phone confirm and its first application record)
+            // is dequeued, so nothing is rejected merely because the
+            // local confirm acknowledgement was still pending.
+            const token = effect.completionToken;
+            const completion = await session.engine.onSendComplete(token, sent.ok);
+            if (!this.isCurrent(session, generation)) return false;
+            await this.apply(session, generation, completion);
+        } else if (!sent.ok) {
+            this.terminate(session, 'send_failed', true);
+            return false;
+        }
+        return true;
+    }
+
+    private async applyAuthenticated(
+        session: Session,
+        generation: number,
+        effect: Extract<SessionEffect, { kind: 'authenticated' }>,
+    ): Promise<void> {
+        const applications = effect.unprompted ?? [];
+        try {
+            await this.authenticated(session, effect.peerId);
+            if (!this.isCurrent(session, generation)) return;
+            // OTP2-STA-010b steps 0/5: the owner sends what the session owes only
+            // after it handled the gate, never from inside the handler's context hook.
+            for (const application of applications) {
+                const sent = await session.engine.sendApplication(
+                    application.type,
+                    application.body,
+                );
+                await this.apply(session, generation, sent);
+                if (session.phase === 'closed' || !this.isCurrent(session, generation)) return;
+            }
+        } finally {
+            for (const application of applications) application.body.fill(0);
         }
     }
 

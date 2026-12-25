@@ -502,62 +502,61 @@ export class ConnectorController {
             this.selectedApiVersion = event.api_version;
         }
 
-        if (event.type === 'scan_state' && event.status === 'started') {
-            if (event.request_id !== undefined) {
-                const context = this.requestContexts.get(event.request_id);
-                this.requestContexts.delete(event.request_id);
-                if (
-                    context !== undefined &&
-                    context.kind === 'scan' &&
-                    context.portEpoch === this.portEpoch &&
-                    this.state.acceptScan(event.scan_handle, context.generation)
-                ) {
-                    this.scheduleScanTimer(
-                        event.scan_handle,
-                        context.generation,
-                        context.portEpoch,
-                    );
-                }
-            }
-        }
-
-        if (event.type === 'connected') {
-            const context = this.requestContexts.get(event.request_id);
-            this.requestContexts.delete(event.request_id);
-            if (
-                context !== undefined &&
-                context.kind === 'connect' &&
-                context.portEpoch === this.portEpoch
-            ) {
-                this.state.acceptConnection(
-                    event.connection_handle,
-                    context.generation,
-                    event.platform_hint,
-                );
-            }
-        }
-
+        if (event.type === 'scan_state' && event.status === 'started') this.acceptScan(event);
+        if (event.type === 'connected') this.acceptConnection(event);
         if (event.type === 'scan_state' && event.status === 'stopped') {
             this.clearScanTimer(event.scan_handle);
         }
 
         const application = this.state.apply(event);
-        if (event.type === 'message' && application === 'applied') {
-            const bytes = decodeBase64(event.record_base64);
-            if (bytes !== null) {
-                for (const listener of [...this.recordListeners]) {
-                    try {
-                        listener({ connectionHandle: event.connection_handle, bytes });
-                    } catch {
-                        // A record consumer must not break routing.
-                    }
-                }
-            }
-        }
+        if (event.type === 'message' && application === 'applied') this.emitRecord(event);
 
         this.emitChange();
         if (application === 'protocol_violation') {
             void this.port.close('protocol');
+        }
+    }
+
+    /** Takes a started scan only when it answers a scan request of this port. */
+    private acceptScan(event: ScanStateEvent): void {
+        if (event.request_id === undefined) return;
+        const context = this.takeRequestContext(event.request_id, 'scan');
+        if (context === undefined) return;
+        if (this.state.acceptScan(event.scan_handle, context.generation)) {
+            this.scheduleScanTimer(event.scan_handle, context.generation, context.portEpoch);
+        }
+    }
+
+    private acceptConnection(event: ConnectedEvent): void {
+        const context = this.takeRequestContext(event.request_id, 'connect');
+        if (context === undefined) return;
+        this.state.acceptConnection(
+            event.connection_handle,
+            context.generation,
+            event.platform_hint,
+        );
+    }
+
+    /** Forgets the request's context and returns it when it is of this kind and this port. */
+    private takeRequestContext(
+        requestId: string,
+        kind: RequestContext['kind'],
+    ): RequestContext | undefined {
+        const context = this.requestContexts.get(requestId);
+        this.requestContexts.delete(requestId);
+        if (context?.kind !== kind || context.portEpoch !== this.portEpoch) return undefined;
+        return context;
+    }
+
+    private emitRecord(event: Extract<WireEvent, { type: 'message' }>): void {
+        const bytes = decodeBase64(event.record_base64);
+        if (bytes === null) return;
+        for (const listener of [...this.recordListeners]) {
+            try {
+                listener({ connectionHandle: event.connection_handle, bytes });
+            } catch {
+                // A record consumer must not break routing.
+            }
         }
     }
 

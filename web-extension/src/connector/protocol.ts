@@ -125,10 +125,16 @@ export type WireEvent =
           connection_handle?: string;
       };
 
+interface PendingRequest {
+    kind: PendingKind;
+    handle?: string;
+    generation?: number;
+}
+
 export interface ValidationContext {
     phase: 'pre_ready' | 'ready';
     apiVersion: number | null;
-    pending: ReadonlyMap<string, { kind: PendingKind; handle?: string; generation?: number }>;
+    pending: ReadonlyMap<string, PendingRequest>;
     scans: ReadonlyMap<string, { status: 'starting' | 'started' | 'stopping' | 'stopped' }>;
     connections: ReadonlyMap<string, { status: string; generation: number }>;
 }
@@ -184,6 +190,10 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 export function isHandle(value: unknown): value is string {
     return typeof value === 'string' && HANDLE_PATTERN.test(value);
+}
+
+function isOptionalHandle(value: unknown): value is string | undefined {
+    return value === undefined || isHandle(value);
 }
 
 export function isRequestId(value: unknown): value is string {
@@ -392,25 +402,34 @@ function validateScanState(value: Record<string, unknown>, context: ValidationCo
     if (!isHandle(value.scan_handle)) return invalid('schema');
     if (value.status !== 'started' && value.status !== 'stopped') return invalid('schema');
 
-    if (value.request_id !== undefined) {
-        if (!isRequestId(value.request_id)) return invalid('schema');
-        const pending = context.pending.get(value.request_id);
-        if (pending === undefined) return unexpected('request_id');
-        if (value.status === 'started') {
-            if (pending.kind !== 'start_scan') return unexpected('request_kind');
-            if (context.scans.has(value.scan_handle)) return unexpected('scan_handle');
-        } else {
-            if (pending.kind !== 'stop_scan') return unexpected('request_kind');
-            if (pending.handle !== value.scan_handle) return unexpected('scan_handle');
-            if (!context.scans.has(value.scan_handle)) return unexpected('scan_handle');
-        }
-    } else {
+    if (value.request_id === undefined) {
         // A started scan is only a correlated completion; an unsolicited
         // scan_state is a stop/interruption/expiry event.
         if (value.status !== 'stopped') return unexpected('request_id');
         if (!context.scans.has(value.scan_handle)) return unexpected('scan_handle');
+        return accept(value);
     }
-    return accept(value);
+    if (!isRequestId(value.request_id)) return invalid('schema');
+    const pending = context.pending.get(value.request_id);
+    if (pending === undefined) return unexpected('request_id');
+    const mismatch = scanRequestMismatch(value.status, value.scan_handle, pending, context);
+    return mismatch === null ? accept(value) : unexpected(mismatch);
+}
+
+/** The stage at which a correlated scan_state contradicts its request; null when it fits. */
+function scanRequestMismatch(
+    status: 'started' | 'stopped',
+    handle: string,
+    pending: PendingRequest,
+    context: ValidationContext,
+): string | null {
+    if (status === 'started') {
+        if (pending.kind !== 'start_scan') return 'request_kind';
+        return context.scans.has(handle) ? 'scan_handle' : null;
+    }
+    if (pending.kind !== 'stop_scan') return 'request_kind';
+    if (pending.handle !== handle) return 'scan_handle';
+    return context.scans.has(handle) ? null : 'scan_handle';
 }
 
 function validateConnected(value: Record<string, unknown>, context: ValidationContext): Validation {
@@ -525,99 +544,131 @@ function validateShutdownComplete(
     return accept(value);
 }
 
+/** The handles that an error names; the shape check allows at most one of them. */
+interface ErrorHandles {
+    scan: string | undefined;
+    connection: string | undefined;
+}
+
 function validateError(value: Record<string, unknown>, context: ValidationContext): Validation {
-    if (
-        !hasExactFields(
+    if (!hasErrorFields(value)) return invalid('schema');
+    const { scan_handle: scan, connection_handle: connection } = value;
+    if (scan !== undefined && connection !== undefined) return invalid('schema');
+    if (!isOptionalHandle(scan) || !isOptionalHandle(connection)) return invalid('schema');
+    const handles: ErrorHandles = { scan, connection };
+
+    if (value.request_id === undefined) {
+        // Before ready only a correlated error is a valid host response.
+        if (context.phase === 'pre_ready') return unexpected('request_id');
+        const unknown = unknownErrorHandle(handles, context);
+        return unknown === null ? accept(value) : unexpected(unknown);
+    }
+    if (!isRequestId(value.request_id)) return invalid('schema');
+    const pending = context.pending.get(value.request_id);
+    if (pending === undefined) return unexpected('request_id');
+    const mismatch =
+        errorRequestMismatch(value.code, handles, pending, context) ??
+        unknownErrorHandle(handles, context) ??
+        errorGenerationMismatch(handles, pending, context);
+    return mismatch === null ? accept(value) : unexpected(mismatch);
+}
+
+function hasErrorFields(value: Record<string, unknown>): boolean {
+    return (
+        hasExactFields(
             value,
             ['envelope_version', 'type', 'code', 'recoverability', 'stage'],
             ['api_version', 'request_id', 'scan_handle', 'connection_handle'],
-        )
-    ) {
-        return invalid('schema');
-    }
-    if (typeof value.code !== 'string' || !WIRE_ERROR_CODES.has(value.code)) {
-        return invalid('schema');
-    }
-    if (value.recoverability !== 'retryable' && value.recoverability !== 'fatal') {
-        return invalid('schema');
-    }
-    if (typeof value.stage !== 'string' || !STAGE_PATTERN.test(value.stage)) {
-        return invalid('schema');
-    }
-    const hasScan = value.scan_handle !== undefined;
-    const hasConnection = value.connection_handle !== undefined;
-    if (hasScan && hasConnection) return invalid('schema');
-    if (hasScan && !isHandle(value.scan_handle)) return invalid('schema');
-    if (hasConnection && !isHandle(value.connection_handle)) return invalid('schema');
+        ) &&
+        typeof value.code === 'string' &&
+        WIRE_ERROR_CODES.has(value.code) &&
+        (value.recoverability === 'retryable' || value.recoverability === 'fatal') &&
+        typeof value.stage === 'string' &&
+        STAGE_PATTERN.test(value.stage)
+    );
+}
 
-    if (value.request_id !== undefined) {
-        if (!isRequestId(value.request_id)) return invalid('schema');
-        const pending = context.pending.get(value.request_id);
-        if (pending === undefined) return unexpected('request_id');
+// The four checks below return the stage of the first contradiction, or null.
 
-        if (pending.handle === undefined) {
-            // hello/start_scan/connect/shutdown never own a scan or
-            // connection handle, so an error naming one is cross-routed.
-            if (hasScan || hasConnection) {
-                return unexpected(hasScan ? 'scan_handle' : 'connection_handle');
-            }
-        } else if (pending.kind === 'stop_scan') {
-            if (hasConnection) return unexpected('scan_handle');
-            if (hasScan && value.scan_handle !== pending.handle) {
-                return unexpected('scan_handle');
-            }
-        } else {
-            if (hasScan) return unexpected('connection_handle');
-            if (hasConnection && value.connection_handle !== pending.handle) {
-                return unexpected('connection_handle');
-            }
-            // The operation handle and its captured generation remain part of
-            // the request identity even when the host omits the optional
-            // handle from a correlated error. A handle-less `unknown_handle`
-            // is still a legitimate terminal when the connection was never
-            // live (no captured generation); it must settle this request, not
-            // turn into a process-level protocol violation.
-            const pendingConnection = context.connections.get(pending.handle);
-            if (pendingConnection === undefined) {
-                // The live record may have disappeared after this request was
-                // posted (unsolicited release before host admission). A
-                // handle-less unknown_handle is then still the correct
-                // correlated terminal even though a generation was captured.
-                if (hasConnection) return unexpected('connection_handle');
-                if (value.code !== 'unknown_handle') return unexpected('connection_handle');
-            } else if (pending.generation !== undefined) {
-                // A still-live record with a different generation is stale;
-                // success paths separately require the record to exist.
-                if (pendingConnection.generation !== pending.generation) {
-                    return unexpected('generation');
-                }
-            }
-        }
+function unknownErrorHandle(handles: ErrorHandles, context: ValidationContext): string | null {
+    if (handles.scan !== undefined && !context.scans.has(handles.scan)) return 'scan_handle';
+    if (handles.connection !== undefined && !context.connections.has(handles.connection)) {
+        return 'connection_handle';
+    }
+    return null;
+}
 
-        if (hasScan && !context.scans.has(value.scan_handle as string)) {
-            return unexpected('scan_handle');
-        }
-        if (hasConnection) {
-            const connection = context.connections.get(value.connection_handle as string);
-            if (connection === undefined) return unexpected('connection_handle');
-            if (pending.generation !== undefined && pending.generation !== connection.generation) {
-                return unexpected('generation');
-            }
-        }
-        return accept(value);
-    }
+function errorGenerationMismatch(
+    handles: ErrorHandles,
+    pending: PendingRequest,
+    context: ValidationContext,
+): string | null {
+    if (handles.connection === undefined || pending.generation === undefined) return null;
+    const connection = context.connections.get(handles.connection);
+    return connection?.generation === pending.generation ? null : 'generation';
+}
 
-    if (context.phase === 'pre_ready') {
-        // Before ready only a correlated error is a valid host response.
-        return unexpected('request_id');
+function errorRequestMismatch(
+    code: unknown,
+    handles: ErrorHandles,
+    pending: PendingRequest,
+    context: ValidationContext,
+): string | null {
+    if (pending.handle === undefined) {
+        // hello/start_scan/connect/shutdown never own a scan or
+        // connection handle, so an error naming one is cross-routed.
+        if (handles.scan !== undefined) return 'scan_handle';
+        return handles.connection === undefined ? null : 'connection_handle';
     }
-    if (hasScan && !context.scans.has(value.scan_handle as string)) {
-        return unexpected('scan_handle');
+    if (pending.kind === 'stop_scan') {
+        if (handles.connection !== undefined) return 'scan_handle';
+        return handles.scan === undefined || handles.scan === pending.handle ? null : 'scan_handle';
     }
-    if (hasConnection && !context.connections.has(value.connection_handle as string)) {
-        return unexpected('connection_handle');
+    if (handles.scan !== undefined) return 'connection_handle';
+    if (handles.connection !== undefined && handles.connection !== pending.handle) {
+        return 'connection_handle';
     }
-    return accept(value);
+    return errorOperationMismatch(code, handles, pending, pending.handle, context);
+}
+
+/**
+ * The operation handle and its captured generation remain part of the request identity even
+ * when the host omits the optional handle from a correlated error. A handle-less
+ * `unknown_handle` is still a legitimate terminal when the connection was never live (no
+ * captured generation); it must settle this request, not turn into a process-level protocol
+ * violation.
+ */
+function errorOperationMismatch(
+    code: unknown,
+    handles: ErrorHandles,
+    pending: PendingRequest,
+    operationHandle: string,
+    context: ValidationContext,
+): string | null {
+    const connection = context.connections.get(operationHandle);
+    if (connection === undefined) {
+        // The live record may have disappeared after this request was
+        // posted (unsolicited release before host admission). A
+        // handle-less unknown_handle is then still the correct
+        // correlated terminal even though a generation was captured.
+        const settles = handles.connection === undefined && code === 'unknown_handle';
+        return settles ? null : 'connection_handle';
+    }
+    // A still-live record with a different generation is stale;
+    // success paths separately require the record to exist.
+    const stale = pending.generation !== undefined && connection.generation !== pending.generation;
+    return stale ? 'generation' : null;
+}
+
+/** Whether an event of this type may arrive in the phase, with the negotiated API version. */
+function fitsPhase(value: Record<string, unknown>, context: ValidationContext): boolean {
+    if (value.type === 'ready') return context.phase === 'pre_ready';
+    if (value.type === 'error' && context.phase !== 'ready') return value.api_version === undefined;
+    return (
+        context.phase === 'ready' &&
+        context.apiVersion !== null &&
+        value.api_version === context.apiVersion
+    );
 }
 
 export function validateInbound(value: unknown, context: ValidationContext): Validation {
@@ -626,23 +677,7 @@ export function validateInbound(value: unknown, context: ValidationContext): Val
     if (typeof value.type !== 'string' || !EVENT_TYPES.has(value.type)) {
         return invalid('schema');
     }
-
-    if (value.type === 'ready') {
-        if (context.phase !== 'pre_ready') return invalid('phase');
-    } else if (value.type === 'error') {
-        if (context.phase === 'ready') {
-            if (context.apiVersion === null || value.api_version !== context.apiVersion) {
-                return invalid('phase');
-            }
-        } else if (value.api_version !== undefined) {
-            return invalid('phase');
-        }
-    } else {
-        if (context.phase !== 'ready') return invalid('phase');
-        if (context.apiVersion === null || value.api_version !== context.apiVersion) {
-            return invalid('phase');
-        }
-    }
+    if (!fitsPhase(value, context)) return invalid('phase');
 
     switch (value.type) {
         case 'ready':
