@@ -17,13 +17,13 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 ## 4. Documentation
 
-- [ ] 4.1 Describe automatic copy in `docs/otp-07-connector.md` and `docs/otp-08-background-clipboard.md`; the docs checks pass
+- [x] 4.1 Describe automatic copy in `docs/otp-07-connector.md` and `docs/otp-08-background-clipboard.md`; the docs checks pass (evidence: check_offline, check_agent_files, check_site, rule-engine check at 9cc0d44)
 
 Not a task here: the page `docs/dev/specs/otp-automatic-copy.mdx` and its entry in `docs.json` are added right after the archive step, on the same branch, because the site check rejects a page whose main spec does not exist yet. `plan.md` has the content.
 
 ## 5. Verification
 
-- [ ] 5.1 Run all checks of the `web-extension` and `docs` nodes and the verify gate; all pass
+- [x] 5.1 Run all checks of the `web-extension` and `docs` nodes and the verify gate; all pass (evidence: npm format, lint, typecheck, test, build, test:bundle, test:browser, package; openspec validate --all; verify-gate turn-end at 9cc0d44)
 - [ ] 5.2 Run the device scenarios of `plan.md` in Chrome on Windows with two real phones, including the timed background run, the refused clipboard and the storage scan; record the results for the pull request
 - [ ] 5.3 Run the short device scenario of `plan.md` in Chrome on macOS with a real phone, including the timed background run; record the results for the pull request
 
