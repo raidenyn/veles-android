@@ -473,6 +473,18 @@ describe('development probe', () => {
         ]);
     });
 
+    it('names no link of a session before a trace starts', async () => {
+        const fixture = await createProbeFixture();
+        const { port } = await openProbedFullSession(fixture);
+        const pulled = debugHook().pull();
+        await acknowledgePullRequest(port);
+
+        const trace = await debugHook().trace();
+
+        expect(trace.phones).toEqual({});
+        void pulled.catch(() => undefined);
+    });
+
     it('traces the records of a session under the name of its phone', async () => {
         const fixture = await createProbeFixture();
         debugHook().startTrace();

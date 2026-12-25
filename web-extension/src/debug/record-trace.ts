@@ -60,10 +60,12 @@ export class RecordTrace {
 
     /** Waits for the digests that still run. */
     async read(phones: Record<string, string>): Promise<Trace> {
+        // A record that arrives during the wait has no hash yet: it is left out.
+        const entries = this.entries.slice();
         await Promise.all(this.digests);
         return {
             marker: 'veles-debug-trace',
-            entries: this.entries.map((entry) => ({ ...entry })),
+            entries: entries.map((entry) => ({ ...entry })),
             truncated: this.truncated,
             phones,
         };

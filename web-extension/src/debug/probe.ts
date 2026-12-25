@@ -97,6 +97,7 @@ export function createDevelopmentProbe(
     /** The label of the phone of each link, kept after the link closed. */
     const phones = new Map<string, string>();
     let naming: Promise<void> = Promise.resolve();
+    let tracing = false;
 
     async function namePhones(): Promise<void> {
         const open = requireSessions().authenticatedSessions();
@@ -108,6 +109,7 @@ export function createDevelopmentProbe(
     }
 
     function nameSoon(): void {
+        if (!tracing) return;
         naming = naming.then(namePhones).catch(() => undefined);
     }
 
@@ -197,6 +199,7 @@ export function createDevelopmentProbe(
             return event;
         },
         startTrace() {
+            tracing = true;
             phones.clear();
             requireValue(recording, 'record trace').trace.start();
         },
@@ -277,6 +280,7 @@ export function createDevelopmentProbe(
         },
 
         dispose() {
+            tracing = false;
             recording?.stopNames();
             recording?.trace.dispose();
             recording = null;

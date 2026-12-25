@@ -28,7 +28,9 @@ the computer's Bluetooth, of a scan or of the first `hello` is shown for the who
 | Limit | What the user sees |
 |---|---|
 | A phone holds 8 connections | The Connections screen says that another device was refused. The computer cannot tell this from a phone that does not answer, so its row ends with "A phone connects to at most 8 devices at once." |
-| The bridge holds 32 connections, 2 scans and 64 requests | The phone's row says that there is no room for another connection. |
+| The bridge holds 32 connections | The phone's row says that there is no room for another connection. |
+| The bridge runs 2 scans | A third search is refused, and the page says for the whole page that the bridge is busy. |
+| The bridge holds 64 requests | The refused action fails where it shows its errors: a connect or a disconnect on the phone's row, a search for the whole page. |
 | The page keeps at most 128 sends waiting for all phones together, and 16 for one phone | The send is refused to its caller. |
 | Output of the bridge overflows | All links of that computer end and reconnect. |
 | An answer arrives after its request timed out | The port closes and the page starts a new host. |
@@ -70,6 +72,10 @@ The check uses debug builds of the app and development builds of the extension f
    `JSON.stringify(await velesDebug.trace())`.
 5. Write a case file and run `python3 -I docs/checks/multi_peer_evidence.py <case.json>`. It exits
    with 0 for `pass`, 1 for `fail` and 2 for unusable input.
+
+Before you store or share a trace, replace each `peer` value of the phone's file, serial numbers and
+Bluetooth address suffixes with names such as `peer-1`. A `peer` value is an unsalted hash of a
+Bluetooth address, so the address can be found from it.
 
 To get a refusal with fewer than eight real devices, occupy slots with the action
 `me.nagaev.veles.debug.OCCUPY_SLOTS --es slots 7`, and set it back to `0` afterwards.

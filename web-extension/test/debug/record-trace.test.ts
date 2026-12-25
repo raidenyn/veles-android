@@ -60,6 +60,37 @@ describe('record trace', () => {
         ]);
     });
 
+    it('returns no record that arrived while it waited for the hashes', async () => {
+        const waiting: (() => void)[] = [];
+        let listener: ((record: { connectionHandle: string; bytes: Uint8Array }) => void) | null =
+            null;
+        const trace = new RecordTrace(
+            {
+                onRecord(next) {
+                    listener = next;
+                    return () => {
+                        listener = null;
+                    };
+                },
+                send: () => Promise.resolve(),
+            },
+            (bytes) => new Promise((done) => waiting.push(() => done(sha(bytes)))),
+            () => 7,
+        );
+        trace.start();
+        const receive = (byte: number) =>
+            listener?.({ connectionHandle: 'c1', bytes: Uint8Array.of(byte) });
+        receive(1);
+
+        const reading = trace.read({});
+        receive(2);
+        waiting[0]();
+
+        expect((await reading).entries.map((entry) => entry.sha256)).toEqual([
+            sha(Uint8Array.of(1)),
+        ]);
+    });
+
     it('drops the record past its limit and says so', async () => {
         const { trace, receive } = setup();
         trace.start();
