@@ -168,8 +168,12 @@ Question: the RFC lets OTP-15 push real OTPs before Gate B "while the production
 change lets production builds of the extension pair. Does the push waiver still hold? Options: yes, and the OTP-17
 amendment replaces that condition too (recommended); or hide pairing from production builds.
 
+Answer (2026-12-25): "Yes, it holds (Recommended)".
+
 ### 2026-12-25: VoiceOver pass on macOS
 
 Parked: VoiceOver on the Mac needs a person to hear it; every other scenario of the macOS run passed on the real Mac
 and phone, with the keyboard alone too. Options: merge with VoiceOver listed as not run (recommended); or the owner
 runs the VoiceOver pass with a test setup made again for it.
+
+Answer (2026-12-25): "Merge without it (Recommended)".

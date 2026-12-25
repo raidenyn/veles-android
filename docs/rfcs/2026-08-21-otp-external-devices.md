@@ -137,6 +137,11 @@ build of the extension may pair phones while Gate B is open. It must not be publ
 Gate B is accepted. This replaces the sentence "The production extension still has no pairing" in the entry of
 OTP-14.
 
+Amended on 2026-12-25 (owner decision, given in the OTP-17 task thread; not a GitHub approval): the waiver of
+OTP-15 still holds although the production build of the extension may now pair phones. This replaces the condition
+"while the production extension has no pairing" in the entry of OTP-15. The extension must still not be published
+or given to users before Gate B is accepted.
+
 Amended on 2026-12-24 with OTP-17 (approved with its task file): received codes stay in Chrome's browser-session
 storage until they expire, also when the connector page is reloaded, closed, frozen or discarded. Only the end of
 a native port that had become ready clears them, not a missing bridge. The toolbar badge is global: it shows the
