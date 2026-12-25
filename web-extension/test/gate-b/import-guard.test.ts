@@ -97,6 +97,23 @@ function inRepository(path: string): string {
     return relative(REPOSITORY, path).replaceAll('\\', '/');
 }
 
+/** The file a relative import reaches, or the violation the import is. */
+function importTarget(
+    path: string,
+    specifier: string,
+): { file: string | null; violation: string | null } {
+    if (specifier.startsWith('.')) {
+        const file = resolveRelativeSpecifier(path, specifier);
+        if (file !== null) return { file, violation: null };
+        return {
+            file,
+            violation: `${inRepository(path)}: unresolved import '${specifier}'`,
+        };
+    }
+    if (isAllowedPackage(specifier)) return { file: null, violation: null };
+    return { file: null, violation: `${inRepository(path)}: unknown package '${specifier}'` };
+}
+
 function closureOf(entries: string[]): Closure {
     const files = new Map<string, ScannedFile>();
     const violations: string[] = [];
@@ -108,18 +125,9 @@ function closureOf(entries: string[]): Closure {
         files.set(path, { path, text });
         if (text === null) continue;
         for (const specifier of importSpecifiers(text)) {
-            if (specifier.startsWith('.')) {
-                const resolved = resolveRelativeSpecifier(path, specifier);
-                if (resolved === null) {
-                    violations.push(`${inRepository(path)}: unresolved import '${specifier}'`);
-                } else if (!files.has(resolved)) {
-                    queue.push(resolved);
-                }
-                continue;
-            }
-            if (!isAllowedPackage(specifier)) {
-                violations.push(`${inRepository(path)}: unknown package '${specifier}'`);
-            }
+            const target = importTarget(path, specifier);
+            if (target.violation !== null) violations.push(target.violation);
+            if (target.file !== null && !files.has(target.file)) queue.push(target.file);
         }
     }
     return { files, violations };

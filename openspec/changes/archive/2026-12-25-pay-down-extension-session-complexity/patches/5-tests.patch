@@ -1,0 +1,1203 @@
+diff --git a/web-extension/test/connector/contract-oracle.ts b/web-extension/test/connector/contract-oracle.ts
+index 5817b09..9608f9c 100644
+--- a/web-extension/test/connector/contract-oracle.ts
++++ b/web-extension/test/connector/contract-oracle.ts
+@@ -67,6 +67,26 @@ function apiVersion(message: Message, postReady: boolean): void {
+     if (message.api_version !== 1) fail('post-ready api_version must be 1');
+ }
+ 
++function apiOffer(message: Message): void {
++    const versions = message.api_versions;
++    const range = message.api_version_range;
++    if ((versions === undefined) === (range === undefined)) {
++        fail('hello must carry exactly one API offer');
++    }
++    if (versions !== undefined) {
++        if (!Array.isArray(versions) || versions.length !== 1 || versions[0] !== 1) {
++            fail('hello api_versions');
++        }
++    } else if (typeof range !== 'object' || range === null || Array.isArray(range)) {
++        fail('hello api_version_range');
++    } else {
++        const { min, max, ...rest } = range as Record<string, unknown>;
++        if (Object.keys(rest).length !== 0 || min !== 1 || max !== 1) {
++            fail('hello api_version_range values');
++        }
++    }
++}
++
+ export function assertOutgoingEnvelope(value: unknown, options: { postReady: boolean }): void {
+     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+         fail('not an object');
+@@ -85,23 +105,7 @@ export function assertOutgoingEnvelope(value: unknown, options: { postReady: boo
+             );
+             requestId(message);
+             apiVersion(message, false);
+-            const versions = message.api_versions;
+-            const range = message.api_version_range;
+-            if ((versions === undefined) === (range === undefined)) {
+-                fail('hello must carry exactly one API offer');
+-            }
+-            if (versions !== undefined) {
+-                if (!Array.isArray(versions) || versions.length !== 1 || versions[0] !== 1) {
+-                    fail('hello api_versions');
+-                }
+-            } else if (typeof range !== 'object' || range === null || Array.isArray(range)) {
+-                fail('hello api_version_range');
+-            } else {
+-                const { min, max, ...rest } = range as Record<string, unknown>;
+-                if (Object.keys(rest).length !== 0 || min !== 1 || max !== 1) {
+-                    fail('hello api_version_range values');
+-                }
+-            }
++            apiOffer(message);
+             return;
+         }
+         case 'start_scan':
+diff --git a/web-extension/test/gate-b/import-guard.test.ts b/web-extension/test/gate-b/import-guard.test.ts
+index 60c90b0..4deda4e 100644
+--- a/web-extension/test/gate-b/import-guard.test.ts
++++ b/web-extension/test/gate-b/import-guard.test.ts
+@@ -97,6 +97,23 @@ function inRepository(path: string): string {
+     return relative(REPOSITORY, path).replaceAll('\\', '/');
+ }
+ 
++/** The file a relative import reaches, or the violation the import is. */
++function importTarget(
++    path: string,
++    specifier: string,
++): { file: string | null; violation: string | null } {
++    if (specifier.startsWith('.')) {
++        const file = resolveRelativeSpecifier(path, specifier);
++        if (file !== null) return { file, violation: null };
++        return {
++            file,
++            violation: `${inRepository(path)}: unresolved import '${specifier}'`,
++        };
++    }
++    if (isAllowedPackage(specifier)) return { file: null, violation: null };
++    return { file: null, violation: `${inRepository(path)}: unknown package '${specifier}'` };
++}
++
+ function closureOf(entries: string[]): Closure {
+     const files = new Map<string, ScannedFile>();
+     const violations: string[] = [];
+@@ -108,18 +125,9 @@ function closureOf(entries: string[]): Closure {
+         files.set(path, { path, text });
+         if (text === null) continue;
+         for (const specifier of importSpecifiers(text)) {
+-            if (specifier.startsWith('.')) {
+-                const resolved = resolveRelativeSpecifier(path, specifier);
+-                if (resolved === null) {
+-                    violations.push(`${inRepository(path)}: unresolved import '${specifier}'`);
+-                } else if (!files.has(resolved)) {
+-                    queue.push(resolved);
+-                }
+-                continue;
+-            }
+-            if (!isAllowedPackage(specifier)) {
+-                violations.push(`${inRepository(path)}: unknown package '${specifier}'`);
+-            }
++            const target = importTarget(path, specifier);
++            if (target.violation !== null) violations.push(target.violation);
++            if (target.file !== null && !files.has(target.file)) queue.push(target.file);
+         }
+     }
+     return { files, violations };
+diff --git a/web-extension/test/gate-b/transport.ts b/web-extension/test/gate-b/transport.ts
+index 02bbacb..3e9eac5 100644
+--- a/web-extension/test/gate-b/transport.ts
++++ b/web-extension/test/gate-b/transport.ts
+@@ -645,42 +645,53 @@ export function loadJourney(name: JourneyName): JourneyStep[] {
+     return steps;
+ }
+ 
++function assertLifetimes(action: string, result: StepResult, range: [number, number]): void {
++    const [minimum, maximum] = range;
++    const lifetimes = result.remainingLifetimes ?? [];
++    assert.ok(lifetimes.length > 0, `${action} returned no remaining lifetimes`);
++    for (const lifetime of lifetimes) {
++        assert.ok(
++            lifetime >= minimum && lifetime <= maximum,
++            `${action} lifetime ${lifetime} is outside ${minimum}..${maximum}`,
++        );
++    }
++}
++
++function assertExpected(step: JourneyStep, result: StepResult): void {
++    const expected = step.expect;
++    if (expected.session_class !== undefined) {
++        assert.equal(result.sessionClass, expected.session_class, step.action);
++    }
++    if (expected.event_count !== undefined) {
++        assert.equal(result.eventCount, expected.event_count, step.action);
++    }
++    if (expected.remaining_lifetime_range !== undefined) {
++        assertLifetimes(step.action, result, expected.remaining_lifetime_range);
++    }
++    if (expected.key_fresh !== undefined) {
++        assert.equal(result.keyFresh, expected.key_fresh, step.action);
++    }
++    if (expected.rejected !== undefined) {
++        assert.equal(result.rejected, expected.rejected, step.action);
++    }
++}
++
++function assertRepeatedPull(previousPullIds: string[] | null, ids: string[]): void {
++    assert.ok(previousPullIds !== null, 'there is no previous pull to compare');
++    assert.equal(new Set(ids).size, ids.length, 'the second pull repeated an event id');
++    for (const id of ids) {
++        assert.ok(previousPullIds.includes(id), `${id} was not in the previous pull`);
++    }
++    assert.ok(ids.length < previousPullIds.length, 'the second pull did not shrink');
++}
++
+ export async function runJourney(steps: JourneyStep[], driver: JourneyDriver): Promise<void> {
+     let previousPullIds: string[] | null = null;
+     for (const step of steps) {
+         const result = await driver.run(step);
+-        const expected = step.expect;
+-        if (expected.session_class !== undefined) {
+-            assert.equal(result.sessionClass, expected.session_class, step.action);
+-        }
+-        if (expected.event_count !== undefined) {
+-            assert.equal(result.eventCount, expected.event_count, step.action);
+-        }
+-        if (expected.remaining_lifetime_range !== undefined) {
+-            const [minimum, maximum] = expected.remaining_lifetime_range;
+-            const lifetimes = result.remainingLifetimes ?? [];
+-            assert.ok(lifetimes.length > 0, `${step.action} returned no remaining lifetimes`);
+-            for (const lifetime of lifetimes) {
+-                assert.ok(
+-                    lifetime >= minimum && lifetime <= maximum,
+-                    `${step.action} lifetime ${lifetime} is outside ${minimum}..${maximum}`,
+-                );
+-            }
+-        }
+-        if (expected.key_fresh !== undefined) {
+-            assert.equal(result.keyFresh, expected.key_fresh, step.action);
+-        }
+-        if (expected.rejected !== undefined) {
+-            assert.equal(result.rejected, expected.rejected, step.action);
+-        }
++        assertExpected(step, result);
+         if (step.params['same_ids_as_previous_pull'] === true) {
+-            assert.ok(previousPullIds !== null, 'there is no previous pull to compare');
+-            const ids = result.eventIds ?? [];
+-            assert.equal(new Set(ids).size, ids.length, 'the second pull repeated an event id');
+-            for (const id of ids) {
+-                assert.ok(previousPullIds.includes(id), `${id} was not in the previous pull`);
+-            }
+-            assert.ok(ids.length < previousPullIds.length, 'the second pull did not shrink');
++            assertRepeatedPull(previousPullIds, result.eventIds ?? []);
+         }
+         if (step.action === 'pull') previousPullIds = result.eventIds ?? [];
+     }
+diff --git a/web-extension/test/pairing/enrollment-scenarios.test.ts b/web-extension/test/pairing/enrollment-scenarios.test.ts
+index bdbecb0..d14d0fc 100644
+--- a/web-extension/test/pairing/enrollment-scenarios.test.ts
++++ b/web-extension/test/pairing/enrollment-scenarios.test.ts
+@@ -399,65 +399,8 @@ class TraceRun {
+         );
+         const before = this.machine.state;
+         if (type === RecordType.ENROLLMENT_PREPARE) {
+-            const options = {
+-                macOk: step.simulate.act_mac_ok !== 'false',
+-                tagOk: step.simulate.tag_ok !== 'false',
+-                lengthOk: step.simulate.length_ok !== 'false',
+-                sessionIdOk: step.simulate.session_id_ok !== 'false',
+-            };
+-            // An early prepare can carry no MAC over an `ET` (the phone has not seen
+-            // the client record), so it is a structurally valid 32-byte body that the
+-            // ordering rule must reject before any MAC verification.
+-            const frame =
+-                before === 'awaiting_phone_identity'
+-                    ? await this.phone.protectedRecord(
+-                          RecordType.ENROLLMENT_PREPARE,
+-                          new Uint8Array(32),
+-                          options,
+-                      )
+-                    : await this.phone.prepareFrame(options);
+-            const out = await this.machine.onFrame(frame);
+-            expect(out).toEqual([]);
+-            if (before === 'awaiting_phone_identity') {
+-                expect(this.machine.state, `${this.fixture.id}: early prepare returns idle`).toBe(
+-                    'idle',
+-                );
+-                expect(this.machine.failed, `${this.fixture.id}: early prepare fails`).toBe(true);
+-                expect(this.keysErased(), `${this.fixture.id}: early prepare erases keys`).toBe(
+-                    true,
+-                );
+-                expect(this.machine.closed, `${this.fixture.id}: early prepare closes`).toBe(true);
+-                expect(await this.repository.peers()).toEqual([]);
+-                if (this.machine.failed) this.observe('reject_out_of_order_prepare');
+-                this.observeErasePairingState();
+-                this.observeCloseConnection();
+-                return;
+-            }
+-            if (before === 'awaiting_prepare') {
+-                if (this.machine.state === 'verified_prepare_ready') {
+-                    this.observe('verify_enrollment_prepare');
+-                    return;
+-                }
+-                expect(this.machine.failed, `${this.fixture.id}: prepare mismatch fails`).toBe(
+-                    true,
+-                );
+-                expect(
+-                    await this.repository.peers(),
+-                    `${this.fixture.id}: prepare mismatch deletes the pending record`,
+-                ).toEqual([]);
+-                expect(this.keysErased(), `${this.fixture.id}: prepare mismatch erases keys`).toBe(
+-                    true,
+-                );
+-                expect(this.machine.closed, `${this.fixture.id}: prepare mismatch closes`).toBe(
+-                    true,
+-                );
+-                if (this.machine.failed) this.observe('activation_mac_failure');
+-                this.observe('erase_pending_record');
+-                this.observe('erase_incomplete_materials');
+-                this.observeCloseConnection();
+-                return;
+-            }
+-            throw new Error(`${this.fixture.id} prepare arrived in ${before}`);
++            await this.onPrepare(before, step);
++            return;
+         }
+         const rxBefore = this.machine.rxSequenceForTest();
+         const peersBefore = await this.repository.peers();
+@@ -477,6 +420,66 @@ class TraceRun {
+         this.observeCloseConnection();
+     }
+ 
++    private async onPrepare(before: ClientMachine['state'], step: Step): Promise<void> {
++        const options = {
++            macOk: step.simulate.act_mac_ok !== 'false',
++            tagOk: step.simulate.tag_ok !== 'false',
++            lengthOk: step.simulate.length_ok !== 'false',
++            sessionIdOk: step.simulate.session_id_ok !== 'false',
++        };
++        // An early prepare can carry no MAC over an `ET` (the phone has not seen
++        // the client record), so it is a structurally valid 32-byte body that the
++        // ordering rule must reject before any MAC verification.
++        const frame =
++            before === 'awaiting_phone_identity'
++                ? await this.phone.protectedRecord(
++                      RecordType.ENROLLMENT_PREPARE,
++                      new Uint8Array(32),
++                      options,
++                  )
++                : await this.phone.prepareFrame(options);
++        const out = await this.machine.onFrame(frame);
++        expect(out).toEqual([]);
++        if (before === 'awaiting_phone_identity') {
++            await this.observeEarlyPrepare();
++            return;
++        }
++        if (before === 'awaiting_prepare') {
++            await this.observePrepare();
++            return;
++        }
++        throw new Error(`${this.fixture.id} prepare arrived in ${before}`);
++    }
++
++    private async observeEarlyPrepare(): Promise<void> {
++        expect(this.machine.state, `${this.fixture.id}: early prepare returns idle`).toBe('idle');
++        expect(this.machine.failed, `${this.fixture.id}: early prepare fails`).toBe(true);
++        expect(this.keysErased(), `${this.fixture.id}: early prepare erases keys`).toBe(true);
++        expect(this.machine.closed, `${this.fixture.id}: early prepare closes`).toBe(true);
++        expect(await this.repository.peers()).toEqual([]);
++        if (this.machine.failed) this.observe('reject_out_of_order_prepare');
++        this.observeErasePairingState();
++        this.observeCloseConnection();
++    }
++
++    private async observePrepare(): Promise<void> {
++        if (this.machine.state === 'verified_prepare_ready') {
++            this.observe('verify_enrollment_prepare');
++            return;
++        }
++        expect(this.machine.failed, `${this.fixture.id}: prepare mismatch fails`).toBe(true);
++        expect(
++            await this.repository.peers(),
++            `${this.fixture.id}: prepare mismatch deletes the pending record`,
++        ).toEqual([]);
++        expect(this.keysErased(), `${this.fixture.id}: prepare mismatch erases keys`).toBe(true);
++        expect(this.machine.closed, `${this.fixture.id}: prepare mismatch closes`).toBe(true);
++        if (this.machine.failed) this.observe('activation_mac_failure');
++        this.observe('erase_pending_record');
++        this.observe('erase_incomplete_materials');
++        this.observeCloseConnection();
++    }
++
+     private async onCommit(): Promise<void> {
+         const entry = INVENTORY[this.fixture.id];
+         const effect = engineEffectOf(entry);
+diff --git a/web-extension/test/pairing/enrollment.test.ts b/web-extension/test/pairing/enrollment.test.ts
+index 9266560..8ea5f3f 100644
+--- a/web-extension/test/pairing/enrollment.test.ts
++++ b/web-extension/test/pairing/enrollment.test.ts
+@@ -432,6 +432,16 @@ interface EncodingFixture {
+     };
+ }
+ 
++function expectAcceptedIdentity(fixture: EncodingFixture, body: Uint8Array): void {
++    const fields = fixture.expected.fields;
++    if (fields === undefined) throw new Error('accepted fixture must carry fields');
++    const role = fields.device_type === '0x00' ? IdentityRole.PHONE : IdentityRole.CLIENT;
++    const decoded = decodeIdentityRecord(body, role);
++    expect(encodeIdentityRecord(decoded, role)).toEqual(body);
++    expect(decoded.label).toBe(fields.label);
++    expect('0x' + hexOf(decoded.installationId)).toBe(fields.installation_id);
++}
++
+ describe('shared enroll_identity fixtures', () => {
+     const document = JSON.parse(
+         readFileSync(
+@@ -451,14 +461,7 @@ describe('shared enroll_identity fixtures', () => {
+         it(`${fixture.id}_${fixture.expected.accepted ? 'accepts' : 'rejects'}`, () => {
+             const body = hex(fixture.input.bytes);
+             if (fixture.expected.accepted) {
+-                const fields = fixture.expected.fields;
+-                if (fields === undefined) throw new Error('accepted fixture must carry fields');
+-                const role =
+-                    fields.device_type === '0x00' ? IdentityRole.PHONE : IdentityRole.CLIENT;
+-                const decoded = decodeIdentityRecord(body, role);
+-                expect(encodeIdentityRecord(decoded, role)).toEqual(body);
+-                expect(decoded.label).toBe(fields.label);
+-                expect('0x' + hexOf(decoded.installationId)).toBe(fields.installation_id);
++                expectAcceptedIdentity(fixture, body);
+             } else {
+                 for (const role of Object.values(IdentityRole)) {
+                     expect(() => decodeIdentityRecord(body, role)).toThrow(EnrollmentReject);
+diff --git a/web-extension/test/protocol-fixtures.test.ts b/web-extension/test/protocol-fixtures.test.ts
+index 2bbe370..53160a4 100644
+--- a/web-extension/test/protocol-fixtures.test.ts
++++ b/web-extension/test/protocol-fixtures.test.ts
+@@ -153,6 +153,20 @@ function expectedRejected(fixture: Fixture): boolean {
+ 
+ // ---------- tests ----------
+ 
++/** Round-trips every hex output of a positive crypto fixture and returns how many it had. */
++function checkedHexOutputs(fixture: Fixture): number {
++    const outputs = fixture.expected.outputs as Record<string, string> | undefined;
++    let hexByteOutputs = 0;
++    for (const [, value] of Object.entries(outputs ?? {})) {
++        expect(typeof value).toBe('string');
++        if (value.startsWith('0x')) {
++            expect(encodeHex(decodeHex(value.slice(2)))).toBe(value.slice(2));
++            hexByteOutputs += 1;
++        }
++    }
++    return hexByteOutputs;
++}
++
+ describe('OTP-02 shared protocol fixtures (web extension consumer)', () => {
+     let encodingIds: string[] = [];
+     let cryptoIds: string[] = [];
+@@ -255,14 +269,7 @@ describe('OTP-02 shared protocol fixtures (web extension consumer)', () => {
+                 ).deviation;
+                 expect(positiveIds).toContain(deviation.negates);
+             } else {
+-                const outputs = fixture.expected.outputs as Record<string, string> | undefined;
+-                for (const [, value] of Object.entries(outputs ?? {})) {
+-                    expect(typeof value).toBe('string');
+-                    if (value.startsWith('0x')) {
+-                        expect(encodeHex(decodeHex(value.slice(2)))).toBe(value.slice(2));
+-                        hexByteOutputs += 1;
+-                    }
+-                }
++                hexByteOutputs += checkedHexOutputs(fixture);
+             }
+         }
+         expect(hexByteOutputs).toBeGreaterThan(0);
+diff --git a/web-extension/test/session/record.test.ts b/web-extension/test/session/record.test.ts
+index 4edf15a..7181067 100644
+--- a/web-extension/test/session/record.test.ts
++++ b/web-extension/test/session/record.test.ts
+@@ -424,6 +424,52 @@ describe('protected records', () => {
+     });
+ });
+ 
++type RecordVector = Awaited<ReturnType<typeof vectorFor>>;
++
++async function expectEmptyBodyRoundTrip(
++    v: RecordVector,
++    type: number,
++    body: Uint8Array,
++    label: string,
++): Promise<void> {
++    expect(body.length, `${label} must stay an empty body`).toBe(0);
++    const sealed = await sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body);
++    const opened = await openRecord(v.key, v.prefix, v.sid, v.direction, 0n, sealed);
++    expect(opened.type, `${label} type`).toBe(type);
++    expect(opened.body, `${label} body`).toEqual(body);
++}
++
++async function expectTrailingByteRefused(
++    v: RecordVector,
++    type: number,
++    body: Uint8Array,
++    label: string,
++): Promise<void> {
++    await expect(
++        sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body),
++        `${label} seal must refuse a trailing byte`,
++    ).rejects.toBeInstanceOf(SessionReject);
++    await expect(
++        openRecord(v.key, v.prefix, v.sid, v.direction, 0n, await sealRaw(v, type, body)),
++        `${label} open must refuse a trailing byte`,
++    ).rejects.toBeInstanceOf(SessionReject);
++}
++
++async function expectRemovalBody(
++    fixture: ReturnType<typeof bodyFixtures>[number],
++    v: RecordVector,
++    type: number,
++    body: Uint8Array,
++    name: string,
++): Promise<void> {
++    if (fixture.expected.accepted) {
++        await expectEmptyBodyRoundTrip(v, type, body, `${fixture.id} ${name}`);
++    } else {
++        expect(fixture.expected.stage, `${fixture.id} stage`).toBe('trailing');
++        await expectTrailingByteRefused(v, type, body, `${fixture.id} ${name}`);
++    }
++}
++
+ // OTP2-REC-013 (OTP-11 "Removal conformance"): the shared body-encoding fixtures for the mutual
+ // removal records, executed against the production codec in both directions. The two empty bodies
+ // must seal and open as zero-length bodies, and the trailing-byte negative must be refused by the
+@@ -447,45 +493,7 @@ describe('removal body fixtures', () => {
+             const body = hex(fixture.input.bytes);
+             for (const { direction, name } of DIRECTIONS) {
+                 const v = await vectorFor(direction);
+-                if (fixture.expected.accepted) {
+-                    expect(body.length, `${fixture.id} must stay an empty body`).toBe(0);
+-                    const sealed = await sealRecord(
+-                        v.key,
+-                        v.prefix,
+-                        v.sid,
+-                        v.direction,
+-                        type,
+-                        0n,
+-                        body,
+-                    );
+-                    const opened = await openRecord(
+-                        v.key,
+-                        v.prefix,
+-                        v.sid,
+-                        v.direction,
+-                        0n,
+-                        sealed,
+-                    );
+-                    expect(opened.type, `${fixture.id} ${name} type`).toBe(type);
+-                    expect(opened.body, `${fixture.id} ${name} body`).toEqual(body);
+-                } else {
+-                    expect(fixture.expected.stage, `${fixture.id} stage`).toBe('trailing');
+-                    await expect(
+-                        sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body),
+-                        `${fixture.id} ${name} seal must refuse a trailing byte`,
+-                    ).rejects.toBeInstanceOf(SessionReject);
+-                    await expect(
+-                        openRecord(
+-                            v.key,
+-                            v.prefix,
+-                            v.sid,
+-                            v.direction,
+-                            0n,
+-                            await sealRaw(v, type, body),
+-                        ),
+-                        `${fixture.id} ${name} open must refuse a trailing byte`,
+-                    ).rejects.toBeInstanceOf(SessionReject);
+-                }
++                await expectRemovalBody(fixture, v, type, body, name);
+             }
+         }
+         // Only `removal_request` has a shared trailing-byte negative, so the §7.3 empty-body rule
+@@ -493,21 +501,7 @@ describe('removal body fixtures', () => {
+         for (const type of REMOVAL_LAYOUTS.values()) {
+             for (const { direction, name } of DIRECTIONS) {
+                 const v = await vectorFor(direction);
+-                await expect(
+-                    sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, TRAILING_BYTE),
+-                    `${name} seal ${type}`,
+-                ).rejects.toBeInstanceOf(SessionReject);
+-                await expect(
+-                    openRecord(
+-                        v.key,
+-                        v.prefix,
+-                        v.sid,
+-                        v.direction,
+-                        0n,
+-                        await sealRaw(v, type, TRAILING_BYTE),
+-                    ),
+-                    `${name} open ${type}`,
+-                ).rejects.toBeInstanceOf(SessionReject);
++                await expectTrailingByteRefused(v, type, TRAILING_BYTE, `${name} ${type}`);
+             }
+         }
+     });
+diff --git a/web-extension/test/session/scenarios.test.ts b/web-extension/test/session/scenarios.test.ts
+index 21d2774..a903210 100644
+--- a/web-extension/test/session/scenarios.test.ts
++++ b/web-extension/test/session/scenarios.test.ts
+@@ -525,6 +525,27 @@ function classify(effects: SessionEffect[]): {
+     return { terminated, closed, sentTypes, deliveredTypes, genericAbort };
+ }
+ 
++function simulatedType(step: Step): number | null {
++    return step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
++}
++
++function simulatedSequence(step: Step): bigint | null {
++    return step.simulate.sequence === undefined ? null : BigInt(step.simulate.sequence);
++}
++
++/** The receive sequence after `sequence` opened; the last one has no successor. */
++function nextSequence(sequence: bigint): bigint {
++    return sequence === 0xffffffffffffffffn ? sequence : sequence + 1n;
++}
++
++/** True when a step that ended with `terminated` still opened its inbound record. */
++function opensRecord(terminated: string | null): boolean {
++    return (
++        terminated === null ||
++        !['record_invalid', 'unexpected_frame', 'sequence'].includes(terminated)
++    );
++}
++
+ type PersistedState = 'active' | 'active_activation_pending' | 'pending' | 'deleted';
+ 
+ type DurableState = 'pending' | 'active_activation_pending' | 'active';
+@@ -629,6 +650,26 @@ class ClientRepository {
+     }
+ }
+ 
++function outboundBody(
++    type: number,
++    step: Step,
++    installationId: Uint8Array,
++    handler: ScenarioHandler,
++): Uint8Array {
++    switch (type) {
++        case RecordType.PULL_EVENTS:
++            return pullEventsBody(installationId, Number(step.simulate.event_count ?? 0), handler);
++        case RecordType.PUSH_EVENT:
++            return pushEventBody(installationId, handler);
++        case RecordType.EVENT_ACK:
++            return ackBody(installationId, handler, true);
++        case RecordType.PHONE_POLICY_STATE:
++            return policyBody(step.simulate.pull_response === 'true');
++        default:
++            return new Uint8Array(0);
++    }
++}
++
+ class ClientScenario {
+     private readonly fixture: Fixture;
+     /** The fixture's durable-record machine for the endpoint under test (`durable_*_record:main`). */
+@@ -938,8 +979,7 @@ class ClientScenario {
+      */
+     private replay(step: Step): Step {
+         if (roleOf(this.fixture) === 'client' || step.event !== 'protected_record') return step;
+-        const type =
+-            step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
++        const type = simulatedType(step);
+         if (type === null) return step;
+         const recordType = recordTypeFromWire(type);
+         if (recordType !== null && recordTypeAllows(recordType, Direction.PHONE_TO_CLIENT)) {
+@@ -948,189 +988,263 @@ class ClientScenario {
+         return { ...step, event: 'send_protected_record' };
+     }
+ 
+-    private async execute(index: number, traceStep: Step): Promise<void> {
+-        const step = this.replay(traceStep);
++    private requireMappedKeys(step: Step): void {
+         const unmapped = Object.keys(step.simulate).filter((key) => !MAPPED_SIMULATE_KEYS.has(key));
+         if (unmapped.length > 0) {
+             throw new Error(
+                 `unmapped simulate keys ${unmapped.join(', ')} in an executed id (${this.fixture.id})`,
+             );
+         }
++    }
++
++    private async execute(index: number, traceStep: Step): Promise<void> {
++        const step = this.replay(traceStep);
++        this.requireMappedKeys(step);
+         this.clock.value = step.t_ms;
+         this.oversizeBuilt = false;
+         const authenticatedBefore = this.observations.sessionClass !== null;
+         const inboundBefore = this.generation?.harness.engine._inboundSequence ?? 0n;
+         const outboundBefore = this.generation?.harness.engine._outboundSequence ?? 0n;
+         const expectedBefore = this.expectedRx;
+-        let effects: SessionEffect[] = [];
+-        let eventCount =
++        const type = simulatedType(step);
++        const sequence = simulatedSequence(step);
++        const { effects, eventCount } = await this.perform(step, type, sequence);
++
++        const classified = classify(effects);
++        this.observeEffects(classified);
++        const unauthorized =
++            type !== null && step.event === 'protected_record' && !this.authorized(type);
++        const unknownType = type !== null && recordTypeFromWire(type) === null;
++        const sequenceMismatch =
++            step.event === 'protected_record' && sequence !== null && sequence !== expectedBefore;
++        const crossed = type === RecordType.APP_HEARTBEAT && classified.terminated === null;
++        const opened = step.event === 'protected_record' && opensRecord(classified.terminated);
++        if (opened && sequence !== null) this.expectedRx = nextSequence(sequence);
++        else if (crossed && step.event === 'send_protected_record') {
++            this.expectedRx = expectedBefore + 1n;
++        }
++        this.persistRepository();
++        this.observations.steps.push({
++            index,
++            event: step.event,
++            simulate: step.simulate,
++            recordType: type,
++            terminated: classified.terminated,
++            closed: classified.closed,
++            sentTypes: classified.sentTypes,
++            deliveredTypes: classified.deliveredTypes,
++            genericAbort: classified.genericAbort,
++            unauthorized,
++            unknownType,
++            oversize: this.oversizeBuilt,
++            recordOpened: opened,
++            sequenceMismatch,
++            heartbeatCrossed: crossed,
++            eventCount,
++            authenticatedBefore,
++            expectedRxBefore: expectedBefore,
++            inboundBefore,
++            inboundAfter: this.generation?.harness.engine._inboundSequence ?? 0n,
++            outboundBefore,
++            inboundAtTeardown: this.generation?.harness.engine._inboundSequenceAtTeardown ?? 0n,
++            outboundAtTeardown: this.generation?.harness.engine._outboundSequenceAtTeardown ?? 0n,
++            snapshot: this.snapshot(),
++            accepted: classified.terminated === null && !classified.closed,
++        });
++    }
++
++    /** Drives one trace step; `eventCount` is the count the step's events body carried. */
++    private async perform(
++        step: Step,
++        type: number | null,
++        sequence: bigint | null,
++    ): Promise<{ effects: SessionEffect[]; eventCount: number | null }> {
++        const eventCount =
+             step.simulate.event_count === undefined ? null : Number(step.simulate.event_count);
+-        const type =
+-            step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
+-        const sequence =
+-            step.simulate.sequence === undefined ? null : BigInt(step.simulate.sequence);
++        if (step.event === 'protected_record') {
++            return this.onProtectedRecord(step, type, sequence, eventCount);
++        }
++        return { effects: await this.performUncounted(step, type), eventCount };
++    }
+ 
++    private async performUncounted(step: Step, type: number | null): Promise<SessionEffect[]> {
+         switch (step.event) {
+-            case 'process_load': {
+-                // OTP2-STA-010d: process death tears the engine down and drops the repository.
+-                // The next connection loads a new repository over the durable store; the
+-                // repository itself compares the boot continuity token and deletes incomplete
+-                // `pending` records, leaving a durable active mirror untouched.
+-                this.generation?.harness.engine.teardown();
+-                this.generation = null;
+-                this.repository = null;
+-                this.started = null;
+-                this.repositoryStale = true;
+-                if (step.simulate.continuity_token_matches === 'false') {
+-                    this.observations.continuityLost = true;
+-                    this.processToken = `${this.processToken}-restart`;
+-                } else {
+-                    this.processToken = this.persistedToken;
+-                }
+-                // The restarted process loads a fresh repository instance now; the next
+-                // connection reuses it. The continuity comparison happens inside the
+-                // repository against the durable record, not from a copied fixture flag.
+-                await this.ensureDurable();
+-                this.loadRepository();
+-                break;
+-            }
++            case 'process_load':
++                await this.onProcessLoad(step);
++                return [];
+             case 'send_hello': {
+                 const generation = await this.open();
+-                const started = await generation.harness.start();
+-                this.started = started;
+-                effects = started.effects;
+-                break;
+-            }
+-            case 'reconnect_hello': {
+-                // A client trace opens its connection with `send_hello`; a replayed phone trace
+-                // starts at the client's hello, which the client sends as its opening move, so
+-                // the runner opens the generation and sends it here.
+-                const generation =
+-                    roleOf(this.fixture) === 'client' ? this.live() : await this.openAndStart();
+-                if (step.simulate.record_exists === 'false') {
+-                    this.repository?.delete();
+-                    this.persistedState = 'deleted';
+-                    this.observations.storeState = 'deleted';
+-                }
+-                const payload =
+-                    step.simulate.hello_valid === 'false'
+-                        ? invalidCapsHello(generation.harness.phone.helloPayload())
+-                        : undefined;
+-                effects =
+-                    payload === undefined
+-                        ? await generation.harness.deliverPhoneHello()
+-                        : await generation.harness.deliverPhoneHello(payload);
+-                break;
+-            }
+-            case 'reconnect_signature': {
+-                const generation = this.live();
+-                const started = this.started;
+-                if (started === null) throw new Error('reconnect_signature before send_hello');
+-                const phoneHelloPayload = generation.harness.phone.helloPayload();
+-                const transcript = reconnectRbase(phoneHelloPayload, started.clientHelloPayload);
+-                const phoneSignature = await generation.harness.phone.sign(transcript);
+-                const delivered =
+-                    step.simulate.sig_ok === 'false'
+-                        ? flipSignature(phoneSignature)
+-                        : phoneSignature;
+-                effects = await generation.harness.deliverPhoneSignature(transcript, delivered);
+-                if (step.simulate.sig_ok === 'false') break;
+-                const drive = await generation.harness.adoptHandshake(
+-                    started,
+-                    phoneHelloPayload,
+-                    phoneSignature,
+-                    effects,
+-                );
+-                this.observations.clientConfirmPeerStates.push(drive.clientConfirm.body[32]);
+-                const token = effects.find(
+-                    (effect) => effect.kind === 'send' && effect.completionToken !== undefined,
+-                );
+-                if (token?.kind === 'send' && token.completionToken !== undefined) {
+-                    await generation.harness.engine.onSendComplete(token.completionToken, true);
+-                }
+-                break;
++                this.started = await generation.harness.start();
++                return this.started.effects;
+             }
++            case 'reconnect_hello':
++                return this.onReconnectHello(step);
++            case 'reconnect_signature':
++                return this.onReconnectSignature(step);
+             case 'send_reconnect_confirm':
+                 // The client's confirm is emitted with its signature above; this explicit
+                 // fixture step produces no second emission.
+-                break;
+-            case 'reconnect_confirm': {
+-                const generation = this.live();
+-                const peerState =
+-                    step.simulate.peer_state === undefined
+-                        ? PEER_STATE_ACTIVE
+-                        : Number(step.simulate.peer_state);
+-                const keys = generation.harness.keys;
+-                if (keys === null) throw new Error('no session keys for the phone confirm');
+-                let record: Uint8Array;
+-                if (step.simulate.hmac_ok === 'false') {
+-                    const corrupted = new Uint8Array(
+-                        await confirmation(keys.phoneConfirmKey, generation.harness.confirmInput),
+-                    );
+-                    corrupted[0] ^= 0x01;
+-                    record = await generation.harness.confirmRecord(peerState, {
+-                        confirmation: corrupted,
+-                    });
+-                } else {
+-                    record = await generation.harness.confirmRecord(peerState);
+-                }
+-                effects = await generation.harness.engine.onInbound(record);
+-                const authenticated = effects.find((effect) => effect.kind === 'authenticated');
+-                if (authenticated?.kind === 'authenticated') {
+-                    this.observations.authenticated = true;
+-                    this.observations.sessionClass = authenticated.sessionClass;
+-                    this.observations.sessionClasses.push(authenticated.sessionClass);
+-                    this.expectedRx = 1n;
+-                    this.observations.upgrades = Math.max(
+-                        this.observations.upgrades,
+-                        generation.harness.calls.upgrade.length,
+-                    );
+-                }
+-                break;
+-            }
+-            case 'send_protected_record': {
++                return [];
++            case 'reconnect_confirm':
++                return this.onReconnectConfirm(step);
++            case 'send_protected_record':
+                 if (type === null) throw new Error('send_protected_record without record_type');
+-                effects = await this.send(type, step);
+-                break;
+-            }
+-            case 'protected_record': {
+-                if (type === null || sequence === null) {
+-                    throw new Error('protected_record without record_type or sequence');
+-                }
+-                const body = await this.inboundBody(type, step, eventCount);
+-                const record = await sealPhoneRecord(this.live().harness, type, sequence, body, {
+-                    tagOk: step.simulate.tag_ok !== 'false',
+-                    lengthOk: step.simulate.length_ok !== 'false',
+-                    sessionIdOk: step.simulate.session_id_ok !== 'false',
+-                });
+-                this.oversizeBuilt = record.length > RECORD_MAX_BYTES;
+-                effects = await this.live().harness.engine.onInbound(record);
+-                if (type === RecordType.PULL_EVENTS) eventCount = body[0];
+-                break;
+-            }
++                return this.send(type, step);
+             case 'close_connection':
+                 this.live().harness.engine.teardown();
+-                break;
+-            case 'revoke': {
+-                // OTP2-REV-001/design D1/D2: the local revoke runs through the production
+-                // coordinator, which owns the fence → delete → terminate → sweep → release order.
+-                // The adapters bind only the runner's real repository and its live engine to the
+-                // coordinator's own seams, so a coordinator that failed to delete or to disconnect
+-                // leaves the fixture's final state wrong instead of being masked by the runner.
+-                const before = this.recordState();
+-                await createRevocationCoordinator({
+-                    repo: this.revocationRepository(),
+-                    sessions: this.revocationSessions(),
+-                }).revoke(this.requirePeerId());
+-                this.observations.revokedTrust =
+-                    before !== 'deleted' && this.recordState() === 'deleted';
+-                break;
+-            }
++                return [];
++            case 'revoke':
++                await this.onRevoke();
++                return [];
+             default:
+                 throw new Error(`unmapped scenario event '${step.event}' in ${this.fixture.id}`);
+         }
++    }
+ 
+-        const classified = classify(effects);
++    private async onProcessLoad(step: Step): Promise<void> {
++        // OTP2-STA-010d: process death tears the engine down and drops the repository.
++        // The next connection loads a new repository over the durable store; the
++        // repository itself compares the boot continuity token and deletes incomplete
++        // `pending` records, leaving a durable active mirror untouched.
++        this.generation?.harness.engine.teardown();
++        this.generation = null;
++        this.repository = null;
++        this.started = null;
++        this.repositoryStale = true;
++        if (step.simulate.continuity_token_matches === 'false') {
++            this.observations.continuityLost = true;
++            this.processToken = `${this.processToken}-restart`;
++        } else {
++            this.processToken = this.persistedToken;
++        }
++        // The restarted process loads a fresh repository instance now; the next
++        // connection reuses it. The continuity comparison happens inside the
++        // repository against the durable record, not from a copied fixture flag.
++        await this.ensureDurable();
++        this.loadRepository();
++    }
++
++    private async onReconnectHello(step: Step): Promise<SessionEffect[]> {
++        // A client trace opens its connection with `send_hello`; a replayed phone trace
++        // starts at the client's hello, which the client sends as its opening move, so
++        // the runner opens the generation and sends it here.
++        const generation =
++            roleOf(this.fixture) === 'client' ? this.live() : await this.openAndStart();
++        if (step.simulate.record_exists === 'false') {
++            this.repository?.delete();
++            this.persistedState = 'deleted';
++            this.observations.storeState = 'deleted';
++        }
++        const payload =
++            step.simulate.hello_valid === 'false'
++                ? invalidCapsHello(generation.harness.phone.helloPayload())
++                : undefined;
++        return payload === undefined
++            ? generation.harness.deliverPhoneHello()
++            : generation.harness.deliverPhoneHello(payload);
++    }
++
++    private async onReconnectSignature(step: Step): Promise<SessionEffect[]> {
++        const generation = this.live();
++        const started = this.started;
++        if (started === null) throw new Error('reconnect_signature before send_hello');
++        const phoneHelloPayload = generation.harness.phone.helloPayload();
++        const transcript = reconnectRbase(phoneHelloPayload, started.clientHelloPayload);
++        const phoneSignature = await generation.harness.phone.sign(transcript);
++        const delivered =
++            step.simulate.sig_ok === 'false' ? flipSignature(phoneSignature) : phoneSignature;
++        const effects = await generation.harness.deliverPhoneSignature(transcript, delivered);
++        if (step.simulate.sig_ok === 'false') return effects;
++        const drive = await generation.harness.adoptHandshake(
++            started,
++            phoneHelloPayload,
++            phoneSignature,
++            effects,
++        );
++        this.observations.clientConfirmPeerStates.push(drive.clientConfirm.body[32]);
++        const token = effects.find(
++            (effect) => effect.kind === 'send' && effect.completionToken !== undefined,
++        );
++        if (token?.kind === 'send' && token.completionToken !== undefined) {
++            await generation.harness.engine.onSendComplete(token.completionToken, true);
++        }
++        return effects;
++    }
++
++    private async onReconnectConfirm(step: Step): Promise<SessionEffect[]> {
++        const generation = this.live();
++        const peerState =
++            step.simulate.peer_state === undefined
++                ? PEER_STATE_ACTIVE
++                : Number(step.simulate.peer_state);
++        const keys = generation.harness.keys;
++        if (keys === null) throw new Error('no session keys for the phone confirm');
++        let record: Uint8Array;
++        if (step.simulate.hmac_ok === 'false') {
++            const corrupted = new Uint8Array(
++                await confirmation(keys.phoneConfirmKey, generation.harness.confirmInput),
++            );
++            corrupted[0] ^= 0x01;
++            record = await generation.harness.confirmRecord(peerState, {
++                confirmation: corrupted,
++            });
++        } else {
++            record = await generation.harness.confirmRecord(peerState);
++        }
++        const effects = await generation.harness.engine.onInbound(record);
++        const authenticated = effects.find((effect) => effect.kind === 'authenticated');
++        if (authenticated?.kind === 'authenticated') {
++            this.observeAuthenticated(authenticated.sessionClass);
++        }
++        return effects;
++    }
++
++    private observeAuthenticated(sessionClass: SessionClass): void {
++        this.observations.authenticated = true;
++        this.observations.sessionClass = sessionClass;
++        this.observations.sessionClasses.push(sessionClass);
++        this.expectedRx = 1n;
++        this.observations.upgrades = Math.max(
++            this.observations.upgrades,
++            this.live().harness.calls.upgrade.length,
++        );
++    }
++
++    private async onProtectedRecord(
++        step: Step,
++        type: number | null,
++        sequence: bigint | null,
++        eventCount: number | null,
++    ): Promise<{ effects: SessionEffect[]; eventCount: number | null }> {
++        if (type === null || sequence === null) {
++            throw new Error('protected_record without record_type or sequence');
++        }
++        const body = await this.inboundBody(type, step, eventCount);
++        const record = await sealPhoneRecord(this.live().harness, type, sequence, body, {
++            tagOk: step.simulate.tag_ok !== 'false',
++            lengthOk: step.simulate.length_ok !== 'false',
++            sessionIdOk: step.simulate.session_id_ok !== 'false',
++        });
++        this.oversizeBuilt = record.length > RECORD_MAX_BYTES;
++        const effects = await this.live().harness.engine.onInbound(record);
++        return { effects, eventCount: type === RecordType.PULL_EVENTS ? body[0] : eventCount };
++    }
++
++    private async onRevoke(): Promise<void> {
++        // OTP2-REV-001/design D1/D2: the local revoke runs through the production
++        // coordinator, which owns the fence → delete → terminate → sweep → release order.
++        // The adapters bind only the runner's real repository and its live engine to the
++        // coordinator's own seams, so a coordinator that failed to delete or to disconnect
++        // leaves the fixture's final state wrong instead of being masked by the runner.
++        const before = this.recordState();
++        await createRevocationCoordinator({
++            repo: this.revocationRepository(),
++            sessions: this.revocationSessions(),
++        }).revoke(this.requirePeerId());
++        this.observations.revokedTrust = before !== 'deleted' && this.recordState() === 'deleted';
++    }
++
++    private observeEffects(classified: ReturnType<typeof classify>): void {
+         for (const sent of classified.sentTypes) {
+             if (
+                 sent === RecordType.ENROLLMENT_PREPARE ||
+@@ -1153,54 +1267,6 @@ class ClientScenario {
+             this.observations.removalResponseSent = true;
+         }
+         if (classified.deliveredTypes.length > 0) this.observations.delivered = true;
+-        const unauthorized =
+-            type !== null && step.event === 'protected_record' && !this.authorized(type);
+-        const unknownType = type !== null && recordTypeFromWire(type) === null;
+-        const sequenceMismatch =
+-            step.event === 'protected_record' && sequence !== null && sequence !== expectedBefore;
+-        const opened =
+-            step.event === 'protected_record' &&
+-            (classified.terminated === null ||
+-                !['record_invalid', 'unexpected_frame', 'sequence'].includes(
+-                    classified.terminated,
+-                ));
+-        if (opened && sequence !== null) {
+-            this.expectedRx = sequence === 0xffffffffffffffffn ? sequence : sequence + 1n;
+-        } else if (
+-            step.event === 'send_protected_record' &&
+-            type === RecordType.APP_HEARTBEAT &&
+-            classified.terminated === null
+-        ) {
+-            this.expectedRx = expectedBefore + 1n;
+-        }
+-        this.persistRepository();
+-        this.observations.steps.push({
+-            index,
+-            event: step.event,
+-            simulate: step.simulate,
+-            recordType: type,
+-            terminated: classified.terminated,
+-            closed: classified.closed,
+-            sentTypes: classified.sentTypes,
+-            deliveredTypes: classified.deliveredTypes,
+-            genericAbort: classified.genericAbort,
+-            unauthorized,
+-            unknownType,
+-            oversize: this.oversizeBuilt,
+-            recordOpened: opened,
+-            sequenceMismatch,
+-            heartbeatCrossed: type === RecordType.APP_HEARTBEAT && classified.terminated === null,
+-            eventCount,
+-            authenticatedBefore,
+-            expectedRxBefore: expectedBefore,
+-            inboundBefore,
+-            inboundAfter: this.generation?.harness.engine._inboundSequence ?? 0n,
+-            outboundBefore,
+-            inboundAtTeardown: this.generation?.harness.engine._inboundSequenceAtTeardown ?? 0n,
+-            outboundAtTeardown: this.generation?.harness.engine._outboundSequenceAtTeardown ?? 0n,
+-            snapshot: this.snapshot(),
+-            accepted: classified.terminated === null && !classified.closed,
+-        });
+     }
+ 
+     private persistRepository(): void {
+@@ -1219,17 +1285,7 @@ class ClientScenario {
+         // the session must already be closed with its keys erased here: the fixture's later
+         // `close_connection` step must not be able to mask a delayed teardown.
+         if (type === RecordType.REMOVAL_RESPONSE) {
+-            if (!this.observations.removalResponseSent) {
+-                throw new Error(
+-                    `${this.fixture.id}: the fixture observes a removal_response the handler never sent`,
+-                );
+-            }
+-            const engine = this.generation?.harness.engine;
+-            if (engine === undefined || engine.isOpen || !engine._keysErased) {
+-                throw new Error(
+-                    `${this.fixture.id}: the removal responded on a session it did not close`,
+-                );
+-            }
++            this.requireRemovalClosed();
+             return [];
+         }
+         // COMMIT/ACK are observations, never fabricated: the activation handler must already
+@@ -1242,20 +1298,24 @@ class ClientScenario {
+             }
+             return [];
+         }
+-        const count = Number(step.simulate.event_count ?? 0);
+-        const body =
+-            type === RecordType.PULL_EVENTS
+-                ? pullEventsBody(harness.phone.installationId, count, handler)
+-                : type === RecordType.PUSH_EVENT
+-                  ? pushEventBody(harness.phone.installationId, handler)
+-                  : type === RecordType.EVENT_ACK
+-                    ? ackBody(harness.phone.installationId, handler, true)
+-                    : type === RecordType.PHONE_POLICY_STATE
+-                      ? policyBody(step.simulate.pull_response === 'true')
+-                      : new Uint8Array(0);
++        const body = outboundBody(type, step, harness.phone.installationId, handler);
+         return harness.engine.sendApplication(type, body);
+     }
+ 
++    private requireRemovalClosed(): void {
++        if (!this.observations.removalResponseSent) {
++            throw new Error(
++                `${this.fixture.id}: the fixture observes a removal_response the handler never sent`,
++            );
++        }
++        const engine = this.generation?.harness.engine;
++        if (engine === undefined || engine.isOpen || !engine._keysErased) {
++            throw new Error(
++                `${this.fixture.id}: the removal responded on a session it did not close`,
++            );
++        }
++    }
++
+     private async inboundBody(
+         type: number,
+         step: Step,
+@@ -1673,6 +1733,30 @@ describe('OTP-09 scenario inventory', () => {
+     });
+ });
+ 
++function expectStepSnapshots(fixture: Fixture, run: RunObservations): void {
++    for (const [index, step] of stepsOf(fixture).entries()) {
++        for (const [key, value] of Object.entries(step.expect ?? {})) {
++            expect(run.steps[index].snapshot.get(key), `${fixture.id} step ${index} ${key}`).toBe(
++                value,
++            );
++        }
++    }
++}
++
++function expectMirrorReloaded(run: RunObservations): void {
++    expect(run.loads, 'initial load plus the restart reload').toBe(2);
++    expect(run.reloads, 'the restart must drop and reload the repository').toBe(1);
++    expect(run.continuityLost, 'the continuity token must change').toBe(true);
++    expect(run.continuityMatched, 'the repository must observe the mismatch').toBe(false);
++    expect(run.deletedIncomplete, 'an active mirror must survive the restart').toBe(false);
++    expect(run.reloadedState, 'the mirror must load as activation-pending').toBe(
++        'active_activation_pending',
++    );
++    expect(run.storeState, 'the handshake must upgrade the mirror').toBe('active');
++    expect(run.durableState, 'the upgrade must be persisted durably').toBe('active');
++    expect(run.generations, 'the reloaded engine must handshake again').toBe(1);
++}
++
+ describe('client conformance scenarios', () => {
+     for (const [id, entry] of Object.entries(EXECUTION_INVENTORY)) {
+         const fixture = byId(id);
+@@ -1687,32 +1771,9 @@ describe('client conformance scenarios', () => {
+                 expect(finalSnapshot(run)).toEqual(
+                     parseAssignments(fixture.expected.final_state as string),
+                 );
+-                for (const [index, step] of stepsOf(fixture).entries()) {
+-                    for (const [key, value] of Object.entries(step.expect ?? {})) {
+-                        expect(
+-                            run.steps[index].snapshot.get(key),
+-                            `${id} step ${index} ${key}`,
+-                        ).toBe(value);
+-                    }
+-                }
++                expectStepSnapshots(fixture, run);
+                 if (id === 'st-rec-client-mirror-durable-across-restart') {
+-                    expect(run.loads, 'initial load plus the restart reload').toBe(2);
+-                    expect(run.reloads, 'the restart must drop and reload the repository').toBe(1);
+-                    expect(run.continuityLost, 'the continuity token must change').toBe(true);
+-                    expect(run.continuityMatched, 'the repository must observe the mismatch').toBe(
+-                        false,
+-                    );
+-                    expect(run.deletedIncomplete, 'an active mirror must survive the restart').toBe(
+-                        false,
+-                    );
+-                    expect(run.reloadedState, 'the mirror must load as activation-pending').toBe(
+-                        'active_activation_pending',
+-                    );
+-                    expect(run.storeState, 'the handshake must upgrade the mirror').toBe('active');
+-                    expect(run.durableState, 'the upgrade must be persisted durably').toBe(
+-                        'active',
+-                    );
+-                    expect(run.generations, 'the reloaded engine must handshake again').toBe(1);
++                    expectMirrorReloaded(run);
+                 }
+                 for (const name of effectsOf(fixture).require ?? []) {
+                     expect(observe(run, name), `${id} requires ${name}`).toBe(true);

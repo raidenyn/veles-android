@@ -513,6 +513,7 @@ async function startLink(
         code?: string;
         deviceHandle?: string;
         isAborted?: () => boolean;
+        isCancelled?: () => boolean;
     } = {},
 ): Promise<{ link: PairingLink; transport: FakeTransport }> {
     const transport = new FakeTransport();
@@ -527,6 +528,7 @@ async function startLink(
         setTimeout: stack.clock.setTimeout,
         clearTimeout: stack.clock.clearTimeout,
         ...(options.isAborted === undefined ? {} : { isAborted: options.isAborted }),
+        ...(options.isCancelled === undefined ? {} : { isCancelled: options.isCancelled }),
     });
     // The coordinator selects a live enrollment link by its bound peer id; the manager's
     // registry is how a directly started link becomes visible to it (as the app's is).
@@ -845,6 +847,38 @@ describe('revocation integration: revoke races an enrollment', () => {
             expect(peer?.state).toBe('pending');
         } finally {
             phone.close();
+        }
+    });
+
+    it('settles the pending record by who ended an attempt whose commit send fails', async () => {
+        for (const end of ['aborted', 'cancelled', 'link lost'] as const) {
+            const stack = await createStack();
+            const phone = await PhonePeer.create({ code: CODE });
+            let ended = false;
+            const { link, transport } = await startLink(stack, {
+                isAborted: () => ended && end === 'aborted',
+                isCancelled: () => ended && end === 'cancelled',
+            });
+            try {
+                await driveToPending(link, transport, phone);
+                const entered = transport.nextSendEntered();
+                transport.failNextSend = true;
+                const received = link.receive(await phone.prepareFrame());
+                await entered;
+                ended = true;
+                await received;
+                await link.terminate();
+
+                expect(transport.disconnectCount, end).toBe(1);
+                expect(transport.sent, end).toHaveLength(4);
+                expect(link.machine.state, end).toBe('idle');
+                // Only a cancellation owns the durable record.
+                expect(await stack.repository.peers(), end).toHaveLength(
+                    end === 'cancelled' ? 0 : 1,
+                );
+            } finally {
+                phone.close();
+            }
         }
     });
 

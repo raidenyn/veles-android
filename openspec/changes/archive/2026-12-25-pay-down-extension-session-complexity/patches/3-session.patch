@@ -1,0 +1,666 @@
+diff --git a/web-extension/src/session/engine.ts b/web-extension/src/session/engine.ts
+index f8732b2..c8f81fd 100644
+--- a/web-extension/src/session/engine.ts
++++ b/web-extension/src/session/engine.ts
+@@ -252,6 +252,34 @@ interface EngineState {
+     removalPending: boolean;
+ }
+ 
++/** The handshake facts that must all exist before the phone signature can be checked. */
++interface SignatureInputs {
++    peerKey: Uint8Array;
++    transcript: Uint8Array;
++    hello: ReconnectHello;
++    ephemeral: CryptoKeyPair;
++    localNonce: Uint8Array;
++}
++
++/** The derived keys and the sealed client confirm, not yet installed in the state. */
++interface SealedConfirm {
++    keys: ReconnectKeys;
++    input: Uint8Array;
++    record: Uint8Array;
++}
++
++/** What one inbound record's handler replied, in order. */
++interface ReplyLog {
++    sends: SessionEffect[];
++    /** A sealed `app_error` is the last reply: every later one is dropped. */
++    terminalError: boolean;
++    /** The first reply that failed. */
++    failure: { error: unknown } | null;
++    /** False once the handler returned: a late reply is rejected. */
++    accepting: boolean;
++    chain: Promise<void>;
++}
++
+ function freshState(phase: Phase): EngineState {
+     return {
+         phase,
+@@ -378,6 +406,18 @@ async function deriveSharedSecret(
+     return shared;
+ }
+ 
++async function isValidSignature(
++    peerKey: Uint8Array,
++    transcript: Uint8Array,
++    signature: Uint8Array,
++): Promise<boolean> {
++    try {
++        return await verifyP1363(peerKey, transcript, signature);
++    } catch {
++        return false;
++    }
++}
++
+ /** One generic rejection for every §7.3/§11.4 authorization failure. */
+ function reject(): never {
+     throw new SessionReject();
+@@ -746,36 +786,11 @@ export class ClientSessionEngine {
+     }
+ 
+     async #onPhoneSignature(state: EngineState, bytes: Uint8Array): Promise<SessionEffect[]> {
+-        const frame = this.#decodeFrame(bytes);
+-        if (frame === null || frame.type !== FrameType.RECONNECT_SIGNATURE) {
+-            return this.#failPreAuth();
+-        }
+-        let signature: Uint8Array;
+-        try {
+-            signature = decodeSignatureFrame(frame.payload, Role.PHONE).signature;
+-        } catch {
+-            return this.#failPreAuth();
+-        }
+-        const peerKey = state.peerRecord?.publicKey;
+-        const transcript = state.transcript;
+-        const hello = state.phoneHello;
+-        const ephemeral = state.ephemeral;
+-        const localNonce = state.localNonce;
+-        if (
+-            peerKey === undefined ||
+-            transcript === null ||
+-            hello === null ||
+-            ephemeral === null ||
+-            localNonce === null
+-        ) {
+-            return this.#failPreAuth();
+-        }
+-        let valid = false;
+-        try {
+-            valid = await verifyP1363(peerKey, transcript, signature);
+-        } catch {
+-            valid = false;
+-        }
++        const signature = this.#decodePhoneSignature(bytes);
++        const inputs = this.#signatureInputs(state);
++        if (signature === null || inputs === null) return this.#failPreAuth();
++        const { transcript } = inputs;
++        const valid = await isValidSignature(inputs.peerKey, transcript, signature);
+         if (this.#state !== state) return [];
+         if (!valid) return this.#failPreAuth();
+ 
+@@ -792,17 +807,54 @@ export class ClientSessionEngine {
+         const expired = this.#expiryFailure(this.#deps.now());
+         if (expired !== null) return this.#terminate(expired);
+ 
++        const sealed = await this.#sealConfirm(state, inputs, signature, clientSignature);
++        return this.#installConfirm(state, sealed, signature, clientSignature);
++    }
++
++    #decodePhoneSignature(bytes: Uint8Array): Uint8Array | null {
++        const frame = this.#decodeFrame(bytes);
++        if (frame === null || frame.type !== FrameType.RECONNECT_SIGNATURE) return null;
++        try {
++            return decodeSignatureFrame(frame.payload, Role.PHONE).signature;
++        } catch {
++            return null;
++        }
++    }
++
++    #signatureInputs(state: EngineState): SignatureInputs | null {
++        const peerKey = state.peerRecord?.publicKey;
++        const { transcript, phoneHello: hello, ephemeral, localNonce } = state;
++        if (
++            peerKey === undefined ||
++            transcript === null ||
++            hello === null ||
++            ephemeral === null ||
++            localNonce === null
++        ) {
++            return null;
++        }
++        return { peerKey, transcript, hello, ephemeral, localNonce };
++    }
++
++    /** Derives the session keys and seals the client confirm. Null erased every derived key. */
++    async #sealConfirm(
++        state: EngineState,
++        inputs: SignatureInputs,
++        signature: Uint8Array,
++        clientSignature: Uint8Array,
++    ): Promise<SealedConfirm | null> {
+         let keys: ReconnectKeys | null = null;
+-        let input: Uint8Array;
+-        let confirmRecord: Uint8Array;
+         let material: ReconnectKeyMaterial | null = null;
+         try {
+-            const shared = await deriveSharedSecret(ephemeral.privateKey, hello.ephemeralPublicKey);
++            const shared = await deriveSharedSecret(
++                inputs.ephemeral.privateKey,
++                inputs.hello.ephemeralPublicKey,
++            );
+             try {
+                 material = await deriveKeyMaterial(
+                     shared,
+-                    hello.nonce,
+-                    localNonce,
++                    inputs.hello.nonce,
++                    inputs.localNonce,
+                     state.peerRecord?.et ?? null,
+                 );
+                 keys = await importKeys(material);
+@@ -814,7 +866,7 @@ export class ClientSessionEngine {
+             } finally {
+                 shared.fill(0);
+             }
+-            input = await confirmInput(transcript, signature, clientSignature);
++            const input = await confirmInput(inputs.transcript, signature, clientSignature);
+             const ownState = isActiveFamily(state.peerRecord?.state ?? 'pending')
+                 ? PEER_STATE_ACTIVE
+                 : PEER_STATE_BELOW_ACTIVE;
+@@ -822,7 +874,7 @@ export class ClientSessionEngine {
+                 await confirmation(keys.clientConfirmKey, input),
+                 Uint8Array.of(ownState),
+             );
+-            confirmRecord = await sealRecord(
++            const record = await sealRecord(
+                 keys.c2pKey,
+                 keys.c2pPrefix,
+                 keys.sessionId.slice(0, SESSION_PREFIX_BYTES),
+@@ -831,31 +883,36 @@ export class ClientSessionEngine {
+                 CONFIRM_SEQUENCE,
+                 body,
+             );
++            return { keys, input, record };
+         } catch {
+             // Every failure path owns whatever has not been transferred.
+             eraseKeyMaterial(material);
+-            material = null;
+             eraseReconnectKeys(keys);
+-            keys = null;
+-            if (this.#state !== state) return [];
+-            return this.#failPreAuth();
++            return null;
+         }
+-        const installed = keys;
++    }
++
++    /** Commits the sealed confirm. A state that changed or expired meanwhile erases its keys. */
++    #installConfirm(
++        state: EngineState,
++        sealed: SealedConfirm | null,
++        signature: Uint8Array,
++        clientSignature: Uint8Array,
++    ): SessionEffect[] {
+         if (this.#state !== state) {
+-            eraseReconnectKeys(installed);
++            eraseReconnectKeys(sealed?.keys ?? null);
+             return [];
+         }
++        if (sealed === null) return this.#failPreAuth();
+         const late = this.#expiryFailure(this.#deps.now());
+         if (late !== null) {
+-            eraseReconnectKeys(installed);
++            eraseReconnectKeys(sealed.keys);
+             return this.#terminate(late);
+         }
+-        if (installed === null) return this.#failPreAuth();
+-        const prefix = installed.sessionId.slice(0, SESSION_PREFIX_BYTES);
+         const token = state.nextToken;
+-        state.keys = installed;
+-        state.sessionIdPrefix = prefix;
+-        state.confirmInput = input;
++        state.keys = sealed.keys;
++        state.sessionIdPrefix = sealed.keys.sessionId.slice(0, SESSION_PREFIX_BYTES);
++        state.confirmInput = sealed.input;
+         state.phoneSignature = signature.slice();
+         state.clientSignature = clientSignature.slice();
+         state.confirmSendComplete = false;
+@@ -873,7 +930,7 @@ export class ClientSessionEngine {
+                     encodeSignatureFrame({ role: Role.CLIENT, signature: clientSignature }),
+                 ),
+             },
+-            { kind: 'send', bytes: confirmRecord, completionToken: token },
++            { kind: 'send', bytes: sealed.record, completionToken: token },
+         ];
+     }
+ 
+@@ -906,7 +963,15 @@ export class ClientSessionEngine {
+         const verifiedAt = this.#expiryFailure(this.#deps.now());
+         if (verifiedAt !== null) return this.#terminate(verifiedAt);
+         if (confirmed === null) return this.#terminate(STAGE_CONFIRM_INVALID);
++        return this.#acceptPhoneConfirm(state, bytes, confirmed);
++    }
+ 
++    /** Installs the verified phone confirm, then opens the session when its own send is done. */
++    async #acceptPhoneConfirm(
++        state: EngineState,
++        bytes: Uint8Array,
++        confirmed: number,
++    ): Promise<SessionEffect[]> {
+         state.peerState = confirmed;
+         state.peerConfirmVerified = true;
+         state.inboundSequence = CONFIRM_SEQUENCE + 1n;
+@@ -925,26 +990,32 @@ export class ClientSessionEngine {
+             state.peerRecord?.state === 'active_activation_pending' &&
+             this.#deps.isCurrent()
+         ) {
+-            const proof = bytes.slice();
+-            try {
+-                await this.#deps.upgradeMirror(state.peerId ?? this.#deps.expectedPeerId, proof);
+-            } catch {
+-                if (this.#state !== state) return [];
+-                return this.#terminate(STAGE_DEPENDENCY);
+-            }
+-            if (this.#state !== state) return [];
+-            // The mirror upgrade is a legitimate phone-proof write and stands;
+-            // an expired handshake must still not open the session.
+-            const upgradedAt = this.#expiryFailure(this.#deps.now());
+-            if (upgradedAt !== null) return this.#terminate(upgradedAt);
+-            if (state.peerRecord !== null) {
+-                state.peerRecord = { ...state.peerRecord, state: 'active' };
+-            }
++            const ended = await this.#upgradeMirror(state, bytes.slice());
++            if (ended !== null) return ended;
+         }
+         if (!state.confirmSendComplete) return [];
+         return this.#authenticate(state);
+     }
+ 
++    /** Null when the mirror was upgraded; otherwise the effects of a session that ended. */
++    async #upgradeMirror(state: EngineState, proof: Uint8Array): Promise<SessionEffect[] | null> {
++        try {
++            await this.#deps.upgradeMirror(state.peerId ?? this.#deps.expectedPeerId, proof);
++        } catch {
++            if (this.#state !== state) return [];
++            return this.#terminate(STAGE_DEPENDENCY);
++        }
++        if (this.#state !== state) return [];
++        // The mirror upgrade is a legitimate phone-proof write and stands;
++        // an expired handshake must still not open the session.
++        const upgradedAt = this.#expiryFailure(this.#deps.now());
++        if (upgradedAt !== null) return this.#terminate(upgradedAt);
++        if (state.peerRecord !== null) {
++            state.peerRecord = { ...state.peerRecord, state: 'active' };
++        }
++        return null;
++    }
++
+     async #onProtectedRecord(state: EngineState, bytes: Uint8Array): Promise<SessionEffect[]> {
+         if (this.#isPreAuthFrame(bytes)) return this.#terminate(STAGE_UNEXPECTED_FRAME);
+         const keys = state.keys;
+@@ -969,9 +1040,14 @@ export class ClientSessionEngine {
+         }
+         const effects = await this.#deliver(state, opened);
+         if (this.#state !== state || state.phase !== 'open') return effects;
++        return this.#withHeartbeat(state, effects);
++    }
+ 
+-        // Chrome heartbeat driver: at most one, only while processing inbound,
+-        // and only after 60 s of outbound silence.
++    /**
++     * Chrome heartbeat driver: at most one, only while processing inbound,
++     * and only after 60 s of outbound silence.
++     */
++    async #withHeartbeat(state: EngineState, effects: SessionEffect[]): Promise<SessionEffect[]> {
+         const now = this.#deps.now();
+         if (now - state.lastOutboundAt < HEARTBEAT_SILENCE_MS) return effects;
+         let heartbeat: Uint8Array | null;
+@@ -992,122 +1068,127 @@ export class ClientSessionEngine {
+         return [...effects, { kind: 'send', bytes: heartbeat }];
+     }
+ 
+-    async #deliver(
+-        state: EngineState,
+-        opened: { type: number; seq: bigint; body: Uint8Array },
+-    ): Promise<SessionEffect[]> {
++    async #deliver(state: EngineState, opened: OpenedRecord): Promise<SessionEffect[]> {
+         if (opened.type === RecordType.APP_ERROR) return this.#terminate(STAGE_APP_ERROR);
+         if (opened.type === RecordType.APP_HEARTBEAT) {
+             return this.#heartbeatReceived(state, this.#deps.now());
+         }
+-        if (opened.type === RecordType.RECONNECT_CONFIRM) {
+-            return this.#terminate(STAGE_AUTHORIZATION);
+-        }
+-        // OTP2-REC-013 requester fencing: while a response is awaited only that response may
+-        // arrive (the allowed heartbeat and app_error returned above). Without the mark, a
+-        // response is a protocol violation. Either way the session ends and nothing is deleted.
+-        if (!acceptsDuringRemoval(state.removalPending, opened.type)) {
+-            return this.#terminate(STAGE_AUTHORIZATION);
+-        }
+-        const sessionClass = state.sessionClass;
+-        if (sessionClass === null) return this.#terminate(STAGE_AUTHORIZATION);
+-        if (!authorized(opened.type, Direction.PHONE_TO_CLIENT, sessionClass)) {
+-            return this.#terminate(STAGE_AUTHORIZATION);
+-        }
++        if (!this.#admits(state, opened.type)) return this.#terminate(STAGE_AUTHORIZATION);
+         const handler = state.handler;
+         if (handler === null || !handler.handles(opened.type)) {
+             return await this.#terminateUnhandled(state);
+         }
+ 
+-        const replies: SessionEffect[] = [];
+-        let terminalError = false;
+-        // Replies are chained so a handler that does not await one still seals
+-        // in order, with each sequence reserved inside its own step. The chain
+-        // is drained before this event returns, so no encryption outlives it.
+-        let replyFailed = false;
+-        let replyFailure: unknown;
+-        let acceptingReplies = true;
+-        let replyChain: Promise<void> = Promise.resolve();
+-        const rejectLateReply = (): Promise<void> => {
+-            const rejected = Promise.reject(new SessionReject());
+-            // An ignored late call must not surface as an unhandled rejection;
+-            // an awaiting caller still observes it.
+-            void rejected.catch(() => undefined);
+-            return rejected;
+-        };
+-        const reply = (replyType: number, replyBody: Uint8Array): Promise<void> => {
+-            if (!acceptingReplies) return rejectLateReply();
+-            const task = replyChain.then(async () => {
+-                if (terminalError) return;
+-                const record = await this.#sealApplication(state, replyType, replyBody);
+-                if (record === null) return;
+-                replies.push({ kind: 'send', bytes: record });
+-                if (replyType === RecordType.APP_ERROR) terminalError = true;
+-            });
+-            const observed = task.catch((error: unknown) => {
+-                if (!replyFailed) {
+-                    replyFailed = true;
+-                    replyFailure = error;
+-                }
+-                throw error;
+-            });
+-            void observed.catch(() => undefined);
+-            replyChain = observed.catch(() => undefined);
+-            return observed;
++        const replies: ReplyLog = {
++            sends: [],
++            terminalError: false,
++            failure: null,
++            accepting: true,
++            chain: Promise.resolve(),
+         };
+-
+-        let handlerFailed = false;
+-        let handlerFailure: unknown;
++        let handlerFailure: { error: unknown } | null = null;
+         let closeAfterReply = false;
+         try {
+-            await handler.handle(opened.type, opened.body, reply);
++            await handler.handle(opened.type, opened.body, (replyType, replyBody) =>
++                this.#reply(state, replies, replyType, replyBody),
++            );
+             // Design D4: the handler must not tear the session down itself; it asks for
+             // the reply-then-close outcome and the engine performs the terminal
+             // transition after the buffered reply is sealed.
+             closeAfterReply = handler.closeAfterReply?.(opened.type) === true;
+         } catch (error) {
+-            handlerFailed = true;
+-            handlerFailure = error;
++            handlerFailure = { error };
+         }
+         // Invalidate the callback, then drain every reply the handler issued,
+         // awaited or not, so no encryption can commit after this event.
+-        acceptingReplies = false;
+-        await replyChain;
++        replies.accepting = false;
++        await replies.chain;
+         if (this.#state !== state) {
+             // An external teardown dropped this step's effects. A handler that completed and
+             // asked for the reply-then-close outcome has already deleted its record on the
+             // removal path, so the owner must still learn the terminal stage (design D4).
+-            if (!handlerFailed && closeAfterReply) {
+-                this.#droppedTerminalStage = terminalStage(terminalError, opened.type);
++            if (closeAfterReply) {
++                this.#droppedTerminalStage = terminalStage(replies.terminalError, opened.type);
+             }
+             return [];
+         }
++        const failure = replies.failure ?? handlerFailure;
++        if (failure !== null) return this.#failedDelivery(replies, failure.error);
++        return this.#completedDelivery(opened, replies, closeAfterReply);
++    }
++
++    /** True when this session may hand a record of `type` to its handler. */
++    #admits(state: EngineState, type: number): boolean {
++        if (type === RecordType.RECONNECT_CONFIRM) return false;
++        // OTP2-REC-013 requester fencing: while a response is awaited only that response may
++        // arrive (the allowed heartbeat and app_error never reach this check). Without the mark,
++        // a response is a protocol violation. Either way the session ends and nothing is deleted.
++        if (!acceptsDuringRemoval(state.removalPending, type)) return false;
++        const sessionClass = state.sessionClass;
++        return sessionClass !== null && authorized(type, Direction.PHONE_TO_CLIENT, sessionClass);
++    }
++
++    /**
++     * Replies are chained so a handler that does not await one still seals
++     * in order, with each sequence reserved inside its own step. The chain
++     * is drained before the event returns, so no encryption outlives it.
++     */
++    #reply(state: EngineState, replies: ReplyLog, type: number, body: Uint8Array): Promise<void> {
++        if (!replies.accepting) {
++            const rejected = Promise.reject(new SessionReject());
++            // An ignored late call must not surface as an unhandled rejection;
++            // an awaiting caller still observes it.
++            void rejected.catch(() => undefined);
++            return rejected;
++        }
++        const task = replies.chain.then(async () => {
++            if (replies.terminalError) return;
++            const record = await this.#sealApplication(state, type, body);
++            if (record === null) return;
++            replies.sends.push({ kind: 'send', bytes: record });
++            if (type === RecordType.APP_ERROR) replies.terminalError = true;
++        });
++        const observed = task.catch((error: unknown) => {
++            replies.failure ??= { error };
++            throw error;
++        });
++        void observed.catch(() => undefined);
++        replies.chain = observed.catch(() => undefined);
++        return observed;
++    }
++
++    #failedDelivery(replies: ReplyLog, error: unknown): SessionEffect[] {
++        // A handler or reply that outlived the deadline ends through the deadline: a late
++        // failure must never revive the session either.
+         const expired = this.#expiryFailure(this.#deps.now());
+-        if (replyFailed || handlerFailed) {
+-            // A handler or reply that outlived the deadline ends through the deadline: a late
+-            // failure must never revive the session either.
+-            if (expired !== null) return this.#terminate(expired);
+-            if (terminalError) {
+-                this.#teardownInternal();
+-                return [
+-                    ...replies,
+-                    { kind: 'terminated', reason: STAGE_APP_ERROR },
+-                    { kind: 'close' },
+-                ];
+-            }
+-            const failure = replyFailed ? replyFailure : handlerFailure;
+-            return this.#terminate(
+-                failure instanceof SessionReject ? STAGE_AUTHORIZATION : STAGE_DEPENDENCY,
+-            );
++        if (expired !== null) return this.#terminate(expired);
++        if (replies.terminalError) {
++            this.#teardownInternal();
++            return [
++                ...replies.sends,
++                { kind: 'terminated', reason: STAGE_APP_ERROR },
++                { kind: 'close' },
++            ];
+         }
++        return this.#terminate(
++            error instanceof SessionReject ? STAGE_AUTHORIZATION : STAGE_DEPENDENCY,
++        );
++    }
++
++    #completedDelivery(
++        opened: OpenedRecord,
++        replies: ReplyLog,
++        closeAfterReply: boolean,
++    ): SessionEffect[] {
++        const { sends, terminalError } = replies;
+         if (terminalError || closeAfterReply) {
+             // A completed handler outcome is decided before the deadline, as on the phone: a
+             // handler that already deleted its record must report its terminal stage even when
+             // its work outlived the idle deadline, or the owner would keep a record that trust no
+-            // longer holds. A failed or late reply above still ends through the deadline.
++            // longer holds. A failed or late reply still ends through the deadline.
+             this.#teardownInternal();
+             return [
+-                ...replies,
++                ...sends,
+                 {
+                     kind: 'terminated',
+                     reason: terminalStage(terminalError, opened.type),
+@@ -1121,8 +1202,9 @@ export class ClientSessionEngine {
+                 { kind: 'close' },
+             ];
+         }
++        const expired = this.#expiryFailure(this.#deps.now());
+         if (expired !== null) return this.#terminate(expired);
+-        return [{ kind: 'deliver', type: opened.type, body: opened.body }, ...replies];
++        return [{ kind: 'deliver', type: opened.type, body: opened.body }, ...sends];
+     }
+ 
+     /** §11.4 unhandled authorized record: a sealed `app_error`, then close. */
+@@ -1291,23 +1373,7 @@ export class ClientSessionEngine {
+         state.authenticated = true;
+         state.phase = 'open';
+         state.lastActivityAt = this.#deps.now();
+-        // OTP-10 plan 9b: the handler gets the fixed session facts once, here, before the
+-        // authenticated effect and any inbound record. A full class hands out no recovery keys.
+-        const handler = this.#deps.handler;
+-        state.handler =
+-            handler === undefined
+-                ? null
+-                : (handler.forSession?.({
+-                      sessionIdPrefix: prefix.slice(),
+-                      sessionClass,
+-                      peerId,
+-                      et: record.et?.slice() ?? null,
+-                      peerState: state.peerState,
+-                      recovery:
+-                          sessionClass === SessionClass.FULL
+-                              ? null
+-                              : (state.keys?.recovery ?? null),
+-                  }) ?? handler);
++        state.handler = this.#sessionHandler(state, record, peerId, prefix, sessionClass);
+         // OTP2-STA-010b steps 0/5: the context is fixed here, but the owner sends these after
+         // the effect through `sendApplication`, never from inside `forSession`.
+         let unprompted: UnpromptedApplication[] = [];
+@@ -1328,6 +1394,30 @@ export class ClientSessionEngine {
+         ];
+     }
+ 
++    /**
++     * OTP-10 plan 9b: the handler gets the fixed session facts once, before the authenticated
++     * effect and any inbound record. A full class hands out no recovery keys.
++     */
++    #sessionHandler(
++        state: EngineState,
++        record: PhoneRecord,
++        peerId: string,
++        prefix: Uint8Array,
++        sessionClass: SessionClass,
++    ): ApplicationHandler | null {
++        const handler = this.#deps.handler;
++        if (handler === undefined) return null;
++        const context: SessionContext = {
++            sessionIdPrefix: prefix.slice(),
++            sessionClass,
++            peerId,
++            et: record.et?.slice() ?? null,
++            peerState: state.peerState,
++            recovery: sessionClass === SessionClass.FULL ? null : (state.keys?.recovery ?? null),
++        };
++        return handler.forSession?.(context) ?? handler;
++    }
++
+     #expiryFailure(now: number): string | null {
+         const state = this.#state;
+         switch (state.phase) {
+diff --git a/web-extension/src/session/record.ts b/web-extension/src/session/record.ts
+index 4f4fa9e..76f3589 100644
+--- a/web-extension/src/session/record.ts
++++ b/web-extension/src/session/record.ts
+@@ -118,6 +118,32 @@ function nonce(prefix: Uint8Array, sequence: bigint): Uint8Array {
+     return value;
+ }
+ 
++function requireAppErrorBody(body: Uint8Array): void {
++    if (body.length < APP_ERROR_HEADER_BYTES) reject();
++    if (appErrorCodeFromWire(u8(body, 0)) === null) reject();
++    const reasonLength = u16(body, 1);
++    if (reasonLength > APP_ERROR_MAX_REASON) reject();
++    if (body.length !== APP_ERROR_HEADER_BYTES + reasonLength) reject();
++    let reason: string;
++    try {
++        reason = utf8Decoder.decode(body.subarray(APP_ERROR_HEADER_BYTES));
++    } catch {
++        reject();
++    }
++    // OTP2-ENC-003: no U+0000..U+001F and no U+007F in any Veles string.
++    if (
++        Array.from(reason).some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
++    ) {
++        reject();
++    }
++}
++
++function requirePolicyStateBody(body: Uint8Array): void {
++    if (body.length !== POLICY_STATE_BYTES) reject();
++    if (u8(body, 0) > POLICY_ALWAYS) reject();
++    if ((u8(body, 1) & POLICY_RESERVED_MASK) !== 0) reject();
++}
++
+ /**
+  * The fixed body rules of the §7.3 table, applied to every seal and every successful open:
+  * empty bodies, fixed widths, `enroll_identity` bounds, the `phone_policy_state` reserved bits,
+@@ -146,32 +172,11 @@ export function requireBody(type: number, body: Uint8Array): void {
+         case RecordType.ENROLL_IDENTITY:
+             if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_IDENTITY_MAX) reject();
+             return;
+-        case RecordType.APP_ERROR: {
+-            if (body.length < APP_ERROR_HEADER_BYTES) reject();
+-            if (appErrorCodeFromWire(u8(body, 0)) === null) reject();
+-            const reasonLength = u16(body, 1);
+-            if (reasonLength > APP_ERROR_MAX_REASON) reject();
+-            if (body.length !== APP_ERROR_HEADER_BYTES + reasonLength) reject();
+-            let reason: string;
+-            try {
+-                reason = utf8Decoder.decode(body.subarray(APP_ERROR_HEADER_BYTES));
+-            } catch {
+-                reject();
+-            }
+-            // OTP2-ENC-003: no U+0000..U+001F and no U+007F in any Veles string.
+-            if (
+-                Array.from(reason).some(
+-                    (char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f,
+-                )
+-            ) {
+-                reject();
+-            }
++        case RecordType.APP_ERROR:
++            requireAppErrorBody(body);
+             return;
+-        }
+         case RecordType.PHONE_POLICY_STATE:
+-            if (body.length !== POLICY_STATE_BYTES) reject();
+-            if (u8(body, 0) > POLICY_ALWAYS) reject();
+-            if ((u8(body, 1) & POLICY_RESERVED_MASK) !== 0) reject();
++            requirePolicyStateBody(body);
+             return;
+         default:
+             // `pull_events` and `push_event` payloads are parsed by their handlers.
