@@ -161,3 +161,15 @@ Question: the run of #97 restored its setup and waits for an answer of its own t
 Which goes first: this task's Windows run now, or #97's end?
 
 Answer: "#99 Windows run now (Recommended)". #97's question stays unanswered until this thread says the phones are free.
+
+### 2026-12-25: OTP-15's push waiver and pairing in production builds
+
+Question: the RFC lets OTP-15 push real OTPs before Gate B "while the production extension has no pairing", and this
+change lets production builds of the extension pair. Does the push waiver still hold? Options: yes, and the OTP-17
+amendment replaces that condition too (recommended); or hide pairing from production builds.
+
+### 2026-12-25: VoiceOver pass on macOS
+
+Parked: VoiceOver on the Mac needs a person to hear it; every other scenario of the macOS run passed on the real Mac
+and phone, with the keyboard alone too. Options: merge with VoiceOver listed as not run (recommended); or the owner
+runs the VoiceOver pass with a test setup made again for it.
