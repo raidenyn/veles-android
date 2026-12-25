@@ -11,6 +11,6 @@
 ## 3. Prove
 
 - [x] 3.1 Run the full complexity check, the extension's checks and the browser scripts; all pass, and `test-connector-browser.mjs` gets at least as far as on the base commit (evidence: check --full, 1332 tests, test:bundle, package, test-browser and test-history-browser; test-connector-browser stops at the same two points as the base over 15 runs each, at 08a1a02)
-- [ ] 3.2 Run the connector flow in Chrome on Windows with a real phone and record the results for the pull request
+- [x] 3.2 Run the connector flow in Chrome on Windows with a real phone and record the results for the pull request (evidence: the scenarios of plan.md Task 6 with a OnePlus 6T at 05f3563, device-run.md)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
