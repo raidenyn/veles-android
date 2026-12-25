@@ -34,7 +34,8 @@ document validates worker provenance, writes a temporary textarea via
 `execCommand('copy')`, erases/removes it in `finally`, and reports success or
 failure. The worker closes the helper after each immediate request, including
 failures. The helper has no native port, trust, history or session ownership.
-Copy failure updates the diagnostic status and does not close transport.
+A failed diagnostic copy updates the diagnostic status; a failed automatic copy is reported in the
+Automatic copy section and the tab title. Neither closes the transport.
 
 The helper requests a one-use, operation-correlated worker execution admission
 immediately before copying. Revoked requests still waiting in runtime messaging

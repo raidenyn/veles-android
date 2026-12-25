@@ -1,6 +1,6 @@
 import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
-import { readAutomaticCopy } from '../delivery/copy-setting';
+import { readAutomaticCopy, turnsOff } from '../delivery/copy-setting';
 import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
 function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryBadge {
@@ -71,9 +71,21 @@ export function setupBackgroundServices(
     });
     const generation = (token: unknown, sender: chrome.runtime.MessageSender) => () =>
         lifecycle.valid(token, sender);
-    /** An automatic copy also needs the stored setting, read again at each admission. */
-    const automatic = (token: unknown, sender: chrome.runtime.MessageSender) => async () =>
-        (await lifecycle.valid(token, sender)) && (await readAutomaticCopy(api.storage.local));
+    let turnOffs = 0;
+    api.storage.local.onChanged.addListener((changes) => {
+        if (turnsOff(changes)) turnOffs++;
+    });
+    /**
+     * An automatic copy also needs the stored setting, read again at each admission, and no turn off
+     * since the request arrived: a request that waited through off and on copies nothing.
+     */
+    const automatic = (token: unknown, sender: chrome.runtime.MessageSender) => {
+        const arrived = turnOffs;
+        return async () =>
+            (await lifecycle.valid(token, sender)) &&
+            (await readAutomaticCopy(api.storage.local)) &&
+            turnOffs === arrived;
+    };
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
             void lifecycle.invalidate(id).catch(() => undefined);

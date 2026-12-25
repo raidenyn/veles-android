@@ -110,6 +110,9 @@ Re-check: holds (apply)
   case had no test.
 - The device run after those fixes was on macOS with one phone, because another task held the Windows PC's Chrome.
 - On macOS the screen was locked, so a background tab reported `visible`; hidden-page behaviour was proved on Windows.
+- Head review: `master` (#236) was merged in, with one conflict in the view model tests, both test blocks kept. A
+  request that waited in the worker through off and on now copies nothing, as the spec says; an outdated sentence in the
+  OTP-08 page and the receipt's next step were corrected.
 
 ## Open Questions
 

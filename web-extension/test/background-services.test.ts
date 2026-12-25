@@ -18,6 +18,7 @@ function rig() {
     const badges: { text: string; tabId?: number }[] = [];
     const titles: string[] = [];
     let alarm!: (value: { name: string }) => void;
+    let storedChange!: (changes: Record<string, { newValue?: unknown }>) => void;
     const alarms: unknown[] = [];
     const api = {
         runtime: {
@@ -49,6 +50,11 @@ function rig() {
         storage: {
             local: {
                 get: async (key: string) => ({ [key]: local[key] }),
+                onChanged: {
+                    addListener(fn: typeof storedChange) {
+                        storedChange = fn;
+                    },
+                },
             },
             session: {
                 get: async (key: string) => ({ [key]: data[key] }),
@@ -122,6 +128,11 @@ function rig() {
             if (!handled) resolve({});
         });
     return {
+        /** A write by the connector page, as the worker sees it. */
+        store: (key: string, value: unknown) => {
+            local[key] = value;
+            storedChange({ [key]: { newValue: value } });
+        },
         send,
         sender,
         writes,
@@ -311,6 +322,29 @@ describe('automatic copy in the worker', () => {
         expect(await r.send(r.message)).toEqual({ ok: false });
         expect(r.writes).toHaveLength(1);
         expect(r.commits).toEqual([{ ok: false }]);
+    });
+
+    it('refuses a request that waited through a turn off and on', async () => {
+        const r = await autoCopy(true);
+        r.hooks.beforeCommit = () => {
+            delete r.hooks.beforeCommit;
+            r.store(SETTING, { version: 1, automaticCopy: false });
+            r.store(SETTING, { version: 1, automaticCopy: true });
+        };
+
+        expect(await r.send(r.message)).toEqual({ ok: false });
+        expect(r.commits).toEqual([{ ok: false }]);
+        expect(await r.send(r.message)).toEqual({ ok: true });
+    });
+
+    it('keeps a waiting request when a stored change leaves the setting on', async () => {
+        const r = await autoCopy(true);
+        r.hooks.beforeCommit = () => {
+            r.store(SETTING, { version: 1, automaticCopy: true });
+            r.store('another.key', 1);
+        };
+
+        expect(await r.send(r.message)).toEqual({ ok: true });
     });
 
     it('refuses extra fields, other senders and a frozen tab', async () => {

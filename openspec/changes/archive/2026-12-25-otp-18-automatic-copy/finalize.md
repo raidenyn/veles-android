@@ -24,4 +24,4 @@
 - **Baseline status at finish**: `passing`
 
 ## Next step
-- Continue the ship flow at step 6 (archive); on a later entry, at the first step not done.
+- Carry pull request #237 to its merge; on a later entry, resume at the first ship-flow step not done.

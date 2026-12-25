@@ -25,6 +25,12 @@ export async function readAutomaticCopy(area: Pick<SettingsArea, 'get'>): Promis
     }
 }
 
+/** True when a change of the stored values leaves the setting off. */
+export function turnsOff(changes: Record<string, { newValue?: unknown }>): boolean {
+    const change = changes[SETTINGS_KEY];
+    return change !== undefined && !isOn(change.newValue);
+}
+
 export function writeAutomaticCopy(area: Pick<SettingsArea, 'set'>, on: boolean): Promise<void> {
     return area.set({ [SETTINGS_KEY]: { version: 1, automaticCopy: on } });
 }
