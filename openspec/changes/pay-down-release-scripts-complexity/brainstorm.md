@@ -48,19 +48,20 @@ Source: criteria
 - Downstream cost: holds — the approach is measured, and no later work builds on an open decision.
 - Reversible: holds — scripts and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 1 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 1 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - No new test: the existing suites cover the split functions, and old and new code were compared on altered input.
 - No device run: no behaviour changes, and no product code imports these scripts.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The commits are authored as `Shadow`, the identity of the earlier commits, because no git identity is set on this machine.
 
 ## Open Questions
