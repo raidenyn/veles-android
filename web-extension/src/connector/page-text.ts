@@ -29,16 +29,14 @@ const SYSTEM_NAMES: ReadonlyMap<System, string> = new Map([
     ['macos', 'macOS'],
 ]);
 
-const UPDATE_BRIDGE =
-    'Update the Veles Native Bridge or this extension, then choose Retry. Your phones stay paired.';
 const BRIDGE_STOPPED = 'The Veles Native Bridge stopped. Choose Reconnect to start it again.';
-const UNKNOWN_PROBLEM = 'The bridge reported a problem. Choose Retry to start it again.';
+const UNKNOWN_PROBLEM = 'The bridge reported a problem. Choose Reconnect to start it again.';
 const BLUETOOTH_OFF = 'Turn Bluetooth on, then try again.';
 const NO_ADAPTER = 'This computer has no Bluetooth adapter that Chrome can use.';
 const NO_LOW_ENERGY =
     'The Bluetooth adapter of this computer does not support Bluetooth Low Energy.';
 const ACCESS_DENIED =
-    'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Retry.';
+    'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Reconnect.';
 const MAC_ACCESS_DENIED =
     'macOS blocked Bluetooth access for the Veles Native Bridge. In System Settings > Privacy & Security > Bluetooth, allow Bluetooth access for the Veles Native Bridge on this Mac, then choose Retry.';
 
@@ -73,8 +71,24 @@ function guidance(
     };
 }
 
+function systemName(context: GuidanceContext): string | undefined {
+    return SYSTEM_NAMES.get(context.platform ?? context.system ?? 'other');
+}
+
+function incompatibleGuidance(context: GuidanceContext): Guidance {
+    const name = systemName(context);
+    const bridge =
+        name === undefined ? 'Veles Native Bridge' : `Veles Native Bridge package for ${name},`;
+    return guidance({
+        kind: 'incompatible_api',
+        title: 'Update required',
+        message: `Update the ${bridge} or this extension, then choose Retry. Your phones stay paired.`,
+        installLink: true,
+    });
+}
+
 function missingHostGuidance(context: GuidanceContext): Guidance {
-    const name = SYSTEM_NAMES.get(context.platform ?? context.system ?? 'other');
+    const name = systemName(context);
     return guidance({
         kind: 'missing_host',
         title: 'Native bridge not installed',
@@ -196,14 +210,7 @@ export function guidanceFor(
     context: GuidanceContext = {},
 ): Guidance | null {
     if (failure?.code === 'missing_host') return missingHostGuidance(context);
-    if (failure?.code === 'incompatible_api') {
-        return guidance({
-            kind: 'incompatible_api',
-            title: 'Update required',
-            message: UPDATE_BRIDGE,
-            installLink: true,
-        });
-    }
+    if (failure?.code === 'incompatible_api') return incompatibleGuidance(context);
     if (macDenied(failure ?? null, context)) return macPermissionGuidance();
     if (failure === null || failure === undefined) return null;
     return sessionGuidance(failure) ?? bluetoothGuidance(failure) ?? operationGuidance(failure);

@@ -217,6 +217,16 @@ function updateDevice(item: HTMLElement, device: FoundDevice): void {
     button.disabled = !device.canConnect;
 }
 
+/** Two lines can read the same: the count of the same text so far tells them apart. */
+function keyedByText(rows: readonly { text: string }[]): { key: string; text: string }[] {
+    const seen = new Map<string, number>();
+    return rows.map(({ text }) => {
+        const count = seen.get(text) ?? 0;
+        seen.set(text, count + 1);
+        return { key: `${count} ${text}`, text };
+    });
+}
+
 export class DocumentConnectorView implements ConnectorView {
     private readonly elements: Elements;
     private actionListener: ((action: ConnectorAction) => void) | null = null;
@@ -413,11 +423,10 @@ export class DocumentConnectorView implements ConnectorView {
     private renderDiagnostics(view: ConnectorViewModel): void {
         const summary = this.elements.diagnostics.querySelector('summary');
         if (summary !== null) setText(summary, `Diagnostics (${UI_HISTORY_NOTE})`);
-        const rows = view.diagnostics.map((entry) => {
-            const item = this.document.createElement('li');
-            item.textContent = entry.text;
-            return item;
+        updateKeyedList(this.elements.diagnosticsList, keyedByText(view.diagnostics), {
+            key: (entry) => entry.key,
+            create: () => this.document.createElement('li'),
+            update: (item, entry) => setText(item, entry.text),
         });
-        this.elements.diagnosticsList.replaceChildren(...rows);
     }
 }

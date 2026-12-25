@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initPairingCore } from '../../src/pairing/core';
 import { PairingFrameType, encodePairingFrame } from '../../src/pairing/frames';
@@ -33,12 +33,18 @@ import {
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 
 const CODE = '000042';
-const PAIR_HANDLE = 'c0000000000000f1';
+const FIRST_PAIR_HANDLE = 'c0000000000000f1';
+/** The transport handle of the enrollment; a second one on the same port needs its own. */
+let pairHandle = FIRST_PAIR_HANDLE;
 const PAIR_DEVICE = 'b0000000000000f1';
 const DEVICE_LABEL = 'Pairing phone';
 
 beforeAll(async () => {
     await initPairingCore(readFileSync(PACKAGE_BYTES));
+});
+
+beforeEach(() => {
+    pairHandle = FIRST_PAIR_HANDLE;
 });
 
 interface Posted {
@@ -114,8 +120,12 @@ async function choose(fixture: AppFixture): Promise<void> {
 }
 
 /** Opens the flow, chooses the device, types the code and answers the transport connect. */
-async function submit(fixture: AppFixture, code = CODE): Promise<{ done: Promise<void> }> {
-    await open(fixture);
+async function submit(
+    fixture: AppFixture,
+    code = CODE,
+    scanHandle = HANDLE_SCAN,
+): Promise<{ done: Promise<void> }> {
+    await open(fixture, scanHandle);
     await choose(fixture);
     skipPosted(fixture);
     const submitted = fixture.app.submitPairingCode(code);
@@ -123,7 +133,7 @@ async function submit(fixture: AppFixture, code = CODE): Promise<{ done: Promise
     const connect = last(fixture, 'connect');
     skipPosted(fixture);
     await port(fixture).emit(
-        connectedEvent({ request_id: connect.request_id, connection_handle: PAIR_HANDLE }),
+        connectedEvent({ request_id: connect.request_id, connection_handle: pairHandle }),
     );
     await flush();
     // Wrapped: an async function would otherwise wait for the whole enrollment.
@@ -146,12 +156,12 @@ async function exchangeToConfirm(fixture: AppFixture, peer: PhonePeer) {
     const native = port(fixture);
     const request = await nextSend(native);
     await ackSend(native, request);
-    await emitRecord(native, PAIR_HANDLE, peer.offerFor(request.bytes));
+    await emitRecord(native, pairHandle, peer.offerFor(request.bytes));
     const point = await nextSend(native);
     await ackSend(native, point);
     await emitRecord(
         native,
-        PAIR_HANDLE,
+        pairHandle,
         encodePairingFrame(PairingFrameType.CA, peer.acceptPoint(point.bytes)),
     );
 }
@@ -162,7 +172,7 @@ async function exchangeToIdentity(fixture: AppFixture, peer: PhonePeer) {
     const confirm = await nextSend(native);
     await ackSend(native, confirm);
     await peer.acceptConfirmB(confirm.bytes);
-    await emitRecord(native, PAIR_HANDLE, await peer.identityFrame());
+    await emitRecord(native, pairHandle, await peer.identityFrame());
 }
 
 /** The whole enrollment, ended by the phone's disconnect. */
@@ -172,15 +182,15 @@ async function enroll(fixture: AppFixture, peer: PhonePeer): Promise<void> {
     const identity = await nextSend(native);
     await ackSend(native, identity);
     await peer.acceptClientIdentity(identity.bytes);
-    await emitRecord(native, PAIR_HANDLE, await peer.prepareFrame());
+    await emitRecord(native, pairHandle, await peer.prepareFrame());
     const commit = await nextSend(native);
     await ackSend(native, commit);
-    await emitRecord(native, PAIR_HANDLE, await peer.completeFrame());
+    await emitRecord(native, pairHandle, await peer.completeFrame());
     const ack = await nextSend(native);
     await ackSend(native, ack);
     await flush();
     skipPosted(fixture);
-    await native.emit(disconnectedEvent({ request_id: undefined, connection_handle: PAIR_HANDLE }));
+    await native.emit(disconnectedEvent({ request_id: undefined, connection_handle: pairHandle }));
     await flush();
 }
 
@@ -221,8 +231,11 @@ async function refuse(fixture: AppFixture, code: string, stage = 'connect'): Pro
 }
 
 /** Answers what the end of a flow asked the host: a last send, the disconnect, the scan stop. */
-async function release(fixture: AppFixture): Promise<void> {
+/** `from`: answer only what was posted since, when an earlier call answered the rest. */
+async function release(fixture: AppFixture, from = 0): Promise<void> {
     await flush();
+    const since = (type: string): Posted[] =>
+        (port(fixture).posted as Posted[]).slice(from).filter((message) => message.type === type);
     const mock = port(fixture) as unknown as { delivered: number; posted: Posted[] };
     while (mock.posted.slice(mock.delivered).some((message) => message.type === 'send')) {
         const next = await port(fixture).nextPosted();
@@ -234,7 +247,7 @@ async function release(fixture: AppFixture): Promise<void> {
         });
         await flush();
     }
-    for (const request of posted(fixture, 'disconnect')) {
+    for (const request of since('disconnect')) {
         await port(fixture).emit(
             disconnectedEvent({
                 request_id: request.request_id,
@@ -243,9 +256,12 @@ async function release(fixture: AppFixture): Promise<void> {
         );
     }
     await flush();
-    for (const request of posted(fixture, 'stop_scan')) {
+    for (const request of since('stop_scan')) {
         await port(fixture).emit(
-            scanStoppedEvent({ request_id: request.request_id, scan_handle: HANDLE_SCAN }),
+            scanStoppedEvent({
+                request_id: request.request_id,
+                scan_handle: request.scan_handle,
+            }),
         );
     }
     await flush();
@@ -419,7 +435,7 @@ describe('pairing that fails', () => {
         await ackSend(port(fixture), await nextSend(port(fixture)));
         await flush();
         await port(fixture).emit(
-            disconnectedEvent({ request_id: undefined, connection_handle: PAIR_HANDLE }),
+            disconnectedEvent({ request_id: undefined, connection_handle: pairHandle }),
         );
         await flush();
         await expectFailed(fixture);
@@ -615,7 +631,7 @@ describe('a pairing that stays in step with the page', () => {
         await ackSend(port(fixture), identity);
         await flush();
         await port(fixture).emit(
-            disconnectedEvent({ request_id: undefined, connection_handle: PAIR_HANDLE }),
+            disconnectedEvent({ request_id: undefined, connection_handle: pairHandle }),
         );
         await release(fixture);
         expect(step(fixture)).toBe('failed');
@@ -647,9 +663,9 @@ describe('a pairing that stays in step with the page', () => {
         const identity = await nextSend(port(fixture));
         await ackSend(port(fixture), identity);
         await peer.acceptClientIdentity(identity.bytes);
-        await emitRecord(port(fixture), PAIR_HANDLE, await peer.prepareFrame());
+        await emitRecord(port(fixture), pairHandle, await peer.prepareFrame());
         await ackSend(port(fixture), await nextSend(port(fixture)));
-        await emitRecord(port(fixture), PAIR_HANDLE, await peer.completeFrame());
+        await emitRecord(port(fixture), pairHandle, await peer.completeFrame());
         await ackSend(port(fixture), await nextSend(port(fixture)));
         await flush();
         expect(step(fixture)).toBe('running');
@@ -688,5 +704,75 @@ describe('the typed code', () => {
         } finally {
             for (const spy of spies) spy.mockRestore();
         }
+    });
+});
+
+describe('pairing again after an attempt that did not finish', () => {
+    /** An enrollment whose link drops after the identity exchange: a pending record stays. */
+    async function loseAfterIdentity(fixture: AppFixture, peer: PhonePeer): Promise<void> {
+        const from = port(fixture).posted.length;
+        await exchangeToIdentity(fixture, peer);
+        await ackSend(port(fixture), await nextSend(port(fixture)));
+        await flush();
+        await port(fixture).emit(
+            disconnectedEvent({ request_id: undefined, connection_handle: pairHandle }),
+        );
+        await release(fixture, from);
+    }
+
+    async function closeAndRemove(fixture: AppFixture, peerId: string): Promise<void> {
+        const from = port(fixture).posted.length;
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await release(fixture, from);
+        skipPosted(fixture);
+        void fixture.app.handleAction({ type: 'remove_phone', peerId });
+        await release(fixture, from);
+    }
+
+    it('can remove the phone of every attempt, not only of the first', async () => {
+        const fixture = await started();
+        const { device, peer } = await newPhone();
+        const peerId = hexOf(device.installationId);
+        await submit(fixture);
+        await loseAfterIdentity(fixture, peer);
+        await closeAndRemove(fixture, peerId);
+        expect(await record(fixture, device)).toBeUndefined();
+
+        const again = await newPhone(CODE, device);
+        pairHandle = 'c0000000000000f2';
+        await submit(fixture, CODE, HANDLE_SCAN_2);
+        await loseAfterIdentity(fixture, again.peer);
+        const row = fixture.view.last.phones.find((phone) => phone.peerId === peerId);
+        expect(row?.remove.enabled).toBe(true);
+        await closeAndRemove(fixture, peerId);
+        expect(await record(fixture, device)).toBeUndefined();
+    });
+
+    it('is not failed by the late end of a cancelled attempt', async () => {
+        const fixture = await started();
+        await open(fixture);
+        await choose(fixture);
+        skipPosted(fixture);
+        const cancelled = fixture.app.submitPairingCode(CODE);
+        await flush();
+        const hanging = last(fixture, 'connect');
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await release(fixture);
+        await open(fixture, HANDLE_SCAN_2);
+        await choose(fixture);
+        void fixture.app.submitPairingCode(CODE);
+        await flush();
+
+        await port(fixture).emit(
+            wireErrorEvent({
+                request_id: hanging.request_id,
+                code: 'connect_failed',
+                recoverability: 'retryable',
+                stage: 'connect',
+            }),
+        );
+        await cancelled;
+        await flush();
+        expect(step(fixture)).toBe('running');
     });
 });

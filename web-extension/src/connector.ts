@@ -590,6 +590,10 @@ export class ConnectorApp {
     private readonly pairingFlow = new PairingFlow();
     /** Phones the user removed: whatever ends late for one of them does nothing. */
     private readonly removedPeers = new Set<string>();
+    /** Removals that ended: a new pairing may store these phones again. */
+    private readonly settledRemovals = new Set<string>();
+    /** One per code the user submits in the page's pairing; a late end of an older one is ignored. */
+    private pairingRun = 0;
     private trustState: TrustStatus = 'ok';
 
     private phase: ConnectorPhase = 'starting';
@@ -1117,6 +1121,7 @@ export class ConnectorApp {
         const abortMark = this.pairingAbort;
         const aborted = (): boolean => this.pairingAbort !== abortMark;
         if (!(await this.admitPairing(attempt, forFlow))) return false;
+        this.liftSettledRemovals();
         this.pairingEnded = false;
         try {
             const link = await PairingLink.start({
@@ -1238,8 +1243,9 @@ export class ConnectorApp {
         const accepted = this.pairingFlow.accept(code);
         this.render();
         if (!accepted || deviceHandle === null) return;
+        const run = ++this.pairingRun;
         const started = await this.runPairing(deviceHandle, code, true);
-        if (!started) this.failPairing();
+        if (!started && run === this.pairingRun) this.failPairing();
     }
 
     private failPairing(): void {
@@ -1255,10 +1261,11 @@ export class ConnectorApp {
         const link = this.pairingLink;
         const deviceHandle = this.pairingFlow.deviceHandle;
         if (link === null || deviceHandle === null) return;
+        const run = this.pairingRun;
         const peerId = link.completedPeerId();
         const phone = peerId === undefined ? undefined : await this.pairedPhone(peerId);
         // A cancel or a lost port during the read already said what happened.
-        if (this.pairingFlow.view.step !== 'running') return;
+        if (this.pairingFlow.view.step !== 'running' || run !== this.pairingRun) return;
         if (phone === undefined) {
             this.failPairing();
             return;
@@ -1791,9 +1798,15 @@ export class ConnectorApp {
             // The repository reported the store failure, which fails the page closed.
             return;
         }
+        this.settledRemovals.add(peerId);
         await this.directory?.refresh().catch(() => undefined);
         if (result === 'removed') this.render();
         else this.showNotice({ kind: 'removal_unconfirmed', label: label ?? '' });
+    }
+
+    private liftSettledRemovals(): void {
+        for (const peerId of this.settledRemovals) this.removedPeers.delete(peerId);
+        this.settledRemovals.clear();
     }
 
     /** Ends everything that could still connect to this phone or speak about it. */
@@ -1875,7 +1888,8 @@ export class ConnectorApp {
         this.phoneStates.heldBack.delete(peerId);
         this.phoneStates.chooseConnect.delete(peerId);
         this.phoneStates.endCycle(peerId);
-        this.reconnect.discard(`peer:${peerId}`);
+        // Not `discard`: the choice also lifts the suppression that a Disconnect recorded.
+        this.reconnect.noteSuccess(`peer:${peerId}`);
         this.recoveryEpochs.delete(`peer:${peerId}`);
     }
 

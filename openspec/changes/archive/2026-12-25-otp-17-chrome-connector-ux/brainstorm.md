@@ -147,6 +147,10 @@ Reviewed: plan, 2 rounds, clean
   does not wait; such a Connect whose cycle exhausts during another phone's search only marks the row; a late `hello`
   error is ignored after its timeout; a late success after a local timeout still closes the port; a device chosen in a
   search and Disconnect then Connect get no release wait.
+- Head review round 1 (claude-opus-5-6), 2 high and 4 low findings, all fixed: a phone removed and then partly paired
+  again could not be removed; a cancelled pairing that ended late failed the next one; a Disconnect's hold-back
+  outlived a later Connect; two texts named a Retry button the page does not show; the outdated-bridge text named no
+  package; the diagnostics list was rebuilt at every render.
 
 ## Open Questions
 

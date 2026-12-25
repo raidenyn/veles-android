@@ -315,6 +315,31 @@ describe('remembered phones', () => {
         expect(facts(fixture, fixture.extra[0].peerId)).toEqual(other);
     });
 
+    it('retries after a host restart a phone whose Connect failed after a Disconnect', async () => {
+        const fixture = await opened();
+        await bothConnected(fixture);
+        const disconnect = fixture.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        await flush();
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+        await disconnect;
+
+        const connect = fixture.app.handleAction({
+            type: 'connect',
+            deviceHandle: HANDLE_DEVICE,
+            peerId: fixture.peerId,
+        });
+        const request = await nextConnect(fixture);
+        await refuse(fixture, request, 'resource_in_use');
+        void connect;
+        await die(fixture);
+        await revive(fixture, 1_000);
+
+        expect(posted(fixture, 'connect').map((each) => each.platform_hint)).toContain(HINT_A);
+    });
+
     it('holds back a phone the user disconnected until the user connects it', async () => {
         const fixture = await opened();
         await bothConnected(fixture);

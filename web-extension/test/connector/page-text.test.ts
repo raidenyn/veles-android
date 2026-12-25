@@ -49,9 +49,9 @@ describe('bridge guidance', () => {
     });
 
     it('words an outdated and a stopped bridge differently', () => {
-        expect(guidanceFor(failure('incompatible_api'))).toMatchObject({
+        expect(guidanceFor(failure('incompatible_api'), { system: 'windows' })).toMatchObject({
             message:
-                'Update the Veles Native Bridge or this extension, then choose Retry. Your phones stay paired.',
+                'Update the Veles Native Bridge package for Windows, or this extension, then choose Retry. Your phones stay paired.',
             installLink: true,
         });
         expect(message('internal', 'port_closed')).toBe(
@@ -79,7 +79,7 @@ describe('bridge guidance', () => {
                 'disabled_by_policy',
                 'permission_pending',
             ],
-            'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Retry.',
+            'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Reconnect.',
         ],
     ])('says what Bluetooth needs at %j', (stages, text) => {
         for (const stage of stages) {
@@ -95,7 +95,8 @@ describe('bridge guidance', () => {
     });
 
     it('gives one general text for a stage it does not know', () => {
-        const unknown = 'The bridge reported a problem. Choose Retry to start it again.';
+        // The button of this guidance is labelled Reconnect.
+        const unknown = 'The bridge reported a problem. Choose Reconnect to start it again.';
         expect(message('gatt_failed', 'brand_new_stage')).toBe(unknown);
         expect(errorMessage(failure('gatt_failed', 'brand_new_stage'))).toBe(unknown);
     });

@@ -176,6 +176,18 @@ describe('connector page view', () => {
         expect(get('phones-empty').hidden).toBe(false);
     });
 
+    it('keeps the diagnostic lines that did not change', () => {
+        const { render, get } = page();
+        const diagnostics = [{ at: 1, direction: 'local' as const, type: 'scan' }];
+        render({}, { diagnostics });
+        const line = get('diagnostics-list').children[0];
+        render({}, { diagnostics: [...diagnostics, ...diagnostics] });
+        expect(get('diagnostics-list').children[0] === line).toBe(true);
+        expect(get('diagnostics-list').children).toHaveLength(2);
+        render({}, { diagnostics });
+        expect(get('diagnostics-list').children).toHaveLength(1);
+    });
+
     it('hides the panels that are not in use', () => {
         const { render, get } = page();
         render();
