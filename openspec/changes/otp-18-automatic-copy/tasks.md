@@ -3,7 +3,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 ## 1. Copy path
 
 - [x] 1.1 Add the stored setting and let the worker, the coordinator and the hidden page copy every valid code, with a separate message for automatic copies that is refused while the setting is off (design D1, D4); tests prove the accepted and refused codes and settings, a setting turned off between request and admission, and that the diagnostic copy ignores the setting (evidence: npm test, typecheck, lint, build, test:bundle at 5801536)
-- [ ] 1.2 Let `PullClient` report the code to copy (design D2); tests prove newest and tie, repeated pull, first pull, expired, blocked, empty and cleared answers, new, repeated and known pushes, and that the acknowledgement does not depend on it
+- [x] 1.2 Let `PullClient` report the code to copy (design D2); tests prove newest and tie, repeated pull, first pull, expired, blocked, empty and cleared answers, new, repeated and known pushes, and that the acknowledgement does not depend on it (evidence: npm test, typecheck, lint at 9da77f5)
 
 ## 2. Page
 

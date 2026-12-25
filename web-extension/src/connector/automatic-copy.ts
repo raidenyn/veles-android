@@ -1,0 +1,136 @@
+// Whether a received code is copied by itself, and how the last such copy ended. No DOM and no
+// `chrome`: the app gives the three ports.
+
+import type { OtpEventRecord } from '../delivery/records';
+
+/** A copy that has no answer after this long counts as failed. */
+export const COPY_TIMEOUT_MS = 10_000;
+
+export interface AutomaticCopyPorts {
+    load(): Promise<boolean>;
+    save(on: boolean): Promise<void>;
+    /** True when the code is on the clipboard. */
+    copy(code: string): Promise<boolean>;
+}
+
+export type AutomaticCopyState = 'loading' | 'off' | 'on';
+
+export interface AutomaticCopyResult {
+    peerId: string;
+    outcome: 'copied' | 'failed';
+    /** Grows with every copy, so that two equal results can be told apart. */
+    attempt: number;
+}
+
+export interface AutomaticCopyDeps {
+    ports: AutomaticCopyPorts;
+    onChange(): void;
+    onSaveFailed(on: boolean): void;
+    setTimeout(fn: () => void, ms: number): unknown;
+    clearTimeout(handle: unknown): void;
+}
+
+export class AutomaticCopy {
+    private current: AutomaticCopyState = 'loading';
+    private last: AutomaticCopyResult | null = null;
+    private loading: Promise<void> = Promise.resolve();
+    private saves: Promise<void> = Promise.resolve();
+    /** The number of the newest choice of the user, and of the newest copy. */
+    private choice = 0;
+    private attempt = 0;
+    private readonly timers = new Set<unknown>();
+    private disposed = false;
+
+    constructor(private readonly deps: AutomaticCopyDeps) {}
+
+    get state(): AutomaticCopyState {
+        return this.current;
+    }
+
+    get result(): AutomaticCopyResult | null {
+        return this.last;
+    }
+
+    load(): Promise<void> {
+        this.loading = this.deps.ports.load().then(
+            (on) => this.loaded(on),
+            () => this.loaded(false),
+        );
+        return this.loading;
+    }
+
+    set(on: boolean): Promise<void> {
+        if (this.current === 'loading' || this.disposed) return Promise.resolve();
+        const choice = ++this.choice;
+        if (!on) this.turnOff();
+        this.saves = this.saves.then(() => this.save(on, choice));
+        return this.saves;
+    }
+
+    async offer(event: Pick<OtpEventRecord, 'phoneInstallationId' | 'code'>): Promise<void> {
+        await this.loading;
+        if (this.current !== 'on' || this.disposed) return;
+        const attempt = ++this.attempt;
+        const ok = await this.copyInTime(event.code);
+        if (attempt !== this.attempt || this.current !== 'on' || this.disposed) return;
+        this.last = {
+            peerId: event.phoneInstallationId,
+            outcome: ok ? 'copied' : 'failed',
+            attempt,
+        };
+        this.deps.onChange();
+    }
+
+    /** The user copied a code, so a failure is no longer worth showing. */
+    copiedByHand(): void {
+        if (this.last?.outcome !== 'failed') return;
+        this.last = null;
+        this.deps.onChange();
+    }
+
+    dispose(): void {
+        this.disposed = true;
+        for (const timer of this.timers) this.deps.clearTimeout(timer);
+        this.timers.clear();
+    }
+
+    private loaded(on: boolean): void {
+        if (this.disposed) return;
+        this.current = on ? 'on' : 'off';
+        this.deps.onChange();
+    }
+
+    private turnOff(): void {
+        this.current = 'off';
+        this.last = null;
+        this.deps.onChange();
+    }
+
+    private async save(on: boolean, choice: number): Promise<void> {
+        let saved = true;
+        try {
+            await this.deps.ports.save(on);
+        } catch {
+            saved = false;
+        }
+        if (choice !== this.choice || this.disposed) return;
+        if (!saved) {
+            this.deps.onSaveFailed(on);
+        } else if (on) {
+            this.current = 'on';
+            this.deps.onChange();
+        }
+    }
+
+    private copyInTime(code: string): Promise<boolean> {
+        return new Promise<boolean>((resolve) => {
+            const timer = this.deps.setTimeout(() => done(false), COPY_TIMEOUT_MS);
+            const done = (ok: boolean) => {
+                if (this.timers.delete(timer)) this.deps.clearTimeout(timer);
+                resolve(ok);
+            };
+            this.timers.add(timer);
+            this.deps.ports.copy(code).then(done, () => done(false));
+        });
+    }
+}
