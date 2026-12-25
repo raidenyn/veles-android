@@ -113,19 +113,7 @@ class SessionActivation implements ApplicationHandler {
         const recovery = this.#recovery;
         if (et === null || recovery === null) return this.#rejectUnverifiable();
         if (type === RecordType.ENROLLMENT_PREPARE) {
-            await this.#verify(recovery.kRecPhone, et, STAGE_PREPARE, body);
-            // Step 0: only a genuinely pending client may re-commit. An active-family mirror
-            // (also `activation_recovery`) already owes the step-5 ack and never commits here.
-            if (this.#context.sessionClass !== SessionClass.ACTIVATION_RECOVERY) return;
-            if ((await this.#localState()) !== 'pending') return;
-            const commit = await activationMac(recovery.kRecClient, et, STAGE_COMMIT);
-            try {
-                await reply(RecordType.ACTIVATION_COMMIT, commit);
-                this.#commitSent = true;
-            } finally {
-                commit.fill(0);
-            }
-            return;
+            return this.#onPrepare(recovery, et, body, reply);
         }
         if (type !== RecordType.ACTIVATION_COMPLETE) throw new SessionReject();
         await this.#verify(recovery.kRecPhone, et, STAGE_COMPLETE, body);
@@ -150,6 +138,26 @@ class SessionActivation implements ApplicationHandler {
             await reply(RecordType.ACTIVATION_ACK, ack);
         } finally {
             ack.fill(0);
+        }
+    }
+
+    async #onPrepare(
+        recovery: RecoveryKeys,
+        et: Uint8Array,
+        body: Uint8Array,
+        reply: (type: number, body: Uint8Array) => Promise<void>,
+    ): Promise<void> {
+        await this.#verify(recovery.kRecPhone, et, STAGE_PREPARE, body);
+        // Step 0: only a genuinely pending client may re-commit. An active-family mirror
+        // (also `activation_recovery`) already owes the step-5 ack and never commits here.
+        if (this.#context.sessionClass !== SessionClass.ACTIVATION_RECOVERY) return;
+        if ((await this.#localState()) !== 'pending') return;
+        const commit = await activationMac(recovery.kRecClient, et, STAGE_COMMIT);
+        try {
+            await reply(RecordType.ACTIVATION_COMMIT, commit);
+            this.#commitSent = true;
+        } finally {
+            commit.fill(0);
         }
     }
 

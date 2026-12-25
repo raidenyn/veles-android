@@ -104,9 +104,6 @@ verify/verify-sboms.mjs	cargoDevOnlyPackages	16
 verify/verify-sboms.mjs	selectShippedCargoComponents	17
 verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
 verify/verify-sboms.mjs	validateSboms	44
-web-extension/src/pairing/activation.ts	SessionActivation.handle	16
-web-extension/src/pairing/link.ts	PairingLink.receive.then(callback)	35
-web-extension/src/pairing/link.ts	PairingLink.start	31
 web-extension/src/session/engine.ts	ClientSessionEngine.#authenticate	19
 web-extension/src/session/engine.ts	ClientSessionEngine.#deliver	29
 web-extension/src/session/engine.ts	ClientSessionEngine.#onPhoneConfirm	27
