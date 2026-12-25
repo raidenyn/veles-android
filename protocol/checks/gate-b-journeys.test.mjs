@@ -153,6 +153,43 @@ function expectKeys(value, names, where, failures) {
   }
 }
 
+// Checks the step's `field` (params or expect) against the exact plan: its key
+// set, each value's own rule, then the planned values.
+function valueFailures(step, field, planned, rules, where, failures) {
+  const actual = step[field];
+  if (!isPlainObject(actual)) {
+    failures.push(`${where}.${field} must be an object`);
+    return;
+  }
+  expectKeys(actual, Object.keys(planned), `${where}.${field}`, failures);
+  for (const [key, value] of Object.entries(actual)) {
+    const check = rules[key];
+    if (check !== undefined && !check(value)) {
+      failures.push(`${where}.${field}.${key}: invalid value ${JSON.stringify(value)}`);
+    }
+  }
+  for (const [key, required] of Object.entries(planned)) {
+    if (Object.hasOwn(actual, key) && !isDeepStrictEqual(actual[key], required)) {
+      failures.push(`${where}.${field}.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(actual[key])}`);
+    }
+  }
+}
+
+function stepFailures(step, expected, where, failures) {
+  if (!isPlainObject(step)) {
+    failures.push(`${where}: step must be an object`);
+    return;
+  }
+  expectKeys(step, ["action", "params", "expect"], where, failures);
+  if (!ACTIONS.has(step.action)) {
+    failures.push(`${where}.action "${step.action}" is not a known action`);
+  } else if (step.action !== expected.action) {
+    failures.push(`${where}.action: expected "${expected.action}", found "${step.action}"`);
+  }
+  valueFailures(step, "params", expected.params, PARAMETERS, where, failures);
+  valueFailures(step, "expect", expected.expect, EXPECTATIONS, where, failures);
+}
+
 function schemaFailures(document) {
   if (!isPlainObject(document)) return ["$: journey file must be a JSON object"];
   const failures = [];
@@ -188,54 +225,7 @@ function schemaFailures(document) {
       failures.push(`$.journeys.${name} must have exactly ${plan.length} steps, found ${steps.length}`);
       continue;
     }
-    steps.forEach((step, index) => {
-      const where = `$.journeys.${name}[${index}]`;
-      const expected = plan[index];
-      if (!isPlainObject(step)) {
-        failures.push(`${where}: step must be an object`);
-        return;
-      }
-      expectKeys(step, ["action", "params", "expect"], where, failures);
-      if (!ACTIONS.has(step.action)) {
-        failures.push(`${where}.action "${step.action}" is not a known action`);
-      } else if (step.action !== expected.action) {
-        failures.push(`${where}.action: expected "${expected.action}", found "${step.action}"`);
-      }
-
-      if (!isPlainObject(step.params)) {
-        failures.push(`${where}.params must be an object`);
-      } else {
-        expectKeys(step.params, Object.keys(expected.params), `${where}.params`, failures);
-        for (const [key, value] of Object.entries(step.params)) {
-          const check = PARAMETERS[key];
-          if (check !== undefined && !check(value)) {
-            failures.push(`${where}.params.${key}: invalid value ${JSON.stringify(value)}`);
-          }
-        }
-        for (const [key, required] of Object.entries(expected.params)) {
-          if (Object.hasOwn(step.params, key) && !isDeepStrictEqual(step.params[key], required)) {
-            failures.push(`${where}.params.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(step.params[key])}`);
-          }
-        }
-      }
-
-      if (!isPlainObject(step.expect)) {
-        failures.push(`${where}.expect must be an object`);
-      } else {
-        expectKeys(step.expect, Object.keys(expected.expect), `${where}.expect`, failures);
-        for (const [key, value] of Object.entries(step.expect)) {
-          const check = EXPECTATIONS[key];
-          if (check !== undefined && !check(value)) {
-            failures.push(`${where}.expect.${key}: invalid value ${JSON.stringify(value)}`);
-          }
-        }
-        for (const [key, required] of Object.entries(expected.expect)) {
-          if (Object.hasOwn(step.expect, key) && !isDeepStrictEqual(step.expect[key], required)) {
-            failures.push(`${where}.expect.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(step.expect[key])}`);
-          }
-        }
-      }
-    });
+    steps.forEach((step, index) => stepFailures(step, plan[index], `$.journeys.${name}[${index}]`, failures));
   }
   return failures;
 }

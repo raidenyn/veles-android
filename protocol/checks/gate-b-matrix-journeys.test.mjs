@@ -25,38 +25,40 @@ function journeyIds() {
   return Object.keys(load(JOURNEYS_PATH).journeys);
 }
 
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function rowFailures(row, index, defined, cited) {
+  const where = typeof row?.id === "string" ? row.id : `matrix.rows[${index}]`;
+  if (!isObject(row)) return [`${where}: row must be an object`];
+  if (!Array.isArray(row.journeys)) return [`${where}: journeys must be an array of journey ids`];
+  const failures = [];
+  for (const journey of row.journeys) {
+    if (typeof journey !== "string") {
+      failures.push(`${where}: journey id ${JSON.stringify(journey)} is not a string`);
+      continue;
+    }
+    cited.add(journey);
+    if (!defined.has(journey)) {
+      failures.push(`${where}: cites journey id ${JSON.stringify(journey)} that the journey file does not define`);
+    }
+  }
+  return failures;
+}
+
 // Structural failures first, then one failure per citation that names a journey the journey
 // file does not define. The matrix itself is never modified.
 function citationFailures(matrix, defined) {
   const failures = [];
-  if (matrix === null || typeof matrix !== "object" || Array.isArray(matrix)) {
+  if (!isObject(matrix)) {
     return ["matrix: must be a JSON object"];
   }
   if (!Array.isArray(matrix.rows)) {
     return ["matrix.rows: must be an array"];
   }
   const cited = new Set();
-  matrix.rows.forEach((row, index) => {
-    const where = row !== null && typeof row === "object" && typeof row.id === "string" ? row.id : `matrix.rows[${index}]`;
-    if (row === null || typeof row !== "object" || Array.isArray(row)) {
-      failures.push(`${where}: row must be an object`);
-      return;
-    }
-    if (!Array.isArray(row.journeys)) {
-      failures.push(`${where}: journeys must be an array of journey ids`);
-      return;
-    }
-    for (const journey of row.journeys) {
-      if (typeof journey !== "string") {
-        failures.push(`${where}: journey id ${JSON.stringify(journey)} is not a string`);
-        continue;
-      }
-      cited.add(journey);
-      if (!defined.has(journey)) {
-        failures.push(`${where}: cites journey id ${JSON.stringify(journey)} that the journey file does not define`);
-      }
-    }
-  });
+  matrix.rows.forEach((row, index) => failures.push(...rowFailures(row, index, defined, cited)));
   for (const journey of defined) {
     if (!cited.has(journey)) {
       failures.push(`matrix: defines no row that cites journey ${JSON.stringify(journey)}`);

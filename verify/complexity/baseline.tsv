@@ -2,12 +2,6 @@
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
 build.gradle.kts	registerInstallerProducer	77
-protocol/checks/bridge.test.mjs	driveAndAssertTrace	19
-protocol/checks/contract.test.mjs	test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at every boundary of every MTU")	24
-protocol/checks/contract.test.mjs	test("every committed fragmentation fixture: outcomes, reassembly bytes, chained layouts")	27
-protocol/checks/gate-b-journeys.test.mjs	schemaFailures.forEach(callback)	52
-protocol/checks/gate-b-matrix-journeys.test.mjs	citationFailures.forEach(callback)	16
-protocol/checks/state.test.mjs	test("descriptor guard limits reference names defined in limits.json").walk	16
 scripts/check-mac-comparisons.mjs	main	33
 scripts/components.py	main	21
 scripts/components.py	parse_map	52
