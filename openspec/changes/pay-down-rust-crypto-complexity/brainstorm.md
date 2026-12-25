@@ -72,3 +72,9 @@ Batched review: 2 rounds, clean
 ## Open Questions
 
 None.
+
+## Questions to the owner
+
+### 2026-12-25: worktree key copies and the emulator signer
+1. A cleanup command of the device run removed `android/config/android_keys/` of this worktree (two copies of the fixture signing files; the originals in the main checkout are unchanged). May they be restored from the main checkout?
+2. The emulator's `me.nagaev.veles.debug` has another signer and there is no second AVD (plan Task 5 Step 1). How should the JNI tests run?
