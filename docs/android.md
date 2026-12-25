@@ -187,6 +187,10 @@ otherwise an offline coordinator, so devices can be listed and removed while sha
 reads again. Reads never bump it. A pairing code is read only for on-screen text, and the window is secured
 against screenshots while it shows.
 
+A phone holds at most eight connections. While another device was refused, the screen says: "8
+devices are connected, the most that Veles supports. Another device was refused. Disconnect one to
+connect it." See [Several phones and computers](otp-19-multi-peer.md).
+
 ### Testing Approach
 
 - **Unit tests** (`src/test/`) use MockK; no Android runtime. Focus on `RegexMessageHandler` regex logic
