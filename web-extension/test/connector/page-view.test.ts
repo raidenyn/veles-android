@@ -89,6 +89,12 @@ describe('connector page view', () => {
             'codes-heading',
             'code-list',
             'codes-empty',
+            'copy-section',
+            'copy-heading',
+            'copy-state',
+            'copy-help',
+            'copy-result',
+            'copy-button',
             'phones-section',
             'phones-heading',
             'phone-list',
@@ -174,6 +180,53 @@ describe('connector page view', () => {
         render();
         expect(get('codes-empty').hidden).toBe(false);
         expect(get('phones-empty').hidden).toBe(false);
+    });
+
+    it('shows automatic copy, its result and the tab title', () => {
+        const { document, render, get } = page();
+        render({ phones: [PHONE], automaticCopy: { state: 'loading', result: null } });
+        expect(get('copy-state').textContent).toBe('Reading the setting…');
+        expect(get('copy-button').disabled).toBe(true);
+        expect(document.title).toBe('Veles OTP Connector');
+
+        const failed = { peerId: 'peer-1', outcome: 'failed', attempt: 2 } as const;
+        render({ phones: [PHONE], automaticCopy: { state: 'on', result: failed } });
+        expect(get('copy-button').textContent).toBe('Turn off automatic copy');
+        expect(get('copy-button').disabled).toBe(false);
+        expect(get('copy-result').textContent).toContain('could not be copied');
+        expect(get('copy-result').textContent.endsWith('\u00a0')).toBe(true);
+        expect(get('copy-result').className).toBe('failed');
+        expect(document.title).toBe('Not copied – Veles OTP Connector');
+
+        render({ phones: [PHONE], automaticCopy: { state: 'off', result: null } });
+        expect(get('copy-result').textContent).toBe('');
+        expect(get('copy-result').hidden).toBe(false);
+        expect(get('copy-result').className).toBe('');
+        expect(document.title).toBe('Veles OTP Connector');
+    });
+
+    it('rewrites the result line only for a new result', () => {
+        const { render, get } = page();
+        const copied = { peerId: 'peer-1', outcome: 'copied', attempt: 1 } as const;
+        const shown = { phones: [PHONE], automaticCopy: { state: 'on', result: copied } } as const;
+        render(shown);
+        const writes = get('copy-result').textWrites;
+        render(shown);
+        expect(get('copy-result').textWrites).toBe(writes);
+        render({ ...shown, automaticCopy: { state: 'on', result: { ...copied, attempt: 2 } } });
+        expect(get('copy-result').textWrites).toBe(writes + 1);
+    });
+
+    it('keeps the announcement of the new code beside the copy result', () => {
+        const { render, get } = page();
+        render({ phones: [PHONE], codes: [], automaticCopy: { state: 'on', result: null } });
+        render({ phones: [PHONE], codes: [CODE], automaticCopy: { state: 'on', result: null } });
+        const copied = { peerId: 'peer-1', outcome: 'copied', attempt: 1 } as const;
+        render({ phones: [PHONE], codes: [CODE], automaticCopy: { state: 'on', result: copied } });
+
+        expect(get('announcer').textContent).toBe('1 new code from Pixel 8');
+        expect(get('copy-result').textContent).not.toContain('00A1B2');
+        expect(HTML).toMatch(/id="copy-result"[^>]*role="status"[^>]*aria-live="polite"/);
     });
 
     it('keeps the diagnostic lines that did not change', () => {

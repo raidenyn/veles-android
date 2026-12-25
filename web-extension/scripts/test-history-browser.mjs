@@ -213,10 +213,74 @@ async function main() {
     page = await openConnector();
     await page.setViewportSize({ width: 320, height: 720 });
     await until('five cards', async () => (await cards(page).count()) === 5);
+    await checkAutomaticCopy(worker, page);
     await removeDevelopmentPanels(page);
     await checkLayout(page);
     await checkForcedColors(page);
     await checkKeyboard(page);
+}
+
+/** The page's own lifecycle token, as the worker stored it. */
+async function pageToken(worker, page) {
+    const tabId = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+    return worker.evaluate(async (id) => {
+        const key = `veles.lifecycle.${id}`;
+        return (await chrome.storage.session.get(key))[key].token;
+    }, tabId);
+}
+
+const sendAutoCopy = (page, token, code) =>
+    page.evaluate(
+        (value) => chrome.runtime.sendMessage({ type: 'veles.clipboard.auto-copy', ...value }),
+        { token, code },
+    );
+
+const clipboard = (page) => page.evaluate(() => navigator.clipboard.readText());
+
+/** The setting and the real worker path: off refuses, on copies from a background tab. */
+async function checkAutomaticCopy(worker, page) {
+    const state = () => page.locator('#copy-state').textContent();
+    const token = await pageToken(worker, page);
+    await until('off at first', async () => (await state()) === 'Automatic copy is off.');
+    await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
+    assert.deepEqual(await sendAutoCopy(page, token, '00A1B2'), { ok: false });
+    assert.equal(await clipboard(page), 'unchanged');
+    console.log('ok: off by default, and the worker refuses');
+
+    await page.click('#copy-button');
+    await until('on', async () => (await state()) === 'Automatic copy is on.');
+    await page.reload();
+    await until('on after a reload', async () => (await state()) === 'Automatic copy is on.');
+    const second = await page.context().newPage();
+    await second.goto(page.url());
+    await until('a second tab hides the section', () => second.locator('#copy-section').isHidden());
+    await second.close();
+    const front = await page.context().newPage();
+    await front.goto('about:blank');
+    await front.bringToFront();
+    const fresh = await pageToken(worker, page);
+    assert.deepEqual(await sendAutoCopy(page, fresh, '00A1B2'), { ok: true });
+    await page.bringToFront();
+    assert.equal(await clipboard(page), '00A1B2');
+    const helpers = await page.evaluate(
+        async () =>
+            (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length,
+    );
+    assert.equal(helpers, 0);
+    const local = await worker.evaluate(async () =>
+        JSON.stringify(await chrome.storage.local.get(null)),
+    );
+    assert.match(local, /"veles.settings.v1":\{"automaticCopy":true,"version":1\}/);
+    assert.doesNotMatch(local, /00A1B2/);
+    console.log('ok: on, the worker copies from a background tab and keeps no code');
+
+    await page.click('#copy-button');
+    await until('off again', async () => (await state()) === 'Automatic copy is off.');
+    await page.evaluate(() => navigator.clipboard.writeText('unchanged'));
+    assert.deepEqual(await sendAutoCopy(page, fresh, '00A1B2'), { ok: false });
+    assert.equal(await clipboard(page), 'unchanged');
+    await front.close();
+    console.log('ok: turned off again');
 }
 
 /** The development build appends its panels after `main`; no production file has them. */

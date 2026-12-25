@@ -13,3 +13,9 @@ export function hasControlCharacter(text: string): boolean {
         (char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f,
     );
 }
+
+/** A code as the protocol carries it: 1 to 16 bytes of UTF-8 without control characters. */
+export function isOtpCode(value: unknown): value is string {
+    if (typeof value !== 'string' || value === '' || hasControlCharacter(value)) return false;
+    return new TextEncoder().encode(value).length <= MAX_CODE_BYTES;
+}

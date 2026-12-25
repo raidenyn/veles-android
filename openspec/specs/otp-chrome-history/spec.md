@@ -166,8 +166,8 @@ All values MUST be shown as text, never as markup.
 - **THEN** the age and the time left on the cards change
 
 ### Requirement: Manual copy
-Chrome MUST copy a code to the clipboard only after the user chose Copy on its card, and MUST copy exactly the code
-of that card. It MUST NOT copy a code whose lifetime ended. It MUST show whether the copy worked, and the message
+Except for the automatic copy that `otp-automatic-copy` defines, Chrome MUST copy a code to the clipboard only after
+the user chose Copy on its card, and MUST copy exactly the code of that card. It MUST NOT copy a code whose lifetime ended. It MUST show whether the copy worked, and the message
 MUST NOT contain the code. A failed copy MUST NOT change the history or a connection.
 
 #### Scenario: Copy works
@@ -183,7 +183,7 @@ MUST NOT contain the code. A failed copy MUST NOT change the history or a connec
 - **THEN** nothing is copied and the page says that the code expired
 
 #### Scenario: Pull without a click
-- **WHEN** a pull returns new codes
+- **WHEN** automatic copy is off and a pull returns new codes
 - **THEN** the clipboard does not change
 
 ### Requirement: Badge shows the number of live codes

@@ -392,3 +392,40 @@ describe('OtpHistory restore', () => {
         expect(parseHistory(serializeHistory(snapshot))).toEqual(snapshot);
     });
 });
+
+describe('OtpHistory reads for copying', () => {
+    it('knows the events it holds and whether a lifetime is over since an anchor', () => {
+        let monotonic = 0;
+        let wall = 10_000_000;
+        const history = new OtpHistory({
+            monotonic: () => monotonic,
+            wall: () => wall,
+            setTimeout: () => 0,
+            clearTimeout: () => undefined,
+            onChange: () => undefined,
+        });
+        const event = {
+            phoneInstallationId: 'aa'.repeat(16),
+            eventId: 'bb'.repeat(16),
+            receiptEpochSeconds: 0n,
+            remainingLifetime: 5,
+            code: '1',
+            merchant: '',
+            amountMagnitude: 0n,
+            amountScale: 0,
+            currency: 'THB',
+        };
+        const anchor = history.begin(event.phoneInstallationId);
+
+        expect(history.has(event)).toBe(false);
+        history.merge(anchor, [event]);
+        expect(history.has(event)).toBe(true);
+        monotonic = 4_999;
+        expect(history.isLive(anchor, event)).toBe(true);
+        monotonic = 5_000;
+        expect(history.isLive(anchor, event)).toBe(false);
+        monotonic = 0;
+        wall += 5_000;
+        expect(history.isLive(anchor, event)).toBe(false);
+    });
+});

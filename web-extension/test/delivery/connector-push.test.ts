@@ -7,12 +7,9 @@ import {
     ackDisconnect,
     answerPull,
     deferred,
-    emitRecord,
     flush,
     nextSend,
     type AppFixture,
-    type AppFixtureOptions,
-    type PhoneSide,
 } from '../connector/session-harness';
 import {
     CODE,
@@ -20,38 +17,16 @@ import {
     eventBytes,
     events,
     expectNoRecovery,
+    idle,
     lose,
     open,
     phoneFailureCodes,
     phones,
     postedSince,
+    push,
     reconnect,
-    started,
     takeAck,
 } from './connector-fixture';
-
-/** One phone, connected, its opening pull answered with no event. */
-async function idle(options: AppFixtureOptions = {}, hint?: string) {
-    const fixture = await started(options);
-    const side = await open(fixture, hint === undefined ? {} : { hint });
-    await answerPull(fixture, side);
-    return { fixture, side };
-}
-
-/** The phone's next record after its pull answer: a `push_event` with [body]. */
-async function push(
-    fixture: AppFixture,
-    side: PhoneSide,
-    body: Uint8Array,
-    handle = HANDLE_CONNECTION,
-): Promise<void> {
-    await emitRecord(
-        fixture.currentPort(),
-        handle,
-        await side.applicationFrame(RecordType.PUSH_EVENT, 2n, body),
-    );
-    await flush();
-}
 
 const event = (phoneId: string, n: number) => Uint8Array.from(eventBytes(phoneId, n));
 

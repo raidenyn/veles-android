@@ -1,4 +1,4 @@
-import { copySyntheticCode } from './background/clipboard';
+import { copyCode } from './background/clipboard';
 
 export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): void {
     runtime.onMessage.addListener((message: unknown, sender, respond) => {
@@ -29,7 +29,7 @@ export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): v
                         result !== null &&
                         (result as { ok?: unknown }).ok === true;
                     respond({
-                        ok: admitted && copySyntheticCode(value.code, doc),
+                        ok: admitted && copyCode(value.code, doc),
                         operationId: value.operationId,
                     });
                 },

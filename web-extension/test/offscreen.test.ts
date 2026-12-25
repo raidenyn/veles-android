@@ -67,6 +67,25 @@ describe('offscreen worker provenance and execution admission', () => {
         expect(r.copies()).toBe(1);
         expect(r.input.value).toBe('');
     });
+    it('copies a code with letters exactly as it is', async () => {
+        const r = rig(true);
+        const values: string[] = [];
+        Object.defineProperty(r.input, 'value', {
+            set: (value: string) => values.push(value),
+            get: () => values.at(-1) ?? '',
+        });
+        await r.send(r.sender, { ...r.message, code: '00A1B2' });
+        expect(values).toEqual(['00A1B2', '']);
+        expect(r.copies()).toBe(1);
+    });
+    it('does not copy a code outside the protocol', async () => {
+        const r = rig(true);
+        expect(await r.send(r.sender, { ...r.message, code: 'a'.repeat(17) })).toEqual({
+            ok: false,
+            operationId: r.message.operationId,
+        });
+        expect(r.copies()).toBe(0);
+    });
     it('rejects wrong source, tab senders, and malformed requests', async () => {
         const r = rig(true);
         expect(

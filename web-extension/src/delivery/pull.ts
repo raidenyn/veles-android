@@ -33,6 +33,8 @@ export interface PullClientDeps {
     onFailed(handle: string): void;
     /** A pull of [handle] was answered, with events or with a blocked report. */
     onAnswered(handle: string): void;
+    /** The code that this delivery offers for copying: the newest of a pull, or a new push. */
+    onCopyable(event: OtpEventRecord): void;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
 }
@@ -82,6 +84,8 @@ interface Session {
     failed: boolean;
     /** The events this session pushed, to tell a repeat from a new push. */
     pushed: Set<string>;
+    /** The events this session pulled, so that a push of one of them offers no copy. */
+    pulled: Set<string>;
     /** The last push was a repeat, so this session ends once it is acknowledged. */
     repeated: boolean;
     /** An acknowledgement left this session: from then on a lost record can silence the phone. */
@@ -131,6 +135,7 @@ export class PullClient {
                             state: undefined,
                             failed: false,
                             pushed: new Set(),
+                            pulled: new Set(),
                             repeated: false,
                             acknowledged: false,
                             silent: false,
@@ -316,12 +321,14 @@ export class PullClient {
             this.deps.onChange();
             return;
         }
+        for (const event of events) session.pulled.add(event.eventId);
         const count = events.filter((event) => event.remainingLifetime > 0).length;
         session.state = count > 0 ? { kind: 'received', count } : { kind: 'empty' };
         // Settled before the first acknowledgement, so a refresh from a listener is a new pull.
         pending.resolve({ kind: 'events', events });
         this.deps.onAnswered(handle);
         this.deps.onChange();
+        this.offerNewest(pending.anchor, events);
         for (const event of events) {
             await this.acknowledge(session, event.eventId, reply);
         }
@@ -342,13 +349,37 @@ export class PullClient {
             this.refuse(handle, session);
         }
         session.repeated = session.pushed.has(event.eventId);
+        const fresh = this.isNewPush(session, event);
         session.pushed.add(event.eventId);
         if (!this.deps.history.merge(anchor, [event])) return;
         if (session.pending === null && event.remainingLifetime > 0) {
             session.state = { kind: 'pushed' };
             this.deps.onChange();
         }
+        if (fresh) this.deps.onCopyable(event);
         await this.acknowledge(session, event.eventId, reply);
+    }
+
+    /** Longest remaining lifetime, a tie the later one; only an event that is still live. */
+    private offerNewest(anchor: PullAnchor, events: readonly OtpEventRecord[]): void {
+        let newest: OtpEventRecord | null = null;
+        for (const event of events) {
+            if (!this.deps.history.isLive(anchor, event)) continue;
+            if (newest === null || event.remainingLifetime >= newest.remainingLifetime) {
+                newest = event;
+            }
+        }
+        if (newest !== null) this.deps.onCopyable(newest);
+    }
+
+    /** Read before the merge: a new push is not held and this session never brought it. */
+    private isNewPush(session: Session, event: OtpEventRecord): boolean {
+        return (
+            event.remainingLifetime > 0 &&
+            !this.deps.history.has(event) &&
+            !session.pushed.has(event.eventId) &&
+            !session.pulled.has(event.eventId)
+        );
     }
 
     private policyAnswer(handle: string, session: Session, body: Uint8Array): void {

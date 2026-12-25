@@ -5,6 +5,7 @@ import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../sr
 import { ConnectorController } from '../../src/connector/controller';
 import { SessionManager } from '../../src/connector/sessions';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
+import type { AutomaticCopyPorts } from '../../src/connector/automatic-copy';
 import type { HistoryPorts } from '../../src/delivery/history-mirror';
 import { ActivationEngine } from '../../src/pairing/activation';
 import { normalizeLowS } from '../../src/session/ecdsa';
@@ -659,6 +660,8 @@ export interface AppFixtureOptions {
     /** The stored history of the page; none by default. */
     codes?: HistoryPorts;
     copyText?: (text: string) => Promise<void>;
+    /** The setting and the helper of automatic copy; none by default, so it is off. */
+    automaticCopy?: AutomaticCopyPorts;
     /** Wires the production activation exchange, for a phone whose pairing did not finish. */
     activation?: boolean;
 }
@@ -695,6 +698,7 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         clearInterval: context.clock.clearInterval,
         ...(options.codes === undefined ? {} : { codes: options.codes }),
         ...(options.copyText === undefined ? {} : { copyText: options.copyText }),
+        ...(options.automaticCopy === undefined ? {} : { automaticCopy: options.automaticCopy }),
         monotonic: context.clock.now,
         wall: context.clock.now,
         session: {

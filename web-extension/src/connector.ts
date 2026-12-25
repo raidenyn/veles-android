@@ -11,6 +11,8 @@
 // opened. Trust reads never establish identity; only the session manager's
 // stage-bound verifier can write successful-authentication metadata.
 
+import { AutomaticCopy, type AutomaticCopyPorts } from './connector/automatic-copy';
+import { readAutomaticCopy, writeAutomaticCopy } from './delivery/copy-setting';
 import { ConnectorController } from './connector/controller';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
@@ -203,6 +205,7 @@ export type ConnectorAction =
     | { type: 'remove_phone'; peerId: string }
     | { type: 'reset_pairing' }
     | { type: 'copy_code'; key: string }
+    | { type: 'set_automatic_copy'; on: boolean }
     | { type: 'disconnect'; connectionHandle: string }
     | { type: 'refresh_codes'; connectionHandle: string }
     | { type: 'retry' }
@@ -262,6 +265,8 @@ export interface ConnectorAppDeps {
     /** The stored history; without it the codes live only as long as the page. */
     codes?: HistoryPorts;
     copyText?: (text: string) => Promise<void>;
+    /** The setting and the helper of automatic copy; without them the setting loads as off. */
+    automaticCopy?: AutomaticCopyPorts;
     /** The browser's system, for the words about the Native Bridge. */
     system?: System;
     setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -494,6 +499,12 @@ function createHistory(
     });
 }
 
+const NO_AUTOMATIC_COPY: AutomaticCopyPorts = {
+    load: () => Promise.resolve(false),
+    save: () => Promise.resolve(),
+    copy: () => Promise.resolve(false),
+};
+
 /** How a full session ends when a record or its acknowledgement was lost on the way. */
 const LOST_RECORD_REASONS: ReadonlySet<string> = new Set([
     'record_invalid',
@@ -556,6 +567,7 @@ export class ConnectorApp {
     private codesLoaded = false;
     private readonly system: System;
     private readonly copyText: (text: string) => Promise<void>;
+    readonly automaticCopy: AutomaticCopy;
     private copyState: CopyState = null;
     private notice: Notice | null = null;
     /** Only the newest copy may show its result. */
@@ -625,6 +637,12 @@ export class ConnectorApp {
         this.mirror = createMirror(deps, this.history);
         this.codesLoaded = this.mirror === null;
         this.system = deps.system ?? 'other';
+        this.automaticCopy = new AutomaticCopy({
+            ports: deps.automaticCopy ?? NO_AUTOMATIC_COPY,
+            onChange: () => this.render(),
+            onSaveFailed: (on) => this.showNotice({ kind: 'setting_not_saved', on }),
+            ...pullTimers,
+        });
         // Built before the trust wiring: a store failure observed while the repository or the
         // coordinator is being created still reaches a policy and a render.
         this.reconnect = new ReconnectPolicy({
@@ -740,6 +758,7 @@ export class ConnectorApp {
             onChange: () => this.render(),
             onFailed: (handle) => this.onPullFailed(handle),
             onAnswered: (handle) => this.onPullAnswered(handle),
+            onCopyable: (event) => void this.automaticCopy.offer(event),
             ...timers,
         });
     }
@@ -947,6 +966,7 @@ export class ConnectorApp {
         // Reading the phones for the stored codes creates the installation identity on a first
         // run. It is not awaited: the bridge does not wait for the store.
         void this.mirror?.load(() => this.knownPhones()).finally(() => this.noteCodesRead());
+        void this.automaticCopy.load();
         await this.restartHost(false);
     }
 
@@ -1005,6 +1025,7 @@ export class ConnectorApp {
             result = 'failed';
         }
         if (attempt !== this.copyAttempt || this.disposed) return;
+        if (result === 'copied') this.automaticCopy.copiedByHand();
         this.showCopy({ key, result });
     }
 
@@ -1017,6 +1038,16 @@ export class ConnectorApp {
             this.render();
         }, MESSAGE_MS);
         this.render();
+    }
+
+    private chooseAutomaticCopy(on: boolean): Promise<void> {
+        // A failed save of an earlier choice would contradict this one.
+        if (this.notice?.kind === 'setting_not_saved') {
+            this.noticeTimer = this.cancelTimer(this.noticeTimer);
+            this.notice = null;
+            this.render();
+        }
+        return this.automaticCopy.set(on);
     }
 
     private showNotice(notice: Notice): void {
@@ -1061,6 +1092,9 @@ export class ConnectorApp {
                 return;
             case 'copy_code':
                 await this.copyCode(action.key);
+                return;
+            case 'set_automatic_copy':
+                await this.chooseAutomaticCopy(action.on);
                 return;
             case 'close_search':
                 await this.closeUserSearch();
@@ -1555,6 +1589,7 @@ export class ConnectorApp {
         this.storeFailure?.detach();
         void this.teardownPairing();
         this.pulls?.dispose();
+        this.automaticCopy.dispose();
         this.history.dispose();
         for (const unsubscribe of this.unsubscribers) unsubscribe();
         this.unsubscribers.length = 0;
@@ -2500,6 +2535,10 @@ export class ConnectorApp {
                 userFailure: this.userFailure,
                 codes: this.history.live(),
                 copy: this.copyState,
+                automaticCopy: {
+                    state: this.automaticCopy.state,
+                    result: this.automaticCopy.result,
+                },
                 notice: this.notice,
                 trustStatus: this.trustState,
                 pairing: this.pairingFlow.view,
@@ -2544,6 +2583,22 @@ function sessionHistoryPorts(token: string): HistoryPorts {
             void chrome.runtime
                 .sendMessage({ type: 'veles.history.changed', token })
                 .catch(() => undefined);
+        },
+    };
+}
+
+/** The page reads and writes the setting; the worker reads it again before it lets a copy run. */
+function automaticCopyPorts(token: string): AutomaticCopyPorts {
+    return {
+        load: () => readAutomaticCopy(chrome.storage.local),
+        save: (on) => writeAutomaticCopy(chrome.storage.local, on),
+        copy: async (code) => {
+            const result: unknown = await chrome.runtime.sendMessage({
+                type: 'veles.clipboard.auto-copy',
+                token,
+                code,
+            });
+            return (result as { ok?: unknown } | null | undefined)?.ok === true;
         },
     };
 }
@@ -2689,7 +2744,7 @@ function renderSecondaryPage(
         if (element instanceof HTMLButtonElement) element.disabled = true;
     }
     // This tab has no codes and no phones to show.
-    for (const id of ['codes-section', 'phones-section']) {
+    for (const id of ['codes-section', 'copy-section', 'phones-section']) {
         const element = document.getElementById(id);
         if (element !== null) element.hidden = true;
     }
@@ -2802,6 +2857,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         system: browserSystem(navigator),
         copyText: (text) => navigator.clipboard.writeText(text),
         codes: sessionHistoryPorts(token),
+        automaticCopy: automaticCopyPorts(token),
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {

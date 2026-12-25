@@ -1,4 +1,4 @@
-/* global document, window, chrome, crypto, Event */
+/* global document, window, chrome, crypto, Event, navigator */
 // Packaged-browser evidence for OTP-07.
 //
 // This loads the built extension in Chromium. One page exercises the real
@@ -254,6 +254,57 @@ async function connectViaUi(page, deviceRow, deviceHandle, connectionHandle, pho
     await answerStopScan(page, phone.scan);
 }
 
+/** Reads the clipboard with the page in front, which Chromium asks of a reader. */
+async function waitForClipboard(page, expected) {
+    await page.bringToFront();
+    for (let i = 0; i < 100; i++) {
+        if ((await page.evaluate(() => navigator.clipboard.readText())) === expected) return;
+        await delay(100);
+    }
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+}
+
+const pushCode = (page, handle, code) =>
+    page.evaluate(
+        ([target, value]) => window.__velesConnectorHarness.push(target, value),
+        [handle, code],
+    );
+
+/** Automatic copy through the real worker and hidden page, for a pull and for pushes. */
+async function checkAutomaticCopy(context, worker, page) {
+    await waitForClipboard(page, '012345');
+    await waitForText(page, '#copy-result', 'The last code from Phone A was copied.');
+
+    const front = await context.newPage();
+    await front.goto('about:blank');
+    await front.bringToFront();
+    await pushCode(page, CONNECTION_A, '00A1B2');
+    await page.waitForFunction(() => document.querySelectorAll('#code-list li').length === 2);
+    await delay(500);
+    await waitForClipboard(page, '00A1B2');
+    console.log('ok: a pull and a push from a background tab are copied');
+
+    await worker.evaluate(() => {
+        globalThis.createOffscreen = chrome.offscreen.createDocument;
+        chrome.offscreen.createDocument = () => Promise.reject(new Error('refused'));
+    });
+    await front.bringToFront();
+    await pushCode(page, CONNECTION_A, '445566');
+    await waitForText(page, '#copy-result', 'from Phone A could not be copied');
+    assert.equal(await page.title(), 'Not copied \u2013 Veles OTP Connector');
+    assert.deepEqual(await linkedHandles(page), [CONNECTION_A]);
+    assert.match(await page.locator('#code-list').textContent(), /445566/);
+    await worker.evaluate(() => {
+        chrome.offscreen.createDocument = globalThis.createOffscreen;
+    });
+    await page.bringToFront();
+    await page.click('#copy-button');
+    await waitForText(page, '#copy-state', 'Automatic copy is off.');
+    assert.equal(await page.title(), 'Veles OTP Connector');
+    await front.close();
+    console.log('ok: a failed copy is shown, ends no connection and keeps the code');
+}
+
 const linkedHandles = (page) =>
     page.$$eval('#phone-list button[data-action="disconnect"]:not([hidden])', (buttons) =>
         buttons.map((button) => button.dataset.handle),
@@ -384,6 +435,9 @@ try {
     await emit(page, readyFor(hello.request_id));
     await waitForText(page, '#status', 'Connector ready.');
     await waitForText(page, '#host-status', 'API 1');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.click('#copy-button');
+    await waitForText(page, '#copy-state', 'Automatic copy is on.');
 
     // The keyboard opens pairing: the focus enters the panel, and closing gives it back.
     await page.focus('#pair-button');
@@ -419,6 +473,7 @@ try {
         scan: SCAN,
         code: '012345',
     });
+    await checkAutomaticCopy(context, worker, page);
     await openSearch(page, 'Phone B', SCAN_B);
     await emit(page, deviceFound(DEVICE_B, 'Phone B', SCAN_B));
     await waitForDevices(page, 3);
@@ -451,10 +506,10 @@ try {
     assert.equal(fallbackFocus.inPhones, true, `focus is on ${String(fallbackFocus.id)}`);
     assert.equal(fallbackFocus.disabled, false);
 
-    // Every authenticated phone sent one code; the badge counts them.
-    await page.waitForFunction(() => document.querySelectorAll('#code-list li').length === 3);
+    // Every authenticated phone sent one code and Phone A pushed two; the badge counts them.
+    await page.waitForFunction(() => document.querySelectorAll('#code-list li').length === 5);
     assert.match(await page.locator('#code-list').textContent(), /012345/);
-    await waitForBadge(worker, '3');
+    await waitForBadge(worker, '5');
 
     // Disconnect routing is checked in the real DOM too: row C must post C's
     // handle and leave A/B connected.

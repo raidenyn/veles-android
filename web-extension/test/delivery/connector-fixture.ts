@@ -14,7 +14,9 @@ import {
 import {
     ackSend,
     answerHandshake,
+    answerPull,
     createAppFixture,
+    emitRecord,
     flush,
     manualConnect,
     nextSend,
@@ -36,7 +38,7 @@ export function ascii(text: string): number[] {
     return [...new TextEncoder().encode(text)];
 }
 
-export function eventBytes(phoneId: string, n: number, merchant = MERCHANT): number[] {
+export function eventBytes(phoneId: string, n: number, merchant = MERCHANT, code = CODE): number[] {
     return [
         ...hexBytes(phoneId),
         ...new Array<number>(15).fill(0),
@@ -47,8 +49,8 @@ export function eventBytes(phoneId: string, n: number, merchant = MERCHANT): num
         (LIFETIME_SECONDS >> 8) & 0xff,
         LIFETIME_SECONDS & 0xff,
         0,
-        CODE.length,
-        ...ascii(CODE),
+        code.length,
+        ...ascii(code),
         0,
         merchant.length,
         ...ascii(merchant),
@@ -112,6 +114,30 @@ export async function open(
     await connection.action;
     await flush();
     return side;
+}
+
+/** One phone, connected, its opening pull answered with no event. */
+export async function idle(options: AppFixtureOptions = {}, hint?: string) {
+    const fixture = await started(options);
+    const side = await open(fixture, hint === undefined ? {} : { hint });
+    await answerPull(fixture, side);
+    return { fixture, side };
+}
+
+/** The phone's next record after its pull answer: a `push_event` with [body]. */
+export async function push(
+    fixture: AppFixture,
+    side: PhoneSide,
+    body: Uint8Array,
+    handle = HANDLE_CONNECTION,
+    sequence = 2n,
+): Promise<void> {
+    await emitRecord(
+        fixture.currentPort(),
+        handle,
+        await side.applicationFrame(RecordType.PUSH_EVENT, sequence, body),
+    );
+    await flush();
 }
 
 /** Takes and acknowledges the client's next `event_ack`. */

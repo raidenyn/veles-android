@@ -123,6 +123,7 @@ export class FakeDocument {
     readonly listeners = new Map<string, (event: unknown) => void>();
     activeElement: FakeElement | null = null;
     hidden = false;
+    title = '';
 
     getElementById(id: string): FakeElement {
         const element = this.elements.get(id) ?? new FakeElement('div', this);

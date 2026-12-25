@@ -1,7 +1,6 @@
-import type { LifecycleSender } from './lifecycle';
+import { isOtpCode } from '../delivery/event-bounds';
 
 export interface ClipboardApi {
-    authorize(token: unknown, sender: LifecycleSender): Promise<boolean>;
     create(): Promise<void>;
     write(code: string, admit: () => Promise<boolean>): Promise<boolean>;
     close(): Promise<void>;
@@ -12,8 +11,9 @@ export class ClipboardCoordinator {
     private pending = 0;
     constructor(private readonly api: ClipboardApi) {}
 
-    copy(token: unknown, code: unknown, sender: LifecycleSender): Promise<{ ok: boolean }> {
-        if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code) || this.pending >= 16) {
+    /** [authorize] is asked before the helper exists, before the write, at admission and after it. */
+    copy(code: unknown, authorize: () => Promise<boolean>): Promise<{ ok: boolean }> {
+        if (!isOtpCode(code) || this.pending >= 16) {
             return Promise.resolve({ ok: false });
         }
         this.pending++;
@@ -22,13 +22,12 @@ export class ClipboardCoordinator {
                 let ok = false;
                 let attempted = false;
                 try {
-                    if (!(await this.api.authorize(token, sender))) return { ok: false };
+                    if (!(await authorize())) return { ok: false };
                     attempted = true;
                     await this.api.create();
-                    if (await this.api.authorize(token, sender))
-                        ok = await this.api.write(code, () => this.api.authorize(token, sender));
+                    if (await authorize()) ok = await this.api.write(code, authorize);
                     // A revoked result cannot update current UI/status.
-                    ok = ok && (await this.api.authorize(token, sender));
+                    ok = ok && (await authorize());
                 } catch {
                     ok = false;
                 } finally {
@@ -58,8 +57,8 @@ interface ClipboardDocument {
 
 // Deliberately no navigator.clipboard fallback: offscreen clipboard support
 // uses DOM execCommand; clipboard denial is a reported result, never a retry.
-export function copySyntheticCode(code: unknown, doc: ClipboardDocument): boolean {
-    if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) return false;
+export function copyCode(code: unknown, doc: ClipboardDocument): boolean {
+    if (!isOtpCode(code)) return false;
     const input = doc.createElement('textarea');
     try {
         input.value = code;
