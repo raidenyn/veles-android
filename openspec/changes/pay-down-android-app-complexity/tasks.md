@@ -7,7 +7,7 @@
 
 ## 2. Prove
 
-- [ ] 2.1 Run the full complexity check, the Android unit tests, the style checks and the release guard; all pass
+- [x] 2.1 Run the full complexity check, the Android unit tests, the style checks and the release guard; all pass (evidence: check --full, testDebugUnitTest (1099, 0 failed), detekt, spotlessCheck, lintDebug, assembleRelease, releaseHookGuard at 21ab04e)
 - [ ] 2.2 Run the affected instrumented tests on the emulator, the pairing vectors included; all pass
 - [ ] 2.3 Run the screens, the code recognition and the sharing flow on a real phone with Chrome on Windows, and the two opt-in radio tests, and record the results for the pull request
 
