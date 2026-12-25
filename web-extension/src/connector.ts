@@ -1727,6 +1727,8 @@ export class ConnectorApp {
         const peerId = key.slice('peer:'.length);
         if (this.removedPeers.has(peerId)) return;
         if (this.phoneStates.endCycle(peerId)) await this.doubtAddress(peerId);
+        // A full limit is not solved by a search.
+        if (this.phoneStates.failedAt(peerId, 'capacity')) return;
         this.offerSearch(peerId);
     }
 
@@ -2060,8 +2062,9 @@ export class ConnectorApp {
             this.notePhoneConnected(peerId);
             return;
         }
-        if (outcome.scope === 'address' || outcome.scope === 'phone') {
-            this.phoneStates.fail(peerId, outcome.scope, outcome.failure);
+        const { scope } = outcome;
+        if (scope === 'address' || scope === 'phone' || scope === 'capacity') {
+            this.phoneStates.fail(peerId, scope, outcome.failure);
             this.refreshPhones();
             this.render();
             return;

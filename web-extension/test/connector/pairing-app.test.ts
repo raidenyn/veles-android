@@ -429,6 +429,25 @@ describe('pairing that fails', () => {
         await expectFailed(fixture);
     });
 
+    it('when the connect times out, leaving the other phone as it was', async () => {
+        const fixture = await started({ hint: 'winrt:phone' });
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        await accept(fixture, fixture.phone);
+        await open(fixture);
+        await choose(fixture);
+        const submitted = fixture.app.submitPairingCode(CODE);
+        await flush();
+        await tick(fixture, 30_000);
+        await submitted;
+        await flush();
+
+        expect(step(fixture)).toBe('failed');
+        expect(fixture.view.last.error).toBeNull();
+        const [row] = fixture.view.last.phones;
+        expect(row.disconnect).toMatchObject({ visible: true, enabled: true });
+    });
+
     it('on a lost link', async () => {
         const fixture = await started();
         await submit(fixture);

@@ -623,7 +623,7 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
         context.clock.advance(30_000);
         const failure = expectFailure(await send);
         expect(failure).toMatchObject({ code: 'timeout', recoverability: 'retryable' });
-        expect(failures.filter((entry) => entry.code === 'timeout')).toHaveLength(1);
+        expect(failures.filter((entry) => entry.code === 'timeout')).toHaveLength(0);
         expect(context.mock.posted).toHaveLength(2);
 
         await context.mock.emit(sentEvent({ request_id: posted.request_id as string }));
@@ -652,10 +652,10 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
 
         await context.mock.emit(late);
 
-        expect(failures).toEqual(['timeout']);
+        expect(failures).toEqual([]);
         expect(context.port.isOpen()).toBe(true);
         await context.mock.emit(late);
-        expect(failures).toEqual(['timeout', 'protocol_violation']);
+        expect(failures).toEqual(['protocol_violation']);
     });
 
     it('ignores the answer of a send that its disconnect ended after it timed out here', async () => {
@@ -679,8 +679,53 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
             }),
         );
 
-        expect(failures).toEqual(['timeout']);
+        expect(failures).toEqual([]);
         expect(context.port.isOpen()).toBe(true);
+    });
+
+    it.each([
+        ['connect', { platform_hint: 'winrt:phone' }],
+        ['disconnect', { connection_handle: HANDLE_CONNECTION }],
+        ['send', { connection_handle: HANDLE_CONNECTION, record_base64: 'AQ==' }],
+    ] as const)('answers a timed-out %s to its caller only', async (kind, fields) => {
+        const context = await openReady();
+        const failures: string[] = [];
+        context.port.onFailure((failure) => failures.push(failure.code));
+        const request = context.port.request(kind, fields);
+        await context.mock.nextPosted();
+
+        context.clock.advance(30_000);
+
+        expect(expectFailure(await request)).toMatchObject({ code: 'timeout' });
+        expect(failures).toEqual([]);
+    });
+
+    it('reports a timed-out hello as a failure of the page', async () => {
+        const context = setup();
+        const failures: string[] = [];
+        context.port.onFailure((failure) => failures.push(failure.code));
+        context.port.open();
+        const hello = context.port.hello();
+        await context.mock.nextPosted();
+
+        context.clock.advance(30_000);
+        await hello;
+
+        expect(failures).toEqual(['timeout']);
+    });
+
+    it('still reports a connect that could not be posted', async () => {
+        const context = await openReady();
+        const failures: string[] = [];
+        context.port.onFailure((failure) => failures.push(failure.code));
+        context.mock.postMessage = () => {
+            throw new Error('gone');
+        };
+
+        const result = await context.port.request('connect', { platform_hint: 'winrt:phone' });
+
+        expect(expectFailure(result)).toMatchObject({ code: 'internal' });
+        expect(failures).toEqual(['internal']);
     });
 
     it('exempts both scan request kinds from the 30 s request timer', async () => {

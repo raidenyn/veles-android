@@ -2,6 +2,7 @@
 // No text holds a code, a merchant, an amount, key material, an installation id or a handle.
 
 import type { FailureLike, Guidance } from './view-model';
+import type { PhoneFailureScope } from './phones';
 
 export type System = 'windows' | 'macos' | 'other';
 
@@ -254,9 +255,11 @@ export function errorMessage(failure: FailureLike): string {
     );
 }
 
+const PHONE_LIMIT_HINT = 'A phone connects to at most 8 devices at once.';
+
 export interface PhoneFailureContext {
     /** `address`: the phone did not answer at its saved address. */
-    scope: 'address' | 'phone';
+    scope: PhoneFailureScope;
     /** The user chose this device in a search. */
     chosen: boolean;
     /** The pairing of this phone did not finish. */
@@ -278,13 +281,16 @@ export function phoneFailureText(
     failure: FailureLike,
     context: PhoneFailureContext,
 ): string {
+    if (context.scope === 'capacity') {
+        return `There is no room for another connection. Disconnect a phone, then connect ${name} again.`;
+    }
     const bluetooth = BLUETOOTH_STAGES.get(failure.stage);
     if (bluetooth !== undefined) return bluetooth;
     if (failure.code === 'authentication_failed') return refusedText(name, context);
     if (failure.code === 'pull_failed')
         return `${name} gave no usable answer. Connect to it again.`;
     if (context.scope === 'address') {
-        return `${name} did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles.`;
+        return `${name} did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. ${PHONE_LIMIT_HINT}`;
     }
-    return `Could not connect to ${name}. Try again.`;
+    return `Could not connect to ${name}. Try again. ${PHONE_LIMIT_HINT}`;
 }

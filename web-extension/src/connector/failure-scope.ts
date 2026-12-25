@@ -3,7 +3,7 @@
 
 import type { FailureLike } from './view-model';
 
-export type FailureScope = 'address' | 'occupied' | 'bluetooth' | 'phone' | 'bridge';
+export type FailureScope = 'address' | 'occupied' | 'bluetooth' | 'phone' | 'capacity' | 'bridge';
 
 const ADDRESS_STAGES: ReadonlySet<string> = new Set([
     'device_lookup',
@@ -49,6 +49,8 @@ export function connectFailureScope(
     switch (failure.code) {
         case 'connect_failed':
             return connectFailedScope(failure);
+        case 'cap_exceeded':
+            return 'capacity';
         case 'scan_failed':
             return isBluetoothFailure(failure) ? 'bluetooth' : 'bridge';
         case 'invalid_request':
@@ -58,6 +60,7 @@ export function connectFailureScope(
             return failure.stage === 'already_connected' ? 'occupied' : 'bridge';
         case 'unknown_handle':
             return target === 'device' ? 'phone' : 'bridge';
+        case 'timeout':
         case 'authentication_failed':
         case 'pull_failed':
             return 'phone';

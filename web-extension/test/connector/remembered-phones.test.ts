@@ -276,11 +276,29 @@ describe('remembered phones', () => {
         expect(fixture.view.last.phase).toBe('ready');
     });
 
+    it('keeps a timed-out automatic connect on its row and goes on', async () => {
+        const fixture = await opened();
+        const a = await nextConnect(fixture);
+        const b = await nextConnect(fixture);
+        await accept(fixture, a, fixture.phone);
+        await refuse(fixture, b, 'connections', 'timeout');
+        const second = fixture.extra[0].peerId;
+
+        expect(facts(fixture, second).failure).toMatchObject({ scope: 'phone' });
+        expect(fixture.view.last.error).toBeNull();
+        expect(fixture.view.last.phase).toBe('ready');
+        const first = fixture.view.last.phones.find((row) => row.peerId === fixture.peerId);
+        expect(first?.disconnect.enabled).toBe(true);
+        expect(first?.refresh.enabled).toBe(true);
+        await tick(fixture, 2_000);
+        expect(posted(fixture, 'connect')).toHaveLength(3);
+    });
+
     it('shows a bridge failure for the page', async () => {
         const fixture = await opened({ extraPhones: 0 });
-        await refuse(fixture, await nextConnect(fixture), 'connect', 'timeout');
+        await refuse(fixture, await nextConnect(fixture), 'connect', 'internal');
 
-        expect(fixture.view.last.error).toMatchObject({ code: 'timeout' });
+        expect(fixture.view.last.error).toMatchObject({ code: 'internal' });
         expect(fixture.view.last.phase).toBe('failed');
         expect(facts(fixture).failure).toBeNull();
     });
