@@ -2695,6 +2695,30 @@ function renderSecondaryPage(
     }
 }
 
+function renderLifecycleUnavailable(document: Document): void {
+    const status = document.getElementById('status');
+    if (status) status.textContent = 'Connector lifecycle unavailable. Reload to retry.';
+    document
+        .getElementById('reconnect-button')
+        ?.addEventListener('click', () => window.location.reload());
+}
+
+/**
+ * Only the owner answers the launcher ping. Secondary/restored documents
+ * therefore cannot be mistaken for the document that owns the host.
+ */
+function answerLauncherPing(): void {
+    if (
+        typeof chrome.runtime.onMessage?.addListener === 'function' &&
+        typeof chrome.tabs?.getCurrent === 'function'
+    ) {
+        registerConnectorPing({
+            runtime: chrome.runtime as unknown as ConnectorPingApi['runtime'],
+            tabs: chrome.tabs as unknown as ConnectorPingApi['tabs'],
+        });
+    }
+}
+
 async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     if (typeof document === 'undefined' || typeof window === 'undefined') return null;
     if (typeof chrome === 'undefined' || typeof chrome.runtime?.connectNative !== 'function') {
@@ -2728,17 +2752,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     // host connection.
     void initPairingCore().catch(() => undefined);
 
-    // Only the owner answers the launcher ping. Secondary/restored documents
-    // therefore cannot be mistaken for the document that owns the host.
-    if (
-        typeof chrome.runtime.onMessage?.addListener === 'function' &&
-        typeof chrome.tabs?.getCurrent === 'function'
-    ) {
-        registerConnectorPing({
-            runtime: chrome.runtime as unknown as ConnectorPingApi['runtime'],
-            tabs: chrome.tabs as unknown as ConnectorPingApi['tabs'],
-        });
-    }
+    answerLauncherPing();
 
     const token = await activateGeneration(
         () => chrome.runtime.sendMessage({ type: 'veles.lifecycle.activate' }),
@@ -2747,11 +2761,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
     if (guard.ended) return null;
     if (typeof token !== 'string') {
         await ownership.release();
-        const status = document.getElementById('status');
-        if (status) status.textContent = 'Connector lifecycle unavailable. Reload to retry.';
-        document
-            .getElementById('reconnect-button')
-            ?.addEventListener('click', () => window.location.reload());
+        renderLifecycleUnavailable(document);
         return null;
     }
     let ended = false;
