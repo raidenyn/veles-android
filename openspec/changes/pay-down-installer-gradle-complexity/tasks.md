@@ -1,6 +1,6 @@
 ## 1. Split
 
-- [ ] 1.1 Split `registerInstallerProducer` in `build.gradle.kts` and let `test_build_contract.py` follow; each function scores 15 or less, the contract tests pass, the comparison finds old and new equal on all three systems, and the baseline entry is gone
+- [x] 1.1 Split `registerInstallerProducer` in `build.gradle.kts` and let `test_build_contract.py` follow; each function scores 15 or less, the contract tests pass, the comparison finds old and new equal on all three systems, and the baseline entry is gone (evidence: 583 installer script tests, compare-graph equal on three systems, complexity check --full at 14e7187)
 
 ## 2. Prove
 
