@@ -1644,6 +1644,11 @@ impl<B: Backend> Core<B> {
                 reassembler.expire(now);
             }
         }
+        self.stop_capped_scans(now);
+    }
+
+    /// Stops every scan that reached its duration cap, until an event cannot be emitted.
+    fn stop_capped_scans(&mut self, now: Instant) {
         let capped: Vec<(Token, String)> = self
             .scans
             .iter()

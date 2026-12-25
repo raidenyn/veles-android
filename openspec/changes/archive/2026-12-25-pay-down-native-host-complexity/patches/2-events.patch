@@ -1,0 +1,406 @@
+diff --git a/native-bridge/host/src/admission.rs b/native-bridge/host/src/admission.rs
+index 288208a..ea1b611 100644
+--- a/native-bridge/host/src/admission.rs
++++ b/native-bridge/host/src/admission.rs
+@@ -497,39 +497,44 @@ impl AdmissionGate {
+                 self.emit_event(state, event);
+                 Push::Accepted
+             }
+-            Phase::Pending => match &event {
+-                BackendEvent::Fragment { bytes, .. } => {
+-                    if state.data_events >= STAGED_DATA_EVENTS_MAX
+-                        || state.data_bytes + bytes.len() > STAGED_DATA_BYTES_MAX
+-                    {
+-                        // Stream bytes cannot be dropped and followed by later bytes.
+-                        state.overflowed = true;
+-                        return Push::Failed;
+-                    }
++            Phase::Pending => Self::stage(state, event),
++        }
++    }
++
++    /// Stages one event of a gate that is not open yet, within the staging bounds.
++    fn stage(state: &mut State, event: BackendEvent) -> Push {
++        match &event {
++            BackendEvent::Fragment { bytes, .. } => {
++                if state.data_events >= STAGED_DATA_EVENTS_MAX
++                    || state.data_bytes + bytes.len() > STAGED_DATA_BYTES_MAX
++                {
++                    // Stream bytes cannot be dropped and followed by later bytes.
++                    state.overflowed = true;
++                    return Push::Failed;
++                }
++                state.data_events += 1;
++                state.data_bytes += bytes.len();
++                state.staged.push(event);
++                Push::Accepted
++            }
++            BackendEvent::Advertisement { .. } => {
++                if state.data_events < STAGED_DATA_EVENTS_MAX {
+                     state.data_events += 1;
+-                    state.data_bytes += bytes.len();
+                     state.staged.push(event);
+                     Push::Accepted
++                } else {
++                    Push::Dropped
+                 }
+-                BackendEvent::Advertisement { .. } => {
+-                    if state.data_events < STAGED_DATA_EVENTS_MAX {
+-                        state.data_events += 1;
+-                        state.staged.push(event);
+-                        Push::Accepted
+-                    } else {
+-                        Push::Dropped
+-                    }
+-                }
+-                _ => {
+-                    if state.control_events >= STAGED_CONTROL_EVENTS_MAX {
+-                        state.overflowed = true;
+-                        return Push::Failed;
+-                    }
+-                    state.control_events += 1;
+-                    state.staged.push(event);
+-                    Push::Accepted
++            }
++            _ => {
++                if state.control_events >= STAGED_CONTROL_EVENTS_MAX {
++                    state.overflowed = true;
++                    return Push::Failed;
+                 }
+-            },
++                state.control_events += 1;
++                state.staged.push(event);
++                Push::Accepted
++            }
+         }
+     }
+ 
+diff --git a/native-bridge/host/src/core.rs b/native-bridge/host/src/core.rs
+index 0a03dc0..e7a8a70 100644
+--- a/native-bridge/host/src/core.rs
++++ b/native-bridge/host/src/core.rs
+@@ -1644,6 +1644,11 @@ impl<B: Backend> Core<B> {
+                 reassembler.expire(now);
+             }
+         }
++        self.stop_capped_scans(now);
++    }
++
++    /// Stops every scan that reached its duration cap, until an event cannot be emitted.
++    fn stop_capped_scans(&mut self, now: Instant) {
+         let capped: Vec<(Token, String)> = self
+             .scans
+             .iter()
+diff --git a/native-bridge/host/src/ingress.rs b/native-bridge/host/src/ingress.rs
+index 18598b7..84ced10 100644
+--- a/native-bridge/host/src/ingress.rs
++++ b/native-bridge/host/src/ingress.rs
+@@ -112,6 +112,7 @@ use std::time::{Duration, Instant};
+ 
+ use crate::backend::{BackendEvent, Discovered, Token};
+ use crate::buffer::Payload;
++use crate::fragment::LinkCapacity;
+ 
+ /// Input frame queue ceilings: at most 64 frames in 256 KiB.
+ pub const INPUT_FRAMES_MAX: usize = 64;
+@@ -606,31 +607,7 @@ impl Shared {
+         held: Option<Reservation<'_>>,
+     ) -> EmitStatus {
+         match event {
+-            BackendEvent::ShutdownComplete => {
+-                // Generation attribution (see the module docs): the terminal is stamped
+-                // with the release generation live at its emission. Same-generation
+-                // strays collapse into the staged entry; a terminal at or below the
+-                // delivered generation is consumed silently (its generation can satisfy
+-                // nothing later — a pre-existing/previously seen terminal never confirms
+-                // a later release). The terminal stages even while admission is closed
+-                // (it is the terminal); only the cap rejects it, fail closed.
+-                let staged = state
+-                    .shutdown_queue
+-                    .back()
+-                    .is_some_and(|&last| last >= generation)
+-                    || state
+-                        .delivered_terminal
+-                        .is_some_and(|delivered| delivered >= generation);
+-                if !staged {
+-                    if state.shutdown_queue.len() >= SHUTDOWN_TERMINALS_MAX {
+-                        self.latch_control_overflow();
+-                        return EmitStatus::ControlOverflow;
+-                    }
+-                    state.shutdown_queue.push_back(generation);
+-                    self.announce();
+-                }
+-                EmitStatus::Accepted
+-            }
++            BackendEvent::ShutdownComplete => self.commit_shutdown(state, generation),
+             // Closed admission (terminal progress): once a process-wide terminal has been
+             // staged or delivered, no further work is admitted — scans, advertisements,
+             // fragments and controls are all rejected here, so the already-retained
+@@ -642,48 +619,9 @@ impl Shared {
+             event @ (BackendEvent::ScanStarted { scan }
+             | BackendEvent::ScanFailed { scan, .. }
+             | BackendEvent::ScanEnded { scan, .. }
+-            | BackendEvent::ScanReleased { scan }) => {
+-                let Some((_, slot)) = state.scans.iter_mut().find(|(t, _)| *t == scan) else {
+-                    return EmitStatus::StaleToken;
+-                };
+-                if slot.ctl_events >= CONTROL_EVENTS_PER_SCAN_MAX {
+-                    self.latch_control_overflow();
+-                    return EmitStatus::ControlOverflow;
+-                }
+-                slot.ctl_events += 1;
+-                slot.stream.push_back(ScanEntry::Control(event));
+-                self.announce();
+-                EmitStatus::Accepted
+-            }
++            | BackendEvent::ScanReleased { scan }) => self.commit_scan_control(state, scan, event),
+             BackendEvent::Advertisement { scan, device } => {
+-                let Some((_, slot)) = state.scans.iter_mut().find(|(t, _)| *t == scan) else {
+-                    return EmitStatus::AdvertisementDropped;
+-                };
+-                let Some(device) = bounded_discovered(device) else {
+-                    // The opaque routing hint is unrepresentable at the protocol ceiling:
+-                    // the device is rejected whole, never stage-rewritten.
+-                    return EmitStatus::AdvertisementDropped;
+-                };
+-                if let Some(existing) = slot.stream.iter_mut().find_map(|entry| match entry {
+-                    ScanEntry::Discover(discovered)
+-                        if discovered.platform_hint == device.platform_hint =>
+-                    {
+-                        Some(discovered)
+-                    }
+-                    _ => None,
+-                }) {
+-                    // Latest-wins coalescing in place: the staged position (and thus the
+-                    // per-scan emission order) is preserved, only the metadata is latest.
+-                    *existing = device;
+-                    return EmitStatus::Accepted;
+-                }
+-                if slot.discoveries >= DISCOVERY_STAGING_MAX {
+-                    return EmitStatus::AdvertisementDropped;
+-                }
+-                slot.discoveries += 1;
+-                slot.stream.push_back(ScanEntry::Discover(device));
+-                self.announce();
+-                EmitStatus::Accepted
++                self.commit_advertisement(state, scan, device)
+             }
+             BackendEvent::Fragment { conn, bytes } => {
+                 self.commit_fragment(state, conn, bytes, held)
+@@ -692,67 +630,162 @@ impl Shared {
+                 conn,
+                 capacity,
+                 platform_hint,
+-            } => {
+-                let Some((_, slot)) = state.conns.iter_mut().find(|(t, _)| *t == conn) else {
+-                    return EmitStatus::StaleToken;
+-                };
+-                if slot.ctl_events >= CONTROL_EVENTS_PER_LINK_MAX {
+-                    self.latch_control_overflow();
+-                    return EmitStatus::ControlOverflow;
+-                }
+-                slot.ctl_events += 1;
+-                slot.stream
+-                    .push_back(StreamEntry::Event(BackendEvent::Connected {
+-                        conn,
+-                        capacity,
+-                        platform_hint: platform_hint.and_then(bounded_connected_hint),
+-                    }));
+-                self.announce();
+-                EmitStatus::Accepted
+-            }
++            } => self.commit_connected(state, conn, capacity, platform_hint),
+             event @ (BackendEvent::ConnectFailed { conn, .. }
+             | BackendEvent::CapacityChanged { conn, .. }
+             | BackendEvent::WriteDone { conn, .. }
+             | BackendEvent::WriteFailed { conn, .. }
+             | BackendEvent::LinkLost { conn }
+-            | BackendEvent::LinkReleased { conn }) => {
+-                if let BackendEvent::WriteDone { send, .. } | BackendEvent::WriteFailed { send, .. } =
+-                    &event
+-                    && !state.requests.contains(send)
+-                {
+-                    drop(event);
+-                    return EmitStatus::StaleToken;
+-                }
+-                // Send completions reserve the link's own guaranteed completion region;
+-                // ordinary controls share the 32-slot per-link control tail.
+-                let completion = matches!(
+-                    &event,
+-                    BackendEvent::WriteDone { .. } | BackendEvent::WriteFailed { .. }
+-                );
+-                let Some((_, slot)) = state.conns.iter_mut().find(|(t, _)| *t == conn) else {
+-                    drop(event);
+-                    return EmitStatus::StaleToken;
+-                };
+-                let full = if completion {
+-                    slot.completions >= COMPLETIONS_PER_LINK_MAX
+-                } else {
+-                    slot.ctl_events >= CONTROL_EVENTS_PER_LINK_MAX
+-                };
+-                if full {
+-                    self.latch_control_overflow();
+-                    drop(event);
+-                    return EmitStatus::ControlOverflow;
+-                }
+-                if completion {
+-                    slot.completions += 1;
+-                } else {
+-                    slot.ctl_events += 1;
+-                }
+-                slot.stream.push_back(StreamEntry::Event(event));
+-                self.announce();
+-                EmitStatus::Accepted
++            | BackendEvent::LinkReleased { conn }) => self.commit_link_control(state, conn, event),
++        }
++    }
++
++    /// Commits a process-wide release terminal stamped with its emission generation.
++    fn commit_shutdown(&self, state: &mut InnerState, generation: u64) -> EmitStatus {
++        // Generation attribution (see the module docs): the terminal is stamped
++        // with the release generation live at its emission. Same-generation
++        // strays collapse into the staged entry; a terminal at or below the
++        // delivered generation is consumed silently (its generation can satisfy
++        // nothing later — a pre-existing/previously seen terminal never confirms
++        // a later release). The terminal stages even while admission is closed
++        // (it is the terminal); only the cap rejects it, fail closed.
++        let staged = state
++            .shutdown_queue
++            .back()
++            .is_some_and(|&last| last >= generation)
++            || state
++                .delivered_terminal
++                .is_some_and(|delivered| delivered >= generation);
++        if !staged {
++            if state.shutdown_queue.len() >= SHUTDOWN_TERMINALS_MAX {
++                self.latch_control_overflow();
++                return EmitStatus::ControlOverflow;
++            }
++            state.shutdown_queue.push_back(generation);
++            self.announce();
++        }
++        EmitStatus::Accepted
++    }
++
++    fn commit_scan_control(
++        &self,
++        state: &mut InnerState,
++        scan: Token,
++        event: BackendEvent,
++    ) -> EmitStatus {
++        let Some((_, slot)) = state.scans.iter_mut().find(|(t, _)| *t == scan) else {
++            return EmitStatus::StaleToken;
++        };
++        if slot.ctl_events >= CONTROL_EVENTS_PER_SCAN_MAX {
++            self.latch_control_overflow();
++            return EmitStatus::ControlOverflow;
++        }
++        slot.ctl_events += 1;
++        slot.stream.push_back(ScanEntry::Control(event));
++        self.announce();
++        EmitStatus::Accepted
++    }
++
++    fn commit_advertisement(
++        &self,
++        state: &mut InnerState,
++        scan: Token,
++        device: Discovered,
++    ) -> EmitStatus {
++        let Some((_, slot)) = state.scans.iter_mut().find(|(t, _)| *t == scan) else {
++            return EmitStatus::AdvertisementDropped;
++        };
++        let Some(device) = bounded_discovered(device) else {
++            // The opaque routing hint is unrepresentable at the protocol ceiling:
++            // the device is rejected whole, never stage-rewritten.
++            return EmitStatus::AdvertisementDropped;
++        };
++        if let Some(existing) = slot.stream.iter_mut().find_map(|entry| match entry {
++            ScanEntry::Discover(discovered) if discovered.platform_hint == device.platform_hint => {
++                Some(discovered)
+             }
++            _ => None,
++        }) {
++            // Latest-wins coalescing in place: the staged position (and thus the
++            // per-scan emission order) is preserved, only the metadata is latest.
++            *existing = device;
++            return EmitStatus::Accepted;
++        }
++        if slot.discoveries >= DISCOVERY_STAGING_MAX {
++            return EmitStatus::AdvertisementDropped;
++        }
++        slot.discoveries += 1;
++        slot.stream.push_back(ScanEntry::Discover(device));
++        self.announce();
++        EmitStatus::Accepted
++    }
++
++    fn commit_connected(
++        &self,
++        state: &mut InnerState,
++        conn: Token,
++        capacity: LinkCapacity,
++        platform_hint: Option<String>,
++    ) -> EmitStatus {
++        let Some((_, slot)) = state.conns.iter_mut().find(|(t, _)| *t == conn) else {
++            return EmitStatus::StaleToken;
++        };
++        if slot.ctl_events >= CONTROL_EVENTS_PER_LINK_MAX {
++            self.latch_control_overflow();
++            return EmitStatus::ControlOverflow;
++        }
++        slot.ctl_events += 1;
++        slot.stream
++            .push_back(StreamEntry::Event(BackendEvent::Connected {
++                conn,
++                capacity,
++                platform_hint: platform_hint.and_then(bounded_connected_hint),
++            }));
++        self.announce();
++        EmitStatus::Accepted
++    }
++
++    fn commit_link_control(
++        &self,
++        state: &mut InnerState,
++        conn: Token,
++        event: BackendEvent,
++    ) -> EmitStatus {
++        if let BackendEvent::WriteDone { send, .. } | BackendEvent::WriteFailed { send, .. } =
++            &event
++            && !state.requests.contains(send)
++        {
++            drop(event);
++            return EmitStatus::StaleToken;
+         }
++        // Send completions reserve the link's own guaranteed completion region;
++        // ordinary controls share the 32-slot per-link control tail.
++        let completion = matches!(
++            &event,
++            BackendEvent::WriteDone { .. } | BackendEvent::WriteFailed { .. }
++        );
++        let Some((_, slot)) = state.conns.iter_mut().find(|(t, _)| *t == conn) else {
++            drop(event);
++            return EmitStatus::StaleToken;
++        };
++        let full = if completion {
++            slot.completions >= COMPLETIONS_PER_LINK_MAX
++        } else {
++            slot.ctl_events >= CONTROL_EVENTS_PER_LINK_MAX
++        };
++        if full {
++            self.latch_control_overflow();
++            drop(event);
++            return EmitStatus::ControlOverflow;
++        }
++        if completion {
++            slot.completions += 1;
++        } else {
++            slot.ctl_events += 1;
++        }
++        slot.stream.push_back(StreamEntry::Event(event));
++        self.announce();
++        EmitStatus::Accepted
+     }
+ 
+     /// The bounded data path of one fragment. A link whose data budget overflows is failed
