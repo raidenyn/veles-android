@@ -22,6 +22,31 @@ export interface TarEntry {
     isDirectory: boolean;
 }
 
+// The fields of one 512-byte tar header.
+function readTarHeader(header: Buffer) {
+    return {
+        path: readTarPath(header),
+        typeflag: String.fromCharCode(header[156]),
+        mode: readOctal(header, 100, 8),
+        size: readOctal(header, 124, 12),
+        mtime: readOctal(header, 136, 12),
+        linkname: readString(header, 157, 100),
+    };
+}
+
+// USTAR prefix: when the name doesn't fit in 100 bytes, the prefix field
+// holds the leading path components and the full name is prefix + '/' + name.
+function readTarPath(header: Buffer): string {
+    const name = readString(header, 0, 100);
+    const magic = readString(header, 257, 6);
+    const prefix = readString(header, 345, 155);
+    return magic.startsWith('ustar') && prefix.length > 0 ? `${prefix}/${name}` : name;
+}
+
+function readOctal(header: Buffer, start: number, len: number): number {
+    return parseInt(readString(header, start, len), 8) || 0;
+}
+
 // Read a (possibly gzipped) tar buffer into structured entries. Supports:
 //   - regular files (typeflag '0' or '\0')
 //   - directories (typeflag '5')
@@ -38,21 +63,8 @@ export function readTar(gzBuffer: Buffer): TarEntry[] {
         // End-of-archive: two zero blocks. A single all-zero block stops parsing.
         if (header.every((b) => b === 0)) break;
 
-        const name = readString(header, 0, 100);
-        const mode = parseInt(readString(header, 100, 8), 8) || 0;
-        const size = parseInt(readString(header, 124, 12), 8) || 0;
-        const mtime = parseInt(readString(header, 136, 12), 8) || 0;
-        const typeflag = String.fromCharCode(header[156]);
-        const linkname = readString(header, 157, 100);
-        const magic = readString(header, 257, 6);
-        const prefix = readString(header, 345, 155);
-
-        let entryName = name;
-        // USTAR prefix: when the name doesn't fit in 100 bytes, the prefix field
-        // holds the leading path components and the full name is prefix + '/' + name.
-        if (magic.startsWith('ustar') && prefix.length > 0) {
-            entryName = `${prefix}/${name}`;
-        }
+        const { path, ...fields } = readTarHeader(header);
+        const { typeflag, size } = fields;
 
         const data = tar.subarray(offset + 512, offset + 512 + size);
         const blocks = Math.ceil(size / 512);
@@ -64,20 +76,14 @@ export function readTar(gzBuffer: Buffer): TarEntry[] {
             continue;
         }
 
-        const resolvedName = pendingName ?? entryName;
-        pendingName = null;
-
         entries.push({
-            name: resolvedName,
-            typeflag,
-            mode,
-            size,
-            mtime,
-            linkname,
+            name: pendingName ?? path,
+            ...fields,
             data: typeflag === '5' || typeflag === '2' ? Buffer.alloc(0) : Buffer.from(data),
             isSymlink: typeflag === '2',
             isDirectory: typeflag === '5',
         });
+        pendingName = null;
     }
     return entries;
 }

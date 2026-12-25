@@ -15,9 +15,6 @@ android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSes
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
-native-bridge/scripts/package.mjs	createTar	33
-native-bridge/test/archive-reader.ts	readTar	17
-native-bridge/test/package-extraction.test.ts	describe("package.mjs macOS tar.gz (extraction-tested)").it("pins fixed tar metadata and a fixed gzip header for cross-run determinism")	16
 protocol/checks/binary.mjs	readField	58
 protocol/checks/binary.mjs	reassembleTransaction	58
 protocol/checks/binary.mjs	validateBinary	29
