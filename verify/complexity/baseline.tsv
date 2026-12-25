@@ -86,14 +86,6 @@ native-bridge/installer/scripts/test_release_gate.py	OrchestrationShapeTests.tes
 native-bridge/installer/scripts/test_release_gate.py	WorkflowContractTests.test_credentials_exist_only_in_protected_environment_jobs	20
 native-bridge/installer/scripts/test_release_gate.py	run_blocks	17
 native-bridge/installer/scripts/test_windows_package.py	strip_comments	16
-native-bridge/installer/tests/operations.rs	a_denial_only_the_replaced_release_signs_cannot_be_edited_out_of_state	28
-native-bridge/installer/tests/operations.rs	a_journal_and_receipt_that_disagree_on_the_operation_are_refused	18
-native-bridge/installer/tests/operations.rs	a_receipt_edited_to_hide_the_downgrade_cannot_make_recovery_install_the_older_release	21
-native-bridge/installer/tests/operations.rs	a_rollback_target_cannot_be_rewritten_as_the_release_it_replaced	29
-native-bridge/installer/tests/operations.rs	an_edited_operation_tag_cannot_hide_the_release_a_rollback_replaced_in_recovery	32
-native-bridge/installer/tests/operations.rs	recovery_of_an_interrupted_rollback_re_establishes_policy_and_eligibility	23
-native-bridge/installer/tests/operations.rs	releases_sharing_a_payload_roll_back_recover_and_upgrade	30
-native-bridge/installer/tests/transaction.rs	crash_before_every_platform_mutation	25
 native-bridge/scripts/package.mjs	createTar	33
 native-bridge/test/archive-reader.ts	readTar	17
 native-bridge/test/package-extraction.test.ts	describe("package.mjs macOS tar.gz (extraction-tested)").it("pins fixed tar metadata and a fixed gzip header for cross-run determinism")	16
