@@ -7,10 +7,18 @@
 
 import type { AutomaticCopyResult, AutomaticCopyState } from './automatic-copy';
 import type { LiveEvent } from '../delivery/history';
+import { copyPanel, type CopyPanel } from './copy-panel';
 import { codeCards, formatAmount, fullName, type CodeCard } from './code-cards';
 import { errorMessage, guidanceFor, phoneFailureText, type System } from './page-text';
 import type { PairingView } from './pairing-flow';
-import { phoneNames, phoneRows, type PhoneFacts, type PhoneRow, type SearchTarget } from './phones';
+import {
+    phoneNames,
+    phoneRows,
+    type PhoneName,
+    type PhoneFacts,
+    type PhoneRow,
+    type SearchTarget,
+} from './phones';
 import { resetPanel, searchPanel, noticeText, type ResetPanel, type SearchPanel } from './panels';
 import type { TrustStatus } from './revocation';
 import type { PullState } from '../delivery/pull';
@@ -190,6 +198,9 @@ export interface ConnectorViewModel {
     scanHandle: string | null;
     codeCards: CodeCard[];
     codesLoaded: boolean;
+    automaticCopy: CopyPanel;
+    /** The title of the tab: a failed automatic copy shows also while another tab is in front. */
+    title: string;
     phones: PhoneRow[];
     search: SearchPanel;
     reset: ResetPanel | null;
@@ -334,6 +345,16 @@ function rows(
     });
 }
 
+function automaticCopyParts(
+    context: ViewModelContext,
+    names: ReadonlyMap<string, PhoneName>,
+): Pick<ConnectorViewModel, 'automaticCopy' | 'title'> {
+    const { state, result } = context.automaticCopy ?? { state: 'off', result: null };
+    const automaticCopy = copyPanel(state, result, names);
+    const title = 'Veles OTP Connector';
+    return { automaticCopy, title: automaticCopy.failed ? `Not copied – ${title}` : title };
+}
+
 /** The parts of the page that are about phones and their codes. */
 function pageParts(
     context: ViewModelContext,
@@ -342,13 +363,22 @@ function pageParts(
     ble: boolean,
 ): Pick<
     ConnectorViewModel,
-    'codeCards' | 'codesLoaded' | 'phones' | 'search' | 'reset' | 'notice' | 'pairing'
+    | 'codeCards'
+    | 'codesLoaded'
+    | 'automaticCopy'
+    | 'title'
+    | 'phones'
+    | 'search'
+    | 'reset'
+    | 'notice'
+    | 'pairing'
 > {
     const platform = context.ready?.platform ?? context.system;
     const names = phoneNames(context.phones ?? []);
     return {
         codeCards: codeCards(context.codes ?? [], names, context.copy ?? null),
         codesLoaded: context.codesLoaded ?? true,
+        ...automaticCopyParts(context, names),
         phones: rows(context, ble, platform === 'windows', connections),
         search: searchPanel(context.searchTarget ?? null, context.searchByUser === true, {
             pairing: pairingView(context),

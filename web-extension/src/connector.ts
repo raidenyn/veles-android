@@ -2734,7 +2734,7 @@ function renderSecondaryPage(
         if (element instanceof HTMLButtonElement) element.disabled = true;
     }
     // This tab has no codes and no phones to show.
-    for (const id of ['codes-section', 'phones-section']) {
+    for (const id of ['codes-section', 'copy-section', 'phones-section']) {
         const element = document.getElementById(id);
         if (element !== null) element.hidden = true;
     }

@@ -1,10 +1,11 @@
 // What the one status line says. A code is never part of it: a screen reader speaks aloud.
 
 import type { CodeCard } from './code-cards';
+import { STATE_TEXTS } from './copy-panel';
 import type { ConnectorViewModel } from './view-model';
 
 /** Appended to every other equal text, so that the line changes and is read again. */
-const AGAIN = '\u00a0';
+export const AGAIN = '\u00a0';
 
 function newCodeTexts(cards: readonly CodeCard[]): string[] {
     const counts = new Map<string, number>();
@@ -19,6 +20,7 @@ export class Announcer {
     private seen: Set<string> | null = null;
     private searching: string | null = null;
     private copy: string | null = null;
+    private automatic: string | null = null;
     private panel: string | null = null;
     private last: string | null = null;
 
@@ -27,6 +29,7 @@ export class Announcer {
             ...newCodeTexts(this.newCards(view)),
             ...this.openedSearch(view),
             ...this.copyResult(view),
+            ...this.automaticState(view),
             ...this.panelText(view),
         ];
         if (texts.length === 0) return null;
@@ -53,6 +56,15 @@ export class Announcer {
         const changed = current !== null && current !== this.copy;
         this.copy = current;
         return changed && card?.copyResult != null ? [card.copyResult] : [];
+    }
+
+    /** A changed state of automatic copy; what the load found is not a change. */
+    private automaticState(view: ConnectorViewModel): string[] {
+        const before = this.automatic;
+        const current = view.automaticCopy.stateText;
+        this.automatic = current;
+        const changed = before !== null && before !== STATE_TEXTS.loading && before !== current;
+        return changed ? [current] : [];
     }
 
     /** What a panel that the user opened says now: the steps of a search or a pairing. */

@@ -132,6 +132,22 @@ describe('focus in the lists', () => {
     });
 });
 
+describe('the automatic copy button', () => {
+    it('asks for the other state and keeps the focus', () => {
+        const { document, actions, render, get } = page();
+        render({ automaticCopy: { state: 'off', result: null } });
+        document.click(get('copy-button'));
+        render({ automaticCopy: { state: 'on', result: null } });
+        expect(document.activeElement).toBe(get('copy-button'));
+        document.click(get('copy-button'));
+
+        expect(actions).toEqual([
+            { type: 'set_automatic_copy', on: true },
+            { type: 'set_automatic_copy', on: false },
+        ]);
+    });
+});
+
 describe('focus of the panels', () => {
     it('goes to a panel that the user opens and back when it closes', () => {
         const { document, render, get } = page();

@@ -567,3 +567,18 @@ describe('the page model', () => {
         expect(view.codeCards[0]?.code).toBe('Q7X9Z1');
     });
 });
+
+describe('automatic copy in the view model', () => {
+    const snapshot = { scans: [], devices: [], connections: [], diagnostics: [] };
+
+    it('is off without a context and titles the tab only for a failure', () => {
+        const plain = buildViewModel(snapshot, {});
+        expect(plain.automaticCopy.stateText).toBe('Automatic copy is off.');
+        expect(plain.title).toBe('Veles OTP Connector');
+
+        const failed = buildViewModel(snapshot, {
+            automaticCopy: { state: 'on', result: { peerId: 'x', outcome: 'failed', attempt: 1 } },
+        });
+        expect(failed.title).toBe('Not copied – Veles OTP Connector');
+    });
+});
