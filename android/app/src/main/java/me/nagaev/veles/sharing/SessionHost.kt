@@ -710,36 +710,42 @@ class SessionHost(
 
     private suspend fun handleStep(live: Live, step: Step) {
         when (step) {
-            is Step.Inbound -> live.mutex.withLock {
-                try {
-                    if (isCurrent(live)) dispatchInbound(live, step.record.bytes)
-                } finally {
-                    eraseStep(live, step.record)
-                }
-            }
-            is Step.Completion -> live.mutex.withLock {
-                val engine = live.engine
-                if (isCurrent(live) && engine != null) {
-                    runStep(live) { engine.onSendComplete(step.token, step.ok) }
-                }
-            }
+            is Step.Inbound -> live.mutex.withLock { inboundLocked(live, step.record) }
+            is Step.Completion -> live.mutex.withLock { completionLocked(live, step) }
             Step.Tick -> {
                 live.tickQueued.set(false)
-                live.mutex.withLock {
-                    if (!isCurrent(live)) return@withLock
-                    if (expireRemoval(live)) return@withLock
-                    val pairing = live.pairing
-                    if (pairing != null) {
-                        runPairing(live) { pairing.onTick() }
-                    } else {
-                        val engine = live.engine
-                        if (engine != null) runStep(live) { engine.onTick() }
-                    }
-                }
+                live.mutex.withLock { tickLocked(live) }
             }
             is Step.RemovalStart -> live.mutex.withLock { startRemovalLocked(live, step.wait) }
             is Step.Awaited -> runAwaited(live, step)
             Step.Teardown -> live.mutex.withLock { teardownLocked(live) }
+        }
+    }
+
+    private suspend fun inboundLocked(live: Live, record: OwnedRecord) {
+        try {
+            if (isCurrent(live)) dispatchInbound(live, record.bytes)
+        } finally {
+            eraseStep(live, record)
+        }
+    }
+
+    private suspend fun completionLocked(live: Live, step: Step.Completion) {
+        val engine = live.engine
+        if (isCurrent(live) && engine != null) {
+            runStep(live) { engine.onSendComplete(step.token, step.ok) }
+        }
+    }
+
+    private suspend fun tickLocked(live: Live) {
+        if (!isCurrent(live)) return
+        if (expireRemoval(live)) return
+        val pairing = live.pairing
+        if (pairing != null) {
+            runPairing(live) { pairing.onTick() }
+        } else {
+            val engine = live.engine
+            if (engine != null) runStep(live) { engine.onTick() }
         }
     }
 
