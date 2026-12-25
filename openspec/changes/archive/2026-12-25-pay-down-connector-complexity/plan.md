@@ -23,7 +23,8 @@ Planning: detailed
 ## Review Focus
 
 Task 1 pins the first four cases, which had no direct test. The fifth had no test that failed without the guards of
-the moved steps; the branch review found that, and `test/connector/sessions.test.ts` now pins it.
+the moved steps; the branch review found that. `test/connector/sessions.test.ts` now has one test that fails when the loop
+guard and the send guards are both gone, and two that pin the erasure of owed records.
 
 - An error of the host names a handle that does not belong to its request, or a connection that was replaced: it is refused at the same stage as before.
 - The user disconnects while a record waits: it ends as `user`; when the link is lost it ends as `loss`.

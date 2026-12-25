@@ -39,6 +39,6 @@ None. No requirement changes, so the change declares `skip_specs`.
 
 ## Impact
 
-- Code: `web-extension/src/connector.ts` and `protocol.ts`, `port.ts`, `state.ts`, `controller.ts`, `lifecycle.ts`, `sessions.ts` and `view-model.ts` in `web-extension/src/connector/`, and five test files in `web-extension/test/connector/`.
+- Code: `web-extension/src/connector.ts` and `protocol.ts`, `port.ts`, `state.ts`, `controller.ts`, `lifecycle.ts`, `sessions.ts` and `view-model.ts` in `web-extension/src/connector/`, and six test files in `web-extension/test/connector/`.
 - Tooling data: `verify/complexity/baseline.tsv`.
 - No change to the envelope, the wire protocol, a dependency, a permission or stored data.
