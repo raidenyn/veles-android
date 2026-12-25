@@ -173,7 +173,7 @@ fn use_does_not_extend_the_lifetime_and_a_clock_step_back_ends_it() {
 #[test]
 fn refused_start_uses_no_handle_and_capacity_is_checked_before_the_code() {
     let mut r = Registry::default();
-    let mut bad_role = start(3);
+    let bad_role = start(3);
     let mut bad_code = start(1);
     bad_code[3] = b'x';
     for cmd in [&bad_role, &bad_code] {
@@ -185,8 +185,9 @@ fn refused_start_uses_no_handle_and_capacity_is_checked_before_the_code() {
     }
     assert_eq!(r.dispatch_at(&bad_code, Duration::ZERO), [4]);
     assert_eq!(r.dispatch_at(&bad_role, Duration::ZERO), [1]);
-    bad_role.truncate(8);
-    assert_eq!(r.dispatch_at(&bad_role, Duration::ZERO), [1]);
+    let mut short = start(1);
+    short.truncate(8);
+    assert_eq!(r.dispatch_at(&short, Duration::ZERO), [1]);
 }
 
 #[cfg(feature = "conformance")]
