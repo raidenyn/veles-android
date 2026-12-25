@@ -37,8 +37,17 @@ the computer's Bluetooth, of a scan or of the first `hello` is shown for the who
 ## Several Chrome profiles
 
 Each profile has its own host process, identity and pairing. The phone, however, sees one
-Bluetooth address for the computer and holds one link for it, so two profiles can disturb each
-other's connection. Trust and stored codes stay separate. Use one profile at a time.
+Bluetooth address for the computer. Seen on Windows with two profiles and one phone:
+
+- The profile whose host connects first keeps the phone. It is not disturbed by the other.
+- The other profile's connect fails: the host reports `connect_failed` with the stage
+  `access_denied`, and its page shows the phone as not connected.
+- This can stay so after the first profile disconnects, or shuts its host down. Choose
+  **Shut down** and then **Reconnect** in the second profile, after the first one disconnected.
+- A code never showed in a profile without its own connection. Trust and stored codes stay
+  separate.
+
+Use one profile at a time. macOS with two profiles was not tried.
 
 ## Runbook
 
