@@ -39,6 +39,6 @@ Not a task here: the page `docs/dev/specs/chrome-connector-page.mdx` and its ent
 
 - [x] 6.1 Run all checks of the `web-extension` and `docs` nodes and the verify gate; all pass (evidence: format, lint, typecheck, npm test, build, test:bundle, package, test:browser, docs checks, verify-gate turn-end at 4a4e9c9)
 - [x] 6.2 Run the device scenarios of `plan.md` in Chrome on Windows with two real phones, including the storage scan and the missing-bridge repair; record the results for the pull request
-- [ ] 6.3 Run the short device scenario in Chrome on macOS with a real phone, including a keyboard and VoiceOver pass; record the results for the pull request
+- [x] 6.3 Run the short device scenario in Chrome on macOS with a real phone, including a keyboard and VoiceOver pass; record the results for the pull request (evidence: macOS device runs with a real phone at 714fd35; VoiceOver pass not run, waived by the owner, brainstorm.md 2026-12-25)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

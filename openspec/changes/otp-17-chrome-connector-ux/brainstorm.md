@@ -140,6 +140,13 @@ Reviewed: plan, 2 rounds, clean
   when its link drops before the removal answer is sent.
 - Device run, fixed in scope: the first connect after a pairing, after a page start or a host restart waits 5 s (the OS still holds the old link); a late `timeout` answer of the host for a request that already timed out here is ignored once.
 - Device run, fixed in scope: with the computer's Bluetooth off the Windows host fails a connect at an address stage, so a saved address is now dropped only after a phone search started.
+- Device run, fixed in scope: a Connect pressed while the remembered connects wait after a host start leaves that
+  cycle to run (a new macOS host's first connect can fail at once).
+- Apply review rounds 3 to 5, low findings left open: no test for a removal or port loss during the wait after a
+  pairing; a Connect during the wait changes nothing on screen; a held-back phone's Connect right after a host restart
+  does not wait; such a Connect whose cycle exhausts during another phone's search only marks the row; a late `hello`
+  error is ignored after its timeout; a late success after a local timeout still closes the port; a device chosen in a
+  search and Disconnect then Connect get no release wait.
 
 ## Open Questions
 
