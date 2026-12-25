@@ -589,6 +589,47 @@ test("every committed rejected fixture names absence of state mutation", () => {
   }
 });
 
+function assertCompletedOutcome(got, expect, where) {
+  assert.ok(got.completed, `${where}: unexpected rejection: ${got.stage}`);
+  assert.equal(toHex(got.reassembled), expect.reassembled, `${where} bytes`);
+  if (expect.reassembled_layout) {
+    assertAccept(validateBinary(expect.reassembled_layout, got.reassembled, layouts()));
+  }
+}
+
+function assertIgnoredOutcome(got, expect, where) {
+  assert.equal(got.ignored, true, `${where} expected ignored`);
+  assert.equal(got.completed, false);
+  if (expect.live_partial_erased === true) {
+    assert.equal(got.erasedLive, true, `${where} must erase the live partial`);
+  }
+}
+
+function assertRejectedOutcome(got, expect, where) {
+  assert.equal(got.completed, false, where);
+  assert.equal(got.stage, expect.stage, `${where} stage mismatch: ${got.stage}`);
+  if (expect.peer_partials_discarded === true) {
+    // Exact state semantics: rejected before conflict handling, so no conflict is fabricated
+    // (not ignored, no live partial "erased" as a conflict) and every reservation is released.
+    assert.equal(got.ignored, false, `${where} must not be a conflict`);
+    assert.equal(got.erasedLive, false, `${where} must not count as a conflict erase`);
+    assert.equal(got.openAfter, 0, `${where} all peer reservations released`);
+  }
+}
+
+function assertFragmentOutcome(got, expect, where) {
+  if (expect.completed === true) {
+    assertCompletedOutcome(got, expect, where);
+  } else if (expect.ignored) {
+    assertIgnoredOutcome(got, expect, where);
+  } else if (expect.incomplete) {
+    assert.equal(got.completed, false, where);
+    assert.equal(got.stage, null, where);
+  } else {
+    assertRejectedOutcome(got, expect, where);
+  }
+}
+
 test("every committed fragmentation fixture: outcomes, reassembly bytes, chained layouts", () => {
   for (const f of loadFixtures(v1Root).filter((x) => x.category === "fragmentation")) {
     assert.equal(f.expected.transactions.length, f.input.transactions.length, f.id);
@@ -596,35 +637,9 @@ test("every committed fragmentation fixture: outcomes, reassembly bytes, chained
     assert.equal(res.accepted, f.expected.accepted, `${f.id}: unexpected ${res.error}`);
     if (res.accepted) assert.equal(res.error, null);
     for (let i = 0; i < f.input.transactions.length; i++) {
-      const expect = f.expected.transactions[i];
       const got = res.transactions[i];
       assert.equal(got.transaction_id, f.input.transactions[i].transaction_id, f.id);
-      if (expect.completed === true) {
-        assert.ok(got.completed, `${f.id} tx[${i}]: unexpected rejection: ${got.stage}`);
-        assert.equal(toHex(got.reassembled), expect.reassembled, `${f.id} tx[${i}] bytes`);
-        if (expect.reassembled_layout) {
-          assertAccept(validateBinary(expect.reassembled_layout, got.reassembled, layouts()));
-        }
-      } else if (expect.ignored) {
-        assert.equal(got.ignored, true, `${f.id} tx[${i}] expected ignored`);
-        assert.equal(got.completed, false);
-        if (expect.live_partial_erased === true) {
-          assert.equal(got.erasedLive, true, `${f.id} tx[${i}] must erase the live partial`);
-        }
-      } else if (expect.incomplete) {
-        assert.equal(got.completed, false, `${f.id} tx[${i}]`);
-        assert.equal(got.stage, null, `${f.id} tx[${i}]`);
-      } else {
-        assert.equal(got.completed, false, `${f.id} tx[${i}]`);
-        assert.equal(got.stage, expect.stage, `${f.id} tx[${i}] stage mismatch: ${got.stage}`);
-        if (expect.peer_partials_discarded === true) {
-          // Exact state semantics: rejected before conflict handling, so no conflict is fabricated
-          // (not ignored, no live partial "erased" as a conflict) and every reservation is released.
-          assert.equal(got.ignored, false, `${f.id} tx[${i}] must not be a conflict`);
-          assert.equal(got.erasedLive, false, `${f.id} tx[${i}] must not count as a conflict erase`);
-          assert.equal(got.openAfter, 0, `${f.id} tx[${i}] all peer reservations released`);
-        }
-      }
+      assertFragmentOutcome(got, f.expected.transactions[i], `${f.id} tx[${i}]`);
     }
   }
 });
@@ -1054,6 +1069,32 @@ test("OTP2-GAT-010 payload budget is min(MTU-3,512)-4 for every MTU 185..517 and
   assert.equal(payloadBudget(517), 508);
 });
 
+function assertCanonicalFrames(frames, { len, mtu, p, emptyFinal }) {
+  const expectCount = emptyFinal ? Math.floor(len / p) + 1 : Math.ceil(len / p);
+  assert.equal(frames.length, expectCount, `mtu ${mtu} len ${len}`);
+  frames.forEach((f, i) => {
+    const bytes = decodeHex(f);
+    assert.ok(bytes.length <= Math.min(mtu - 3, 512), `mtu ${mtu} len ${len} frame ${i}`);
+    const final = (bytes[0] & 0x80) !== 0;
+    assert.equal(final, i === frames.length - 1);
+    if (!final) assert.equal(bytes.length - 4, p, `non-final payload mtu ${mtu} len ${len}`);
+  });
+  if (!emptyFinal && len % p === 0) {
+    assert.equal(decodeHex(frames.at(-1)).length - 4, p, "exact multiple ends in a full final fragment");
+    assert.equal(frames.length, Math.floor(len / p));
+  }
+}
+
+function assertRoundTrip(L, form) {
+  const { len, mtu, emptyFinal } = form;
+  const record = sampleRecord(len, mtu);
+  const frames = fragmentRecord(record, mtu, 77, { emptyFinal });
+  assertCanonicalFrames(frames, form);
+  const res = validateFragmented([{ transaction_id: 77, fragments: frames }], mtu, L);
+  assert.equal(res.accepted, true, `mtu ${mtu} len ${len} empty=${emptyFinal}: ${res.error}`);
+  assert.equal(toHex(res.transactions[0].reassembled), toHex(record), `mtu ${mtu} len ${len}`);
+}
+
 test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at every boundary of every MTU", () => {
   const L = layouts();
   for (let mtu = 185; mtu <= 517; mtu++) {
@@ -1061,30 +1102,9 @@ test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at ev
     const lengths = new Set([1, 2, p - 1, p, p + 1, 2 * p - 1, 2 * p, 2 * p + 1, 4095, 4096]);
     for (const len of lengths) {
       if (len < 1 || len > 4096) continue;
-      const record = sampleRecord(len, mtu);
-      for (const emptyFinal of [false, true]) {
-        const frames = fragmentRecord(record, mtu, 77, { emptyFinal });
-        const full = Math.floor(len / p);
-        const canonicalCount = Math.ceil(len / p);
-        const expectCount = emptyFinal ? Math.floor(len / p) + 1 : canonicalCount;
-        // emptyFinal is only a distinct form for exact multiples; otherwise the tail is non-empty anyway
-        if (emptyFinal && len % p !== 0) continue;
-        assert.equal(frames.length, expectCount, `mtu ${mtu} len ${len}`);
-        frames.forEach((f, i) => {
-          const bytes = decodeHex(f);
-          assert.ok(bytes.length <= Math.min(mtu - 3, 512), `mtu ${mtu} len ${len} frame ${i}`);
-          const final = (bytes[0] & 0x80) !== 0;
-          assert.equal(final, i === frames.length - 1);
-          if (!final) assert.equal(bytes.length - 4, p, `non-final payload mtu ${mtu} len ${len}`);
-        });
-        if (!emptyFinal && len % p === 0) {
-          assert.equal(decodeHex(frames.at(-1)).length - 4, p, "exact multiple ends in a full final fragment");
-          assert.equal(frames.length, full);
-        }
-        const res = validateFragmented([{ transaction_id: 77, fragments: frames }], mtu, L);
-        assert.equal(res.accepted, true, `mtu ${mtu} len ${len} empty=${emptyFinal}: ${res.error}`);
-        assert.equal(toHex(res.transactions[0].reassembled), toHex(record), `mtu ${mtu} len ${len}`);
-      }
+      assertRoundTrip(L, { len, mtu, p, emptyFinal: false });
+      // emptyFinal is only a distinct form for exact multiples; otherwise the tail is non-empty anyway
+      if (len % p === 0) assertRoundTrip(L, { len, mtu, p, emptyFinal: true });
     }
   }
 });

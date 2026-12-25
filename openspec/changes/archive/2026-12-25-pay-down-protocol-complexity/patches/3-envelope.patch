@@ -1,0 +1,1604 @@
+diff --git a/protocol/checks/envelope.mjs b/protocol/checks/envelope.mjs
+index 751ce67..fc1e945 100644
+--- a/protocol/checks/envelope.mjs
++++ b/protocol/checks/envelope.mjs
+@@ -92,6 +92,29 @@ export function encodeBase64(bytes) {
+   return Buffer.from(bytes).toString("base64");
+ }
+ 
++function base64Padding(text) {
++  if (text.endsWith("==")) return 2;
++  return text.endsWith("=") ? 1 : 0;
++}
++
++function base64Value(ch, where) {
++  const v = B64_REVERSE.get(ch);
++  if (v === undefined) throw new StageError("base64", `${where} has a malformed payload character`);
++  return v;
++}
++
++// canonical form requires the zero tail (pad) bits to actually be zero
++function checkPadBits(text, padding, where) {
++  if (padding === 0) return;
++  // the last data character carries the leftover bits:
++  // padding 2 -> 4 overflow bits, padding 1 -> 2 overflow bits
++  const kept = base64Value(text[text.length - padding - 1] ?? "?", where);
++  const padBits = padding === 1 ? kept & 0x03 : kept & 0x0f;
++  if (padBits !== 0) {
++    throw new StageError("base64", `${where} has nonzero trailing (pad) bits`);
++  }
++}
++
+ function decodeBase64Bytes(text, where) {
+   if (typeof text !== "string" || !B64_SHAPE.test(text)) {
+     throw new StageError("base64", `${where} is not canonical RFC 4648 base64 with padding`);
+@@ -99,30 +122,15 @@ function decodeBase64Bytes(text, where) {
+   if (text.length % 4 !== 0) {
+     throw new StageError("base64", `${where} has a non-canonical unpadded length`);
+   }
+-  let padding = 0;
+-  if (text.endsWith("==")) padding = 2;
+-  else if (text.endsWith("=")) padding = 1;
+-  // canonical form requires the zero tail (pad) bits to actually be zero
+-  if (padding > 0) {
+-    // the last data character carries the leftover bits:
+-    // padding 2 -> 4 overflow bits, padding 1 -> 2 overflow bits
+-    const idx = text.length - padding - 1;
+-    const kept = B64_REVERSE.get(text[idx] ?? "?");
+-    if (kept === undefined) throw new StageError("base64", `${where} has a malformed payload character`);
+-    const padBits = padding === 1 ? kept & 0x03 : kept & 0x0f;
+-    if (padBits !== 0) {
+-      throw new StageError("base64", `${where} has nonzero trailing (pad) bits`);
+-    }
+-  }
++  const padding = base64Padding(text);
++  checkPadBits(text, padding, where);
+   const out = new Uint8Array((text.length / 4) * 3 - padding);
+   let o = 0;
+   let carry = 0;
+   let bits = 0;
+   for (const ch of text) {
+     if (ch === "=") break;
+-    const v = B64_REVERSE.get(ch);
+-    if (v === undefined) throw new StageError("base64", `${where} has a malformed payload character`);
+-    carry = (carry << 6) | v;
++    carry = (carry << 6) | base64Value(ch, where);
+     bits += 6;
+     if (bits >= 8) {
+       bits -= 8;
+@@ -194,7 +202,25 @@ export function decodeHostFrame(bytes) {
+ 
+ // ---------- validateEnvelope: connector -> host requests ----------
+ 
+-export function validateEnvelope(jsonText, phase, apiVersion) {
++// Returns {msg} for a JSON object, else {refusal}.
++function parseMessage(jsonText, where, noun) {
++  let msg;
++  try {
++    msg = parseJsonStrict(jsonText, where);
++  } catch (e) {
++    if (/duplicate JSON key/.test(e.message)) return { refusal: fail("duplicate_key", e.message) };
++    return { refusal: fail("json", `not parseable JSON: ${e.message.slice(0, 120)}`) };
++  }
++  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
++    return { refusal: fail("json", `${noun} must be a JSON object`) };
++  }
++  if (msg.envelope_version !== 1) {
++    return { refusal: fail("version", `envelope_version must be 1, got ${JSON.stringify(msg.envelope_version)}`) };
++  }
++  return { msg };
++}
++
++function envelopeInputRefusal(jsonText, phase, apiVersion) {
+   if (phase !== "pre" && phase !== "ready") {
+     return fail("phase", `phase must be "pre" or "ready", got ${JSON.stringify(phase)}`);
+   }
+@@ -211,75 +237,88 @@ export function validateEnvelope(jsonText, phase, apiVersion) {
+       `message of ${jsonText.length} bytes exceeds the ${MESSAGE_MAX_BYTES}-byte message limit (OTP2-BRD-001)`,
+     );
+   }
+-  let msg;
+-  try {
+-    msg = parseJsonStrict(jsonText, "envelope message");
+-  } catch (e) {
+-    if (/duplicate JSON key/.test(e.message)) return fail("duplicate_key", e.message);
+-    return fail("json", `not parseable JSON: ${e.message.slice(0, 120)}`);
+-  }
+-  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
+-    return fail("json", "message must be a JSON object");
++  return null;
++}
++
++function requestTypeRefusal(msg, phase) {
++  if (REQUEST_TYPES.has(msg.type)) return null;
++  if (EVENT_TYPES.has(msg.type)) {
++    return fail(
++      "phase",
++      `${phase === "pre" ? "pre-ready" : "post-ready"} input must be a request, not host event type ${JSON.stringify(msg.type)}`,
++    );
+   }
+-  if (msg.envelope_version !== 1) {
+-    return fail("version", `envelope_version must be 1, got ${JSON.stringify(msg.envelope_version)}`);
++  return schemaRefusal(msg) ?? fail("schema", `unknown message type ${JSON.stringify(msg.type)}`);
++}
++
++function schemaRefusal(msg) {
++  const validate = schemaValidator();
++  return validate(msg) ? null : fail("schema", ajvErrors(validate.errors));
++}
++
++function preReadyRefusal(msg) {
++  if (msg.api_version !== undefined) {
++    return fail(
++      "phase",
++      `pre-ready message must not carry api_version: no version has been negotiated (OTP2-BRD-011)`,
++    );
+   }
+-  const isRequest = REQUEST_TYPES.has(msg.type);
+-  const isEvent = EVENT_TYPES.has(msg.type);
+-  if (!isRequest && !isEvent) {
+-    const validate = schemaValidator();
+-    if (!validate(msg)) return fail("schema", ajvErrors(validate.errors));
+-    return fail("schema", `unknown message type ${JSON.stringify(msg.type)}`);
++  if (msg.type !== "hello") {
++    return fail(
++      "phase",
++      `only hello is legal before negotiation, got type ${JSON.stringify(msg.type)} (correlated error, OTP2-BRD-010)`,
++    );
+   }
+-  if (!isRequest) {
++  return null;
++}
++
++function postReadyRefusal(msg, apiVersion) {
++  if (msg.api_version !== apiVersion) {
+     return fail(
+       "phase",
+-      `${phase === "pre" ? "pre-ready" : "post-ready"} input must be a request, not host event type ${JSON.stringify(msg.type)}`,
++      `post-ready message must carry the negotiated api_version (${apiVersion}), got ${JSON.stringify(msg.api_version)} (OTP2-BRD-011)`,
+     );
+   }
+-  if (msg.request_id === undefined || !/^[A-Za-z0-9._-]{1,64}$/.test(String(msg.request_id))) {
+-    return fail("schema", "request_id missing or malformed (not usable for correlation)");
++  if (msg.type === "hello") {
++    return fail(
++      "phase",
++      "hello is negotiated exactly once; repeated hello after ready is rejected (OTP2-BRD-010a)",
++    );
+   }
+-  if (phase === "pre") {
+-    if (msg.api_version !== undefined) {
+-      return fail(
+-        "phase",
+-        `pre-ready message must not carry api_version: no version has been negotiated (OTP2-BRD-011)`,
+-      );
+-    }
+-    if (msg.type !== "hello") {
+-      return fail(
+-        "phase",
+-        `only hello is legal before negotiation, got type ${JSON.stringify(msg.type)} (correlated error, OTP2-BRD-010)`,
+-      );
+-    }
+-  } else {
+-    if (msg.api_version !== apiVersion) {
+-      return fail(
+-        "phase",
+-        `post-ready message must carry the negotiated api_version (${apiVersion}), got ${JSON.stringify(msg.api_version)} (OTP2-BRD-011)`,
+-      );
+-    }
+-    if (msg.type === "hello") {
+-      return fail(
+-        "phase",
+-        "hello is negotiated exactly once; repeated hello after ready is rejected (OTP2-BRD-010a)",
+-      );
+-    }
++  return null;
++}
++
++function checkRequestContent(msg) {
++  checkOffer(msg);
++  if (typeof msg.record_base64 === "string") {
++    decodeBase64(msg.record_base64, { min: 1, max: RECORD_MAX_BYTES });
+   }
+-  const validate = schemaValidator();
+-  if (!validate(msg)) return fail("schema", ajvErrors(validate.errors));
++}
++
++// Runs the checks the schema cannot express; `check` throws on a violation.
++function acceptChecked(msg, check) {
+   try {
+-    checkOffer(msg);
+-    if (typeof msg.record_base64 === "string") {
+-      decodeBase64(msg.record_base64, { min: 1, max: RECORD_MAX_BYTES });
+-    }
++    check(msg);
+   } catch (e) {
+     return { accepted: false, error: e.message, fields: null };
+   }
+   return { accepted: true, error: null, fields: msg };
+ }
+ 
++export function validateEnvelope(jsonText, phase, apiVersion) {
++  const inputRefusal = envelopeInputRefusal(jsonText, phase, apiVersion);
++  if (inputRefusal) return inputRefusal;
++  const { msg, refusal } = parseMessage(jsonText, "envelope message", "message");
++  if (refusal) return refusal;
++  const typeRefusal = requestTypeRefusal(msg, phase);
++  if (typeRefusal) return typeRefusal;
++  if (msg.request_id === undefined || !/^[A-Za-z0-9._-]{1,64}$/.test(String(msg.request_id))) {
++    return fail("schema", "request_id missing or malformed (not usable for correlation)");
++  }
++  const phaseRefusal = phase === "pre" ? preReadyRefusal(msg) : postReadyRefusal(msg, apiVersion);
++  return phaseRefusal ?? schemaRefusal(msg) ?? acceptChecked(msg, checkRequestContent);
++}
++
+ function checkOffer(msg) {
+   if (msg.type !== "hello") return;
+   if (msg.api_versions !== undefined) {
+@@ -305,7 +344,7 @@ function checkOffer(msg) {
+ 
+ // ---------- validateEvent: host -> connector events ----------
+ 
+-export function validateEvent(jsonText, apiVersion = null) {
++function eventInputRefusal(jsonText) {
+   if (typeof jsonText !== "string") return fail("framing", "event must be JSON text");
+   if (jsonText.length === 0) return fail("framing", "empty event text");
+   if (jsonText.length > MESSAGE_MAX_BYTES) {
+@@ -314,28 +353,21 @@ export function validateEvent(jsonText, apiVersion = null) {
+       `event of ${jsonText.length} bytes exceeds the ${MESSAGE_MAX_BYTES}-byte message limit (OTP2-BRD-001)`,
+     );
+   }
+-  let msg;
+-  try {
+-    msg = parseJsonStrict(jsonText, "event");
+-  } catch (e) {
+-    if (/duplicate JSON key/.test(e.message)) return fail("duplicate_key", e.message);
+-    return fail("json", `not parseable JSON: ${e.message.slice(0, 120)}`);
+-  }
+-  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
+-    return fail("json", "event must be a JSON object");
+-  }
+-  if (msg.envelope_version !== 1) {
+-    return fail("version", `envelope_version must be 1, got ${JSON.stringify(msg.envelope_version)}`);
+-  }
+-  if (!EVENT_TYPES.has(msg.type)) {
+-    if (REQUEST_TYPES.has(msg.type)) {
+-      return fail(
+-        "phase",
+-        `type ${JSON.stringify(msg.type)} is a connector request; host events must use event types (OTP2-BRD-020/021)`,
+-      );
+-    }
+-    return fail("schema", `unknown message type ${JSON.stringify(msg.type)}`);
++  return null;
++}
++
++function eventTypeRefusal(msg) {
++  if (EVENT_TYPES.has(msg.type)) return null;
++  if (REQUEST_TYPES.has(msg.type)) {
++    return fail(
++      "phase",
++      `type ${JSON.stringify(msg.type)} is a connector request; host events must use event types (OTP2-BRD-020/021)`,
++    );
+   }
++  return fail("schema", `unknown message type ${JSON.stringify(msg.type)}`);
++}
++
++function eventVersionRefusal(msg, apiVersion) {
+   if (apiVersion !== null && msg.api_version !== apiVersion) {
+     return fail(
+       "phase",
+@@ -345,40 +377,53 @@ export function validateEvent(jsonText, apiVersion = null) {
+   if (apiVersion === null && msg.type !== "ready" && msg.api_version !== undefined) {
+     return fail("phase", "api_version present but no version has been negotiated");
+   }
+-  const validate = schemaValidator();
+-  if (!validate(msg)) return fail("schema", ajvErrors(validate.errors));
+-  try {
+-    if (msg.type === "ready") {
+-      const defined = new Set(["veles_record_v1"]);
+-      for (const cap of msg.capabilities) {
+-        if (!defined.has(cap)) {
+-          throw new StageError(
+-            "negotiation",
+-            `ready carries unknown capability ${JSON.stringify(cap)} — fail closed (OTP2-BRD-010b)`,
+-          );
+-        }
+-      }
+-      checkUtf8ByteBounds(msg.bridge_version, 1, 64, "ready bridge_version");
+-    }
+-    if (typeof msg.label === "string") {
+-      checkUtf8ByteBounds(msg.label, 1, 64, "device label");
+-    }
+-    if (typeof msg.platform_hint === "string") {
+-      checkUtf8ByteBounds(msg.platform_hint, 1, 256, "platform_hint");
+-    }
+-    if (typeof msg.stage === "string") {
+-      checkUtf8ByteBounds(msg.stage, 1, 32, "error stage");
+-    }
+-    if (typeof msg.record_base64 === "string") {
+-      decodeBase64(msg.record_base64, { min: 1, max: RECORD_MAX_BYTES });
+-    }
+-    if (typeof msg.advertisement === "string") {
+-      decodeBase64(msg.advertisement, { min: 1, max: ADVERT_MAX_BYTES });
++  return null;
++}
++
++const DEFINED_CAPABILITIES = new Set(["veles_record_v1"]);
++
++function checkReadyContent(msg) {
++  for (const cap of msg.capabilities) {
++    if (!DEFINED_CAPABILITIES.has(cap)) {
++      throw new StageError(
++        "negotiation",
++        `ready carries unknown capability ${JSON.stringify(cap)} — fail closed (OTP2-BRD-010b)`,
++      );
+     }
+-  } catch (e) {
+-    return { accepted: false, error: e.message, fields: null };
+   }
+-  return { accepted: true, error: null, fields: msg };
++  checkUtf8ByteBounds(msg.bridge_version, 1, 64, "ready bridge_version");
++}
++
++function checkEventContent(msg) {
++  if (msg.type === "ready") checkReadyContent(msg);
++  if (typeof msg.label === "string") {
++    checkUtf8ByteBounds(msg.label, 1, 64, "device label");
++  }
++  if (typeof msg.platform_hint === "string") {
++    checkUtf8ByteBounds(msg.platform_hint, 1, 256, "platform_hint");
++  }
++  if (typeof msg.stage === "string") {
++    checkUtf8ByteBounds(msg.stage, 1, 32, "error stage");
++  }
++  if (typeof msg.record_base64 === "string") {
++    decodeBase64(msg.record_base64, { min: 1, max: RECORD_MAX_BYTES });
++  }
++  if (typeof msg.advertisement === "string") {
++    decodeBase64(msg.advertisement, { min: 1, max: ADVERT_MAX_BYTES });
++  }
++}
++
++export function validateEvent(jsonText, apiVersion = null) {
++  const inputRefusal = eventInputRefusal(jsonText);
++  if (inputRefusal) return inputRefusal;
++  const { msg, refusal } = parseMessage(jsonText, "event", "event");
++  if (refusal) return refusal;
++  return (
++    eventTypeRefusal(msg) ??
++    eventVersionRefusal(msg, apiVersion) ??
++    schemaRefusal(msg) ??
++    acceptChecked(msg, checkEventContent)
++  );
+ }
+ 
+ // ---------- negotiation: highest overlapping bridge API (OTP2-BRD-010b) ----------
+@@ -503,6 +548,15 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+     return hex;
+   }
+ 
++  function requestIdOf(text) {
++    try {
++      const parsed = JSON.parse(text);
++      return parsed && typeof parsed.request_id === "string" ? parsed.request_id : null;
++    } catch {
++      return null;
++    }
++  }
++
+   function emit(text) {
+     if (state.portClosed || state.exitCode !== null) return;
+     if (!state.frozen) {
+@@ -511,25 +565,13 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+     }
+     const nextBytes = state.queueBytes + textLen(text);
+     if (state.queue.length + 1 > QUEUE_MESSAGES_MAX || nextBytes > QUEUE_BYTES_MAX) {
+-      let overflowId = null;
+-      try {
+-        const parsed = JSON.parse(text);
+-        if (parsed && typeof parsed.request_id === "string") overflowId = parsed.request_id;
+-      } catch {
+-        overflowId = null;
+-      }
++      const overflowId = requestIdOf(text);
+       failClose(4, overflowId !== null ? [overflowId] : []); // orderly fail-closed close
+       return;
+     }
+     state.queue.push(text);
+     state.queueBytes = nextBytes;
+-    let requestId = null;
+-    try {
+-      const parsed = JSON.parse(text);
+-      if (parsed && typeof parsed.request_id === "string") requestId = parsed.request_id;
+-    } catch {
+-      requestId = null;
+-    }
++    const requestId = requestIdOf(text);
+     if (requestId !== null) state.pendingCompletionIds.add(requestId);
+   }
+ 
+@@ -646,10 +688,160 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+     );
+   }
+ 
++  function unknownHandle(requestId, field, handle) {
++    emit(correlatedError(requestId, "unknown_handle", "handle", "fatal", [[field, handle]]));
++  }
++
++  function capacityExceeded(requestId) {
++    emit(correlatedError(requestId, "cap_exceeded", "capacity", "retryable"));
++  }
++
++  function openConnection(requestId, handle) {
++    const conn = state.connections.get(handle);
++    if (conn && conn.open) return conn;
++    unknownHandle(requestId, "connection_handle", handle);
++    return null;
++  }
++
++  function dispatchStartScan(msg, now) {
++    const requestId = msg.request_id;
++    if ([...state.scans.values()].filter((s) => s.open).length >= OPEN_SCANS_MAX) {
++      capacityExceeded(requestId);
++      return;
++    }
++    const scanHandle = nextHandle();
++    state.scans.set(scanHandle, { found: 0, open: true, rateTimes: [] });
++    state.outstanding.set(requestId, { type: msg.type, t: now });
++    state.ble.push({ kind: "scan_start", handle: scanHandle, request_id: requestId });
++    eventText("scan_state", requestId, [["scan_handle", scanHandle], ["status", "started"]]);
++    state.outstanding.delete(requestId);
++  }
++
++  function dispatchStopScan(msg) {
++    const requestId = msg.request_id;
++    const scan = state.scans.get(msg.scan_handle);
++    if (!scan || !scan.open) {
++      unknownHandle(requestId, "scan_handle", msg.scan_handle);
++      return;
++    }
++    scan.open = false;
++    state.scans.delete(msg.scan_handle); // released handles must not accumulate
++    state.ble.push({ kind: "scan_stop", handle: msg.scan_handle, request_id: requestId });
++    eventText("scan_state", requestId, [["scan_handle", msg.scan_handle], ["status", "stopped"]]);
++  }
++
++  // Returns the discovered device to connect to, or null after answering the
++  // request with the error that refuses it.
++  function connectableDevice(msg) {
++    const device = state.devices.get(msg.device_handle);
++    if (!device) {
++      unknownHandle(msg.request_id, "device_handle", msg.device_handle);
++      return null;
++    }
++    if (device.connected) {
++      emit(correlatedError(msg.request_id, "busy", "connect", "retryable"));
++      return null;
++    }
++    return device;
++  }
++
++  function dispatchConnect(msg, now) {
++    const requestId = msg.request_id;
++    let device = null;
++    let hint = msg.platform_hint;
++    if (msg.device_handle !== undefined) {
++      device = connectableDevice(msg);
++      if (device === null) return;
++      hint = device.hint;
++    }
++    if ([...state.connections.values()].filter((c) => c.open).length >= OPEN_CONNECTIONS_MAX) {
++      capacityExceeded(requestId);
++      return;
++    }
++    const connectionHandle = nextHandle();
++    state.connections.set(connectionHandle, { open: true });
++    if (device) device.connected = true;
++    state.outstanding.set(requestId, { type: msg.type, t: now, connection_handle: connectionHandle });
++    state.ble.push({ kind: "connect", handle: connectionHandle, request_id: requestId });
++    const fields = [["connection_handle", connectionHandle]];
++    if (hint !== undefined) fields.push(["platform_hint", hint]);
++    eventText("connected", requestId, fields);
++    state.outstanding.delete(requestId);
++  }
++
++  function dispatchDisconnect(msg, now) {
++    const requestId = msg.request_id;
++    const conn = openConnection(requestId, msg.connection_handle);
++    if (conn === null) return;
++    state.outstanding.set(requestId, { type: msg.type, t: now });
++    state.ble.push({ kind: "disconnect", handle: msg.connection_handle, request_id: requestId });
++    terminateForConnection(msg.connection_handle);
++    conn.open = false;
++    state.connections.delete(msg.connection_handle); // released entries never accumulate
++    eventText("disconnected", requestId, [["connection_handle", msg.connection_handle]]);
++    state.outstanding.delete(requestId);
++  }
++
++  function dispatchSend(msg, now) {
++    const requestId = msg.request_id;
++    if (openConnection(requestId, msg.connection_handle) === null) return;
++    state.outstanding.set(requestId, { type: msg.type, t: now, connection_handle: msg.connection_handle });
++    state.ble.push({ kind: "send", handle: msg.connection_handle, request_id: requestId });
++    state.pendingWrites.push({ request_id: requestId, connection_handle: msg.connection_handle });
++  }
++
++  function stopAllScans() {
++    for (const [scanHandle, scan] of [...state.scans]) {
++      const wasOpen = scan.open;
++      scan.open = false;
++      state.scans.delete(scanHandle);
++      if (wasOpen) eventText("scan_state", undefined, [["scan_handle", scanHandle], ["status", "stopped"]]);
++    }
++  }
++
++  function closeAllConnections() {
++    for (const [connHandle, conn] of [...state.connections]) {
++      if (conn.open) {
++        conn.open = false;
++        eventText("disconnected", undefined, [["connection_handle", connHandle]]);
++      }
++      state.connections.delete(connHandle);
++    }
++  }
++
++  function dispatchShutdown(msg, now) {
++    const requestId = msg.request_id;
++    state.outstanding.set(requestId, { type: msg.type, t: now });
++    for (const [pendingId] of state.outstanding) {
++      if (pendingId === requestId) continue;
++      state.outstanding.delete(pendingId);
++      cancelPendingWrite(pendingId);
++      emit(correlatedError(pendingId, "internal", "shutdown", "fatal"));
++    }
++    stopAllScans();
++    closeAllConnections();
++    state.outstanding.delete(requestId);
++    eventText("shutdown_complete", requestId, []);
++    state.exitCode = 0;
++  }
++
++  const REQUEST_HANDLERS = new Map([
++    ["start_scan", dispatchStartScan],
++    ["stop_scan", dispatchStopScan],
++    ["connect", dispatchConnect],
++    ["disconnect", dispatchDisconnect],
++    ["send", dispatchSend],
++    ["shutdown", dispatchShutdown],
++  ]);
++
++  // outstanding, or its terminal completion is queued but undelivered
++  function isLiveRequest(requestId) {
++    return state.outstanding.has(requestId) || state.pendingCompletionIds.has(requestId);
++  }
++
+   function dispatchPost(msg, now) {
+     const requestId = msg.request_id;
+-    const type = msg.type;
+-    if (state.outstanding.has(requestId) || state.pendingCompletionIds.has(requestId)) {
++    if (isLiveRequest(requestId)) {
+       // Ambiguous double terminal: a second live use of a request id that is
+       // outstanding or whose terminal completion is queued-but-undelivered
+       // can never be correlated. No second correlated error is emitted; the
+@@ -657,145 +849,17 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+       failClose(2);
+       return;
+     }
+-    if (type === "hello") {
++    if (msg.type === "hello") {
+       emit(correlatedError(requestId, "invalid_request", "post_ready", "fatal"));
+       return;
+     }
+     if (state.outstanding.size >= OUTSTANDING_MAX) {
+-      emit(correlatedError(requestId, "cap_exceeded", "capacity", "retryable"));
++      capacityExceeded(requestId);
+       return;
+     }
+-    switch (type) {
+-      case "start_scan": {
+-        if ([...state.scans.values()].filter((s) => s.open).length >= OPEN_SCANS_MAX) {
+-          emit(correlatedError(requestId, "cap_exceeded", "capacity", "retryable"));
+-          return;
+-        }
+-        const scanHandle = nextHandle();
+-        state.scans.set(scanHandle, { found: 0, open: true, rateTimes: [] });
+-        state.outstanding.set(requestId, { type, t: now });
+-        state.ble.push({ kind: "scan_start", handle: scanHandle, request_id: requestId });
+-        eventText("scan_state", requestId, [["scan_handle", scanHandle], ["status", "started"]]);
+-        state.outstanding.delete(requestId);
+-        return;
+-      }
+-      case "stop_scan": {
+-        const scan = state.scans.get(msg.scan_handle);
+-        if (!scan || !scan.open) {
+-          emit(
+-            correlatedError(requestId, "unknown_handle", "handle", "fatal", [["scan_handle", msg.scan_handle]]),
+-          );
+-          return;
+-        }
+-        scan.open = false;
+-        state.scans.delete(msg.scan_handle); // released handles must not accumulate
+-        state.ble.push({ kind: "scan_stop", handle: msg.scan_handle, request_id: requestId });
+-        eventText("scan_state", requestId, [["scan_handle", msg.scan_handle], ["status", "stopped"]]);
+-        return;
+-      }
+-      case "connect": {
+-        let deviceHandle = null;
+-        let hint;
+-        if (msg.device_handle !== undefined) {
+-          const device = state.devices.get(msg.device_handle);
+-          if (!device) {
+-            emit(
+-              correlatedError(requestId, "unknown_handle", "handle", "fatal", [
+-                ["device_handle", msg.device_handle],
+-              ]),
+-            );
+-            return;
+-          }
+-          if (device.connected) {
+-            emit(correlatedError(requestId, "busy", "connect", "retryable"));
+-            return;
+-          }
+-          deviceHandle = msg.device_handle;
+-          hint = device.hint;
+-        } else {
+-          hint = msg.platform_hint;
+-        }
+-        if ([...state.connections.values()].filter((c) => c.open).length >= OPEN_CONNECTIONS_MAX) {
+-          emit(correlatedError(requestId, "cap_exceeded", "capacity", "retryable"));
+-          return;
+-        }
+-        const connectionHandle = nextHandle();
+-        state.connections.set(connectionHandle, { open: true });
+-        if (deviceHandle) state.devices.get(deviceHandle).connected = true;
+-        state.outstanding.set(requestId, { type, t: now, connection_handle: connectionHandle });
+-        state.ble.push({ kind: "connect", handle: connectionHandle, request_id: requestId });
+-        const fields = [["connection_handle", connectionHandle]];
+-        if (hint !== undefined) fields.push(["platform_hint", hint]);
+-        eventText("connected", requestId, fields);
+-        state.outstanding.delete(requestId);
+-        return;
+-      }
+-      case "disconnect": {
+-        const conn = state.connections.get(msg.connection_handle);
+-        if (!conn || !conn.open) {
+-          emit(
+-            correlatedError(requestId, "unknown_handle", "handle", "fatal", [
+-              ["connection_handle", msg.connection_handle],
+-            ]),
+-          );
+-          return;
+-        }
+-        state.outstanding.set(requestId, { type, t: now });
+-        state.ble.push({ kind: "disconnect", handle: msg.connection_handle, request_id: requestId });
+-        terminateForConnection(msg.connection_handle);
+-        conn.open = false;
+-        state.connections.delete(msg.connection_handle); // released entries never accumulate
+-        eventText("disconnected", requestId, [["connection_handle", msg.connection_handle]]);
+-        state.outstanding.delete(requestId);
+-        return;
+-      }
+-      case "send": {
+-        const conn = state.connections.get(msg.connection_handle);
+-        if (!conn || !conn.open) {
+-          emit(
+-            correlatedError(requestId, "unknown_handle", "handle", "fatal", [
+-              ["connection_handle", msg.connection_handle],
+-            ]),
+-          );
+-          return;
+-        }
+-        state.outstanding.set(requestId, { type, t: now, connection_handle: msg.connection_handle });
+-        state.ble.push({ kind: "send", handle: msg.connection_handle, request_id: requestId });
+-        state.pendingWrites.push({ request_id: requestId, connection_handle: msg.connection_handle });
+-        return;
+-      }
+-      case "shutdown": {
+-        state.outstanding.set(requestId, { type, t: now });
+-        for (const [pendingId] of state.outstanding) {
+-          if (pendingId === requestId) continue;
+-          state.outstanding.delete(pendingId);
+-          cancelPendingWrite(pendingId);
+-          emit(correlatedError(pendingId, "internal", "shutdown", "fatal"));
+-        }
+-        for (const [scanHandle, scan] of [...state.scans]) {
+-          if (scan.open) {
+-            scan.open = false;
+-            state.scans.delete(scanHandle);
+-            eventText("scan_state", undefined, [["scan_handle", scanHandle], ["status", "stopped"]]);
+-          } else {
+-            state.scans.delete(scanHandle);
+-          }
+-        }
+-        for (const [connHandle, conn] of [...state.connections]) {
+-          if (conn.open) {
+-            conn.open = false;
+-            eventText("disconnected", undefined, [["connection_handle", connHandle]]);
+-          }
+-          state.connections.delete(connHandle);
+-        }
+-        state.outstanding.delete(requestId);
+-        eventText("shutdown_complete", requestId, []);
+-        state.exitCode = 0;
+-        return;
+-      }
+-      default:
+-        emit(correlatedError(requestId, "invalid_request", "post_ready", "fatal"));
+-    }
++    const handler = REQUEST_HANDLERS.get(msg.type);
++    if (handler) handler(msg, now);
++    else emit(correlatedError(requestId, "invalid_request", "post_ready", "fatal"));
+   }
+ 
+   function classifyUsable(jsonText) {
+@@ -819,6 +883,73 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+     return null;
+   }
+ 
++  // False means that the host closed without a further output.
++  function rejectInput(jsonText) {
++    const usable = classifyUsable(jsonText);
++    if (!usable) {
++      // uncorrelatable input: fail closed with the full orderly release
++      // (stop scans, disconnect every link, drop retained state) and no
++      // further JSON (OTP2-BRD-010/011)
++      releaseAllSilently();
++      state.exitCode = 2;
++      return true;
++    }
++    if (state.phase === "pre") {
++      emit(correlatedError(usable.request_id, "invalid_request", "pre_ready"));
++      releaseAllSilently();
++      state.exitCode = 2;
++      return true;
++    }
++    // A malformed request remains correlatable, but it cannot be given a
++    // second terminal result while that ID is still live.
++    if (isLiveRequest(usable.request_id)) {
++      failClose(2);
++      return false;
++    }
++    emit(correlatedError(usable.request_id, "invalid_request", "post_ready"));
++    return true;
++  }
++
++  // Bounded discovery cache: at most DISCOVERY_CACHE_MAX currently discovered
++  // device handles per process (independent of the per-scan event cap); FIFO
++  // eviction of the oldest entry that is not currently connected. False means
++  // that the cache stays full.
++  function makeRoomForDevice() {
++    while (state.devices.size >= DISCOVERY_CACHE_MAX) {
++      const evictKey = [...state.devices.keys()].find((k) => !state.devices.get(k).connected);
++      if (evictKey === undefined) return false;
++      state.devices.delete(evictKey);
++    }
++    return true;
++  }
++
++  function openScan(scanHandle) {
++    if (state.phase === "pre") {
++      throw new Error("stage=phase: no device_found before ready — no BLE work precedes negotiation");
++    }
++    const scan = state.scans.get(scanHandle);
++    if (!scan) throw new Error(`stage=handle: unknown scan handle ${scanHandle}`);
++    if (!scan.open) throw new Error(`stage=handle: scan ${scanHandle} is stopped`);
++    return scan;
++  }
++
++  // Counts one discovery against the scan's rolling rate and total; false
++  // when either bound drops it.
++  function countDiscovery(scan, t_ms) {
++    scan.rateTimes = scan.rateTimes.filter((t) => t_ms - t < 1000);
++    if (scan.rateTimes.length >= FOUND_RATE_PER_SECOND) {
++      state.rateDropped += 1;
++      return false;
++    }
++    if (scan.found >= FOUND_PER_SCAN_MAX) {
++      state.scanEventsDropped += 1;
++      return false;
++    }
++    scan.rateTimes.push(t_ms);
++    scan.found += 1;
++    return true;
++  }
++
+   return {
+     feed(jsonText, now = 0) {
+       state.lastCompletionOutputs = [];
+@@ -833,36 +964,12 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+         state.phase === "pre"
+           ? validateEnvelope(jsonText, "pre", null)
+           : validateEnvelope(jsonText, "ready", state.apiVersion);
+-      if (validation.accepted) {
+-        const msg = validation.fields;
+-        if (state.phase === "pre") negotiate(msg, msg.request_id);
+-        else dispatchPost(msg, now);
++      if (!validation.accepted) {
++        if (!rejectInput(jsonText)) return { outputs: [] };
++      } else if (state.phase === "pre") {
++        negotiate(validation.fields, validation.fields.request_id);
+       } else {
+-        const usable = classifyUsable(jsonText);
+-        if (usable) {
+-          // A malformed request remains correlatable, but it cannot be given a
+-          // second terminal result while that ID is still live.
+-          if (
+-            state.phase === "post" &&
+-            (state.outstanding.has(usable.request_id) || state.pendingCompletionIds.has(usable.request_id))
+-          ) {
+-            failClose(2);
+-            return { outputs: [] };
+-          }
+-          emit(
+-            correlatedError(usable.request_id, "invalid_request", state.phase === "pre" ? "pre_ready" : "post_ready"),
+-          );
+-          if (state.phase === "pre") {
+-            releaseAllSilently();
+-            state.exitCode = 2;
+-          }
+-        } else {
+-          // uncorrelatable input: fail closed with the full orderly release
+-          // (stop scans, disconnect every link, drop retained state) and no
+-          // further JSON (OTP2-BRD-010/011)
+-          releaseAllSilently();
+-          state.exitCode = 2;
+-        }
++        dispatchPost(validation.fields, now);
+       }
+       return { outputs: state.frozen ? [] : state.emitted.slice(before) };
+     },
+@@ -877,34 +984,10 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+       return this.feed(frame.text, now);
+     },
+     deviceFound(scanHandle, { label, platform_hint, advertisement, t_ms = 0, device_handle } = {}) {
+-      if (state.phase === "pre") {
+-        throw new Error("stage=phase: no device_found before ready — no BLE work precedes negotiation");
+-      }
+-      const scan = state.scans.get(scanHandle);
+-      if (!scan) throw new Error(`stage=handle: unknown scan handle ${scanHandle}`);
+-      if (!scan.open) throw new Error(`stage=handle: scan ${scanHandle} is stopped`);
+-      scan.rateTimes = scan.rateTimes.filter((t) => t_ms - t < 1000);
+-      if (scan.rateTimes.length >= FOUND_RATE_PER_SECOND) {
+-        state.rateDropped += 1;
+-        return { outputs: [] };
+-      }
+-      if (scan.found >= FOUND_PER_SCAN_MAX) {
+-        state.scanEventsDropped += 1;
+-        return { outputs: [] };
+-      }
+-      scan.rateTimes.push(t_ms);
+-      scan.found += 1;
++      const scan = openScan(scanHandle);
++      if (!countDiscovery(scan, t_ms)) return { outputs: [] };
+       const handle = device_handle ?? nextHandle();
+-      // bounded discovery cache: at most DISCOVERY_CACHE_MAX currently
+-      // discovered device handles per process (independent of the per-scan
+-      // event cap); FIFO eviction of the oldest entry that is not currently
+-      // connected
+-      while (state.devices.size >= DISCOVERY_CACHE_MAX) {
+-        const evictKey = [...state.devices.keys()].find((k) => !state.devices.get(k).connected);
+-        if (evictKey === undefined) break;
+-        state.devices.delete(evictKey);
+-      }
+-      if (state.devices.size >= DISCOVERY_CACHE_MAX) {
++      if (!makeRoomForDevice()) {
+         // pathological: cache full of connected devices cannot happen at the
+         // 32-connection cap, but fail the discovery rather than exceed the bound
+         state.scanEventsDropped += 1;
+@@ -977,13 +1060,7 @@ export function createBridgeHost({ supportedApi = API_SUPPORTED, handles = [], s
+       const texts = [];
+       for (const text of drained) {
+         state.emitted.push(text);
+-        let requestId = null;
+-        try {
+-          const parsed = JSON.parse(text);
+-          if (parsed && typeof parsed.request_id === "string") requestId = parsed.request_id;
+-        } catch {
+-          requestId = null;
+-        }
++        const requestId = requestIdOf(text);
+         if (requestId !== null) state.pendingCompletionIds.delete(requestId);
+         texts.push(text);
+       }
+@@ -1071,15 +1148,6 @@ function validateRequestText(jsonText) {
+ 
+ // ---------- checkBridgeTrace: independent lifecycle/order/rate validation ----------
+ 
+-const TRACE_HANDLE_FIELDS = {
+-  scan_state: "scan_handle",
+-  device_found: "scan_handle",
+-  connected: "connection_handle",
+-  disconnected: "connection_handle",
+-  sent: "connection_handle",
+-  message: "connection_handle",
+-};
+-
+ export function checkBridgeTrace(trace) {
+   try {
+     return traceAccept(trace);
+@@ -1093,315 +1161,328 @@ function traceError(stage, message) {
+   throw new StageError(stage, message);
+ }
+ 
+-function traceAccept(trace) {
+-  if (!trace || typeof trace !== "object" || !Array.isArray(trace.steps) || trace.steps.length === 0) {
+-    traceError("synthesis", "trace must carry a non-empty steps array");
++// Driving-only stimuli for the host model; the emitted events do the bookkeeping.
++const DRIVING_STIMULI = new Set([
++  "device_found",
++  "link_loss",
++  "scan_expired",
++  "writes_complete",
++  "freeze",
++  "unfreeze",
++]);
++
++class BridgeTraceChecker {
++  constructor() {
++    this.readySeen = false;
++    this.selected = null;
++    this.outstanding = new Map(); // request_id -> {type, connection_handle?}
++    this.scans = new Map(); // scan_handle -> {open, found, rateTimes}
++    this.connections = new Map(); // connection_handle -> true while open
++    this.releasedConnections = new Set();
++    this.stoppedScans = new Set();
++    this.portErrorIds = new Set();
++    this.portClosed = false;
++    this.ended = false;
++    this.shutdownSeen = false;
++  }
++
++  connectionIsOpen(handle) {
++    return this.connections.get(handle) === true;
+   }
+-  let readySeen = false;
+-  let selected = null;
+-  const outstanding = new Map(); // request_id -> {type, t, connection_handle?}
+-  const completed = new Set();
+-  const scans = new Map(); // scan_handle -> {open, found, rateTimes}
+-  const connections = new Map(); // connection_handle -> true while open
+-  const releasedConnections = new Set();
+-  const stoppedScans = new Set();
+-  const portErrorIds = new Set();
+-  let portClosed = false;
+-  let ended = false;
+-  let shutdownSeen = false;
+-
+-  const connectionIsOpen = (handle) => connections.get(handle) === true;
+-
+-  for (let i = 0; i < trace.steps.length; i++) {
+-    const step = trace.steps[i];
++
++  requireOutstanding(requestId, eventType, suffix = "") {
++    if (!this.outstanding.has(requestId)) {
++      traceError("completion", `${eventType} correlates unknown request ${JSON.stringify(requestId)}${suffix}`);
++    }
++  }
++
++  completeRequest(requestId, eventType, expectedType, expectConnection) {
++    const req = this.outstanding.get(requestId);
++    if (!req) {
++      traceError(
++        "completion",
++        `${eventType} correlates ${JSON.stringify(requestId)} which is not outstanding (duplicate terminal completion?)`,
++      );
++    }
++    if (req.type !== expectedType) {
++      traceError("completion", `${eventType} for ${JSON.stringify(requestId)} arrived for a ${req.type} request`);
++    }
++    if (expectConnection !== undefined && req.connection_handle !== undefined && req.connection_handle !== expectConnection) {
++      traceError(
++        "handle",
++        `${eventType} for ${JSON.stringify(requestId)} arrives on connection ${expectConnection} but the request used ${req.connection_handle}`,
++      );
++    }
++    this.outstanding.delete(requestId);
++  }
++
++  step(step, i) {
+     if (typeof step !== "object" || step === null) {
+       traceError("synthesis", `step ${i} must be an object`);
+     }
+-    const t = step.t_ms ?? 0;
+-    if (ended) {
++    if (this.ended) {
+       traceError(
+-        shutdownSeen || step.synthetic === "stdout_close" ? "shutdown" : "synthesis",
++        this.shutdownSeen || step.synthetic === "stdout_close" ? "shutdown" : "synthesis",
+         `no step may follow the terminal stdout event (step ${i})`,
+       );
+     }
+-    if (portClosed) {
+-      if (step.from === "host") {
+-        traceError("synthesis", `host cannot emit anything after native port loss (step ${i})`);
+-      }
+-      if (step.from === "connector") {
+-        traceError("synthesis", `connector stdin is dead after port loss (step ${i})`);
+-      }
+-      if (step.from === "synthetic" && step.synthetic !== "port_error" && step.synthetic !== "stdout_close") {
+-        traceError("synthesis", `only synthesized failures may follow port loss (step ${i})`);
+-      }
+-      if (step.synthetic === "port_error") {
+-        const requestId = step.request_id;
+-        if (!outstanding.has(requestId)) {
+-          if (portErrorIds.has(requestId)) {
+-            traceError("synthesis", `duplicate synthesized failure for ${JSON.stringify(requestId)}`);
+-          }
+-          traceError(
+-            "synthesis",
+-            `synthesized failure for ${JSON.stringify(requestId)} targets a request that already completed or was never outstanding at port loss`,
+-          );
+-        }
+-        outstanding.delete(requestId);
+-        portErrorIds.add(requestId);
+-      }
+-      if (step.synthetic === "stdout_close") ended = true;
+-      continue;
++    if (this.portClosed) {
++      this.stepAfterPortLoss(step, i);
++      return;
+     }
+-    if (shutdownSeen) {
++    if (this.shutdownSeen) {
+       traceError("shutdown", `no step may follow shutdown_complete (step ${i})`);
+     }
+-    if (step.from === "connector") {
+-      const res = validateRequestText(step.text);
+-      if (!res.accepted) {
+-        traceError(res.stage === "duplicate_key" ? "duplicate_key" : res.stage, `connector step ${i}: ${res.error}`);
+-      }
+-      const req = res.fields;
+-      if (!readySeen && req.type !== "hello") {
+-        traceError("phase", `connector step ${i}: hello must precede ${JSON.stringify(req.type)}`);
+-      }
+-      if (outstanding.has(req.request_id)) {
+-        traceError("request_id", `request_id ${JSON.stringify(req.request_id)} is already outstanding`);
+-      }
+-      outstanding.set(req.request_id, {
+-        type: req.type,
+-        t,
+-        connection_handle: req.connection_handle,
+-        scan_handle: req.scan_handle,
+-      });
+-      continue;
++    this.stepByOrigin(step, i);
++  }
++
++  stepByOrigin(step, i) {
++    switch (step.from) {
++      case "connector":
++        return this.connectorStep(step, i);
++      case "host":
++        return this.hostStep(step, i);
++      case "synthetic":
++        return this.syntheticStep(step, i);
++      default:
++        return traceError("synthesis", `step ${i} has unknown origin ${JSON.stringify(step.from)}`);
+     }
++  }
++
++  stepAfterPortLoss(step, i) {
+     if (step.from === "host") {
+-      const res = validateEvent(step.text, selected);
+-      if (!res.accepted) {
+-        traceError(res.stage, `host step ${i}: ${res.error}`);
+-      }
+-      const msg = res.fields;
+-      if (!readySeen && msg.type !== "ready") {
+-        traceError("phase", `host step ${i}: no host event may be emitted before ready (no unsolicited pre-ready events)`);
+-      }
+-      const handleField = TRACE_HANDLE_FIELDS[msg.type];
+-      const handle = handleField ? msg[handleField] : undefined;
+-      switch (msg.type) {
+-        case "ready": {
+-          if (readySeen) traceError("completion", "duplicate ready event");
+-          readySeen = true;
+-          selected = msg.api_version;
+-          completeRequest(msg.request_id, outstanding, completed, "ready", "hello");
+-          break;
+-        }
+-        case "scan_state": {
+-          if (!scans.has(msg.scan_handle)) {
+-            scans.set(msg.scan_handle, { open: true, found: 0, rateTimes: [] });
+-          }
+-          const scan = scans.get(msg.scan_handle);
+-          if (msg.status === "started") {
+-            if (msg.request_id === undefined) {
+-              traceError("completion", "scan_state started always correlates its start_scan request");
+-            }
+-            if (scan.found > 0 || scan.foundEvents) {
+-              traceError("handle", `scan_state started for ${msg.scan_handle} arrives after its scan started`);
+-            }
+-            scan.foundEvents = true;
+-            completeRequest(msg.request_id, outstanding, completed, "scan_state", "start_scan");
+-          } else {
+-            if (msg.request_id !== undefined) {
+-              completeRequest(msg.request_id, outstanding, completed, "scan_state", "stop_scan");
+-            }
+-            if (!scan.open) {
+-              traceError("completion", `duplicate scan_state stopped for ${msg.scan_handle}`);
+-            }
+-            scan.open = false;
+-            stoppedScans.add(msg.scan_handle);
+-          }
+-          break;
+-        }
+-        case "device_found": {
+-          const scan = scans.get(msg.scan_handle);
+-          if (!scan || !scan.open) {
+-            traceError(
+-              "handle",
+-              `device_found for ${msg.scan_handle} arrives ${scan ? "after its scan stopped" : "before the scan started"}`,
+-            );
+-          }
+-          scan.rateTimes = scan.rateTimes.filter((tt) => t - tt < 1000);
+-          scan.rateTimes.push(t);
+-          if (scan.rateTimes.length > FOUND_RATE_PER_SECOND) {
+-            traceError(
+-              "rate",
+-              `${FOUND_RATE_PER_SECOND + 1} device_found events within one rolling second for scan ${msg.scan_handle}`,
+-            );
+-          }
+-          scan.found += 1;
+-          if (scan.found > FOUND_PER_SCAN_MAX) {
+-            traceError("rate", `scan ${msg.scan_handle} exceeded ${FOUND_PER_SCAN_MAX} device_found events`);
+-          }
+-          if (stoppedScans.has(msg.scan_handle) && scan.open) {
+-            traceError("handle", `device_found for already-stopped scan ${msg.scan_handle}`);
+-          }
+-          break;
+-        }
+-        case "connected": {
+-          if (!outstanding.has(msg.request_id)) {
+-            traceError("completion", `connected correlates unknown request ${JSON.stringify(msg.request_id)}`);
+-          }
+-          if (connections.has(msg.connection_handle)) {
+-            traceError("handle", `connection handle ${msg.connection_handle} introduced twice`);
+-          }
+-          completeRequest(msg.request_id, outstanding, completed, "connected", "connect", msg.connection_handle);
+-          connections.set(msg.connection_handle, true);
+-          break;
+-        }
+-        case "disconnected": {
+-          if (!connections.has(msg.connection_handle)) {
+-            traceError("handle", `disconnected for unknown connection ${msg.connection_handle}`);
+-          }
+-          if (releasedConnections.has(msg.connection_handle)) {
+-            traceError(
+-              "completion",
+-              `duplicate disconnected for ${msg.connection_handle}: exactly one release event per connection`,
+-            );
+-          }
+-          if (msg.request_id !== undefined) {
+-            if (!outstanding.has(msg.request_id)) {
+-              traceError("completion", `disconnected correlates unknown request ${JSON.stringify(msg.request_id)}`);
+-            }
+-            completeRequest(msg.request_id, outstanding, completed, "disconnected", "disconnect", msg.connection_handle);
+-          }
+-          connections.set(msg.connection_handle, false);
+-          releasedConnections.add(msg.connection_handle);
+-          break;
+-        }
+-        case "sent": {
+-          if (!connectionIsOpen(msg.connection_handle)) {
+-            traceError("handle", `sent for released connection ${msg.connection_handle} (no post-release handle use)`);
+-          }
+-          completeRequest(msg.request_id, outstanding, completed, "sent", "send", msg.connection_handle);
+-          break;
+-        }
+-        case "message": {
+-          if (!connectionIsOpen(msg.connection_handle)) {
+-            traceError("handle", `message for released connection ${msg.connection_handle} (no post-release handle use)`);
+-          }
+-          break;
+-        }
+-        case "error": {
+-          if (msg.request_id !== undefined) {
+-            if (!outstanding.has(msg.request_id)) {
+-              traceError(
+-                "completion",
+-                `error correlates unknown request ${JSON.stringify(msg.request_id)}: unknown request ids fail closed (OTP2-BRD-011)`,
+-              );
+-            }
+-            outstanding.delete(msg.request_id);
+-            completed.add(msg.request_id);
+-          }
+-          if (msg.connection_handle !== undefined) {
+-            if (!connections.has(msg.connection_handle)) {
+-              traceError("handle", `error references unknown connection ${msg.connection_handle}`);
+-            }
+-            if (!connectionIsOpen(msg.connection_handle)) {
+-              traceError(
+-                "handle",
+-                `error for released connection ${msg.connection_handle} arrives after its disconnected event (errors precede disconnect)`,
+-              );
+-            }
+-          }
+-          if (msg.scan_handle !== undefined) {
+-            const scan = scans.get(msg.scan_handle);
+-            if (!scan) traceError("handle", `error references unknown scan ${msg.scan_handle}`);
+-          }
+-          break;
+-        }
+-        case "shutdown_complete": {
+-          if (!outstanding.has(msg.request_id)) {
+-            traceError("completion", `shutdown_complete correlates unknown request ${JSON.stringify(msg.request_id)}`);
+-          }
+-          if (outstanding.size > 1) {
+-            traceError(
+-              "shutdown",
+-              `shutdown_complete while ${outstanding.size - 1} request(s) still outstanding: every pending request must receive its correlated error first`,
+-            );
+-          }
+-          completeRequest(msg.request_id, outstanding, completed, "shutdown_complete", "shutdown");
+-          const openScan = [...scans.entries()].find(([, s]) => s.open);
+-          if (openScan) traceError("shutdown", `scan ${openScan[0]} still open at shutdown_complete`);
+-          const openConn = [...connections.keys()].find((h) => connectionIsOpen(h));
+-          if (openConn) traceError("shutdown", `connection ${openConn} still open at shutdown_complete`);
+-          shutdownSeen = true;
+-          ended = true; // shutdown_complete is the FINAL JSON message before stdout closes
+-          break;
+-        }
+-        default:
+-          traceError("schema", `host step ${i}: unexpected event type ${JSON.stringify(msg.type)}`);
+-      }
+-      continue;
++      traceError("synthesis", `host cannot emit anything after native port loss (step ${i})`);
+     }
+-    if (step.from === "synthetic") {
+-      if (step.synthetic === undefined) {
+-        traceError("synthesis", `synthetic step ${i} without kind`);
+-      }
+-      switch (step.synthetic) {
+-        case "device_found":
+-        case "link_loss":
+-        case "scan_expired":
+-        case "writes_complete":
+-        case "freeze":
+-        case "unfreeze":
+-          // driving-only stimuli for the host model; the emitted events do the bookkeeping
+-          break;
+-        case "port_closed":
+-          portClosed = true;
+-          break;
+-        case "stdout_close":
+-          ended = true;
+-          break;
+-        default:
+-          traceError("synthesis", `unknown synthetic kind ${JSON.stringify(step.synthetic)}`);
++    if (step.from === "connector") {
++      traceError("synthesis", `connector stdin is dead after port loss (step ${i})`);
++    }
++    if (step.from === "synthetic" && step.synthetic !== "port_error" && step.synthetic !== "stdout_close") {
++      traceError("synthesis", `only synthesized failures may follow port loss (step ${i})`);
++    }
++    if (step.synthetic === "port_error") this.synthesizedFailure(step.request_id);
++    if (step.synthetic === "stdout_close") this.ended = true;
++  }
++
++  synthesizedFailure(requestId) {
++    if (!this.outstanding.has(requestId)) {
++      if (this.portErrorIds.has(requestId)) {
++        traceError("synthesis", `duplicate synthesized failure for ${JSON.stringify(requestId)}`);
+       }
+-      continue;
++      traceError(
++        "synthesis",
++        `synthesized failure for ${JSON.stringify(requestId)} targets a request that already completed or was never outstanding at port loss`,
++      );
+     }
+-    traceError("synthesis", `step ${i} has unknown origin ${JSON.stringify(step.from)}`);
++    this.outstanding.delete(requestId);
++    this.portErrorIds.add(requestId);
+   }
+ 
+-  // per-request timeout bound (scans and hello exempt per OTP2-BRD-030)
+-  const terminalByRequest = new Map();
+-  for (const step of trace.steps) {
+-    if (step.from !== "host" || typeof step.text !== "string") continue;
+-    let msg;
+-    try {
+-      msg = parseJsonStrict(step.text, "trace host step");
+-    } catch {
+-      continue;
++  connectorStep(step, i) {
++    const res = validateRequestText(step.text);
++    if (!res.accepted) traceError(res.stage, `connector step ${i}: ${res.error}`);
++    const req = res.fields;
++    if (!this.readySeen && req.type !== "hello") {
++      traceError("phase", `connector step ${i}: hello must precede ${JSON.stringify(req.type)}`);
+     }
+-    if (msg && typeof msg === "object" && EVENT_TYPES.has(msg.type) && msg.request_id !== undefined) {
+-      terminalByRequest.set(msg.request_id, step.t_ms ?? 0);
++    if (this.outstanding.has(req.request_id)) {
++      traceError("request_id", `request_id ${JSON.stringify(req.request_id)} is already outstanding`);
+     }
++    this.outstanding.set(req.request_id, { type: req.type, connection_handle: req.connection_handle });
+   }
+-  for (const step of trace.steps) {
+-    if (step.from !== "connector" || typeof step.text !== "string") continue;
+-    let req;
+-    try {
+-      req = parseJsonStrict(step.text, "trace connector step");
+-    } catch {
+-      continue;
++
++  hostStep(step, i) {
++    const res = validateEvent(step.text, this.selected);
++    if (!res.accepted) traceError(res.stage, `host step ${i}: ${res.error}`);
++    const msg = res.fields;
++    if (!this.readySeen && msg.type !== "ready") {
++      traceError("phase", `host step ${i}: no host event may be emitted before ready (no unsolicited pre-ready events)`);
++    }
++    this.hostEvent(msg, step.t_ms ?? 0, i);
++  }
++
++  hostEvent(msg, t, i) {
++    switch (msg.type) {
++      case "ready":
++        return this.ready(msg);
++      case "scan_state":
++        return this.scanState(msg);
++      case "device_found":
++        return this.deviceFound(msg, t);
++      case "connected":
++        return this.connected(msg);
++      case "disconnected":
++        return this.disconnected(msg);
++      case "sent":
++        return this.sent(msg);
++      case "message":
++        return this.requireOpenConnection(msg);
++      case "error":
++        return this.error(msg);
++      case "shutdown_complete":
++        return this.shutdownComplete(msg);
++      default:
++        return traceError("schema", `host step ${i}: unexpected event type ${JSON.stringify(msg.type)}`);
++    }
++  }
++
++  ready(msg) {
++    if (this.readySeen) traceError("completion", "duplicate ready event");
++    this.readySeen = true;
++    this.selected = msg.api_version;
++    this.completeRequest(msg.request_id, "ready", "hello");
++  }
++
++  scanState(msg) {
++    if (!this.scans.has(msg.scan_handle)) {
++      this.scans.set(msg.scan_handle, { open: true, found: 0, rateTimes: [] });
++    }
++    const scan = this.scans.get(msg.scan_handle);
++    if (msg.status === "started") this.scanStarted(msg, scan);
++    else this.scanStopped(msg, scan);
++  }
++
++  scanStarted(msg, scan) {
++    if (msg.request_id === undefined) {
++      traceError("completion", "scan_state started always correlates its start_scan request");
++    }
++    if (scan.found > 0 || scan.foundEvents) {
++      traceError("handle", `scan_state started for ${msg.scan_handle} arrives after its scan started`);
++    }
++    scan.foundEvents = true;
++    this.completeRequest(msg.request_id, "scan_state", "start_scan");
++  }
++
++  scanStopped(msg, scan) {
++    if (msg.request_id !== undefined) this.completeRequest(msg.request_id, "scan_state", "stop_scan");
++    if (!scan.open) {
++      traceError("completion", `duplicate scan_state stopped for ${msg.scan_handle}`);
+     }
+-    if (!req || typeof req !== "object" || !REQUEST_TYPES.has(req.type)) continue;
+-    if (req.type === "hello" || req.type === "start_scan" || req.type === "stop_scan") continue;
+-    const terminalT = terminalByRequest.get(req.request_id);
+-    if (terminalT !== undefined && terminalT - (step.t_ms ?? 0) > REQUEST_TIMEOUT_MS) {
++    scan.open = false;
++    this.stoppedScans.add(msg.scan_handle);
++  }
++
++  deviceFound(msg, t) {
++    const scan = this.scans.get(msg.scan_handle);
++    if (!scan || !scan.open) {
+       traceError(
+-        "timeout",
+-        `request ${JSON.stringify(req.request_id)} terminated after ${terminalT - (step.t_ms ?? 0)}ms, beyond the ${REQUEST_TIMEOUT_MS}ms bound (OTP2-BRD-030)`,
++        "handle",
++        `device_found for ${msg.scan_handle} arrives ${scan ? "after its scan stopped" : "before the scan started"}`,
++      );
++    }
++    scan.rateTimes = scan.rateTimes.filter((tt) => t - tt < 1000);
++    scan.rateTimes.push(t);
++    if (scan.rateTimes.length > FOUND_RATE_PER_SECOND) {
++      traceError(
++        "rate",
++        `${FOUND_RATE_PER_SECOND + 1} device_found events within one rolling second for scan ${msg.scan_handle}`,
++      );
++    }
++    scan.found += 1;
++    if (scan.found > FOUND_PER_SCAN_MAX) {
++      traceError("rate", `scan ${msg.scan_handle} exceeded ${FOUND_PER_SCAN_MAX} device_found events`);
++    }
++    if (this.stoppedScans.has(msg.scan_handle) && scan.open) {
++      traceError("handle", `device_found for already-stopped scan ${msg.scan_handle}`);
++    }
++  }
++
++  connected(msg) {
++    this.requireOutstanding(msg.request_id, "connected");
++    if (this.connections.has(msg.connection_handle)) {
++      traceError("handle", `connection handle ${msg.connection_handle} introduced twice`);
++    }
++    this.completeRequest(msg.request_id, "connected", "connect", msg.connection_handle);
++    this.connections.set(msg.connection_handle, true);
++  }
++
++  disconnected(msg) {
++    if (!this.connections.has(msg.connection_handle)) {
++      traceError("handle", `disconnected for unknown connection ${msg.connection_handle}`);
++    }
++    if (this.releasedConnections.has(msg.connection_handle)) {
++      traceError(
++        "completion",
++        `duplicate disconnected for ${msg.connection_handle}: exactly one release event per connection`,
++      );
++    }
++    if (msg.request_id !== undefined) {
++      this.requireOutstanding(msg.request_id, "disconnected");
++      this.completeRequest(msg.request_id, "disconnected", "disconnect", msg.connection_handle);
++    }
++    this.connections.set(msg.connection_handle, false);
++    this.releasedConnections.add(msg.connection_handle);
++  }
++
++  requireOpenConnection(msg) {
++    if (!this.connectionIsOpen(msg.connection_handle)) {
++      traceError("handle", `${msg.type} for released connection ${msg.connection_handle} (no post-release handle use)`);
++    }
++  }
++
++  sent(msg) {
++    this.requireOpenConnection(msg);
++    this.completeRequest(msg.request_id, "sent", "send", msg.connection_handle);
++  }
++
++  error(msg) {
++    if (msg.request_id !== undefined) {
++      this.requireOutstanding(msg.request_id, "error", ": unknown request ids fail closed (OTP2-BRD-011)");
++      this.outstanding.delete(msg.request_id);
++    }
++    if (msg.connection_handle !== undefined) this.errorConnection(msg.connection_handle);
++    if (msg.scan_handle !== undefined && !this.scans.has(msg.scan_handle)) {
++      traceError("handle", `error references unknown scan ${msg.scan_handle}`);
++    }
++  }
++
++  errorConnection(handle) {
++    if (!this.connections.has(handle)) {
++      traceError("handle", `error references unknown connection ${handle}`);
++    }
++    if (!this.connectionIsOpen(handle)) {
++      traceError(
++        "handle",
++        `error for released connection ${handle} arrives after its disconnected event (errors precede disconnect)`,
+       );
+     }
+   }
+ 
+-  if (portClosed && outstanding.size > 0) {
+-    const missing = [...outstanding.keys()].filter((rid) => !portErrorIds.has(rid));
++  shutdownComplete(msg) {
++    this.requireOutstanding(msg.request_id, "shutdown_complete");
++    if (this.outstanding.size > 1) {
++      traceError(
++        "shutdown",
++        `shutdown_complete while ${this.outstanding.size - 1} request(s) still outstanding: every pending request must receive its correlated error first`,
++      );
++    }
++    this.completeRequest(msg.request_id, "shutdown_complete", "shutdown");
++    const openScan = [...this.scans.entries()].find(([, s]) => s.open);
++    if (openScan) traceError("shutdown", `scan ${openScan[0]} still open at shutdown_complete`);
++    const openConn = [...this.connections.keys()].find((h) => this.connectionIsOpen(h));
++    if (openConn) traceError("shutdown", `connection ${openConn} still open at shutdown_complete`);
++    this.shutdownSeen = true;
++    this.ended = true; // shutdown_complete is the FINAL JSON message before stdout closes
++  }
++
++  syntheticStep(step, i) {
++    if (step.synthetic === undefined) {
++      traceError("synthesis", `synthetic step ${i} without kind`);
++    }
++    if (DRIVING_STIMULI.has(step.synthetic)) return;
++    if (step.synthetic === "port_closed") this.portClosed = true;
++    else if (step.synthetic === "stdout_close") this.ended = true;
++    else traceError("synthesis", `unknown synthetic kind ${JSON.stringify(step.synthetic)}`);
++  }
++
++  finish() {
++    if (this.outstanding.size === 0) return;
++    if (!this.portClosed) {
++      traceError(
++        "completion",
++        `trace ends with ${this.outstanding.size} request(s) still outstanding: exactly-once terminal completion required`,
++      );
++    }
++    const missing = [...this.outstanding.keys()].filter((rid) => !this.portErrorIds.has(rid));
+     if (missing.length > 0) {
+       traceError(
+         "synthesis",
+@@ -1409,32 +1490,52 @@ function traceAccept(trace) {
+       );
+     }
+   }
+-  if (!portClosed && outstanding.size > 0) {
+-    traceError(
+-      "completion",
+-      `trace ends with ${outstanding.size} request(s) still outstanding: exactly-once terminal completion required`,
+-    );
++}
++
++// Parsed messages of one origin with their step times; unparseable text and
++// anything that is not an object is left out.
++function parsedMessages(trace, from, where) {
++  const messages = [];
++  for (const step of trace.steps) {
++    if (step.from !== from || typeof step.text !== "string") continue;
++    let msg;
++    try {
++      msg = parseJsonStrict(step.text, where);
++    } catch {
++      continue;
++    }
++    if (msg && typeof msg === "object") messages.push({ msg, t: step.t_ms ?? 0 });
+   }
+-  return { accepted: true, error: null };
++  return messages;
+ }
+ 
+-function completeRequest(requestId, outstanding, completed, eventType, expectedType, expectConnection) {
+-  const req = outstanding.get(requestId);
+-  if (!req) {
+-    traceError(
+-      "completion",
+-      `${eventType} correlates ${JSON.stringify(requestId)} which is not outstanding (duplicate terminal completion?)`,
+-    );
++const TIMEOUT_EXEMPT = new Set(["hello", "start_scan", "stop_scan"]);
++
++// per-request timeout bound (scans and hello exempt per OTP2-BRD-030)
++function checkRequestTimeouts(trace) {
++  const terminalByRequest = new Map();
++  for (const { msg, t } of parsedMessages(trace, "host", "trace host step")) {
++    if (EVENT_TYPES.has(msg.type) && msg.request_id !== undefined) terminalByRequest.set(msg.request_id, t);
+   }
+-  if (req.type !== expectedType) {
+-    traceError("completion", `${eventType} for ${JSON.stringify(requestId)} arrived for a ${req.type} request`);
++  for (const { msg, t } of parsedMessages(trace, "connector", "trace connector step")) {
++    if (!REQUEST_TYPES.has(msg.type) || TIMEOUT_EXEMPT.has(msg.type)) continue;
++    const terminalT = terminalByRequest.get(msg.request_id);
++    if (terminalT !== undefined && terminalT - t > REQUEST_TIMEOUT_MS) {
++      traceError(
++        "timeout",
++        `request ${JSON.stringify(msg.request_id)} terminated after ${terminalT - t}ms, beyond the ${REQUEST_TIMEOUT_MS}ms bound (OTP2-BRD-030)`,
++      );
++    }
+   }
+-  if (expectConnection !== undefined && req.connection_handle !== undefined && req.connection_handle !== expectConnection) {
+-    traceError(
+-      "handle",
+-      `${eventType} for ${JSON.stringify(requestId)} arrives on connection ${expectConnection} but the request used ${req.connection_handle}`,
+-    );
++}
++
++function traceAccept(trace) {
++  if (!trace || typeof trace !== "object" || !Array.isArray(trace.steps) || trace.steps.length === 0) {
++    traceError("synthesis", "trace must carry a non-empty steps array");
+   }
+-  outstanding.delete(requestId);
+-  completed.add(requestId);
++  const checker = new BridgeTraceChecker();
++  for (let i = 0; i < trace.steps.length; i++) checker.step(trace.steps[i], i);
++  checkRequestTimeouts(trace);
++  checker.finish();
++  return { accepted: true, error: null };
+ }

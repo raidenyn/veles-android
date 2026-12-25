@@ -456,35 +456,36 @@ test("every transition's source, target and event are well-formed; no transition
   }
 });
 
+const LIMIT_REFERENCE_KEYS = ["limit", "limit_s", "per_id", "max", "window_s", "per_connection", "timeout"];
+
+function assertLimitReferences(node, limitNames, seen = new Set(), key = null) {
+  if (node === null || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (key === "tx_rate_below" || key === "tx_rate_exceeded") {
+    // heartbeat-threshold literals ("more than 4x in a rolling minute"),
+    // pinned against the normative sentence by a dedicated test
+    assert.equal(typeof node.max, "number");
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) assertLimitReferences(item, limitNames, seen);
+    return;
+  }
+  for (const [childKey, value] of Object.entries(node)) {
+    if (LIMIT_REFERENCE_KEYS.includes(childKey)) {
+      assert.ok(
+        limitNames.has(value),
+        `guard limit reference ${JSON.stringify(value)} is not in limits.json`,
+      );
+    }
+    assertLimitReferences(value, limitNames, seen, childKey);
+  }
+}
+
 test("descriptor guard limits reference names defined in limits.json", () => {
   const st = states();
   const limitNames = new Set(st.limits.limits.map((l) => l.name));
-  const walk = (node, seen = new Set(), key = null) => {
-    if (node === null || typeof node !== "object" || seen.has(node)) return;
-    seen.add(node);
-    if (key === "tx_rate_below" || key === "tx_rate_exceeded") {
-      // heartbeat-threshold literals ("more than 4x in a rolling minute"),
-      // pinned against the normative sentence by a dedicated test
-      assert.equal(typeof node.max, "number");
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item, seen);
-      return;
-    }
-    for (const [childKey, value] of Object.entries(node)) {
-      if (
-        ["limit", "limit_s", "per_id", "max", "window_s", "per_connection", "timeout"].includes(childKey)
-      ) {
-        assert.ok(
-          limitNames.has(value),
-          `guard limit reference ${JSON.stringify(value)} is not in limits.json`,
-        );
-      }
-      walk(value, seen, childKey);
-    }
-  };
-  for (const machine of Object.values(st.descriptor.machines)) walk(machine.trans);
+  for (const machine of Object.values(st.descriptor.machines)) assertLimitReferences(machine.trans, limitNames);
 });
 
 test("counter integrity is descriptor-encoded: accept transitions advance, violation transitions never do", () => {

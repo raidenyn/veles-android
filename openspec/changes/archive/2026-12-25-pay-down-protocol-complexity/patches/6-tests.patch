@@ -1,0 +1,481 @@
+diff --git a/protocol/checks/bridge.test.mjs b/protocol/checks/bridge.test.mjs
+index 8c8f70e..6830252 100644
+--- a/protocol/checks/bridge.test.mjs
++++ b/protocol/checks/bridge.test.mjs
+@@ -1086,6 +1086,31 @@ test("committed trace fixtures: positive ones are driven end-to-end and independ
+   }
+ });
+ 
++// Synthetic stimuli that drive the host; the emitted events are asserted at
++// the end of the trace.
++const SYNTHETIC_DRIVERS = new Map([
++  ["device_found", (host, step) =>
++    host.deviceFound(step.scan_handle, {
++      label: step.label,
++      platform_hint: step.platform_hint,
++      advertisement: step.advertisement,
++      t_ms: step.t_ms,
++    })],
++  ["link_loss", (host, step) => host.externalDisconnect(step.connection_handle, step.t_ms)],
++  ["scan_expired", (host, step) => host.scanExpired(step.scan_handle, step.t_ms)],
++  ["writes_complete", (host) => host.flushWrites()],
++  ["port_closed", (host, step) => host.portClosed(step.t_ms)],
++  ["stdout_close", (host) => host.stdoutClosed()],
++  // connector-side synthesis; asserted against host.synthesizedErrors() after the trace
++  ["port_error", () => {}],
++]);
++
++function driveSynthetic(host, step, fixtureId, i) {
++  const drive = SYNTHETIC_DRIVERS.get(step.synthetic);
++  if (!drive) throw new Error(`trace ${fixtureId}: driver cannot run step ${i}`);
++  drive(host, step);
++}
++
+ // Drive the trace: connector steps feed the host; synthetic stimuli drive
+ // host-emitted events; fixture host steps are the independent expected stream.
+ // Nothing here trusts the fixture's host text — the host recomputes every byte.
+@@ -1103,46 +1128,13 @@ function driveAndAssertTrace(fixture) {
+       throw new Error(`trace ${fixture.id} step ${i}: driving requires t_ms`);
+     }
+     if (step.from === "connector") {
+-      let res;
+-      if (portClosed) {
+-        assert.fail(`trace ${fixture.id}: connector step after port loss must not exist`);
+-      }
+-      res = host.feed(step.text, step.t_ms);
+-      void res;
++      assert.ok(!portClosed, `trace ${fixture.id}: connector step after port loss must not exist`);
++      host.feed(step.text, step.t_ms);
+     } else if (step.from === "host") {
+       expectedHostTexts.push(step.text);
+     } else if (step.from === "synthetic") {
+-      switch (step.synthetic) {
+-        case "device_found":
+-          host.deviceFound(step.scan_handle, {
+-            label: step.label,
+-            platform_hint: step.platform_hint,
+-            advertisement: step.advertisement,
+-            t_ms: step.t_ms,
+-          });
+-          break;
+-        case "link_loss":
+-          host.externalDisconnect(step.connection_handle, step.t_ms);
+-          break;
+-        case "scan_expired":
+-          host.scanExpired(step.scan_handle, step.t_ms);
+-          break;
+-        case "writes_complete":
+-          host.flushWrites();
+-          break;
+-        case "port_closed":
+-          host.portClosed(step.t_ms);
+-          portClosed = true;
+-          break;
+-        case "stdout_close":
+-          host.stdoutClosed();
+-          break;
+-        case "port_error":
+-          // connector-side synthesis; asserted against host.synthesizedErrors() below
+-          break;
+-        default:
+-          throw new Error(`trace ${fixture.id}: driver cannot run step ${i}`);
+-      }
++      driveSynthetic(host, step, fixture.id, i);
++      portClosed ||= step.synthetic === "port_closed";
+     }
+   }
+   assert.deepEqual(
+diff --git a/protocol/checks/contract.test.mjs b/protocol/checks/contract.test.mjs
+index ca99654..2191eba 100644
+--- a/protocol/checks/contract.test.mjs
++++ b/protocol/checks/contract.test.mjs
+@@ -589,6 +589,47 @@ test("every committed rejected fixture names absence of state mutation", () => {
+   }
+ });
+ 
++function assertCompletedOutcome(got, expect, where) {
++  assert.ok(got.completed, `${where}: unexpected rejection: ${got.stage}`);
++  assert.equal(toHex(got.reassembled), expect.reassembled, `${where} bytes`);
++  if (expect.reassembled_layout) {
++    assertAccept(validateBinary(expect.reassembled_layout, got.reassembled, layouts()));
++  }
++}
++
++function assertIgnoredOutcome(got, expect, where) {
++  assert.equal(got.ignored, true, `${where} expected ignored`);
++  assert.equal(got.completed, false);
++  if (expect.live_partial_erased === true) {
++    assert.equal(got.erasedLive, true, `${where} must erase the live partial`);
++  }
++}
++
++function assertRejectedOutcome(got, expect, where) {
++  assert.equal(got.completed, false, where);
++  assert.equal(got.stage, expect.stage, `${where} stage mismatch: ${got.stage}`);
++  if (expect.peer_partials_discarded === true) {
++    // Exact state semantics: rejected before conflict handling, so no conflict is fabricated
++    // (not ignored, no live partial "erased" as a conflict) and every reservation is released.
++    assert.equal(got.ignored, false, `${where} must not be a conflict`);
++    assert.equal(got.erasedLive, false, `${where} must not count as a conflict erase`);
++    assert.equal(got.openAfter, 0, `${where} all peer reservations released`);
++  }
++}
++
++function assertFragmentOutcome(got, expect, where) {
++  if (expect.completed === true) {
++    assertCompletedOutcome(got, expect, where);
++  } else if (expect.ignored) {
++    assertIgnoredOutcome(got, expect, where);
++  } else if (expect.incomplete) {
++    assert.equal(got.completed, false, where);
++    assert.equal(got.stage, null, where);
++  } else {
++    assertRejectedOutcome(got, expect, where);
++  }
++}
++
+ test("every committed fragmentation fixture: outcomes, reassembly bytes, chained layouts", () => {
+   for (const f of loadFixtures(v1Root).filter((x) => x.category === "fragmentation")) {
+     assert.equal(f.expected.transactions.length, f.input.transactions.length, f.id);
+@@ -596,35 +637,9 @@ test("every committed fragmentation fixture: outcomes, reassembly bytes, chained
+     assert.equal(res.accepted, f.expected.accepted, `${f.id}: unexpected ${res.error}`);
+     if (res.accepted) assert.equal(res.error, null);
+     for (let i = 0; i < f.input.transactions.length; i++) {
+-      const expect = f.expected.transactions[i];
+       const got = res.transactions[i];
+       assert.equal(got.transaction_id, f.input.transactions[i].transaction_id, f.id);
+-      if (expect.completed === true) {
+-        assert.ok(got.completed, `${f.id} tx[${i}]: unexpected rejection: ${got.stage}`);
+-        assert.equal(toHex(got.reassembled), expect.reassembled, `${f.id} tx[${i}] bytes`);
+-        if (expect.reassembled_layout) {
+-          assertAccept(validateBinary(expect.reassembled_layout, got.reassembled, layouts()));
+-        }
+-      } else if (expect.ignored) {
+-        assert.equal(got.ignored, true, `${f.id} tx[${i}] expected ignored`);
+-        assert.equal(got.completed, false);
+-        if (expect.live_partial_erased === true) {
+-          assert.equal(got.erasedLive, true, `${f.id} tx[${i}] must erase the live partial`);
+-        }
+-      } else if (expect.incomplete) {
+-        assert.equal(got.completed, false, `${f.id} tx[${i}]`);
+-        assert.equal(got.stage, null, `${f.id} tx[${i}]`);
+-      } else {
+-        assert.equal(got.completed, false, `${f.id} tx[${i}]`);
+-        assert.equal(got.stage, expect.stage, `${f.id} tx[${i}] stage mismatch: ${got.stage}`);
+-        if (expect.peer_partials_discarded === true) {
+-          // Exact state semantics: rejected before conflict handling, so no conflict is fabricated
+-          // (not ignored, no live partial "erased" as a conflict) and every reservation is released.
+-          assert.equal(got.ignored, false, `${f.id} tx[${i}] must not be a conflict`);
+-          assert.equal(got.erasedLive, false, `${f.id} tx[${i}] must not count as a conflict erase`);
+-          assert.equal(got.openAfter, 0, `${f.id} tx[${i}] all peer reservations released`);
+-        }
+-      }
++      assertFragmentOutcome(got, f.expected.transactions[i], `${f.id} tx[${i}]`);
+     }
+   }
+ });
+@@ -1054,6 +1069,32 @@ test("OTP2-GAT-010 payload budget is min(MTU-3,512)-4 for every MTU 185..517 and
+   assert.equal(payloadBudget(517), 508);
+ });
+ 
++function assertCanonicalFrames(frames, { len, mtu, p, emptyFinal }) {
++  const expectCount = emptyFinal ? Math.floor(len / p) + 1 : Math.ceil(len / p);
++  assert.equal(frames.length, expectCount, `mtu ${mtu} len ${len}`);
++  frames.forEach((f, i) => {
++    const bytes = decodeHex(f);
++    assert.ok(bytes.length <= Math.min(mtu - 3, 512), `mtu ${mtu} len ${len} frame ${i}`);
++    const final = (bytes[0] & 0x80) !== 0;
++    assert.equal(final, i === frames.length - 1);
++    if (!final) assert.equal(bytes.length - 4, p, `non-final payload mtu ${mtu} len ${len}`);
++  });
++  if (!emptyFinal && len % p === 0) {
++    assert.equal(decodeHex(frames.at(-1)).length - 4, p, "exact multiple ends in a full final fragment");
++    assert.equal(frames.length, Math.floor(len / p));
++  }
++}
++
++function assertRoundTrip(L, form) {
++  const { len, mtu, emptyFinal } = form;
++  const record = sampleRecord(len, mtu);
++  const frames = fragmentRecord(record, mtu, 77, { emptyFinal });
++  assertCanonicalFrames(frames, form);
++  const res = validateFragmented([{ transaction_id: 77, fragments: frames }], mtu, L);
++  assert.equal(res.accepted, true, `mtu ${mtu} len ${len} empty=${emptyFinal}: ${res.error}`);
++  assert.equal(toHex(res.transactions[0].reassembled), toHex(record), `mtu ${mtu} len ${len}`);
++}
++
+ test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at every boundary of every MTU", () => {
+   const L = layouts();
+   for (let mtu = 185; mtu <= 517; mtu++) {
+@@ -1061,30 +1102,9 @@ test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at ev
+     const lengths = new Set([1, 2, p - 1, p, p + 1, 2 * p - 1, 2 * p, 2 * p + 1, 4095, 4096]);
+     for (const len of lengths) {
+       if (len < 1 || len > 4096) continue;
+-      const record = sampleRecord(len, mtu);
+-      for (const emptyFinal of [false, true]) {
+-        const frames = fragmentRecord(record, mtu, 77, { emptyFinal });
+-        const full = Math.floor(len / p);
+-        const canonicalCount = Math.ceil(len / p);
+-        const expectCount = emptyFinal ? Math.floor(len / p) + 1 : canonicalCount;
+-        // emptyFinal is only a distinct form for exact multiples; otherwise the tail is non-empty anyway
+-        if (emptyFinal && len % p !== 0) continue;
+-        assert.equal(frames.length, expectCount, `mtu ${mtu} len ${len}`);
+-        frames.forEach((f, i) => {
+-          const bytes = decodeHex(f);
+-          assert.ok(bytes.length <= Math.min(mtu - 3, 512), `mtu ${mtu} len ${len} frame ${i}`);
+-          const final = (bytes[0] & 0x80) !== 0;
+-          assert.equal(final, i === frames.length - 1);
+-          if (!final) assert.equal(bytes.length - 4, p, `non-final payload mtu ${mtu} len ${len}`);
+-        });
+-        if (!emptyFinal && len % p === 0) {
+-          assert.equal(decodeHex(frames.at(-1)).length - 4, p, "exact multiple ends in a full final fragment");
+-          assert.equal(frames.length, full);
+-        }
+-        const res = validateFragmented([{ transaction_id: 77, fragments: frames }], mtu, L);
+-        assert.equal(res.accepted, true, `mtu ${mtu} len ${len} empty=${emptyFinal}: ${res.error}`);
+-        assert.equal(toHex(res.transactions[0].reassembled), toHex(record), `mtu ${mtu} len ${len}`);
+-      }
++      assertRoundTrip(L, { len, mtu, p, emptyFinal: false });
++      // emptyFinal is only a distinct form for exact multiples; otherwise the tail is non-empty anyway
++      if (len % p === 0) assertRoundTrip(L, { len, mtu, p, emptyFinal: true });
+     }
+   }
+ });
+diff --git a/protocol/checks/gate-b-journeys.test.mjs b/protocol/checks/gate-b-journeys.test.mjs
+index d4cf755..96c8ead 100644
+--- a/protocol/checks/gate-b-journeys.test.mjs
++++ b/protocol/checks/gate-b-journeys.test.mjs
+@@ -153,6 +153,43 @@ function expectKeys(value, names, where, failures) {
+   }
+ }
+ 
++// Checks the step's `field` (params or expect) against the exact plan: its key
++// set, each value's own rule, then the planned values.
++function valueFailures(step, field, planned, rules, where, failures) {
++  const actual = step[field];
++  if (!isPlainObject(actual)) {
++    failures.push(`${where}.${field} must be an object`);
++    return;
++  }
++  expectKeys(actual, Object.keys(planned), `${where}.${field}`, failures);
++  for (const [key, value] of Object.entries(actual)) {
++    const check = rules[key];
++    if (check !== undefined && !check(value)) {
++      failures.push(`${where}.${field}.${key}: invalid value ${JSON.stringify(value)}`);
++    }
++  }
++  for (const [key, required] of Object.entries(planned)) {
++    if (Object.hasOwn(actual, key) && !isDeepStrictEqual(actual[key], required)) {
++      failures.push(`${where}.${field}.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(actual[key])}`);
++    }
++  }
++}
++
++function stepFailures(step, expected, where, failures) {
++  if (!isPlainObject(step)) {
++    failures.push(`${where}: step must be an object`);
++    return;
++  }
++  expectKeys(step, ["action", "params", "expect"], where, failures);
++  if (!ACTIONS.has(step.action)) {
++    failures.push(`${where}.action "${step.action}" is not a known action`);
++  } else if (step.action !== expected.action) {
++    failures.push(`${where}.action: expected "${expected.action}", found "${step.action}"`);
++  }
++  valueFailures(step, "params", expected.params, PARAMETERS, where, failures);
++  valueFailures(step, "expect", expected.expect, EXPECTATIONS, where, failures);
++}
++
+ function schemaFailures(document) {
+   if (!isPlainObject(document)) return ["$: journey file must be a JSON object"];
+   const failures = [];
+@@ -188,54 +225,7 @@ function schemaFailures(document) {
+       failures.push(`$.journeys.${name} must have exactly ${plan.length} steps, found ${steps.length}`);
+       continue;
+     }
+-    steps.forEach((step, index) => {
+-      const where = `$.journeys.${name}[${index}]`;
+-      const expected = plan[index];
+-      if (!isPlainObject(step)) {
+-        failures.push(`${where}: step must be an object`);
+-        return;
+-      }
+-      expectKeys(step, ["action", "params", "expect"], where, failures);
+-      if (!ACTIONS.has(step.action)) {
+-        failures.push(`${where}.action "${step.action}" is not a known action`);
+-      } else if (step.action !== expected.action) {
+-        failures.push(`${where}.action: expected "${expected.action}", found "${step.action}"`);
+-      }
+-
+-      if (!isPlainObject(step.params)) {
+-        failures.push(`${where}.params must be an object`);
+-      } else {
+-        expectKeys(step.params, Object.keys(expected.params), `${where}.params`, failures);
+-        for (const [key, value] of Object.entries(step.params)) {
+-          const check = PARAMETERS[key];
+-          if (check !== undefined && !check(value)) {
+-            failures.push(`${where}.params.${key}: invalid value ${JSON.stringify(value)}`);
+-          }
+-        }
+-        for (const [key, required] of Object.entries(expected.params)) {
+-          if (Object.hasOwn(step.params, key) && !isDeepStrictEqual(step.params[key], required)) {
+-            failures.push(`${where}.params.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(step.params[key])}`);
+-          }
+-        }
+-      }
+-
+-      if (!isPlainObject(step.expect)) {
+-        failures.push(`${where}.expect must be an object`);
+-      } else {
+-        expectKeys(step.expect, Object.keys(expected.expect), `${where}.expect`, failures);
+-        for (const [key, value] of Object.entries(step.expect)) {
+-          const check = EXPECTATIONS[key];
+-          if (check !== undefined && !check(value)) {
+-            failures.push(`${where}.expect.${key}: invalid value ${JSON.stringify(value)}`);
+-          }
+-        }
+-        for (const [key, required] of Object.entries(expected.expect)) {
+-          if (Object.hasOwn(step.expect, key) && !isDeepStrictEqual(step.expect[key], required)) {
+-            failures.push(`${where}.expect.${key}: expected ${JSON.stringify(required)}, found ${JSON.stringify(step.expect[key])}`);
+-          }
+-        }
+-      }
+-    });
++    steps.forEach((step, index) => stepFailures(step, plan[index], `$.journeys.${name}[${index}]`, failures));
+   }
+   return failures;
+ }
+diff --git a/protocol/checks/gate-b-matrix-journeys.test.mjs b/protocol/checks/gate-b-matrix-journeys.test.mjs
+index 78db382..d339423 100644
+--- a/protocol/checks/gate-b-matrix-journeys.test.mjs
++++ b/protocol/checks/gate-b-matrix-journeys.test.mjs
+@@ -25,38 +25,40 @@ function journeyIds() {
+   return Object.keys(load(JOURNEYS_PATH).journeys);
+ }
+ 
++function isObject(value) {
++  return value !== null && typeof value === "object" && !Array.isArray(value);
++}
++
++function rowFailures(row, index, defined, cited) {
++  const where = typeof row?.id === "string" ? row.id : `matrix.rows[${index}]`;
++  if (!isObject(row)) return [`${where}: row must be an object`];
++  if (!Array.isArray(row.journeys)) return [`${where}: journeys must be an array of journey ids`];
++  const failures = [];
++  for (const journey of row.journeys) {
++    if (typeof journey !== "string") {
++      failures.push(`${where}: journey id ${JSON.stringify(journey)} is not a string`);
++      continue;
++    }
++    cited.add(journey);
++    if (!defined.has(journey)) {
++      failures.push(`${where}: cites journey id ${JSON.stringify(journey)} that the journey file does not define`);
++    }
++  }
++  return failures;
++}
++
+ // Structural failures first, then one failure per citation that names a journey the journey
+ // file does not define. The matrix itself is never modified.
+ function citationFailures(matrix, defined) {
+   const failures = [];
+-  if (matrix === null || typeof matrix !== "object" || Array.isArray(matrix)) {
++  if (!isObject(matrix)) {
+     return ["matrix: must be a JSON object"];
+   }
+   if (!Array.isArray(matrix.rows)) {
+     return ["matrix.rows: must be an array"];
+   }
+   const cited = new Set();
+-  matrix.rows.forEach((row, index) => {
+-    const where = row !== null && typeof row === "object" && typeof row.id === "string" ? row.id : `matrix.rows[${index}]`;
+-    if (row === null || typeof row !== "object" || Array.isArray(row)) {
+-      failures.push(`${where}: row must be an object`);
+-      return;
+-    }
+-    if (!Array.isArray(row.journeys)) {
+-      failures.push(`${where}: journeys must be an array of journey ids`);
+-      return;
+-    }
+-    for (const journey of row.journeys) {
+-      if (typeof journey !== "string") {
+-        failures.push(`${where}: journey id ${JSON.stringify(journey)} is not a string`);
+-        continue;
+-      }
+-      cited.add(journey);
+-      if (!defined.has(journey)) {
+-        failures.push(`${where}: cites journey id ${JSON.stringify(journey)} that the journey file does not define`);
+-      }
+-    }
+-  });
++  matrix.rows.forEach((row, index) => failures.push(...rowFailures(row, index, defined, cited)));
+   for (const journey of defined) {
+     if (!cited.has(journey)) {
+       failures.push(`matrix: defines no row that cites journey ${JSON.stringify(journey)}`);
+diff --git a/protocol/checks/state.test.mjs b/protocol/checks/state.test.mjs
+index 58d55a9..e0ebf2c 100644
+--- a/protocol/checks/state.test.mjs
++++ b/protocol/checks/state.test.mjs
+@@ -456,35 +456,36 @@ test("every transition's source, target and event are well-formed; no transition
+   }
+ });
+ 
++const LIMIT_REFERENCE_KEYS = ["limit", "limit_s", "per_id", "max", "window_s", "per_connection", "timeout"];
++
++function assertLimitReferences(node, limitNames, seen = new Set(), key = null) {
++  if (node === null || typeof node !== "object" || seen.has(node)) return;
++  seen.add(node);
++  if (key === "tx_rate_below" || key === "tx_rate_exceeded") {
++    // heartbeat-threshold literals ("more than 4x in a rolling minute"),
++    // pinned against the normative sentence by a dedicated test
++    assert.equal(typeof node.max, "number");
++    return;
++  }
++  if (Array.isArray(node)) {
++    for (const item of node) assertLimitReferences(item, limitNames, seen);
++    return;
++  }
++  for (const [childKey, value] of Object.entries(node)) {
++    if (LIMIT_REFERENCE_KEYS.includes(childKey)) {
++      assert.ok(
++        limitNames.has(value),
++        `guard limit reference ${JSON.stringify(value)} is not in limits.json`,
++      );
++    }
++    assertLimitReferences(value, limitNames, seen, childKey);
++  }
++}
++
+ test("descriptor guard limits reference names defined in limits.json", () => {
+   const st = states();
+   const limitNames = new Set(st.limits.limits.map((l) => l.name));
+-  const walk = (node, seen = new Set(), key = null) => {
+-    if (node === null || typeof node !== "object" || seen.has(node)) return;
+-    seen.add(node);
+-    if (key === "tx_rate_below" || key === "tx_rate_exceeded") {
+-      // heartbeat-threshold literals ("more than 4x in a rolling minute"),
+-      // pinned against the normative sentence by a dedicated test
+-      assert.equal(typeof node.max, "number");
+-      return;
+-    }
+-    if (Array.isArray(node)) {
+-      for (const item of node) walk(item, seen);
+-      return;
+-    }
+-    for (const [childKey, value] of Object.entries(node)) {
+-      if (
+-        ["limit", "limit_s", "per_id", "max", "window_s", "per_connection", "timeout"].includes(childKey)
+-      ) {
+-        assert.ok(
+-          limitNames.has(value),
+-          `guard limit reference ${JSON.stringify(value)} is not in limits.json`,
+-        );
+-      }
+-      walk(value, seen, childKey);
+-    }
+-  };
+-  for (const machine of Object.values(st.descriptor.machines)) walk(machine.trans);
++  for (const machine of Object.values(st.descriptor.machines)) assertLimitReferences(machine.trans, limitNames);
+ });
+ 
+ test("counter integrity is descriptor-encoded: accept transitions advance, violation transitions never do", () => {

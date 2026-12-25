@@ -1086,6 +1086,31 @@ test("committed trace fixtures: positive ones are driven end-to-end and independ
   }
 });
 
+// Synthetic stimuli that drive the host; the emitted events are asserted at
+// the end of the trace.
+const SYNTHETIC_DRIVERS = new Map([
+  ["device_found", (host, step) =>
+    host.deviceFound(step.scan_handle, {
+      label: step.label,
+      platform_hint: step.platform_hint,
+      advertisement: step.advertisement,
+      t_ms: step.t_ms,
+    })],
+  ["link_loss", (host, step) => host.externalDisconnect(step.connection_handle, step.t_ms)],
+  ["scan_expired", (host, step) => host.scanExpired(step.scan_handle, step.t_ms)],
+  ["writes_complete", (host) => host.flushWrites()],
+  ["port_closed", (host, step) => host.portClosed(step.t_ms)],
+  ["stdout_close", (host) => host.stdoutClosed()],
+  // connector-side synthesis; asserted against host.synthesizedErrors() after the trace
+  ["port_error", () => {}],
+]);
+
+function driveSynthetic(host, step, fixtureId, i) {
+  const drive = SYNTHETIC_DRIVERS.get(step.synthetic);
+  if (!drive) throw new Error(`trace ${fixtureId}: driver cannot run step ${i}`);
+  drive(host, step);
+}
+
 // Drive the trace: connector steps feed the host; synthetic stimuli drive
 // host-emitted events; fixture host steps are the independent expected stream.
 // Nothing here trusts the fixture's host text — the host recomputes every byte.
@@ -1103,46 +1128,13 @@ function driveAndAssertTrace(fixture) {
       throw new Error(`trace ${fixture.id} step ${i}: driving requires t_ms`);
     }
     if (step.from === "connector") {
-      let res;
-      if (portClosed) {
-        assert.fail(`trace ${fixture.id}: connector step after port loss must not exist`);
-      }
-      res = host.feed(step.text, step.t_ms);
-      void res;
+      assert.ok(!portClosed, `trace ${fixture.id}: connector step after port loss must not exist`);
+      host.feed(step.text, step.t_ms);
     } else if (step.from === "host") {
       expectedHostTexts.push(step.text);
     } else if (step.from === "synthetic") {
-      switch (step.synthetic) {
-        case "device_found":
-          host.deviceFound(step.scan_handle, {
-            label: step.label,
-            platform_hint: step.platform_hint,
-            advertisement: step.advertisement,
-            t_ms: step.t_ms,
-          });
-          break;
-        case "link_loss":
-          host.externalDisconnect(step.connection_handle, step.t_ms);
-          break;
-        case "scan_expired":
-          host.scanExpired(step.scan_handle, step.t_ms);
-          break;
-        case "writes_complete":
-          host.flushWrites();
-          break;
-        case "port_closed":
-          host.portClosed(step.t_ms);
-          portClosed = true;
-          break;
-        case "stdout_close":
-          host.stdoutClosed();
-          break;
-        case "port_error":
-          // connector-side synthesis; asserted against host.synthesizedErrors() below
-          break;
-        default:
-          throw new Error(`trace ${fixture.id}: driver cannot run step ${i}`);
-      }
+      driveSynthetic(host, step, fixture.id, i);
+      portClosed ||= step.synthetic === "port_closed";
     }
   }
   assert.deepEqual(
