@@ -383,10 +383,7 @@ class PhoneSessionEngine(
         // OTP2-REC-013 requester fencing: while a response is awaited only that response may
         // arrive (the allowed heartbeat and app_error returned above). Without the mark, a
         // response is a protocol violation. Either way the session ends and nothing is deleted.
-        if (!removals.accepts(opened.type)) return terminate(STAGE_AUTHORIZATION)
-        if (opened.type == RecordType.RECONNECT_CONFIRM.wire) return terminate(STAGE_AUTHORIZATION)
-        val cls = fixedClass ?: return terminate(STAGE_AUTHORIZATION)
-        if (!RecordPolicy.authorized(opened.type, Direction.CLIENT_TO_PHONE, cls)) {
+        if (!removals.accepts(opened.type) || !classAllows(opened.type, Direction.CLIENT_TO_PHONE)) {
             return terminate(STAGE_AUTHORIZATION)
         }
         val applicationHandler = sessionHandler ?: return terminateUnhandled()
@@ -496,11 +493,7 @@ class PhoneSessionEngine(
      */
     @Suppress("ThrowsCount") // One generic rejection for every §7.3/§11.4 authorization failure.
     private fun sealApplication(type: Int, body: ByteArray): ByteArray? = synchronized(finality) {
-        if (state == State.CLOSED) throw SessionReject()
-        if (outboundExhausted) throw SessionReject()
-        if (type == RecordType.RECONNECT_CONFIRM.wire) throw SessionReject()
-        val cls = fixedClass ?: throw SessionReject()
-        if (!RecordPolicy.authorized(type, Direction.PHONE_TO_CLIENT, cls)) throw SessionReject()
+        if (state == State.CLOSED || outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
         val now = clock()
         if (type == RecordType.APP_HEARTBEAT.wire && heartbeatSendTooEarly(now)) return null
         val open = keys ?: throw SessionReject()
@@ -524,6 +517,13 @@ class PhoneSessionEngine(
         if (type == RecordType.APP_HEARTBEAT.wire) lastHeartbeatSentAt = now
         if (state == State.OPEN) lastActivityAt = now
         return record
+    }
+
+    /** False for the handshake's own confirm record, and for every type while no class is fixed. */
+    private fun classAllows(type: Int, direction: Direction): Boolean {
+        if (type == RecordType.RECONNECT_CONFIRM.wire) return false
+        val cls = fixedClass ?: return false
+        return RecordPolicy.authorized(type, direction, cls)
     }
 
     private fun heartbeatSendTooEarly(now: Long): Boolean {
