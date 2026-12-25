@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/216-pay-down-cognitive-complexity-native-hos`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/238`
+- **Archive**: `openspec/changes/archive/2026-12-25-pay-down-native-host-complexity/`, specs synced: no (`skip_specs`)
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-216-pay-down-cogni-dcdfd521b6e8ec05`
