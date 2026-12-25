@@ -1,0 +1,10 @@
+2026-12-25T11:30:23.884Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:30:23.889Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:30:24.393Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:30:34.465Z | phone ne2215: PEER_TRACE_START --es run b1-two-phones-run-1 | trace started run=b1-two-phones-run-1
+2026-12-25T11:30:34.581Z | phone oneplus6t: PEER_TRACE_START --es run b1-two-phones-run-1 | trace started run=b1-two-phones-run-1
+2026-12-25T11:30:34.582Z | pc: startTrace | 
+2026-12-25T11:30:34.585Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:31:19.774Z | pc row 9A2B F8EC 7AC8 connected | NO after 45000 ms
+2026-12-25T11:31:19.774Z | script error | setup: ne2215 did not connect
+2026-12-25T11:31:44Z | setup failure | the saved address of the NE2215 was stale after its sharing was restarted; the script did not choose it from the list

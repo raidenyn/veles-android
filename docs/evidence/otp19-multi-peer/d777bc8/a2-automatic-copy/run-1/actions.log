@@ -1,0 +1,34 @@
+2026-12-25T10:45:51.573Z | pc not connected | yes
+2026-12-25T10:45:51.586Z | mac not connected | yes
+2026-12-25T10:46:01.660Z | phone ne2215: PEER_TRACE_START --es run a2-automatic-copy-run-1 | trace started run=a2-automatic-copy-run-1
+2026-12-25T10:46:01.662Z | pc: startTrace | 
+2026-12-25T10:46:01.744Z | mac: startTrace | 
+2026-12-25T10:46:01.745Z | pc: Connect | clicked
+2026-12-25T10:46:04.258Z | pc connected | yes
+2026-12-25T10:46:04.308Z | mac: Connect | clicked
+2026-12-25T10:46:06.451Z | mac connected | yes
+2026-12-25T10:46:06.469Z | pc: Turn on automatic copy | clicked
+2026-12-25T10:46:06.524Z | phone ne2215: post code 677297 | 
+2026-12-25T10:46:07.026Z | pc shows 677297 | yes
+2026-12-25T10:46:07.033Z | mac shows 677297 | yes
+2026-12-25T10:46:12.241Z | both clipboards | sentinel written
+2026-12-25T10:46:14.269Z | pc: connector tab put in the background | hidden
+2026-12-25T10:46:14.319Z | phone ne2215: post code 808910 | 
+2026-12-25T10:46:14.823Z | pc shows 808910 | yes
+2026-12-25T10:46:14.855Z | mac shows 808910 | yes
+2026-12-25T10:46:19.861Z | pc: visibility at copy | hidden
+2026-12-25T10:46:19.885Z | pc clipboard | holds the new code
+2026-12-25T10:46:20.138Z | mac clipboard | unchanged (sentinel)
+2026-12-25T10:46:21.141Z | pc: tab in front again | visible
+2026-12-25T10:46:21.142Z | pc: Turn off automatic copy | clicked
+2026-12-25T10:46:21.346Z | pc row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:46:21.351Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:46:21.355Z | pc: Disconnect | clicked
+2026-12-25T10:46:21.858Z | pc not connected | yes
+2026-12-25T10:46:21.928Z | mac: Disconnect | clicked
+2026-12-25T10:46:21.934Z | mac not connected | yes
+2026-12-25T10:46:22.019Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a2-automatic-copy-run-1 peers=2 truncated=false
+2026-12-25T10:46:22.057Z | pc: trace saved | 18 entries truncated=false
+2026-12-25T10:46:22.070Z | mac: trace saved | 18 entries truncated=false
+2026-12-25T10:46:22.097Z | evaluator | pass exit=0 overlap=8267 unmatched=0 violations=[]
+2026-12-25T10:46:22.097Z | links | ["mac:in=7,out=11","pc:in=7,out=11"]

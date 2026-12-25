@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    PhoneStates,
     phoneRows,
     type PhoneFacts,
     type PhoneRow,
     type RowContext,
 } from '../../src/connector/phones';
+import type { PeerSummary } from '../../src/connector/revocation';
 import type { FailureLike } from '../../src/connector/view-model';
 
 const FINGERPRINT = '3D9F 07B2 C41A';
@@ -123,7 +125,7 @@ describe('row actions', () => {
 describe('row note', () => {
     const failed = (
         code: string,
-        scope: 'address' | 'phone' = 'phone',
+        scope: 'address' | 'phone' | 'capacity' = 'phone',
         inARow = 1,
     ): Partial<PhoneFacts> => ({ failure: { scope, failure: failure(code), inARow } });
 
@@ -134,7 +136,7 @@ describe('row note', () => {
             'no answer',
             failed('connect_failed', 'address'),
             {},
-            'Pixel 8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles.',
+            'Pixel 8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once.',
         ],
         [
             'a failed authentication',
@@ -164,7 +166,13 @@ describe('row note', () => {
             'another failure',
             failed('connect_failed'),
             {},
-            'Could not connect to Pixel 8. Try again.',
+            'Could not connect to Pixel 8. Try again. A phone connects to at most 8 devices at once.',
+        ],
+        [
+            'no room',
+            failed('cap_exceeded', 'capacity'),
+            {},
+            'There is no room for another connection. Disconnect a phone, then connect Pixel 8 again.',
         ],
         [
             'Bluetooth off',
@@ -188,8 +196,50 @@ describe('row note', () => {
         const note = (inARow: number, windows: boolean) =>
             row(failed('connect_failed', 'phone', inARow), { windows }).note;
         expect(note(2, true)).not.toContain(hint);
-        expect(note(3, true)).toBe(`Could not connect to Pixel 8. Try again. ${hint}`);
+        expect(note(3, true)).toBe(
+            `Could not connect to Pixel 8. Try again. A phone connects to at most 8 devices at once. ${hint}`,
+        );
         expect(note(3, false)).not.toContain(hint);
+    });
+
+    it('counts no failure in a row for a full connection limit', () => {
+        const states = new PhoneStates();
+        const counts = (['phone', 'phone', 'capacity', 'phone', 'link'] as const).map((scope) => {
+            states.fail('peer-1', scope, failure('connect_failed'));
+            expect(states.failedAt('peer-1', scope)).toBe(true);
+            return states.facts(
+                [
+                    {
+                        installationId: 'peer-1',
+                        label: 'Pixel 8',
+                        fingerprint: '',
+                        state: 'active',
+                    } as PeerSummary,
+                ],
+                () => ({
+                    connectionHandle: null,
+                    sessionFull: false,
+                    connecting: false,
+                    reconnecting: false,
+                    searching: false,
+                    removing: false,
+                    chooseConnect: false,
+                }),
+            )[0].failure?.inARow;
+        });
+
+        expect(counts).toEqual([1, 2, 2, 3, 3]);
+    });
+
+    it('forgets only a disconnect failure when the link ends', () => {
+        const states = new PhoneStates();
+        states.fail('peer-1', 'link', failure('timeout'));
+        states.linkEnded('peer-1');
+        expect(states.failedAt('peer-1', 'link')).toBe(false);
+
+        states.fail('peer-1', 'phone', failure('connect_failed'));
+        states.linkEnded('peer-1');
+        expect(states.failedAt('peer-1', 'phone')).toBe(true);
     });
 
     it('shows the pull state of its own session', () => {

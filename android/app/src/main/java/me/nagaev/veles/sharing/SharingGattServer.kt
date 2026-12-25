@@ -36,6 +36,8 @@ internal class SharingGattServer(
     private val context: Context,
     private val onState: (SharingAvailability) -> Unit,
     private val listener: ConnectionListener,
+    /** True when a link is refused because the limit is reached; false when room is there again. */
+    private val onRefused: (Boolean) -> Unit = {},
 ) : SessionTransport {
     private val handler = Handler(Looper.getMainLooper())
     private val transport = GattTransport(SystemClock::elapsedRealtime)
@@ -359,8 +361,10 @@ internal class SharingGattServer(
         if (id in admitted) return
         overflowed.remove(id) // a stale entry must never outlive the link it was raised for
         val serial = ++nextSerial
-        if (!transport.connect(id)) {
+        val occupied = if (BuildConfig.DEBUG) SyntheticTransportFixture.occupiedSlots else 0
+        if (!transport.connect(id, occupied)) {
             server?.cancelConnection(device)
+            onRefused(true)
             return
         }
         devices[id] = device
@@ -762,7 +766,7 @@ internal class SharingGattServer(
             removed to pending.remove(id)?.toList().orEmpty()
         }
         // Pending tokens are reported below, after the transport state is gone.
-        admitted.remove(id)
+        if (admitted.remove(id)) onRefused(false)
         overflowed.remove(id)
         devices.remove(id)
         subscribed.remove(id)
@@ -789,6 +793,7 @@ internal class SharingGattServer(
             }
         }
         admitted.clear()
+        onRefused(false)
         overflowed.clear()
         handler.removeCallbacksAndMessages(null)
         stopAdvertisingQuietly()

@@ -1,0 +1,30 @@
+{
+  "case": "a3-slow",
+  "links": [
+    {
+      "codes": [],
+      "in": 17,
+      "out": 21,
+      "page": "mac",
+      "peer": "peer-2",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    },
+    {
+      "codes": [],
+      "in": 11,
+      "out": 20,
+      "page": "pc",
+      "peer": "peer-1",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    }
+  ],
+  "overlap_ms": 57281,
+  "unlabelled_handles": [],
+  "unmatched_disturbed": 2,
+  "verdict": "pass",
+  "violations": []
+}

@@ -276,11 +276,51 @@ describe('remembered phones', () => {
         expect(fixture.view.last.phase).toBe('ready');
     });
 
+    it('keeps a timed-out automatic connect on its row and goes on', async () => {
+        const fixture = await opened();
+        const a = await nextConnect(fixture);
+        const b = await nextConnect(fixture);
+        await accept(fixture, a, fixture.phone);
+        await refuse(fixture, b, 'connections', 'timeout');
+        const second = fixture.extra[0].peerId;
+
+        expect(facts(fixture, second).failure).toMatchObject({ scope: 'phone' });
+        expect(fixture.view.last.error).toBeNull();
+        expect(fixture.view.last.phase).toBe('ready');
+        const first = fixture.view.last.phones.find((row) => row.peerId === fixture.peerId);
+        expect(first?.disconnect.enabled).toBe(true);
+        expect(first?.refresh.enabled).toBe(true);
+        await tick(fixture, 2_000);
+        expect(posted(fixture, 'connect')).toHaveLength(3);
+    });
+
+    it('keeps a link that Windows refused on its phone', async () => {
+        const fixture = await opened();
+        const a = await nextConnect(fixture);
+        const b = await nextConnect(fixture);
+        await accept(fixture, a, fixture.phone);
+        await refuse(fixture, b, 'access_denied', 'connect_failed', 'fatal');
+        const second = fixture.extra[0].peerId;
+
+        expect(fixture.view.last.phase).toBe('ready');
+        expect(fixture.view.last.error).toBeNull();
+        expect(facts(fixture, second).failure).toMatchObject({ scope: 'phone' });
+        const [first, refused] = [fixture.peerId, second].map((peerId) =>
+            fixture.view.last.phones.find((row) => row.peerId === peerId),
+        );
+        expect(refused?.note).toContain('Could not connect to');
+        expect(refused?.connect.enabled).toBe(true);
+        expect(first?.disconnect.enabled).toBe(true);
+        void fixture.app.handleAction({ type: 'search' });
+        await flush();
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
     it('shows a bridge failure for the page', async () => {
         const fixture = await opened({ extraPhones: 0 });
-        await refuse(fixture, await nextConnect(fixture), 'connect', 'timeout');
+        await refuse(fixture, await nextConnect(fixture), 'connect', 'internal');
 
-        expect(fixture.view.last.error).toMatchObject({ code: 'timeout' });
+        expect(fixture.view.last.error).toMatchObject({ code: 'internal' });
         expect(fixture.view.last.phase).toBe('failed');
         expect(facts(fixture).failure).toBeNull();
     });
@@ -529,5 +569,113 @@ describe('remembered phones', () => {
         await fixture.currentPort().emit(deviceFoundEvent());
 
         expect(fixture.view.last.devices).toHaveLength(1);
+    });
+});
+
+describe('a disconnect that fails', () => {
+    const NOTE = 'Pixel test phone did not confirm the disconnect. Disconnect it again.';
+
+    async function connectedPair(): Promise<AppFixture> {
+        const fixture = await opened();
+        await bothConnected(fixture);
+        return fixture;
+    }
+
+    async function disconnect(fixture: AppFixture): Promise<Posted> {
+        void fixture.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        await flush();
+        const request = posted(fixture, 'disconnect').at(-1);
+        if (request === undefined) throw new Error('no disconnect was posted');
+        return request;
+    }
+
+    async function unanswered(fixture: AppFixture): Promise<Posted> {
+        const request = await disconnect(fixture);
+        await tick(fixture, 30_000);
+        return request;
+    }
+
+    function row(fixture: AppFixture, peerId = fixture.peerId) {
+        const found = fixture.view.last.phones.find((each) => each.peerId === peerId);
+        if (found === undefined) throw new Error('no row for this phone');
+        return found;
+    }
+
+    async function ended(fixture: AppFixture, request: Posted): Promise<void> {
+        await fixture.currentPort().emit(
+            disconnectedEvent({
+                request_id: request.request_id,
+                connection_handle: HANDLE_CONNECTION,
+            }),
+        );
+        await flush();
+    }
+
+    function unknownHandle(fixture: AppFixture, request: Posted): Promise<void> {
+        return refuse(fixture, request, 'connection_handle', 'unknown_handle', 'fatal');
+    }
+
+    it('says on the row that a disconnect was not confirmed', async () => {
+        const fixture = await connectedPair();
+
+        await unanswered(fixture);
+
+        expect(row(fixture).note).toBe(NOTE);
+        expect(row(fixture).disconnect.enabled).toBe(true);
+        expect(fixture.view.last.error).toBeNull();
+        const other = row(fixture, fixture.extra[0].peerId);
+        expect(other.disconnect.enabled).toBe(true);
+        expect(other.refresh.enabled).toBe(true);
+    });
+
+    it('drops a link that the host does not know', async () => {
+        const fixture = await connectedPair();
+
+        await unknownHandle(fixture, await disconnect(fixture));
+
+        expect(row(fixture)).toMatchObject({ connectionHandle: null, note: null });
+        expect(fixture.view.last.error).toBeNull();
+        expect(row(fixture, fixture.extra[0].peerId).refresh.enabled).toBe(true);
+    });
+
+    it.each<[string, (fixture: AppFixture, first: Posted) => Promise<void>]>([
+        ['a second try works', async (f) => ended(f, await disconnect(f))],
+        ['a second try meets no link', async (f) => unknownHandle(f, await disconnect(f))],
+        ['the link ends by itself', (f) => lose(f)],
+        ['the port is lost', (f) => die(f)],
+        ['the late answer closes the port', (f, first) => ended(f, first)],
+    ])('takes the note away when %s', async (_name, after) => {
+        const fixture = await connectedPair();
+        const first = await unanswered(fixture);
+        expect(row(fixture).note).toBe(NOTE);
+
+        await after(fixture, first);
+
+        expect(row(fixture).note ?? '').not.toContain('did not confirm');
+    });
+
+    it('keeps a Bluetooth failure of the page over a disconnect that works', async () => {
+        const fixture = await opened();
+        const a = await nextConnect(fixture);
+        const b = await nextConnect(fixture);
+        await accept(fixture, a, fixture.phone);
+        await refuse(fixture, b, 'radio_off');
+
+        await ended(fixture, await disconnect(fixture));
+
+        expect(fixture.view.last.error).toMatchObject({ code: 'connect_failed' });
+    });
+
+    it('shows the failure for the page when the link has no known phone', async () => {
+        const fixture = await connectedPair();
+        const app = fixture.app as unknown as { connectionPeerTargets: Map<string, unknown> };
+        app.connectionPeerTargets.delete(HANDLE_CONNECTION);
+
+        await unanswered(fixture);
+
+        expect(fixture.view.last.error).toMatchObject({ code: 'timeout' });
     });
 });

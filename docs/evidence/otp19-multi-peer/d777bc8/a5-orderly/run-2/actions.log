@@ -1,0 +1,35 @@
+2026-12-25T11:01:36.322Z | pc not connected | yes
+2026-12-25T11:01:36.333Z | mac not connected | yes
+2026-12-25T11:01:46.438Z | phone ne2215: PEER_TRACE_START --es run a5-orderly-run-2 | trace started run=a5-orderly-run-2
+2026-12-25T11:01:46.440Z | pc: startTrace | 
+2026-12-25T11:01:46.447Z | mac: startTrace | 
+2026-12-25T11:01:46.448Z | pc: Connect | clicked
+2026-12-25T11:01:48.458Z | pc connected | yes
+2026-12-25T11:01:48.545Z | mac: Connect | clicked
+2026-12-25T11:01:50.690Z | mac connected | yes
+2026-12-25T11:01:50.744Z | phone ne2215: post code 292558 | 
+2026-12-25T11:01:51.247Z | pc shows 292558 | yes
+2026-12-25T11:01:51.308Z | mac shows 292558 | yes
+2026-12-25T11:01:51.358Z | mac: Disconnect | clicked
+2026-12-25T11:01:51.362Z | mac not connected | yes
+2026-12-25T11:01:51.415Z | phone ne2215: post code 723154 | 
+2026-12-25T11:01:51.919Z | pc shows 723154 | yes
+2026-12-25T11:01:51.921Z | pc: Refresh codes | clicked
+2026-12-25T11:01:54.980Z | phone ne2215: post code 543293 | 
+2026-12-25T11:01:55.484Z | pc shows 543293 | yes
+2026-12-25T11:02:25.509Z | mac: no reconnect before Connect | true
+2026-12-25T11:02:25.514Z | mac: has the code sent meanwhile | false
+2026-12-25T11:02:25.563Z | mac: Connect | clicked
+2026-12-25T11:02:27.653Z | mac connected | yes
+2026-12-25T11:02:27.656Z | mac shows 543293 | yes
+2026-12-25T11:02:27.658Z | pc row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:02:27.662Z | mac row | Phone / Connected / Received 5 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T11:02:27.665Z | pc: Disconnect | clicked
+2026-12-25T11:02:28.169Z | pc not connected | yes
+2026-12-25T11:02:28.194Z | mac: Disconnect | clicked
+2026-12-25T11:02:28.201Z | mac not connected | yes
+2026-12-25T11:02:28.321Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a5-orderly-run-2 peers=2 truncated=false
+2026-12-25T11:02:28.367Z | pc: trace saved | 27 entries truncated=false
+2026-12-25T11:02:28.382Z | mac: trace saved | 30 entries truncated=false
+2026-12-25T11:02:28.410Z | evaluator | pass exit=0 overlap=5088 unmatched=0 violations=[]
+2026-12-25T11:02:28.411Z | links | ["mac:in=11,out=19","pc:in=9,out=18"]

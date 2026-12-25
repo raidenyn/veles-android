@@ -39,6 +39,7 @@ internal class ConnectionsViewModel @Inject constructor(
             enabled = sharing.enabled.value,
             availability = sharing.availability.value,
             trust = sharing.trustStatus.value,
+            deviceRefused = sharing.deviceRefused.value,
         ),
     )
     val state: StateFlow<ConnectionsState> = mutable.asStateFlow()
@@ -50,6 +51,7 @@ internal class ConnectionsViewModel @Inject constructor(
     init {
         viewModelScope.launch { sharing.enabled.collect { value -> mutable.update { it.copy(enabled = value) } } }
         viewModelScope.launch { sharing.availability.collect { value -> mutable.update { it.copy(availability = value) } } }
+        viewModelScope.launch { sharing.deviceRefused.collect { value -> mutable.update { it.copy(deviceRefused = value) } } }
         viewModelScope.launch { settings.deliveryPolicy.collect { value -> mutable.update { it.copy(policy = value) } } }
         viewModelScope.launch {
             combine(sharing.changes, sharing.trustStatus) { _, trust -> trust }.collect { trust ->

@@ -8,8 +8,11 @@ import type { PeerSummary } from './revocation';
 
 export type SearchTarget = { kind: 'phone'; peerId: string } | { kind: 'pair' };
 
+/** `capacity`: a connection limit is full. `link`: a disconnect was not confirmed. */
+export type PhoneFailureScope = 'address' | 'phone' | 'capacity' | 'link';
+
 export interface PhoneFailure {
-    scope: 'address' | 'phone';
+    scope: PhoneFailureScope;
     failure: FailureLike;
     inARow: number;
 }
@@ -54,15 +57,27 @@ export class PhoneStates {
         return scopes.length === 3 && scopes.every((scope) => scope === 'address');
     }
 
-    /** A port ended: what was about its searches and cycles is gone. */
+    /** The link of this phone is gone, so a disconnect of it is no longer to repeat. */
+    linkEnded(peerId: string): void {
+        if (this.failedAt(peerId, 'link')) this.failures.delete(peerId);
+    }
+
+    /** A port ended: what was about its links, searches and cycles is gone. */
     forgetPort(): void {
+        for (const peerId of [...this.failures.keys()]) this.linkEnded(peerId);
         this.chooseConnect.clear();
         this.cycles.clear();
     }
 
-    fail(peerId: string, scope: PhoneFailure['scope'], failure: FailureLike): void {
-        const inARow = (this.failures.get(peerId)?.inARow ?? 0) + 1;
+    fail(peerId: string, scope: PhoneFailureScope, failure: FailureLike): void {
+        const counts = scope === 'address' || scope === 'phone';
+        const inARow = (this.failures.get(peerId)?.inARow ?? 0) + (counts ? 1 : 0);
         this.failures.set(peerId, { scope, failure, inARow });
+    }
+
+    /** Whether the last failure of this phone is of this kind. */
+    failedAt(peerId: string, scope: PhoneFailureScope): boolean {
+        return this.failures.get(peerId)?.scope === scope;
     }
 
     succeeded(peerId: string): void {

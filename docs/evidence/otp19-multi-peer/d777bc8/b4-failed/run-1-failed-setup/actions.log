@@ -1,0 +1,31 @@
+2026-12-25T12:04:11.564Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:04:11.567Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T12:04:11.571Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T12:04:12.074Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T12:04:22.148Z | phone ne2215: PEER_TRACE_START --es run b4-failed-run-1 | trace started run=b4-failed-run-1
+2026-12-25T12:04:22.254Z | phone oneplus6t: PEER_TRACE_START --es run b4-failed-run-1 | trace started run=b4-failed-run-1
+2026-12-25T12:04:22.255Z | pc: startTrace | 
+2026-12-25T12:04:22.257Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:04:24.769Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T12:04:24.771Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T12:04:26.780Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T12:04:26.856Z | phone oneplus6t: post code 276726 | 
+2026-12-25T12:04:27.360Z | pc shows 276726 under 4D52 AF44 8365 | yes
+2026-12-25T12:04:27.415Z | phone ne2215: post code 765750 | 
+2026-12-25T12:04:27.919Z | pc shows 765750 under 9A2B F8EC 7AC8 | yes
+2026-12-25T12:04:27.998Z | phone oneplus6t: Bluetooth off | 
+2026-12-25T12:04:36.056Z | phone ne2215: post code 327204 | 
+2026-12-25T12:04:36.559Z | pc shows 327204 under 9A2B F8EC 7AC8 | yes
+2026-12-25T12:04:36.563Z | pc: Refresh codes from 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:04:39.618Z | phone ne2215: post code 117985 | 
+2026-12-25T12:04:40.120Z | pc shows 117985 under 9A2B F8EC 7AC8 | yes
+2026-12-25T12:04:40.121Z | pc page | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 4D52 AF44 8365 / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:04:40.240Z | phone oneplus6t: Bluetooth on | 
+2026-12-25T12:04:47.704Z | phone oneplus6t: sharing | started
+2026-12-25T12:04:47.706Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T12:04:47.706Z | reconnect needed a user action | false
+2026-12-25T12:04:47.707Z | codes of the healthy phone kept | true
+2026-12-25T12:04:47.790Z | phone oneplus6t: post code 913448 | 
+2026-12-25T12:05:17.907Z | pc shows 913448 under 4D52 AF44 8365 | NO after 30000 ms
+2026-12-25T12:05:17.907Z | script error | code of oneplus6t not shown
+2026-12-25T12:09:00Z | setup failure | the script did not press Start again after Bluetooth returned; the Windows row stayed Connected until the 180 s idle rule ended the session

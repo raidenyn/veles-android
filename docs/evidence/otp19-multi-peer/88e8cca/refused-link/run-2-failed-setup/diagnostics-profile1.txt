@@ -1,0 +1,50 @@
+14:37:17 inbound error code=connect_failed stage=unreachable
+14:37:17 outbound start_scan
+14:37:17 local scan_started scan=d6b82262563713f1
+14:37:17 inbound scan_state scan=d6b82262563713f1
+14:37:17 inbound device_found scan=d6b82262563713f1 device=7071dabd41557bfc bytes=0
+14:37:17 inbound device_found scan=d6b82262563713f1 device=2346a4cf525893b1 bytes=0
+14:37:24 inbound connected connection=8e0f1ce86128ea72
+14:37:24 outbound send_queued connection=8e0f1ce86128ea72 bytes=106
+14:37:24 inbound sent connection=8e0f1ce86128ea72
+14:37:24 inbound message connection=8e0f1ce86128ea72 bytes=3
+14:37:24 local session_terminated code=closed_wire connection=8e0f1ce86128ea72
+14:37:24 inbound disconnected connection=8e0f1ce86128ea72
+14:37:24 local connection_closed code=user connection=8e0f1ce86128ea72
+14:37:35 inbound connected connection=57e84b6087de995d
+14:37:35 outbound send_queued connection=57e84b6087de995d bytes=106
+14:37:35 inbound sent connection=57e84b6087de995d
+14:37:35 inbound message connection=57e84b6087de995d bytes=3
+14:37:35 local session_terminated code=closed_wire connection=57e84b6087de995d
+14:37:35 inbound disconnected connection=57e84b6087de995d
+14:37:35 local connection_closed code=user connection=57e84b6087de995d
+14:37:47 inbound connected connection=3bfb15c53d41945e
+14:37:47 outbound send_queued connection=3bfb15c53d41945e bytes=106
+14:37:47 inbound sent connection=3bfb15c53d41945e
+14:37:47 inbound message connection=3bfb15c53d41945e bytes=3
+14:37:47 local session_terminated code=closed_wire connection=3bfb15c53d41945e
+14:37:47 inbound disconnected connection=3bfb15c53d41945e
+14:37:47 local connection_closed code=user connection=3bfb15c53d41945e
+14:37:59 inbound connected connection=05e1a02081888f64
+14:37:59 outbound send_queued connection=05e1a02081888f64 bytes=106
+14:37:59 inbound sent connection=05e1a02081888f64
+14:37:59 inbound message connection=05e1a02081888f64 bytes=3
+14:37:59 local session_terminated code=closed_wire connection=05e1a02081888f64
+14:37:59 inbound disconnected connection=05e1a02081888f64
+14:37:59 local connection_closed code=user connection=05e1a02081888f64
+14:38:12 inbound connected connection=043168018acc5081
+14:38:12 outbound send_queued connection=043168018acc5081 bytes=106
+14:38:12 inbound sent connection=043168018acc5081
+14:38:12 inbound message connection=043168018acc5081 bytes=3
+14:38:12 local session_terminated code=closed_wire connection=043168018acc5081
+14:38:12 inbound disconnected connection=043168018acc5081
+14:38:12 local connection_closed code=user connection=043168018acc5081
+14:38:22 inbound connected connection=c58a6bc53db13cfa
+14:38:22 outbound send_queued connection=c58a6bc53db13cfa bytes=106
+14:38:22 inbound sent connection=c58a6bc53db13cfa
+14:38:22 inbound message connection=c58a6bc53db13cfa bytes=3
+14:38:22 local session_terminated code=closed_wire connection=c58a6bc53db13cfa
+14:38:22 inbound disconnected connection=c58a6bc53db13cfa
+14:38:22 local connection_closed code=user connection=c58a6bc53db13cfa
+14:42:17 local scan_expired scan=d6b82262563713f1
+14:42:17 inbound scan_state scan=d6b82262563713f1

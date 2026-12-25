@@ -1,0 +1,31 @@
+2026-12-25T11:55:38.032Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:55:38.034Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:55:38.038Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:55:38.541Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:55:48.609Z | phone ne2215: PEER_TRACE_START --es run b2-automatic-copy-run-1 | trace started run=b2-automatic-copy-run-1
+2026-12-25T11:55:48.714Z | phone oneplus6t: PEER_TRACE_START --es run b2-automatic-copy-run-1 | trace started run=b2-automatic-copy-run-1
+2026-12-25T11:55:48.716Z | pc: startTrace | 
+2026-12-25T11:55:48.718Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:55:50.726Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T11:55:50.728Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T11:55:52.737Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T11:55:52.742Z | pc: automatic copy on | 
+2026-12-25T11:55:57.768Z | pc: connector tab put in the background | hidden
+2026-12-25T11:55:57.819Z | phone ne2215: post code 544617 | 
+2026-12-25T11:55:58.323Z | pc shows 544617 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:56:01.350Z | clipboard after the code of 9A2B F8EC 7AC8 | holds that code
+2026-12-25T11:56:01.352Z | copy note | The last code from Phone, 9A2B F8EC 7AC8 was copied.
+2026-12-25T11:56:01.438Z | phone oneplus6t: post code 396167 | 
+2026-12-25T11:56:01.941Z | pc shows 396167 under 4D52 AF44 8365 | yes
+2026-12-25T11:56:04.972Z | clipboard after the code of 4D52 AF44 8365 | holds that code
+2026-12-25T11:56:04.973Z | copy note | The last code from Phone, 4D52 AF44 8365 was copied. 
+2026-12-25T11:56:05.977Z | pc: tab in front again | visible
+2026-12-25T11:56:05.985Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:56:06.488Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:56:06.492Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:56:06.995Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:56:07.072Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-1 peers=1 truncated=false
+2026-12-25T11:56:07.236Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-1 peers=1 truncated=false
+2026-12-25T11:56:07.299Z | pc: trace saved | 32 entries truncated=false
+2026-12-25T11:56:07.326Z | evaluator | pass exit=0 overlap=5571 unmatched=0 violations=[]
+2026-12-25T11:56:07.326Z | links | ["pc:in=6,out=10","pc:in=6,out=10"]

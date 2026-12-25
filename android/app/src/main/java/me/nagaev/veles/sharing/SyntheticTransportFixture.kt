@@ -37,6 +37,9 @@ internal object SyntheticTransportFixture {
      */
     @Volatile var telemetry: TransportTelemetry? = null
 
+    /** Slots that count as taken, so that a real link can be the refused one. Read only behind `BuildConfig.DEBUG`. */
+    @Volatile var occupiedSlots: Int = 0
+
     fun reply(record: ByteArray): ByteArray? {
         if (record.size !in 4..4096 || !record.copyOfRange(0, 4).contentEquals(byteArrayOf(0x56, 0x45, 0x4c, 1))) return null
         if (record.size > 4) {

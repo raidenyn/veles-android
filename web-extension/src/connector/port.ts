@@ -191,6 +191,9 @@ function validConnectTarget(fields: Record<string, unknown>): boolean {
     return hasDevice ? isHandle(fields.device_handle) : isPlatformHint(fields.platform_hint);
 }
 
+/** The caller names the phone of these requests, so their timeout is not a failure of the page. */
+const PEER_REQUESTS: ReadonlySet<PendingKind> = new Set(['connect', 'disconnect', 'send']);
+
 function validRequestFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
     if (!isPlainObject(fields)) return false;
     for (const key of Object.keys(fields)) {
@@ -494,7 +497,8 @@ export class NativeConnectorPort {
         if (entry.portGeneration !== this.generation) return;
         if (this.pending.get(entry.requestId) !== entry) return;
         this.timedOut.add(entry.requestId);
-        this.failPending(entry, synthesizeTimeout(entry.kind));
+        const failure = this.settleFailed(entry, synthesizeTimeout(entry.kind));
+        if (failure !== null && !PEER_REQUESTS.has(entry.kind)) this.emitFailure(failure);
     }
 
     private handleMessage(generation: number, message: unknown): void {
@@ -619,14 +623,20 @@ export class NativeConnectorPort {
     }
 
     private failPending(entry: PendingEntry, failure: ConnectorFailure): void {
-        if (this.pending.get(entry.requestId) !== entry) return;
+        const local = this.settleFailed(entry, failure);
+        if (local !== null) this.emitFailure(local);
+    }
+
+    /** Answers the caller; null when the request is already settled. */
+    private settleFailed(entry: PendingEntry, failure: ConnectorFailure): ConnectorFailure | null {
+        if (this.pending.get(entry.requestId) !== entry) return null;
         this.pending.delete(entry.requestId);
         this.port?.cancelRequest?.(entry.requestId);
         this.clearEntryTimer(entry);
         this.tombstones.add(entry.requestId);
         const local: ConnectorFailure = { ...failure, request_id: entry.requestId };
         entry.resolve({ ok: false, source: 'local', error: local });
-        this.emitFailure(local);
+        return local;
     }
 
     private clearEntryTimer(entry: PendingEntry): void {

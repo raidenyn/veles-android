@@ -1,0 +1,38 @@
+2026-12-25T13:34:22.382Z | profile1: Disconnect | no such button
+2026-12-25T13:34:22.385Z | profile2: Disconnect | clicked
+2026-12-25T13:34:34.391Z | start: profile1 rows | Phone / 4D52 AF44 8365 / Connecting… / Remove / Phone / 9A2B F8EC 7AC8 / Connecting… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T13:34:34.393Z | start: profile2 rows | Phone / Not connected / Connect / Remove
+2026-12-25T13:34:36.522Z | start: phone | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome / Chrome / Chrome
+2026-12-25T13:34:36.524Z | profile1: Connect | no such button
+2026-12-25T13:35:11.549Z | profile1 connected: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Searching… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 9A2B F8EC 7AC8 from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T13:35:11.550Z | profile1 connected: profile2 rows | Phone / Not connected / Connect / Remove
+2026-12-25T13:35:13.616Z | profile1 connected: phone | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome / Chrome / Chrome
+2026-12-25T13:35:13.619Z | profile2: Connect | clicked
+2026-12-25T13:35:48.639Z | then profile2: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Searching… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 9A2B F8EC 7AC8 from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T13:35:48.640Z | then profile2: profile2 rows | Phone / Connected / Received 1 recent code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:35:50.733Z | then profile2: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:35:50.782Z | phone ne2215: post code 974260 | 
+2026-12-25T13:35:58.789Z | both: profile1 shows the code | false
+2026-12-25T13:35:58.790Z | both: profile2 shows the code | true
+2026-12-25T13:37:03.857Z | after a minute: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Searching… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 9A2B F8EC 7AC8 from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T13:37:03.858Z | after a minute: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:37:06.041Z | after a minute: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:37:06.093Z | phone ne2215: post code 350798 | 
+2026-12-25T13:37:14.102Z | both, later: profile1 shows the code | false
+2026-12-25T13:37:14.103Z | both, later: profile2 shows the code | true
+2026-12-25T13:37:14.104Z | profile1: Disconnect | no such button
+2026-12-25T13:37:22.114Z | profile1 disconnected: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Searching… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 9A2B F8EC 7AC8 from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T13:37:22.115Z | profile1 disconnected: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:37:24.220Z | profile1 disconnected: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:37:24.267Z | phone ne2215: post code 493866 | 
+2026-12-25T13:37:32.275Z | one: profile1 shows the code | false
+2026-12-25T13:37:32.276Z | one: profile2 shows the code | true
+2026-12-25T13:40:52.378Z | 200 s after the disconnect: profile1 rows | Phone / 4D52 AF44 8365 / Not connected / Phone, 4D52 AF44 8365 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, 4D52 AF44 8365 from the Bluetooth devices in Windows settings. / Connect / Remove / Phone / 9A2B F8EC 7AC8 / Searching… / Phone, 9A2B F8EC 7AC8 did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, 9A2B F8EC 7AC8 from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T13:40:52.379Z | 200 s after the disconnect: profile2 rows | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:40:54.446Z | 200 s after the disconnect: phone | Share with paired devices / On. Paired devices nearby can connect. / Connected / Chrome / Not connected / Chrome / Chrome
+2026-12-25T13:40:54.506Z | phone ne2215: post code 663073 | 
+2026-12-25T13:41:02.516Z | one, later: profile1 shows the code | false
+2026-12-25T13:41:02.517Z | one, later: profile2 shows the code | true
+2026-12-25T13:41:02.521Z | profile1: Disconnect | no such button
+2026-12-25T13:41:02.524Z | profile2: Disconnect | clicked
+2026-12-25T13:41:11Z | setup failure | profile 1 never connected: its saved address for the NE2215 was stale

@@ -1,0 +1,54 @@
+2026-12-25T12:35:39.875Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:35:42.390Z | 9A2B F8EC 7AC8: connected or a device list | yes
+2026-12-25T12:35:42.395Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T12:35:44.408Z | 4D52 AF44 8365: connected or a device list | yes
+2026-12-25T12:35:47.419Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:35:47.922Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T12:35:47.926Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T12:35:48.429Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T12:35:58.505Z | phone ne2215: PEER_TRACE_START --es run b5-orderly-run-2 | trace started run=b5-orderly-run-2
+2026-12-25T12:35:58.632Z | phone oneplus6t: PEER_TRACE_START --es run b5-orderly-run-2 | trace started run=b5-orderly-run-2
+2026-12-25T12:35:58.634Z | pc: startTrace | 
+2026-12-25T12:35:58.636Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:36:00.645Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T12:36:00.647Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T12:36:02.153Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T12:36:02.210Z | phone ne2215: post code 767519 | 
+2026-12-25T12:36:02.714Z | pc shows 767519 under 9A2B F8EC 7AC8 | yes
+2026-12-25T12:36:02.801Z | phone oneplus6t: post code 357711 | 
+2026-12-25T12:36:03.303Z | pc shows 357711 under 4D52 AF44 8365 | yes
+2026-12-25T12:36:09.551Z | phone ne2215: sharing | stopped
+2026-12-25T12:36:17.667Z | phone oneplus6t: post code 527480 | 
+2026-12-25T12:36:18.170Z | pc shows 527480 under 4D52 AF44 8365 | yes
+2026-12-25T12:36:18.173Z | pc: Refresh codes from 4D52 AF44 8365 | clicked
+2026-12-25T12:36:21.261Z | phone oneplus6t: post code 105091 | 
+2026-12-25T12:36:21.764Z | pc shows 105091 under 4D52 AF44 8365 | yes
+2026-12-25T12:36:21.765Z | pc page | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove / Phone / 4D52 AF44 8365 / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:36:28.071Z | phone ne2215: sharing | started
+2026-12-25T12:39:15.707Z | page drops the old link of 9A2B F8EC 7AC8 | yes
+2026-12-25T12:39:15.707Z | old link dropped after | 168 s from the phone being back
+2026-12-25T12:39:45.824Z | 9A2B F8EC 7AC8 reconnects by itself | NO after 30000 ms
+2026-12-25T12:39:50.353Z | 9A2B F8EC 7AC8: connected or a device list | yes
+2026-12-25T12:39:55.364Z | pc: chose BLE device device-13Connect for 9A2B F8EC 7AC8 | 
+2026-12-25T12:40:20.460Z | pc row 9A2B F8EC 7AC8 connected | NO after 25000 ms
+2026-12-25T12:40:20.463Z | pc: chose BLE device device-14Connect for 9A2B F8EC 7AC8 | 
+2026-12-25T12:40:45.559Z | pc row 9A2B F8EC 7AC8 connected | NO after 25000 ms
+2026-12-25T12:40:45.563Z | pc: chose BLE device device-15Connect for 9A2B F8EC 7AC8 | 
+2026-12-25T12:41:10.660Z | pc row 9A2B F8EC 7AC8 connected | NO after 25000 ms
+2026-12-25T12:41:10.664Z | pc: chose BLE device device-16Connect for 9A2B F8EC 7AC8 | 
+2026-12-25T12:41:14.179Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T12:41:14.179Z | reconnect needed a user action | true
+2026-12-25T12:41:17.186Z | codes of the healthy phone kept | true
+2026-12-25T12:41:17.238Z | phone ne2215: post code 293391 | 
+2026-12-25T12:41:17.740Z | pc shows 293391 under 9A2B F8EC 7AC8 | yes
+2026-12-25T12:41:17.741Z | pc row of ne2215 | Phone / 9A2B F8EC 7AC8 / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:41:17.742Z | pc row of oneplus6t | Phone / 4D52 AF44 8365 / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T12:41:17.746Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T12:41:18.249Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T12:41:18.254Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T12:41:18.756Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T12:41:18.840Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b5-orderly-run-2 peers=1 truncated=false
+2026-12-25T12:41:19.019Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b5-orderly-run-2 peers=1 truncated=false
+2026-12-25T12:41:19.104Z | pc: trace saved | 56 entries truncated=false
+2026-12-25T12:41:19.132Z | evaluator | pass exit=0 overlap=261064 unmatched=0 violations=[]
+2026-12-25T12:41:19.132Z | links | ["pc:in=13,out=16","pc:in=12,out=15"]

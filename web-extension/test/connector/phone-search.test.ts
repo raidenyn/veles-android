@@ -241,6 +241,16 @@ describe('connect from a phone row', () => {
         expect(userFailure(fixture)).toMatchObject({ peerId: fixture.peerId, chosen: false });
     });
 
+    it('says on the row that there is no room, without a search', async () => {
+        const fixture = await started();
+        await connectPhone(fixture);
+        await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+
+        expect(facts(fixture).failure).toMatchObject({ scope: 'capacity' });
+        expect(searchTarget(fixture)).toBeNull();
+        expect(fixture.view.last.error).toBeNull();
+    });
+
     it('searches at once without a saved address', async () => {
         const fixture = await started({ hint: undefined });
         await connectPhone(fixture);
@@ -336,6 +346,20 @@ describe('search that the page starts', () => {
         expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
         expect(posted(fixture, 'start_scan')).toHaveLength(1);
         expect((fixture.app as unknown as { searchByUser: boolean }).searchByUser).toBe(false);
+    });
+
+    it('does not search when the connection limit is full', async () => {
+        const fixture = await automatic();
+        const delays = [0, 2_000, 4_000];
+        for (const delay of delays) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+        }
+        await tick(fixture, 60_000);
+
+        expect(facts(fixture).failure).toMatchObject({ scope: 'capacity' });
+        expect(posted(fixture, 'start_scan')).toEqual([]);
+        expect(await savedHint(fixture)).toBe(HINT_A);
     });
 
     it('keeps the address after mixed failures', async () => {

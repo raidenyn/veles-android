@@ -1,4 +1,5 @@
 import type { ConnectorApp, ConnectorSessionOptions } from '../connector';
+import type { ConnectorController } from '../connector/controller';
 import type { SessionManager } from '../connector/sessions';
 import { decodeOtpEvent, type OtpEventRecord } from '../delivery/records';
 import { composeHandlers } from '../pairing/activation';
@@ -8,6 +9,7 @@ import { hex, type InstallationIdentity } from '../trust/model';
 import type { ChromeTrustRepository } from '../trust/repository';
 import { injectActivePeer } from './inject';
 import { createDebugReadout, type DebugReadout } from './readout';
+import { RecordTrace, type Trace } from './record-trace';
 
 /** One event as a hook returns it: a real event carries no content (design D9). */
 export interface ProbeEvent extends OtpEventRecord {
@@ -23,6 +25,9 @@ export interface VelesDebug {
     pull(handle?: string): Promise<ProbeEvent>;
     /** The connector's own pull with all of its 0..5 events. */
     pullAll(handle?: string): Promise<ProbeEvent[]>;
+    /** Records hashes of the protected records from now on. */
+    startTrace(): void;
+    trace(): Promise<Trace>;
 }
 
 declare global {
@@ -33,7 +38,7 @@ export interface DevelopmentProbe {
     /** Wraps the connector's session wiring with the probe's application handler. */
     sessionOptions(options: ConnectorSessionOptions): ConnectorSessionOptions;
     /** Installs `globalThis.velesDebug` and the debug readout after the app is constructed. */
-    install(app: ConnectorApp, sessions: SessionManager): void;
+    install(app: ConnectorApp, sessions: SessionManager, controller: ConnectorController): void;
     dispose(): void;
 }
 
@@ -70,6 +75,10 @@ function requireValue<T>(value: T | null, label: string): T {
     return value;
 }
 
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))));
+}
+
 /**
  * Development-channel probe (design D5). Installed only when `__VELES_CHANNEL__` is
  * `development`; the production build folds the guard and never bundles this module.
@@ -84,6 +93,25 @@ export function createDevelopmentProbe(
     let app: ConnectorApp | null = null;
     let sessions: SessionManager | null = null;
     let installed = false;
+    let recording: { trace: RecordTrace; stopNames: () => void } | null = null;
+    /** The label of the phone of each link, kept after the link closed. */
+    const phones = new Map<string, string>();
+    let naming: Promise<void> = Promise.resolve();
+    let tracing = false;
+
+    async function namePhones(): Promise<void> {
+        const open = requireSessions().authenticatedSessions();
+        const peers = await requireValue(app, 'connector').peerSummaries();
+        for (const session of open) {
+            const peer = peers.find((each) => each.installationId === session.peerId);
+            if (peer !== undefined) phones.set(session.handle, peer.label);
+        }
+    }
+
+    function nameSoon(): void {
+        if (!tracing) return;
+        naming = naming.then(namePhones).catch(() => undefined);
+    }
 
     function prefixOf(handle: string): string {
         const session = requireSessions()
@@ -170,6 +198,16 @@ export function createDevelopmentProbe(
             }
             return event;
         },
+        startTrace() {
+            tracing = true;
+            phones.clear();
+            requireValue(recording, 'record trace').trace.start();
+        },
+        async trace() {
+            nameSoon();
+            await naming;
+            return requireValue(recording, 'record trace').trace.read(Object.fromEntries(phones));
+        },
         async pullAll(handle) {
             // The marker literal is how `bundle.test.ts` proves this path is dev-only.
             return pullEvents(handle, PULL_ALL_MARKER);
@@ -229,15 +267,23 @@ export function createDevelopmentProbe(
             };
         },
 
-        install(application, manager) {
+        install(application, manager, controller) {
             if (installed) return;
             installed = true;
             app = application;
             sessions = manager;
+            recording = {
+                trace: new RecordTrace(controller, sha256Hex, Date.now),
+                stopNames: controller.onRecord(nameSoon),
+            };
             globalThis.velesDebug = hook;
         },
 
         dispose() {
+            tracing = false;
+            recording?.stopNames();
+            recording?.trace.dispose();
+            recording = null;
             app = null;
             sessions = null;
             if (globalThis.velesDebug === hook) delete globalThis.velesDebug;

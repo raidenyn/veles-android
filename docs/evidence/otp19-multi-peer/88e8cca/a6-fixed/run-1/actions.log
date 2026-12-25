@@ -1,0 +1,12 @@
+2026-12-25T14:55:32.349Z | Connect | clicked
+2026-12-25T14:55:44.364Z | before: page | Veles OTP /  / Connector ready. /  / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:55:44.365Z | before: rows | Phone / Connected / Received 2 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T14:55:44.367Z | before: enabled buttons | Copy; Copy; Turn on automatic copy; Disconnect; Refresh codes; Remove; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:55:44.758Z | PC: native hosts killed | 1
+2026-12-25T14:55:59.772Z | 15 s after the kill: page | Veles OTP /  / Connector ready. /  / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:55:59.773Z | 15 s after the kill: rows | Phone / Connected / Received 2 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T14:55:59.775Z | 15 s after the kill: enabled buttons | Copy; Copy; Turn on automatic copy; Disconnect; Refresh codes; Remove; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:55:59.777Z | recovered by itself | true
+2026-12-25T14:55:59.780Z | connected at the end | true
+2026-12-25T14:55:59.834Z | phone ne2215: post code 600388 | 
+2026-12-25T14:56:07.843Z | page shows the code | true
