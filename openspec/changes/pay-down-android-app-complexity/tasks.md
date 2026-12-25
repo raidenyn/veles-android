@@ -1,9 +1,9 @@
 ## 1. Split
 
-- [ ] 1.1 Split the four screen functions; each scores 15 or less, the unit tests and style checks pass and their baseline entries are gone
-- [ ] 1.2 Split the handler reloader, the companion service and the two session engine functions; each scores 15 or less, the unit tests and style checks pass and their baseline entries are gone
-- [ ] 1.3 Split the two functions of the conformance runner; each scores 15 or less, all scenarios pass with unchanged assertions and their baseline entries are gone
-- [ ] 1.4 Split the three device test functions; each scores 15 or less, the device tests compile and their baseline entries are gone
+- [x] 1.1 Split the four screen functions; each scores 15 or less, the unit tests and style checks pass and their baseline entries are gone (evidence: unit tests, detekt, spotlessCheck, androidTest compile and check --full at b3bf952)
+- [x] 1.2 Split the handler reloader, the companion service and the two session engine functions; each scores 15 or less, the unit tests and style checks pass and their baseline entries are gone (evidence: unit tests, detekt, spotlessCheck, androidTest compile and check --full at 6692b38)
+- [x] 1.3 Split the two functions of the conformance runner; each scores 15 or less, all scenarios pass with unchanged assertions and their baseline entries are gone (evidence: unit tests, detekt, spotlessCheck, androidTest compile and check --full at 23edcec)
+- [x] 1.4 Split the three device test functions; each scores 15 or less, the device tests compile and their baseline entries are gone (evidence: unit tests, detekt, spotlessCheck, androidTest compile and check --full at cd03568)
 
 ## 2. Prove
 

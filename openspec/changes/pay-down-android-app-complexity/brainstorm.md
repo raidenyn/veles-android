@@ -52,14 +52,17 @@ Source: criteria
 - Reversible: holds — source, tests and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
 - Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - No new unit test: the moved branches of the engine, the reloader, the companion service and the card have tests today. The debug screen and the navigation have none and are checked on a device.
 - `@Suppress("CyclomaticComplexMethod")` of the effect table stays, with its reason, on each of the four tables that the split makes: detekt counts one branch per effect name. It is not an exemption from the cognitive limit. The one on `PhoneScenario.record` goes away.
