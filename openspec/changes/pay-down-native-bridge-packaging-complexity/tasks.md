@@ -5,6 +5,6 @@
 
 ## 2. Prove
 
-- [ ] 2.1 Run the full complexity check, the format, lint, type and test checks of `native-bridge` and both comparisons on the final code; all give the result that `plan.md` states
+- [x] 2.1 Run the full complexity check, the format, lint, type and test checks of `native-bridge` and both comparisons on the final code; all give the result that `plan.md` states (evidence: format, lint, typecheck, 90 tests, both comparisons, complexity check --full, verify gate task-end at db7dee8)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
