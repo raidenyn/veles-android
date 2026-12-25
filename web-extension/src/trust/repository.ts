@@ -244,66 +244,8 @@ export class ChromeTrustRepository {
                 try {
                     await this.local.restrict();
                     requireTrust(await this.owner.isAlive(this.owner.id));
-                    let identity = await this.keys.read();
-                    const raw = await this.local.read();
-                    let snapshot: TrustSnapshot;
-                    if (raw === undefined) {
-                        requireTrust(identity === undefined);
-                        identity = await this.keys.create();
-                        snapshot = {
-                            version: 1,
-                            identity: {
-                                installationId: identity.installationId,
-                                publicKey: identity.publicKey,
-                            },
-                            peers: [],
-                        };
-                        // A rejected first operation must not strand a valid key
-                        // without metadata. Only an actual interrupted save fails closed.
-                        await this.local.write(snapshot);
-                    } else {
-                        requireTrust(identity);
-                        exactFields(raw, ['version', 'identity', 'peers']);
-                        requireTrust(raw.version === 1);
-                        exactFields(raw.identity, ['installationId', 'publicKey']);
-                        requireTrust(
-                            raw.identity.installationId === identity.installationId &&
-                                raw.identity.publicKey === identity.publicKey,
-                        );
-                        requireTrust(Array.isArray(raw.peers) && raw.peers.length <= 256);
-                        snapshot = raw as unknown as TrustSnapshot;
-                        for (const peer of snapshot.peers)
-                            await this.validatePeer(peer, snapshot.identity);
-                        requireTrust(
-                            new Set(snapshot.peers.map((p) => p.installationId)).size ===
-                                snapshot.peers.length,
-                        );
-                    }
-                    const now = this.elapsed();
-                    requireTrust(Number.isFinite(now) && now >= 0);
-                    const retained: TrustedPeer[] = [];
-                    for (const peer of snapshot.peers) {
-                        if (peer.state !== 'pending') {
-                            retained.push(peer);
-                            continue;
-                        }
-                        if (peer.pendingContext === this.owner.id) {
-                            if (
-                                peer.pendingSince !== null &&
-                                now >= peer.pendingSince &&
-                                now - peer.pendingSince < 86_400_000
-                            )
-                                retained.push(peer);
-                        } else if (
-                            peer.pendingContext !== null &&
-                            (await this.owner.isAlive(peer.pendingContext))
-                        ) {
-                            // Another live connector owns this monotonic interval. Do not
-                            // recreate its clock or allow this instance to activate its pending record.
-                            retained.push(peer);
-                        }
-                    }
-                    snapshot.peers = retained;
+                    const snapshot = await this.loadSnapshot();
+                    snapshot.peers = await this.retainedPeers(snapshot.peers);
                     phase = 'peer';
                     const result = await operation(snapshot);
                     phase = 'store';
@@ -338,6 +280,72 @@ export class ChromeTrustRepository {
         } finally {
             if (report) this.onStoreFailure();
         }
+    }
+
+    /** Reads and validates the stored trust, or creates the first snapshot. */
+    private async loadSnapshot(): Promise<TrustSnapshot> {
+        const identity = await this.keys.read();
+        const raw = await this.local.read();
+        if (raw === undefined) {
+            requireTrust(identity === undefined);
+            return this.createSnapshot();
+        }
+        requireTrust(identity);
+        exactFields(raw, ['version', 'identity', 'peers']);
+        requireTrust(raw.version === 1);
+        exactFields(raw.identity, ['installationId', 'publicKey']);
+        requireTrust(
+            raw.identity.installationId === identity.installationId &&
+                raw.identity.publicKey === identity.publicKey,
+        );
+        requireTrust(Array.isArray(raw.peers) && raw.peers.length <= 256);
+        const snapshot = raw as unknown as TrustSnapshot;
+        for (const peer of snapshot.peers) await this.validatePeer(peer, snapshot.identity);
+        requireTrust(
+            new Set(snapshot.peers.map((p) => p.installationId)).size === snapshot.peers.length,
+        );
+        return snapshot;
+    }
+
+    private async createSnapshot(): Promise<TrustSnapshot> {
+        const identity = await this.keys.create();
+        const snapshot: TrustSnapshot = {
+            version: 1,
+            identity: {
+                installationId: identity.installationId,
+                publicKey: identity.publicKey,
+            },
+            peers: [],
+        };
+        // A rejected first operation must not strand a valid key
+        // without metadata. Only an actual interrupted save fails closed.
+        await this.local.write(snapshot);
+        return snapshot;
+    }
+
+    /** Drops every pending record that expired or lost the connector that owned its clock. */
+    private async retainedPeers(peers: TrustedPeer[]): Promise<TrustedPeer[]> {
+        const now = this.elapsed();
+        requireTrust(Number.isFinite(now) && now >= 0);
+        const retained: TrustedPeer[] = [];
+        for (const peer of peers) {
+            if (await this.isRetained(peer, now)) retained.push(peer);
+        }
+        return retained;
+    }
+
+    private async isRetained(peer: TrustedPeer, now: number): Promise<boolean> {
+        if (peer.state !== 'pending') return true;
+        if (peer.pendingContext === this.owner.id) {
+            return (
+                peer.pendingSince !== null &&
+                now >= peer.pendingSince &&
+                now - peer.pendingSince < 86_400_000
+            );
+        }
+        // Another live connector owns this monotonic interval. Do not
+        // recreate its clock or allow this instance to activate its pending record.
+        return peer.pendingContext !== null && (await this.owner.isAlive(peer.pendingContext));
     }
 
     /** Caller-supplied record data is validated by the store: its failure is not a rejection. */
