@@ -1,0 +1,13 @@
+2026-12-25T10:48:08.047Z | pc not connected | yes
+2026-12-25T10:48:08.060Z | mac not connected | yes
+2026-12-25T10:48:18.127Z | phone ne2215: PEER_TRACE_START --es run a3-slow-run-2 | trace started run=a3-slow-run-2
+2026-12-25T10:48:18.129Z | pc: startTrace | 
+2026-12-25T10:48:18.135Z | mac: startTrace | 
+2026-12-25T10:48:18.136Z | pc: Connect | clicked
+2026-12-25T10:48:20.648Z | pc connected | yes
+2026-12-25T10:48:20.659Z | mac: Connect | clicked
+2026-12-25T10:48:22.847Z | mac connected | yes
+2026-12-25T10:48:22.892Z | phone ne2215: post code 178004 | 
+2026-12-25T10:48:23.396Z | pc shows 178004 | yes
+2026-12-25T10:48:23.402Z | mac shows 178004 | yes
+2026-12-25T10:53:05Z | setup failure | the script awaited a call into the paused page and hung

@@ -1,0 +1,25 @@
+2026-12-25T13:10:38.375Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T13:10:40.891Z | 9A2B F8EC 7AC8: connected or a device list | yes
+2026-12-25T13:10:40.896Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T13:10:42.910Z | 4D52 AF44 8365: connected or a device list | yes
+2026-12-25T13:10:45.921Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T13:10:46.423Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T13:10:46.428Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T13:10:46.931Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T13:10:56.993Z | phone ne2215: PEER_TRACE_START --es run b7-revoked-run-1 | trace started run=b7-revoked-run-1
+2026-12-25T13:10:57.105Z | phone oneplus6t: PEER_TRACE_START --es run b7-revoked-run-1 | trace started run=b7-revoked-run-1
+2026-12-25T13:10:57.107Z | pc: startTrace | 
+2026-12-25T13:10:57.109Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T13:10:59.624Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T13:10:59.626Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T13:11:01.634Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T13:11:01.719Z | phone oneplus6t: post code 245011 | 
+2026-12-25T13:11:02.223Z | pc shows 245011 under 4D52 AF44 8365 | yes
+2026-12-25T13:11:02.280Z | phone ne2215: post code 794465 | 
+2026-12-25T13:11:02.782Z | pc shows 794465 under 9A2B F8EC 7AC8 | yes
+2026-12-25T13:11:02.785Z | pc: Remove 4D52 AF44 8365 | clicked
+2026-12-25T13:11:09.297Z | pc page | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T13:11:09.352Z | phone ne2215: post code 842888 | 
+2026-12-25T13:11:39.478Z | pc shows 842888 under 9A2B F8EC 7AC8 | NO after 30000 ms
+2026-12-25T13:11:39.478Z | script error | code of ne2215 not shown
+2026-12-25T13:12:07Z | setup failure | the removal worked, but the script looked for a fingerprint that the page hides when one phone is left

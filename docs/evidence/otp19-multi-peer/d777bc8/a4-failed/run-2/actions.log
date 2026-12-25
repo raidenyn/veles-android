@@ -1,0 +1,39 @@
+2026-12-25T10:58:40.219Z | pc not connected | yes
+2026-12-25T10:58:40.228Z | mac not connected | yes
+2026-12-25T10:58:50.297Z | phone ne2215: PEER_TRACE_START --es run a4-failed-run-2 | trace started run=a4-failed-run-2
+2026-12-25T10:58:50.298Z | pc: startTrace | 
+2026-12-25T10:58:50.304Z | mac: startTrace | 
+2026-12-25T10:58:50.306Z | pc: Connect | clicked
+2026-12-25T10:58:52.817Z | pc connected | yes
+2026-12-25T10:58:52.929Z | mac: Connect | clicked
+2026-12-25T10:58:54.596Z | mac connected | yes
+2026-12-25T10:58:54.689Z | phone ne2215: post code 149513 | 
+2026-12-25T10:58:55.193Z | pc shows 149513 | yes
+2026-12-25T10:58:55.281Z | mac shows 149513 | yes
+2026-12-25T10:58:55.812Z | pc: Bluetooth off | Off
+2026-12-25T10:59:00.879Z | phone ne2215: post code 877489 | 
+2026-12-25T10:59:01.423Z | mac shows 877489 | yes
+2026-12-25T10:59:01.435Z | mac: Refresh codes | clicked
+2026-12-25T10:59:04.485Z | phone ne2215: post code 303275 | 
+2026-12-25T10:59:05.008Z | mac shows 303275 | yes
+2026-12-25T10:59:05.010Z | pc row | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Connect / Remove
+2026-12-25T10:59:05.014Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:59:05.795Z | pc: Bluetooth on | On
+2026-12-25T11:00:36.353Z | pc reconnects by itself | NO after 90000 ms
+2026-12-25T11:00:36.354Z | pc row | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Connect / Remove
+2026-12-25T11:00:36.366Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:00:36.367Z | pc: Connect | clicked
+2026-12-25T11:00:39.381Z | pc connected | yes
+2026-12-25T11:00:39.381Z | pc reconnect needed a user action | true
+2026-12-25T11:00:39.382Z | pc shows 303275 | yes
+2026-12-25T11:00:39.383Z | pc row | Phone / Connected / Received 5 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T11:00:39.389Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:00:39.393Z | pc: Disconnect | clicked
+2026-12-25T11:00:39.897Z | pc not connected | yes
+2026-12-25T11:00:39.945Z | mac: Disconnect | clicked
+2026-12-25T11:00:39.950Z | mac not connected | yes
+2026-12-25T11:00:40.039Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a4-failed-run-2 peers=2 truncated=false
+2026-12-25T11:00:40.077Z | pc: trace saved | 30 entries truncated=false
+2026-12-25T11:00:40.090Z | mac: trace saved | 29 entries truncated=false
+2026-12-25T11:00:40.116Z | evaluator | pass exit=0 overlap=71159 unmatched=0 violations=[]
+2026-12-25T11:00:40.117Z | links | ["mac:in=10,out=19","pc:in=11,out=19"]

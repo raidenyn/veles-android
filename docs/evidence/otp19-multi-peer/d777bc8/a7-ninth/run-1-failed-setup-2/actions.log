@@ -1,0 +1,52 @@
+2026-12-25T11:08:25.364Z | pc: Disconnect | clicked
+2026-12-25T11:08:25.869Z | pc not connected | yes
+2026-12-25T11:08:25.969Z | mac not connected | yes
+2026-12-25T11:08:36.035Z | phone ne2215: OCCUPY_SLOTS --es slots 7 | slots occupied=7
+2026-12-25T11:08:36.086Z | phone ne2215: PEER_TRACE_START --es run a7-ninth-run-1 | trace started run=a7-ninth-run-1
+2026-12-25T11:08:36.088Z | pc: startTrace | 
+2026-12-25T11:08:36.094Z | mac: startTrace | 
+2026-12-25T11:08:36.096Z | pc: Connect | clicked
+2026-12-25T11:08:38.609Z | pc connected | yes
+2026-12-25T11:08:38.767Z | mac: Connect | clicked
+2026-12-25T11:09:03.784Z | mac row after refused attempt 1 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:09:03.787Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:09:03.800Z | mac: Stop search | clicked
+2026-12-25T11:09:03.808Z | mac: Close | clicked
+2026-12-25T11:09:08.866Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:09:08.873Z | mac: Connect | clicked
+2026-12-25T11:09:33.957Z | mac row after refused attempt 2 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:09:33.961Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:09:33.969Z | mac: Stop search | clicked
+2026-12-25T11:09:33.976Z | mac: Close | clicked
+2026-12-25T11:09:39.074Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:09:39.082Z | mac: Connect | clicked
+2026-12-25T11:10:04.166Z | mac row after refused attempt 3 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:10:04.170Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:10:04.181Z | mac: Stop search | clicked
+2026-12-25T11:10:04.188Z | mac: Close | clicked
+2026-12-25T11:10:09.212Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:10:11.375Z | phone screen texts | Back / Connections / Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet. / Share with paired devices / On. Paired devices nearby can connect. / Pair a device / Paired. Check that the other device shows 73F3 DCEC 0A1D. If it doesn't, remove it. / Pair another device / Connected / Chrome / Not connected / Chrome / When codes may be sent / Phone unlocked / Safest. Codes wait until you unlock the phone. / Screen on / Also while the lock screen shows. / Always / Even when the phone is locked and the screen is off.
+2026-12-25T11:10:11.740Z | mac failure lines | 
+2026-12-25T11:10:11.794Z | phone ne2215: post code 203030 | 
+2026-12-25T11:10:12.297Z | pc shows 203030 | yes
+2026-12-25T11:10:12.304Z | mac has the code | false
+2026-12-25T11:10:12.308Z | pc: Disconnect | clicked
+2026-12-25T11:10:12.812Z | pc not connected | yes
+2026-12-25T11:10:12.938Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a7-ninth-run-1 peers=1 truncated=false
+2026-12-25T11:10:12.982Z | pc: trace saved | 18 entries truncated=false
+2026-12-25T11:10:12.994Z | mac: trace saved | 0 entries truncated=false
+2026-12-25T11:10:13.020Z | evaluator | pass exit=0 overlap=94020 unmatched=0 violations=[]
+2026-12-25T11:10:13.020Z | links | ["pc:in=7,out=11"]
+2026-12-25T11:10:23.216Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:10:23.218Z | pc: Connect | clicked
+2026-12-25T11:10:25.729Z | pc connected | yes
+2026-12-25T11:10:25.741Z | mac: Connect | clicked
+2026-12-25T11:11:11.225Z | mac connected | NO after 45000 ms
+2026-12-25T11:11:11.280Z | phone ne2215: post code 295215 | 
+2026-12-25T11:11:11.784Z | pc shows 295215 | yes
+2026-12-25T11:11:42.160Z | mac shows 295215 | NO after 30000 ms
+2026-12-25T11:11:42.162Z | pc: Disconnect | clicked
+2026-12-25T11:11:42.666Z | pc not connected | yes
+2026-12-25T11:11:42.674Z | script error | mac: no button Disconnect
+2026-12-25T11:11:42.735Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:12:56Z | setup failure | the script did not choose the phone in the search list, so only the first attempt reached it

@@ -1,0 +1,11 @@
+2026-12-25T13:51:18.679Z | profile1: Connect | clicked
+2026-12-25T13:51:38.701Z | profile1: connected to the NE2215 | true
+2026-12-25T13:51:38.704Z | profile1: Disconnect | clicked
+2026-12-25T13:51:49.712Z | profile2: Connect | no such button
+2026-12-25T13:52:29.750Z | profile2: Connect | no such button
+2026-12-25T13:53:09.785Z | profile2: Connect | no such button
+2026-12-25T13:53:49.828Z | profile2: Connect | no such button
+2026-12-25T13:54:29.873Z | profile2: Connect | no such button
+2026-12-25T13:55:09.919Z | profile2: Connect | no such button
+2026-12-25T13:55:49.944Z | profile2: connected to the NE2215 | false
+2026-12-25T13:56:02Z | setup failure | profile 2 cannot connect after profile 1 has used the phone (access_denied), so it cannot learn the address in advance

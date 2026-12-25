@@ -58,6 +58,7 @@ class SharingGattServerTest {
     private val callback = slot<BluetoothGattServerCallback>()
     private val service = slot<BluetoothGattService>()
     private val states = mutableListOf<SharingAvailability>()
+    private val refusals = mutableListOf<Boolean>()
     private var records = 0
     private var response = byteArrayOf(7)
     private var suppressReply = false
@@ -101,7 +102,7 @@ class SharingGattServerTest {
     }
 
     @Suppress("MaxLineLength") // ktlint keeps this expression body on one line.
-    private fun start(listener: ConnectionListener): SharingGattServer = SharingGattServer(context, states::add, listener).also { it.start() }
+    private fun start(listener: ConnectionListener): SharingGattServer = SharingGattServer(context, states::add, listener, refusals::add).also { it.start() }
 
     private fun admission(): RecordAdmission = RecordAdmission { }
 
@@ -378,6 +379,126 @@ class SharingGattServerTest {
         flush()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         verify { platform.cancelConnection(devices[0]) }
+        subject.close()
+    }
+
+    private fun connectOnly(device: BluetoothDevice) {
+        callback.captured.onConnectionStateChange(device, 0, BluetoothProfile.STATE_CONNECTED)
+        flush()
+    }
+
+    private fun drop(device: BluetoothDevice) {
+        callback.captured.onConnectionStateChange(device, 0, BluetoothProfile.STATE_DISCONNECTED)
+        flush()
+    }
+
+    private fun sendRecord(device: BluetoothDevice, transaction: Int = 1) {
+        val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
+        val value = byteArrayOf(0x80.toByte(), transaction.toByte(), 0, 1, 5)
+        callback.captured.onCharacteristicWriteRequest(device, 0, write, false, false, 0, value)
+        flush()
+    }
+
+    private fun acknowledge(device: BluetoothDevice) {
+        callback.captured.onNotificationSent(device, BluetoothGatt.GATT_SUCCESS)
+        flush()
+    }
+
+    private fun eightClients(): List<BluetoothDevice> = (0..7).map { device("$it").also { device -> subscribe(device) } }
+
+    @Test fun occupiedSlotsLetARealLinkBeTheRefusedOne() {
+        SyntheticTransportFixture.occupiedSlots = 7
+        try {
+            val first = device("0").also { subscribe(it) }
+            refusals.clear()
+
+            connectOnly(device("1"))
+            sendRecord(first)
+            acknowledge(first)
+
+            assertEquals(listOf(true), refusals)
+            assertEquals(1, connections.size)
+            assertEquals(1, records)
+        } finally {
+            SyntheticTransportFixture.occupiedSlots = 0
+        }
+    }
+
+    @Test fun eightClientsKeepWorkingWhileTheNinthIsRefused() {
+        val clients = eightClients()
+        refusals.clear()
+        val ninth = device("8")
+
+        connectOnly(ninth)
+
+        verify { platform.cancelConnection(ninth) }
+        assertEquals(listOf(true), refusals)
+        assertEquals(8, connections.size)
+        clients.forEach {
+            sendRecord(it)
+            acknowledge(it)
+        }
+        assertEquals(8, records)
+        clients.forEach {
+            verify(exactly = 1) { platform.notifyCharacteristicChanged(it, any(), any(), any()) }
+            verify(exactly = 0) { platform.cancelConnection(it) }
+        }
+        subject.close()
+    }
+
+    @Test fun aFreedSlotIsUsedAgain() {
+        val clients = eightClients()
+        val ninth = device("8")
+        connectOnly(ninth)
+
+        drop(clients[3])
+        assertEquals(false, refusals.last())
+        drop(ninth)
+        subscribe(ninth)
+        sendRecord(ninth)
+
+        assertEquals(9, connections.size)
+        assertEquals(1, records)
+        subject.close()
+    }
+
+    @Test fun repeatedRefusalsChangeNothing() {
+        eightClients()
+        refusals.clear()
+        val ninth = device("8")
+
+        repeat(3) {
+            connectOnly(ninth)
+            drop(ninth)
+        }
+
+        assertEquals(listOf(true, true, true), refusals)
+        assertEquals(emptyList<ConnectionGeneration>(), disconnections)
+        subject.close()
+    }
+
+    @Test fun closeEndsTheRefusal() {
+        eightClients()
+        connectOnly(device("8"))
+
+        subject.close()
+
+        assertEquals(false, refusals.last())
+    }
+
+    @Test fun aClientWithoutCallbacksHoldsBackNobody() {
+        val silent = device("0")
+        val other = device("1")
+        subscribe(silent)
+        subscribe(other)
+
+        sendRecord(silent)
+        sendRecord(other)
+        acknowledge(other)
+        sendRecord(other, transaction = 2)
+        acknowledge(other)
+
+        verify(exactly = 2) { platform.notifyCharacteristicChanged(other, any(), any(), any()) }
         subject.close()
     }
 

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { connectFailureScope, isBluetoothFailure } from '../../src/connector/failure-scope';
+import {
+    connectFailureScope,
+    isBluetoothFailure,
+    linkFailure,
+} from '../../src/connector/failure-scope';
 import type { ConnectorFailure, ConnectorFailureCode } from '../../src/connector/errors';
 
 const failure = (code: ConnectorFailureCode, stage: string): ConnectorFailure => ({
@@ -48,8 +52,12 @@ describe('connectFailureScope', () => {
         ['pull_failed', 'pull', 'phone'] as const,
         ['busy', 'other', 'bridge'] as const,
         ['invalid_request', 'other', 'bridge'] as const,
-        ['timeout', 'connect', 'bridge'] as const,
-        ['cap_exceeded', 'cap_exceeded', 'bridge'] as const,
+        ['timeout', 'connections', 'phone'] as const,
+        ['timeout', 'requests', 'phone'] as const,
+        ['timeout', 'cap_exceeded', 'phone'] as const,
+        ['cap_exceeded', 'connections', 'capacity'] as const,
+        ['cap_exceeded', 'requests', 'capacity'] as const,
+        ['cap_exceeded', 'cap_exceeded', 'capacity'] as const,
         ['send_failed', 'post', 'bridge'] as const,
         ['internal', 'port_closed', 'bridge'] as const,
         ['protocol_violation', 'envelope', 'bridge'] as const,
@@ -74,5 +82,23 @@ describe('isBluetoothFailure', () => {
         expect(isBluetoothFailure(failure('connect_failed', 'unreachable'))).toBe(false);
         expect(isBluetoothFailure(failure('internal', 'radio_off'))).toBe(false);
         expect(isBluetoothFailure(null)).toBe(false);
+    });
+});
+
+describe('linkFailure', () => {
+    it('takes a Windows access_denied of a connect as the link of that phone', () => {
+        const denied = failure('connect_failed', 'access_denied');
+
+        expect(connectFailureScope(linkFailure(denied, 'windows'), 'address')).toBe('phone');
+    });
+
+    it.each([
+        ['macos', 'connect_failed', 'access_denied'],
+        ['windows', 'scan_failed', 'access_denied'],
+        ['windows', 'connect_failed', 'access_denied_system'],
+    ])('leaves a %s %s %s about the computer', (platform, code, stage) => {
+        const given = failure(code as ConnectorFailureCode, stage);
+
+        expect(linkFailure(given, platform)).toBe(given);
     });
 });

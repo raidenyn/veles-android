@@ -25,7 +25,7 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
-import { connectFailureScope, isBluetoothFailure } from './connector/failure-scope';
+import { connectFailureScope, isBluetoothFailure, linkFailure } from './connector/failure-scope';
 import {
     createChromeTrustHintSource,
     type PeerHint,
@@ -1727,6 +1727,8 @@ export class ConnectorApp {
         const peerId = key.slice('peer:'.length);
         if (this.removedPeers.has(peerId)) return;
         if (this.phoneStates.endCycle(peerId)) await this.doubtAddress(peerId);
+        // A full limit is not solved by a search.
+        if (this.phoneStates.failedAt(peerId, 'capacity')) return;
         this.offerSearch(peerId);
     }
 
@@ -2034,7 +2036,9 @@ export class ConnectorApp {
             if (result.ok) await this.closeUnowned(result.event.connection_handle);
             return { kind: 'stale' };
         }
-        if (!result.ok) return connectFailed(result.error, target);
+        if (!result.ok) {
+            return connectFailed(linkFailure(result.error, this.ready?.platform), target);
+        }
         const handle = result.event.connection_handle;
         this.openingHandles.add(handle);
         try {
@@ -2060,8 +2064,9 @@ export class ConnectorApp {
             this.notePhoneConnected(peerId);
             return;
         }
-        if (outcome.scope === 'address' || outcome.scope === 'phone') {
-            this.phoneStates.fail(peerId, outcome.scope, outcome.failure);
+        const { scope } = outcome;
+        if (scope === 'address' || scope === 'phone' || scope === 'capacity') {
+            this.phoneStates.fail(peerId, scope, outcome.failure);
             this.refreshPhones();
             this.render();
             return;
@@ -2260,21 +2265,24 @@ export class ConnectorApp {
 
         const result = await this.controller.disconnect(connectionHandle);
         if (token !== this.session || this.disposed) return;
-        if (!result.ok) {
-            if (
-                !this.controller.snapshot().connections.some((c) => c.handle === connectionHandle)
-            ) {
-                this.userDisconnectHandles.delete(connectionHandle);
-                this.connectionPeerTargets.delete(connectionHandle);
-            }
-            this.applyFailure(result.error);
-            this.render();
+        if (result.ok) this.connectionPeerTargets.delete(connectionHandle);
+        else this.disconnectFailed(connectionHandle, peer?.peerId, result.error);
+        this.render();
+    }
+
+    /** A link that is gone is what the user wanted; a closed port has shown its own failure. */
+    private disconnectFailed(
+        handle: string,
+        peerId: string | undefined,
+        failure: FailureLike,
+    ): void {
+        if (!this.controller.snapshot().connections.some((c) => c.handle === handle)) {
+            this.userDisconnectHandles.delete(handle);
+            this.connectionPeerTargets.delete(handle);
             return;
         }
-        this.connectionPeerTargets.delete(connectionHandle);
-        this.failure = null;
-        this.phase = 'ready';
-        this.render();
+        if (peerId === undefined) this.applyFailure(failure);
+        else this.phoneStates.fail(peerId, 'link', failure);
     }
 
     private async runShutdown(): Promise<void> {
@@ -2494,8 +2502,10 @@ export class ConnectorApp {
         // A mark recorded after its handle already left the snapshot must not linger until
         // some later port close.
         this.forgetGone(next);
-        for (const handle of [...this.connectionPeerTargets.keys()]) {
-            if (!next.has(handle)) this.connectionPeerTargets.delete(handle);
+        for (const [handle, peer] of [...this.connectionPeerTargets]) {
+            if (next.has(handle)) continue;
+            this.phoneStates.linkEnded(peer.peerId);
+            this.connectionPeerTargets.delete(handle);
         }
         this.trackedConnections = next;
         this.render();
@@ -2861,7 +2871,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
-        probe.install(app, app.sessions);
+        probe.install(app, app.sessions, controller);
     }
     if (__VELES_CHANNEL__ === 'development') {
         // The second compile-time-guarded dynamic import keeps the pairing panel in its own

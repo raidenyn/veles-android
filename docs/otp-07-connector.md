@@ -95,6 +95,13 @@ There is no production simulated-transport switch. Production bootstrap always
 calls `chrome.runtime.connectNative`; the browser harness exists only in an
 ephemeral test copy that is never part of `dist/` or the packaged zip.
 
+## Several phones
+
+A failure that names a phone, such as a timed-out connect, disconnect or send or a full connection
+limit, is shown on that phone's row. A failure of the bridge, of the computer's Bluetooth, of a
+scan or of the first `hello` is shown for the whole page. See
+[Several phones and computers](otp-19-multi-peer.md).
+
 ## Automated evidence (2026-11-04)
 
 All commands were run from `web-extension/`.

@@ -3,7 +3,7 @@
 
 import type { FailureLike } from './view-model';
 
-export type FailureScope = 'address' | 'occupied' | 'bluetooth' | 'phone' | 'bridge';
+export type FailureScope = 'address' | 'occupied' | 'bluetooth' | 'phone' | 'capacity' | 'bridge';
 
 const ADDRESS_STAGES: ReadonlySet<string> = new Set([
     'device_lookup',
@@ -30,6 +30,18 @@ const BLUETOOTH_STAGES: ReadonlySet<string> = new Set([
     'permission_pending',
 ]);
 
+/**
+ * Windows says `access_denied` when it refuses one phone's GATT link. macOS says it for the
+ * permission of the whole computer, and there it stays as it is.
+ */
+export function linkFailure(failure: FailureLike, platform: string | undefined): FailureLike {
+    const { code, stage } = failure;
+    if (platform !== 'windows' || code !== 'connect_failed' || stage !== 'access_denied') {
+        return failure;
+    }
+    return { ...failure, stage: 'link_denied' };
+}
+
 /** Also the failure of a scan: it says the same about the computer. */
 export function isBluetoothFailure(failure: FailureLike | null): boolean {
     if (failure === null) return false;
@@ -49,6 +61,8 @@ export function connectFailureScope(
     switch (failure.code) {
         case 'connect_failed':
             return connectFailedScope(failure);
+        case 'cap_exceeded':
+            return 'capacity';
         case 'scan_failed':
             return isBluetoothFailure(failure) ? 'bluetooth' : 'bridge';
         case 'invalid_request':
@@ -58,6 +72,7 @@ export function connectFailureScope(
             return failure.stage === 'already_connected' ? 'occupied' : 'bridge';
         case 'unknown_handle':
             return target === 'device' ? 'phone' : 'bridge';
+        case 'timeout':
         case 'authentication_failed':
         case 'pull_failed':
             return 'phone';

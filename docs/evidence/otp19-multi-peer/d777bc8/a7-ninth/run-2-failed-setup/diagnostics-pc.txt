@@ -1,0 +1,39 @@
+-- after attempt 1
+11:15:53 outbound send_queued connection=abed8033b94d748a bytes=71
+11:15:53 inbound sent connection=abed8033b94d748a
+11:15:53 outbound send_queued connection=abed8033b94d748a bytes=71
+11:15:53 inbound sent connection=abed8033b94d748a
+11:15:53 outbound send_queued connection=abed8033b94d748a bytes=71
+11:15:53 inbound sent connection=abed8033b94d748a
+11:16:01 inbound message connection=abed8033b94d748a bytes=114
+11:16:01 outbound send_queued connection=abed8033b94d748a bytes=71
+11:16:01 inbound sent connection=abed8033b94d748a
+11:16:02 local session_terminated code=connection_closed connection=abed8033b94d748a
+11:16:02 inbound disconnected connection=abed8033b94d748a
+11:16:02 local connection_closed code=user connection=abed8033b94d748a
+-- after attempt 2
+11:15:53 outbound send_queued connection=abed8033b94d748a bytes=71
+11:15:53 inbound sent connection=abed8033b94d748a
+11:16:01 inbound message connection=abed8033b94d748a bytes=114
+11:16:01 outbound send_queued connection=abed8033b94d748a bytes=71
+11:16:01 inbound sent connection=abed8033b94d748a
+11:16:02 local session_terminated code=connection_closed connection=abed8033b94d748a
+11:16:02 inbound disconnected connection=abed8033b94d748a
+11:16:02 local connection_closed code=user connection=abed8033b94d748a
+11:16:54 outbound start_scan
+11:16:54 local scan_started scan=87abcd4c60778036
+11:16:54 inbound scan_state scan=87abcd4c60778036
+11:16:54 inbound device_found scan=87abcd4c60778036 device=b0c6cef42184f732 bytes=0
+-- after attempt 3
+11:16:01 inbound message connection=abed8033b94d748a bytes=114
+11:16:01 outbound send_queued connection=abed8033b94d748a bytes=71
+11:16:01 inbound sent connection=abed8033b94d748a
+11:16:02 local session_terminated code=connection_closed connection=abed8033b94d748a
+11:16:02 inbound disconnected connection=abed8033b94d748a
+11:16:02 local connection_closed code=user connection=abed8033b94d748a
+11:16:54 outbound start_scan
+11:16:54 local scan_started scan=87abcd4c60778036
+11:16:54 inbound scan_state scan=87abcd4c60778036
+11:16:54 inbound device_found scan=87abcd4c60778036 device=b0c6cef42184f732 bytes=0
+11:17:27 outbound stop_scan scan=87abcd4c60778036
+11:17:27 inbound scan_state scan=87abcd4c60778036

@@ -1,0 +1,55 @@
+2026-12-25T11:16:12.145Z | pc not connected | yes
+2026-12-25T11:16:12.159Z | mac not connected | yes
+2026-12-25T11:16:22.224Z | phone ne2215: OCCUPY_SLOTS --es slots 7 | slots occupied=7
+2026-12-25T11:16:22.268Z | phone ne2215: PEER_TRACE_START --es run a7-ninth-run-2 | trace started run=a7-ninth-run-2
+2026-12-25T11:16:22.269Z | pc: startTrace | 
+2026-12-25T11:16:22.278Z | mac: startTrace | 
+2026-12-25T11:16:22.289Z | mac: Connect | clicked
+2026-12-25T11:16:24.062Z | mac connected | yes
+2026-12-25T11:16:24.064Z | pc: Connect | clicked
+2026-12-25T11:16:53.204Z | phone refusal text after attempt 1 | true
+2026-12-25T11:16:53.206Z | pc row after refused attempt 1 | Phone / Connecting… / Remove
+2026-12-25T11:16:53.207Z | pc search panel | 
+2026-12-25T11:16:53.208Z | pc host failure stage | 11:16:02 local connection_closed code=user connection=abed8033b94d748a
+2026-12-25T11:16:58.217Z | pc row after closing the search | Phone / Searching… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:16:58.219Z | pc: Connect | clicked
+2026-12-25T11:17:27.368Z | phone refusal text after attempt 2 | true
+2026-12-25T11:17:27.370Z | pc row after refused attempt 2 | Phone / Connecting… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:17:27.372Z | pc search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-2 / Connect / Search running / Stop search / Close
+2026-12-25T11:17:27.373Z | pc host failure stage | 11:16:02 local connection_closed code=user connection=abed8033b94d748a
+2026-12-25T11:17:27.375Z | pc: Stop search | clicked
+2026-12-25T11:17:27.376Z | pc: Close | clicked
+2026-12-25T11:17:32.383Z | pc row after closing the search | Phone / Not connected / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:17:32.385Z | pc: Connect | clicked
+2026-12-25T11:18:01.567Z | phone refusal text after attempt 3 | true
+2026-12-25T11:18:01.858Z | pc row after refused attempt 3 | Phone / Connecting… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:18:01.860Z | pc search panel | 
+2026-12-25T11:18:01.861Z | pc host failure stage | 11:16:02 local connection_closed code=user connection=abed8033b94d748a
+2026-12-25T11:18:06.869Z | pc row after closing the search | Phone / Searching… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T11:18:08.948Z | phone screen texts | Back / Connections / Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet. / Share with paired devices / On. Paired devices nearby can connect. / 8 devices are connected, the most that Veles supports. Another device was refused. Disconnect one to connect it. / Pair a device / Paired. Check that the other device shows 73F3 DCEC 0A1D. If it doesn't, remove it. / Pair another device / Connected / Chrome / Not connected / Chrome / When codes may be sent / Phone unlocked / Safest. Codes wait until you unlock the phone. / Screen on / Also while the lock screen shows. / Always
+2026-12-25T11:18:08.997Z | phone ne2215: post code 821088 | 
+2026-12-25T11:18:09.544Z | mac shows 821088 | yes
+2026-12-25T11:18:09.545Z | pc has the code | false
+2026-12-25T11:18:09.565Z | mac: Disconnect | clicked
+2026-12-25T11:18:09.570Z | mac not connected | yes
+2026-12-25T11:18:09.673Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a7-ninth-run-2 peers=2 truncated=false
+2026-12-25T11:18:09.801Z | pc: trace saved | 0 entries truncated=false
+2026-12-25T11:18:09.814Z | mac: trace saved | 17 entries truncated=false
+2026-12-25T11:18:09.842Z | evaluator | pass exit=0 overlap=105316 unmatched=0 violations=[]
+2026-12-25T11:18:09.842Z | links | ["mac:in=7,out=10"]
+2026-12-25T11:18:19.983Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:18:19.997Z | mac: Connect | clicked
+2026-12-25T11:18:22.343Z | mac connected | yes
+2026-12-25T11:18:22.345Z | pc: Stop search | clicked
+2026-12-25T11:18:22.347Z | pc: Close | clicked
+2026-12-25T11:18:25.352Z | pc: Connect | clicked
+2026-12-25T11:18:27.360Z | pc connected | yes
+2026-12-25T11:18:27.419Z | phone ne2215: post code 914047 | 
+2026-12-25T11:18:28.076Z | mac shows 914047 | yes
+2026-12-25T11:18:28.078Z | pc shows 914047 | yes
+2026-12-25T11:18:28.080Z | pc: Disconnect | clicked
+2026-12-25T11:18:28.583Z | pc not connected | yes
+2026-12-25T11:18:28.701Z | mac: Disconnect | clicked
+2026-12-25T11:18:28.711Z | mac not connected | yes
+2026-12-25T11:18:28.798Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:21:08Z | setup failure | attempts were judged while the Windows row still said Connecting

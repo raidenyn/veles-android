@@ -1,0 +1,13 @@
+2026-12-25T11:07:14.365Z | pc not connected | yes
+2026-12-25T11:07:14.378Z | mac not connected | yes
+2026-12-25T11:07:24.438Z | phone ne2215: OCCUPY_SLOTS --es slots 7 | slots occupied=7
+2026-12-25T11:07:24.488Z | phone ne2215: PEER_TRACE_START --es run a7-ninth-run-1 | trace started run=a7-ninth-run-1
+2026-12-25T11:07:24.489Z | pc: startTrace | 
+2026-12-25T11:07:24.495Z | mac: startTrace | 
+2026-12-25T11:07:24.497Z | pc: Connect | clicked
+2026-12-25T11:07:27.008Z | pc connected | yes
+2026-12-25T11:07:27.191Z | mac: Connect | clicked
+2026-12-25T11:07:52.274Z | mac row after refused attempt 1 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:07:52.281Z | script error | mac: no button Connect
+2026-12-25T11:07:52.345Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:08:25Z | setup failure | the pairing panel was still open, so the search after the refusal showed no list and the row offered no Connect

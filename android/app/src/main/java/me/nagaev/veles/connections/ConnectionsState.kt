@@ -20,6 +20,8 @@ internal data class ConnectionsState(
     val confirm: Confirm? = null,
     val busy: Boolean = false,
     val notice: UiText? = null,
+    /** Another device was refused because the connection limit is reached. */
+    val deviceRefused: Boolean = false,
 )
 
 internal sealed interface Devices {

@@ -1,0 +1,35 @@
+2026-12-25T11:56:15.566Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:56:18.077Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T11:56:18.081Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T11:56:19.588Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T11:56:22.599Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:56:23.101Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:56:23.105Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:56:23.608Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:56:33.679Z | phone ne2215: PEER_TRACE_START --es run b2-automatic-copy-run-2 | trace started run=b2-automatic-copy-run-2
+2026-12-25T11:56:33.791Z | phone oneplus6t: PEER_TRACE_START --es run b2-automatic-copy-run-2 | trace started run=b2-automatic-copy-run-2
+2026-12-25T11:56:33.792Z | pc: startTrace | 
+2026-12-25T11:56:33.795Z | pc: Connect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:56:36.305Z | pc row 9A2B F8EC 7AC8 connected | yes
+2026-12-25T11:56:36.307Z | pc: Connect 4D52 AF44 8365 | clicked
+2026-12-25T11:56:38.818Z | pc row 4D52 AF44 8365 connected | yes
+2026-12-25T11:56:38.821Z | pc: automatic copy on | 
+2026-12-25T11:56:43.853Z | pc: connector tab put in the background | hidden
+2026-12-25T11:56:43.899Z | phone ne2215: post code 401861 | 
+2026-12-25T11:56:44.403Z | pc shows 401861 under 9A2B F8EC 7AC8 | yes
+2026-12-25T11:56:47.427Z | clipboard after the code of 9A2B F8EC 7AC8 | holds that code
+2026-12-25T11:56:47.428Z | copy note | The last code from Phone, 9A2B F8EC 7AC8 was copied.
+2026-12-25T11:56:47.517Z | phone oneplus6t: post code 524524 | 
+2026-12-25T11:56:48.020Z | pc shows 524524 under 4D52 AF44 8365 | yes
+2026-12-25T11:56:51.043Z | clipboard after the code of 4D52 AF44 8365 | holds that code
+2026-12-25T11:56:51.044Z | copy note | The last code from Phone, 4D52 AF44 8365 was copied. 
+2026-12-25T11:56:52.047Z | pc: tab in front again | visible
+2026-12-25T11:56:52.055Z | pc: Disconnect 9A2B F8EC 7AC8 | clicked
+2026-12-25T11:56:52.558Z | pc row 9A2B F8EC 7AC8 not connected | yes
+2026-12-25T11:56:52.562Z | pc: Disconnect 4D52 AF44 8365 | clicked
+2026-12-25T11:56:53.065Z | pc row 4D52 AF44 8365 not connected | yes
+2026-12-25T11:56:53.144Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-2 peers=1 truncated=false
+2026-12-25T11:56:53.302Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-2 peers=1 truncated=false
+2026-12-25T11:56:53.374Z | pc: trace saved | 32 entries truncated=false
+2026-12-25T11:56:53.401Z | evaluator | pass exit=0 overlap=5957 unmatched=0 violations=[]
+2026-12-25T11:56:53.401Z | links | ["pc:in=6,out=10","pc:in=6,out=10"]

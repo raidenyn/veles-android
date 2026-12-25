@@ -1,0 +1,5 @@
+14:08:11 inbound ready
+14:08:11 outbound start_scan
+14:08:11 local scan_started scan=744105ee67b9089c
+14:08:11 inbound scan_state scan=744105ee67b9089c
+14:08:11 inbound device_found scan=744105ee67b9089c device=df121a28ba33ca7a bytes=0

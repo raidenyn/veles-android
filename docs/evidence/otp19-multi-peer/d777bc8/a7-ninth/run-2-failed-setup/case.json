@@ -1,0 +1,25 @@
+{
+  "case": "a7-ninth",
+  "clock": "phone",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-a7-ninth-run-2.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "pc",
+      "file": "page-pc.json"
+    },
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 1,
+  "min_overlap_ms": 0
+}

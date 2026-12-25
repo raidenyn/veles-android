@@ -1,0 +1,13 @@
+13:34:17 inbound ready
+13:34:30 inbound error code=connect_failed stage=unreachable
+13:34:38 inbound error code=connect_failed stage=unreachable
+13:34:45 inbound error code=connect_failed stage=unreachable
+13:34:53 inbound error code=connect_failed stage=unreachable
+13:35:01 inbound error code=connect_failed stage=unreachable
+13:35:01 outbound start_scan
+13:35:01 local scan_started scan=f2a5722d06204c0b
+13:35:01 inbound scan_state scan=f2a5722d06204c0b
+13:35:01 inbound device_found scan=f2a5722d06204c0b device=33a1422f19b95821 bytes=0
+13:35:08 inbound error code=connect_failed stage=unreachable
+13:40:01 local scan_expired scan=f2a5722d06204c0b
+13:40:01 inbound scan_state scan=f2a5722d06204c0b

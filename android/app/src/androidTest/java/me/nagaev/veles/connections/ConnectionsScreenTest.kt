@@ -294,6 +294,11 @@ class ConnectionsScreenTest {
         reachable(TestTags.CONNECTIONS_DEVICE("aa"))
         reachable(TestTags.CONNECTIONS_DEVICE("bb"))
         DeliveryPolicy.entries.forEach { reachable(TestTags.CONNECTIONS_POLICY(it)) }
+        state.value = running().copy(deviceRefused = true)
+        scrollTo(TestTags.CONNECTIONS_REFUSED)
+        assertNoOverflow(
+            "8 devices are connected, the most that Veles supports. Another device was refused. Disconnect one to connect it.",
+        )
         state.value = running(PairingPhase.Open(1, 272_000L))
         reachable(TestTags.CONNECTIONS_PAIR_CANCEL)
         scrollTo(TestTags.CONNECTIONS_COUNTDOWN)
@@ -311,6 +316,19 @@ class ConnectionsScreenTest {
         scrollTo(TestTags.CONNECTIONS_POLICY(DeliveryPolicy.ALWAYS))
         state.value = state.value.copy(notice = UiText.Res(R.string.connections_removed_here))
         rule.onNodeWithTag(TestTags.CONNECTIONS_NOTICE).assertIsDisplayed()
+    }
+
+    @Test
+    fun aRefusedDeviceIsExplainedPolitely() {
+        show(running().copy(deviceRefused = true))
+        scrollTo(TestTags.CONNECTIONS_REFUSED)
+        rule.onNodeWithTag(TestTags.CONNECTIONS_REFUSED)
+            .assertTextEquals(
+                "8 devices are connected, the most that Veles supports. Another device was refused. Disconnect one to connect it.",
+            )
+            .assert(polite)
+        state.value = running()
+        absentTag(TestTags.CONNECTIONS_REFUSED)
     }
 
     @Test

@@ -1,0 +1,34 @@
+2026-12-25T11:57:39.226Z | mac: Connect 73F3 DCEC 0A1D | clicked
+2026-12-25T11:57:40.841Z | mac row 73F3 DCEC 0A1D connected | yes
+2026-12-25T11:57:40.865Z | mac: Connect 65C8 AD5C 56FC | clicked
+2026-12-25T11:57:42.404Z | mac row 65C8 AD5C 56FC connected | yes
+2026-12-25T11:57:45.467Z | mac: Disconnect 73F3 DCEC 0A1D | clicked
+2026-12-25T11:57:45.472Z | mac row 73F3 DCEC 0A1D not connected | yes
+2026-12-25T11:57:45.484Z | mac: Disconnect 65C8 AD5C 56FC | clicked
+2026-12-25T11:57:45.488Z | mac row 65C8 AD5C 56FC not connected | yes
+2026-12-25T11:57:55.556Z | phone ne2215: PEER_TRACE_START --es run b2-automatic-copy-run-4 | trace started run=b2-automatic-copy-run-4
+2026-12-25T11:57:55.683Z | phone oneplus6t: PEER_TRACE_START --es run b2-automatic-copy-run-4 | trace started run=b2-automatic-copy-run-4
+2026-12-25T11:57:55.696Z | mac: startTrace | 
+2026-12-25T11:57:55.710Z | mac: Connect 73F3 DCEC 0A1D | clicked
+2026-12-25T11:57:57.833Z | mac row 73F3 DCEC 0A1D connected | yes
+2026-12-25T11:57:57.846Z | mac: Connect 65C8 AD5C 56FC | clicked
+2026-12-25T11:57:59.549Z | mac row 65C8 AD5C 56FC connected | yes
+2026-12-25T11:57:59.566Z | mac: automatic copy on | 
+2026-12-25T11:58:02.567Z | background | not done: the Mac test Chrome never reports hidden
+2026-12-25T11:58:02.628Z | phone ne2215: post code 429525 | 
+2026-12-25T11:58:03.271Z | mac shows 429525 under 73F3 DCEC 0A1D | yes
+2026-12-25T11:58:06.353Z | clipboard after the code of 73F3 DCEC 0A1D | holds that code
+2026-12-25T11:58:06.360Z | copy note | The last code from Phone, 73F3 DCEC 0A1D was copied. 
+2026-12-25T11:58:06.456Z | phone oneplus6t: post code 424205 | 
+2026-12-25T11:58:06.969Z | mac shows 424205 under 65C8 AD5C 56FC | yes
+2026-12-25T11:58:09.996Z | clipboard after the code of 65C8 AD5C 56FC | holds that code
+2026-12-25T11:58:10.001Z | copy note | The last code from Phone, 65C8 AD5C 56FC was copied.
+2026-12-25T11:58:10.043Z | mac: Disconnect 73F3 DCEC 0A1D | clicked
+2026-12-25T11:58:10.049Z | mac row 73F3 DCEC 0A1D not connected | yes
+2026-12-25T11:58:10.061Z | mac: Disconnect 65C8 AD5C 56FC | clicked
+2026-12-25T11:58:10.069Z | mac row 65C8 AD5C 56FC not connected | yes
+2026-12-25T11:58:10.157Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-4 peers=1 truncated=false
+2026-12-25T11:58:10.293Z | phone oneplus6t: PEER_TRACE_SAVE  | trace saved run=b2-automatic-copy-run-4 peers=1 truncated=false
+2026-12-25T11:58:10.441Z | mac: trace saved | 32 entries truncated=false
+2026-12-25T11:58:10.469Z | evaluator | pass exit=0 overlap=3713 unmatched=0 violations=[]
+2026-12-25T11:58:10.469Z | links | ["mac:in=6,out=10","mac:in=6,out=10"]

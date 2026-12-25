@@ -1,0 +1,35 @@
+{
+  "case": "b6-abrupt",
+  "clock": "page",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-b6-abrupt-run-4.json",
+        "phone-ne2215-b6-abrupt-run-4-back.json"
+      ]
+    },
+    {
+      "name": "oneplus6t",
+      "label": "Phone",
+      "files": [
+        "phone-oneplus6t-b6-abrupt-run-4.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0,
+  "fault": {
+    "page": "mac",
+    "phone": "ne2215",
+    "from_ms": 1798203939465,
+    "to_ms": 1798203949086
+  }
+}

@@ -143,6 +143,8 @@ describe('guard bundle excludes the debug probe', () => {
         // The development-only multi-event pull (OTP-12 D9). The literal marker is embedded in
         // the dev probe chunk; the guard build must never carry it.
         'veles-debug-pullAll',
+        // The record trace of the development probe: hashes of protected records.
+        'veles-debug-trace',
         // OTP-10 pairing panel surface (D5). The panel chunk is a dynamic import behind
         // the build-time `__VELES_CHANNEL__` guard, so the production build folds it
         // away entirely; these strings prove a regression would be caught.

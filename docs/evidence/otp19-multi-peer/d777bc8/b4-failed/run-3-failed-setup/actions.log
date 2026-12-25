@@ -1,0 +1,5 @@
+2026-12-25T12:21:30.792Z | mac: Stop search | clicked
+2026-12-25T12:21:30.796Z | mac: Close | clicked
+2026-12-25T12:21:53.995Z | mac row 73F3 DCEC 0A1D connected | NO after 20000 ms
+2026-12-25T12:21:54.001Z | script error | setup: no address for ne2215
+2026-12-25T12:22:09Z | setup failure | the script looked for the device list while the Mac row was still connecting

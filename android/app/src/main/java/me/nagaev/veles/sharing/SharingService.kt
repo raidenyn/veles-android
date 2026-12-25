@@ -145,7 +145,8 @@ internal class SharingService : Service() {
                 } else {
                     sessionHost(BuildSessionExtensions.transport(this, transport))
                 }
-                gatt = SharingGattServer(this, ::onGattState, BuildSessionExtensions.listener(this, listener)).also {
+                val extended = BuildSessionExtensions.listener(this, listener)
+                gatt = SharingGattServer(this, ::onGattState, extended, SharingState.updateDeviceRefused).also {
                     transport.server = it
                     it.start()
                 }

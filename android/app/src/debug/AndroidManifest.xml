@@ -57,6 +57,17 @@
                 <action android:name="me.nagaev.veles.debug.DROP_NEXT" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="me.nagaev.veles.debugprobe.MultiPeerDebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="me.nagaev.veles.debug.PEER_TRACE_START" />
+                <action android:name="me.nagaev.veles.debug.PEER_TRACE_SAVE" />
+                <action android:name="me.nagaev.veles.debug.OCCUPY_SLOTS" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
