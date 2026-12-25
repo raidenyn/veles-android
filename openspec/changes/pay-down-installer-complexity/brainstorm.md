@@ -51,6 +51,7 @@ Source: criteria
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
 Batched review: 2 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
@@ -58,6 +59,8 @@ Batched review: 2 rounds, clean
 - Re-check: holds
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Re-check: holds (apply)
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - No new test: the split functions are covered by tests today, and old and new code were compared on random input.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
