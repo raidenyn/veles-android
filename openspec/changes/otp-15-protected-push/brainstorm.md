@@ -143,3 +143,10 @@ push real OTPs before Gate B is accepted? Options: waive on the OTP-14 terms (re
 for Gate B.
 
 Answer: "Waive on OTP-14 terms (Recommended)".
+
+### 2026-12-24: Task 5.4, macOS with the computer's Bluetooth off
+
+Question: the row was not run, because turning the Mac's Bluetooth off also disconnects its keyboard and mouse. Options:
+waive the row (recommended), run it with the owner at the Mac, or turn Bluetooth off remotely.
+
+Answer: "Turn it off remotely". The owner then allowed Terminal to use Bluetooth. Run on 2026-12-25.
