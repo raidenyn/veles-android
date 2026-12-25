@@ -325,6 +325,88 @@ async function packageWindows(version, manifest) {
     await writeChecksumManifest(outDir, zipName);
 }
 
+// The archived bytes of an entry: empty for directories and symlinks, the
+// in-memory `content` when there is one, else the file at `abs`.
+function tarEntryData(entry) {
+    if (entry.kind === 'dir' || entry.kind === 'symlink') return Buffer.alloc(0);
+    if (entry.content !== undefined) return Buffer.from(entry.content, 'utf8');
+    return readFileSync(entry.abs);
+}
+
+// Split a path into a USTAR name (<=100 bytes) and prefix (<=155).
+// If the whole path fits in 100 bytes, prefix is empty. Otherwise find
+// ANY split point where name <=100 bytes AND prefix <=155 bytes (both
+// constraints must hold simultaneously). The split that puts only the
+// last component in the name (longest prefix) may satisfy name<=100 but
+// exceed prefix<=155; an earlier split (more components in the name,
+// shorter prefix) can be the only valid one. The search must therefore
+// not stop at the first name-valid candidate — it must keep looking
+// until BOTH bounds are satisfied.
+function splitUstarPath(rel) {
+    if (Buffer.byteLength(rel, 'utf8') <= 100) return { name: rel, prefix: '' };
+    const parts = rel.split('/');
+    // Iterate so that name grows (more trailing components) as we move
+    // earlier in the array. The first split satisfying both name<=100
+    // and prefix<=155 is accepted; any valid split is fine.
+    for (let i = parts.length - 1; i >= 1; i--) {
+        const name = parts.slice(i).join('/');
+        // Adding more components only makes the name longer; stop.
+        if (Buffer.byteLength(name, 'utf8') > 100) break;
+        const prefix = parts.slice(0, i).join('/');
+        if (Buffer.byteLength(prefix, 'utf8') <= 155) return { name, prefix };
+    }
+    throw new Error(
+        `tar entry name too long: no valid USTAR split (name<=100, prefix<=155): ${rel}`,
+    );
+}
+
+// typeflag: '0' regular file, '5' directory, '2' symlink.
+function tarTypeflag(kind) {
+    if (kind === 'dir') return '5';
+    return kind === 'symlink' ? '2' : '0';
+}
+
+// linkname for symlinks: the target relative to the link's directory.
+function writeTarLinkname(header, abs) {
+    const target = readSymlinkTarget(abs);
+    if (Buffer.byteLength(target, 'utf8') > 100) {
+        throw new Error(`tar symlink target too long (>100 bytes): ${target}`);
+    }
+    header.write(target, 157, 'utf8');
+}
+
+// checksum: sum of all header bytes with the 8-byte checksum field
+// (offset 148..156) treated as ASCII spaces (0x20). Written as 6 octal
+// digits, a NUL, and a space.
+function writeTarChecksum(header) {
+    let checksum = 0;
+    for (let i = 0; i < 512; i++) {
+        checksum += i >= 148 && i < 156 ? 0x20 : header[i];
+    }
+    header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 'ascii');
+}
+
+function tarHeader(entry, size) {
+    const { name, prefix } = splitUstarPath(entry.rel);
+    const header = Buffer.alloc(512, 0);
+    header.write(name, 0, 'utf8');
+    const mode = normalizedMode(entry);
+    header.write(mode.toString(8).padStart(7, '0') + '\0', 100, 'ascii');
+    header.write('0000000\0', 108, 'ascii');
+    header.write('0000000\0', 116, 'ascii');
+    header.write(size.toString(8).padStart(11, '0') + '\0', 124, 'ascii');
+    header.write('00000000000\0', 136, 'ascii');
+    header.write(tarTypeflag(entry.kind), 156, 'ascii');
+    if (entry.kind === 'symlink') writeTarLinkname(header, entry.abs);
+    header.write('ustar\0', 257, 'ascii');
+    header.write('00', 263, 'ascii');
+    // uname/gname left zeroed (offset 265 / 297).
+    // devmajor/devminor left zeroed (329 / 337).
+    header.write(prefix, 345, 'utf8');
+    writeTarChecksum(header);
+    return header;
+}
+
 // Build a deterministic USTAR tar archive entirely in pure JS so the macOS
 // packaging step does not depend on GNU tar flags (the macOS runner ships
 // bsdtar, which rejects --sort=name / --mtime=@0). Every entry is normalized:
@@ -342,98 +424,10 @@ async function packageWindows(version, manifest) {
 function createTar(entries) {
     const blocks = [];
     for (const entry of entries) {
-        const isDir = entry.kind === 'dir';
-        const isSymlink = entry.kind === 'symlink';
-        let data;
-        if (isDir || isSymlink) {
-            data = Buffer.alloc(0);
-        } else if (entry.content !== undefined) {
-            data = Buffer.from(entry.content, 'utf8');
-        } else {
-            data = readFileSync(entry.abs);
-        }
-
-        // Split the path into a USTAR name (<=100 bytes) and prefix (<=155).
-        // If the whole path fits in 100 bytes, prefix is empty. Otherwise find
-        // ANY split point where name <=100 bytes AND prefix <=155 bytes (both
-        // constraints must hold simultaneously). The split that puts only the
-        // last component in the name (longest prefix) may satisfy name<=100 but
-        // exceed prefix<=155; an earlier split (more components in the name,
-        // shorter prefix) can be the only valid one. The search must therefore
-        // not stop at the first name-valid candidate — it must keep looking
-        // until BOTH bounds are satisfied.
-        const relBytes = Buffer.from(entry.rel, 'utf8');
-        let name = entry.rel;
-        let prefix = '';
-        if (relBytes.length > 100) {
-            const parts = entry.rel.split('/');
-            let chosen = -1;
-            // Iterate so that name grows (more trailing components) as we move
-            // earlier in the array. The first split satisfying both name<=100
-            // and prefix<=155 is accepted; any valid split is fine.
-            for (let i = parts.length - 1; i >= 1; i--) {
-                const candidateName = parts.slice(i).join('/');
-                if (Buffer.from(candidateName, 'utf8').length > 100) {
-                    // Adding more components only makes the name longer; stop.
-                    break;
-                }
-                const candidatePrefix = parts.slice(0, i).join('/');
-                if (Buffer.from(candidatePrefix, 'utf8').length <= 155) {
-                    chosen = i;
-                    break;
-                }
-            }
-            if (chosen === -1) {
-                throw new Error(
-                    `tar entry name too long: no valid USTAR split (name<=100, ` +
-                        `prefix<=155): ${entry.rel}`,
-                );
-            }
-            name = parts.slice(chosen).join('/');
-            prefix = parts.slice(0, chosen).join('/');
-        }
-
-        const header = Buffer.alloc(512, 0);
-        header.write(name, 0, 'utf8');
-        const mode = normalizedMode(entry);
-        header.write(mode.toString(8).padStart(7, '0') + '\0', 100, 'ascii');
-        header.write('0000000\0', 108, 'ascii');
-        header.write('0000000\0', 116, 'ascii');
-        header.write(data.length.toString(8).padStart(11, '0') + '\0', 124, 'ascii');
-        header.write('00000000000\0', 136, 'ascii');
-        // typeflag: '0' regular file, '5' directory, '2' symlink.
-        header.write(isDir ? '5' : isSymlink ? '2' : '0', 156, 'ascii');
-        // linkname for symlinks: the target relative to the link's directory.
-        if (isSymlink) {
-            const target = readSymlinkTarget(entry.abs);
-            const targetBuf = Buffer.from(target, 'utf8');
-            if (targetBuf.length > 100) {
-                throw new Error(`tar symlink target too long (>100 bytes): ${target}`);
-            }
-            header.write(target, 157, 'utf8');
-        }
-        header.write('ustar\0', 257, 'ascii');
-        header.write('00', 263, 'ascii');
-        // uname/gname left zeroed (offset 265 / 297).
-        // devmajor/devminor left zeroed (329 / 337).
-        if (prefix.length > 0) {
-            header.write(prefix, 345, 'utf8');
-        }
-
-        // checksum: sum of all header bytes with the 8-byte checksum field
-        // (offset 148..156) treated as ASCII spaces (0x20). Written as 6 octal
-        // digits, a NUL, and a space.
-        let checksum = 0;
-        for (let i = 0; i < 512; i++) {
-            checksum += i >= 148 && i < 156 ? 0x20 : header[i];
-        }
-        header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 'ascii');
-
-        blocks.push(header);
-        if (!isDir && !isSymlink) {
-            const pad = (512 - (data.length % 512)) % 512;
-            blocks.push(pad === 0 ? data : Buffer.concat([data, Buffer.alloc(pad, 0)]));
-        }
+        const data = tarEntryData(entry);
+        blocks.push(tarHeader(entry, data.length));
+        // Zero padding up to the next 512-byte boundary.
+        blocks.push(data, Buffer.alloc((512 - (data.length % 512)) % 512, 0));
     }
     // End-of-archive: two 512-byte zero blocks.
     blocks.push(Buffer.alloc(512, 0), Buffer.alloc(512, 0));
