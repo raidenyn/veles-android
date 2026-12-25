@@ -94,11 +94,14 @@ Source: criteria
 - No staged review required: holds — no Ask or Stop row of the policy applies, and no project rule asks for one.
 - Re-check: holds — the specs remove and rename nothing, and the tasks add no dependency, migration or contract change.
 - Batched review: 3 rounds, clean
+- Re-check: holds (apply)
 
 ## Decided without you
 
 - Review mode: batch, by the criteria. Re-check: holds — the specs remove and rename nothing, and the tasks add no dependency, migration or contract change.
 - Batched review: 3 rounds, clean
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The ninth-client run uses debug-occupied slots beside real links, because eight real computers are not available. The
   refusal itself happens on a real link. How many real links the phone's Bluetooth chip can hold stays unproven, and the document says so.
