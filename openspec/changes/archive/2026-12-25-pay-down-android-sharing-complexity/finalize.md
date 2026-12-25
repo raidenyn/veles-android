@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/214-pay-down-cognitive-complexity-android-sh`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/235`
+- **Archive**: `openspec/changes/archive/2026-12-25-pay-down-android-sharing-complexity/`, specs synced: no
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-214-pay-down-cogni-6f9d7435a9872a64`
