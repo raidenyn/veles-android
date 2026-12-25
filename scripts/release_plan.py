@@ -231,6 +231,104 @@ def _merge_reasons(first: Dict[str, int], second: Dict[str, int]) -> Dict[str, i
     }
 
 
+def _check_previous(name: str, prefix: str, tag: Optional[str], current: Optional[str], previous: Optional[dict]):
+    """Fail closed when the component's tag and the previous combined release disagree."""
+    if tag and (previous is None or name not in previous):
+        raise PlanError(
+            "%s: tag %s exists but no published combined release manifest lists %s; "
+            "see %s (re-run the failed publish job, or delete the orphaned tags and draft)"
+            % (name, tag, name, RUNBOOK)
+        )
+    if previous is None or name not in previous:
+        return
+    listed = str(previous[name].get("version", ""))
+    if current is None or _semver(current) < _semver(listed):
+        raise PlanError(
+            "%s: the previous combined release lists %s but no %s%s tag is reachable from HEAD; see %s"
+            % (name, listed, prefix, listed, RUNBOOK)
+        )
+    if _semver(current) > _semver(listed):
+        raise PlanError(
+            "%s: orphaned tag %s is newer than %s in the previous combined release; "
+            "see %s (re-run the failed publish job, or delete the orphaned tags and draft)"
+            % (name, tag, listed, RUNBOOK)
+        )
+
+
+def _tag_pattern_args(prefix: str) -> List[str]:
+    return ["--tag-pattern", "^%s[0-9]+\\.[0-9]+\\.[0-9]+$" % re.escape(prefix)]
+
+
+def _legacy_pass(repo: Path, cliff: Path, node: dict, lower: str, main_context: str):
+    """Old-layout commits keep their attribution while the component moves.
+
+    Returns their `(notes, reasons)`, or None when the pass contributes no commit.
+    """
+    legacy = node.get("legacy-release")
+    if not legacy:
+        return None
+    old_ids = set(legacy_commits(repo, lower, legacy["epoch-path"]))
+    if not old_ids:
+        return None
+    skip_args = legacy_skip_args(repo, lower, legacy["epoch-path"])
+    # Deduplicate by commit id: commits the main pass already matched are skipped here.
+    for cid in _commit_groups(main_context):
+        if cid in old_ids:
+            skip_args += ["--skip-commit", cid]
+    common = _include_args(legacy["paths"]) + skip_args + _tag_pattern_args(node["tag-prefix"])
+    span = "%s..HEAD" % lower
+    context = _cliff(cliff, repo, common + ["--unreleased", "--context", span])
+    if not _commit_groups(context):
+        return None
+    notes = _cliff(cliff, repo, common + ["--unreleased", "--strip", "all", span]).strip()
+    return notes, _reasons(context)
+
+
+def _bumped_version(name: str, prefix: str, tag: str, bumped: str, expected: str) -> str:
+    """The version git-cliff proposes, checked against the one the commits imply."""
+    if not bumped.startswith(prefix):
+        raise PlanError("%s: unexpected git-cliff --bumped-version output %r" % (name, bumped))
+    nxt = bumped[len(prefix):]
+    if _semver(nxt) != _semver(expected):
+        raise PlanError(
+            "%s: git-cliff bumped %s to %s but the commits since %s imply %s"
+            % (name, tag[len(prefix):], nxt, tag, expected)
+        )
+    return nxt
+
+
+def _plan_component(repo: Path, cmap: dict, name: str, previous: Optional[dict], cliff: Path) -> Component:
+    node = cmap["nodes"][name]
+    prefix = node["tag-prefix"]
+    tag = latest_component_tag(repo, prefix)
+    current = tag[len(prefix):] if tag else None
+    _check_previous(name, prefix, tag, current, previous)
+    common = _include_args(components.release_paths(name, cmap)) + _tag_pattern_args(prefix)
+    lower = tag if tag else cmap["since"]
+    span = "%s..HEAD" % lower
+    notes = _cliff(cliff, repo, common + ["--unreleased", "--strip", "all", span]).strip()
+    context = _cliff(cliff, repo, common + ["--unreleased", "--context", span])
+    reasons = _reasons(context)
+    legacy = _legacy_pass(repo, cliff, node, lower, context)
+    if legacy is not None:
+        notes = "\n".join(part for part in (notes, legacy[0]) if part)
+        reasons = _merge_reasons(reasons, legacy[1])
+    if not tag:
+        nxt = node["initial-version"]
+    elif legacy is None:
+        bumped = _cliff(cliff, repo, common + ["--bumped-version"]).strip()
+        nxt = _bumped_version(name, prefix, tag, bumped, _expected_bump(current, reasons))
+    else:
+        # The legacy pass contributed commits, which --bumped-version cannot see.
+        nxt = _expected_bump(current, reasons)
+    # Untagged components (never released) start at initial-version; tagged ones are in the manifest.
+    action = "RELEASE" if nxt != current else "CARRY"
+    return Component(
+        name=name, display=DISPLAY.get(name, name), current=current, next=nxt,
+        action=action, tag=prefix + nxt, notes=notes, reasons=reasons,
+    )
+
+
 def make_plan(
     repo: Path,
     cmap: dict,
@@ -245,91 +343,10 @@ def make_plan(
     commit = _git(repo, "rev-parse", "HEAD")
     release_tag = next_release_tag(today, list(release_tags) + _date_tags(repo))
     previous = (previous_manifest or {}).get("components", {}) if previous_manifest else None
-    result = []
-    for name, node in cmap["nodes"].items():
-        if not node.get("release"):
-            continue
-        prefix = node["tag-prefix"]
-        tag = latest_component_tag(repo, prefix)
-        current = tag[len(prefix):] if tag else None
-        if tag and (previous is None or name not in previous):
-            raise PlanError(
-                "%s: tag %s exists but no published combined release manifest lists %s; "
-                "see %s (re-run the failed publish job, or delete the orphaned tags and draft)"
-                % (name, tag, name, RUNBOOK)
-            )
-        if previous is not None and name in previous:
-            listed = str(previous[name].get("version", ""))
-            if current is None or _semver(current) < _semver(listed):
-                raise PlanError(
-                    "%s: the previous combined release lists %s but no %s%s tag is reachable from HEAD; see %s"
-                    % (name, listed, prefix, listed, RUNBOOK)
-                )
-            if _semver(current) > _semver(listed):
-                raise PlanError(
-                    "%s: orphaned tag %s is newer than %s in the previous combined release; "
-                    "see %s (re-run the failed publish job, or delete the orphaned tags and draft)"
-                    % (name, tag, listed, RUNBOOK)
-                )
-        common = _include_args(components.release_paths(name, cmap)) + [
-            "--tag-pattern", "^%s[0-9]+\\.[0-9]+\\.[0-9]+$" % re.escape(prefix),
-        ]
-        if tag:
-            span = "%s..HEAD" % tag
-        else:
-            span = "%s..HEAD" % cmap["since"]
-        notes = _cliff(cliff, repo, common + ["--unreleased", "--strip", "all", span]).strip()
-        context = _cliff(cliff, repo, common + ["--unreleased", "--context", span])
-        main_commits = _commit_groups(context)
-        reasons = _reasons(context)
-        # Legacy pass: old-layout commits keep their attribution while the component moves.
-        legacy_added = False
-        legacy = node.get("legacy-release")
-        lower = tag if tag else cmap["since"]
-        if legacy:
-            old = legacy_commits(repo, lower, legacy["epoch-path"])
-            if old:
-                old_ids = set(old)
-                skip_args = legacy_skip_args(repo, lower, legacy["epoch-path"])
-                # Deduplicate by commit id: commits the main pass already matched are skipped here.
-                for cid in main_commits:
-                    if cid in old_ids:
-                        skip_args += ["--skip-commit", cid]
-                legacy_common = _include_args(legacy["paths"]) + skip_args + [
-                    "--tag-pattern", "^%s[0-9]+\\.[0-9]+\\.[0-9]+$" % re.escape(prefix),
-                ]
-                legacy_context = _cliff(
-                    cliff, repo, legacy_common + ["--unreleased", "--context", span]
-                )
-                if _commit_groups(legacy_context):
-                    legacy_added = True
-                    legacy_notes = _cliff(
-                        cliff, repo, legacy_common + ["--unreleased", "--strip", "all", span]
-                    ).strip()
-                    notes = "\n".join(part for part in (notes, legacy_notes) if part)
-                    reasons = _merge_reasons(reasons, _reasons(legacy_context))
-        if tag and not legacy_added:
-            bumped = _cliff(cliff, repo, common + ["--bumped-version"]).strip()
-            if not bumped.startswith(prefix):
-                raise PlanError("%s: unexpected git-cliff --bumped-version output %r" % (name, bumped))
-            nxt = bumped[len(prefix):]
-            expected = _expected_bump(current, reasons)
-            if _semver(nxt) != _semver(expected):
-                raise PlanError(
-                    "%s: git-cliff bumped %s to %s but the commits since %s imply %s"
-                    % (name, current, nxt, tag, expected)
-                )
-        elif tag:
-            # The legacy pass contributed commits, which --bumped-version cannot see.
-            nxt = _expected_bump(current, reasons)
-        else:
-            nxt = node["initial-version"]
-        # Untagged components (never released) start at initial-version; tagged ones are in the manifest.
-        action = "RELEASE" if nxt != current else "CARRY"
-        result.append(Component(
-            name=name, display=DISPLAY.get(name, name), current=current, next=nxt,
-            action=action, tag=prefix + nxt, notes=notes, reasons=reasons,
-        ))
+    result = [
+        _plan_component(repo, cmap, name, previous, cliff)
+        for name, node in cmap["nodes"].items() if node.get("release")
+    ]
     previous_release = previous_manifest.get("release") if previous_manifest else None
     return Plan(release_tag=release_tag, previous_release=previous_release, components=result, commit=commit)
 
@@ -424,7 +441,7 @@ def _default_cliff():
     return str(REPO / "build" / "release-tools" / "git-cliff" / ("git-cliff" + suffix))
 
 
-def main(argv=None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="release_plan.py")
     parser.add_argument("--map", default=components.MAP_PATH)
     parser.add_argument("--repo", default=str(REPO))
@@ -444,41 +461,44 @@ def main(argv=None) -> int:
     plan_cmd.add_argument("--require-release", action="store_true", help="exit 1 when nothing is RELEASE")
     tags = sub.add_parser("tags", help="print refs/tags/<tag> of each RELEASE component, one per line")
     tags.add_argument("--plan-json", required=True)
-    args = parser.parse_args(argv)
+    return parser
 
-    try:
-        if args.command == "latest":
-            tag = latest_combined_release(_read_json(args.releases_json))
-            if tag:
-                print(tag)
-            return 0
-        if args.command == "tags":
-            for ref in release_refs(_read_json(args.plan_json)):
-                print(ref)
-            return 0
-        rows = _read_json(args.releases_json)
-        previous = _read_json(args.manifest_json) or None
-        latest_tag = latest_combined_release(rows)
-        if previous is not None:
-            if previous.get("schema") != 1:
-                raise PlanError("previous release-manifest.json has unsupported schema %r" % previous.get("schema"))
-            if previous.get("release") != latest_tag:
-                raise PlanError(
-                    "previous release-manifest.json is for %r but the latest combined release is %r"
-                    % (previous.get("release"), latest_tag)
-                )
-        elif latest_tag is not None:
-            raise PlanError("combined release %s has no release-manifest.json" % latest_tag)
-        today = datetime.strptime(args.today, "%Y-%m-%d").date() if args.today else datetime.now(timezone.utc).date()
-        cmap = components.load_map(args.map)
-        plan = make_plan(
-            Path(args.repo), cmap, today, [str(r.get("tagName", "")) for r in rows], previous,
-            Path(args.git_cliff or _default_cliff()),
-        )
-    except (PlanError, ValueError, OSError) as error:
-        print("release_plan: %s" % error, file=sys.stderr)
-        return 1
 
+def _print_lines(lines) -> int:
+    for line in lines:
+        print(line)
+    return 0
+
+
+def _check_manifest(previous: Optional[dict], latest_tag: Optional[str]):
+    """The previous manifest must be the one of the latest combined release."""
+    if previous is not None:
+        if previous.get("schema") != 1:
+            raise PlanError("previous release-manifest.json has unsupported schema %r" % previous.get("schema"))
+        if previous.get("release") != latest_tag:
+            raise PlanError(
+                "previous release-manifest.json is for %r but the latest combined release is %r"
+                % (previous.get("release"), latest_tag)
+            )
+    elif latest_tag is not None:
+        raise PlanError("combined release %s has no release-manifest.json" % latest_tag)
+
+
+def _plan_from_args(args):
+    """The plan and the previous manifest, or None without one."""
+    rows = _read_json(args.releases_json)
+    previous = _read_json(args.manifest_json) or None
+    _check_manifest(previous, latest_combined_release(rows))
+    today = datetime.strptime(args.today, "%Y-%m-%d").date() if args.today else datetime.now(timezone.utc).date()
+    cmap = components.load_map(args.map)
+    plan = make_plan(
+        Path(args.repo), cmap, today, [str(r.get("tagName", "")) for r in rows], previous,
+        Path(args.git_cliff or _default_cliff()),
+    )
+    return plan, previous
+
+
+def _write_plan(args, plan: Plan, previous: Optional[dict]):
     data = plan_to_json(plan)
     _write(args.out, json.dumps(data, indent=2, sort_keys=True) + "\n")
     if args.summary:
@@ -494,6 +514,21 @@ def main(argv=None) -> int:
         _write(args.github_output, text, append=True)
     else:
         sys.stdout.write(text)
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.command == "latest":
+            tag = latest_combined_release(_read_json(args.releases_json))
+            return _print_lines([tag] if tag else [])
+        if args.command == "tags":
+            return _print_lines(release_refs(_read_json(args.plan_json)))
+        plan, previous = _plan_from_args(args)
+    except (PlanError, ValueError, OSError) as error:
+        print("release_plan: %s" % error, file=sys.stderr)
+        return 1
+    _write_plan(args, plan, previous)
     if args.require_release and not plan.any_release:
         print("release_plan: nothing to release", file=sys.stderr)
         return 1

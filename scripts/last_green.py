@@ -107,6 +107,17 @@ class Api(object):
             raise LastGreenError("GET %s returned an unexpected structure" % path)
         return data
 
+    @staticmethod
+    def _items(path: str, data: object, key: Optional[str]) -> list:
+        """The list one page holds, under `key` when the response is an object."""
+        if key:
+            if not isinstance(data, dict):
+                raise LastGreenError("GET %s returned an unexpected structure" % path)
+            data = data.get(key)
+        if not isinstance(data, list):
+            raise LastGreenError("GET %s returned an unexpected structure" % path)
+        return data
+
     def pages(
         self, path: str, params: Optional[dict] = None, key: Optional[str] = None
     ) -> Iterator[dict]:
@@ -115,16 +126,7 @@ class Api(object):
             query = dict(params or {})
             query["per_page"] = PAGE_SIZE
             query["page"] = page
-            data = self.get(path, query)
-            if key:
-                if not isinstance(data, dict):
-                    raise LastGreenError("GET %s returned an unexpected structure" % path)
-                items = data.get(key)
-            else:
-                items = data
-            if not isinstance(items, list):
-                raise LastGreenError("GET %s returned an unexpected structure" % path)
-            for item in items:
+            for item in self._items(path, self.get(path, query), key):
                 yield item
             if not LINK_NEXT_RE.search(self.last_headers.get("link", "")):
                 return
@@ -185,13 +187,8 @@ def node_is_green(node: str, expected: List[str], jobs: List[dict]) -> bool:
     return all(actual[name] == ("completed", "success") for name in expected)
 
 
-def _validate_run(run):
-    if not isinstance(run, dict):
-        raise LastGreenError("workflow run is not an object")
-    if not isinstance(run.get("id"), int) or not isinstance(run.get("run_attempt"), int):
-        raise LastGreenError("workflow run lacks id or run_attempt")
-    if not isinstance(run.get("status"), str) or not isinstance(run.get("event"), str):
-        raise LastGreenError("workflow run lacks status or event")
+def _validate_head(run):
+    """The commit, branch and repository a run reports for its head."""
     if not isinstance(run.get("head_sha"), str) or not run["head_sha"]:
         raise LastGreenError("workflow run lacks head_sha")
     if "head_branch" not in run:
@@ -204,13 +201,22 @@ def _validate_run(run):
     repository = run["head_repository"]
     # A deleted or inaccessible fork legitimately reports null here; such a run
     # can still belong to the PR through a non-empty pull_requests list.
-    if repository is not None:
-        if (
-            not isinstance(repository, dict)
-            or not isinstance(repository.get("full_name"), str)
-            or not repository["full_name"]
-        ):
-            raise LastGreenError("workflow run has a malformed head_repository")
+    if repository is not None and (
+        not isinstance(repository, dict)
+        or not isinstance(repository.get("full_name"), str)
+        or not repository["full_name"]
+    ):
+        raise LastGreenError("workflow run has a malformed head_repository")
+
+
+def _validate_run(run):
+    if not isinstance(run, dict):
+        raise LastGreenError("workflow run is not an object")
+    if not isinstance(run.get("id"), int) or not isinstance(run.get("run_attempt"), int):
+        raise LastGreenError("workflow run lacks id or run_attempt")
+    if not isinstance(run.get("status"), str) or not isinstance(run.get("event"), str):
+        raise LastGreenError("workflow run lacks status or event")
+    _validate_head(run)
     pulls = run.get("pull_requests")
     if not isinstance(pulls, list):
         raise LastGreenError("workflow run lacks pull_requests")
@@ -262,6 +268,87 @@ def _jobs_path(repo: str, run_id: int, attempt: int) -> str:
     return "/repos/%s/actions/runs/%d/attempts/%d/jobs" % (repo, run_id, attempt)
 
 
+def _commit_shas(api: Api, number: int) -> List[str]:
+    commits = []
+    for item in api.pages("/repos/%s/pulls/%d/commits" % (api.repo, number)):
+        if not isinstance(item, dict) or not isinstance(item.get("sha"), str):
+            raise LastGreenError("pull request %d has a malformed commit" % number)
+        commits.append(item["sha"])
+    return commits
+
+
+def _accepted_runs(api: Api, sha: str, number: int, head_repo: str, head_ref: str) -> List[dict]:
+    """The completed `pull_request` runs of this PR at one candidate head."""
+    runs = list(api.pages(
+        "/repos/%s/actions/workflows/ci.yml/runs" % api.repo,
+        {"event": "pull_request", "head_sha": sha},
+        key="workflow_runs",
+    ))
+    accepted = []
+    for run in runs:
+        _validate_run(run)
+        if run["head_sha"] != sha:
+            # The head_sha filter must never leak evidence from another
+            # commit into this candidate; an inconsistent response is an
+            # API problem, so fail closed instead of skipping it.
+            raise LastGreenError(
+                "workflow run %d reports head_sha %r for candidate %r"
+                % (run["id"], run["head_sha"], sha)
+            )
+        if run["status"] != "completed" or run.get("event") != "pull_request":
+            continue
+        if run_belongs_to_pr(run, number, head_repo, head_ref):
+            accepted.append(run)
+    return accepted
+
+
+def _attempt_jobs(api: Api, run: dict) -> Optional[List[dict]]:
+    """The jobs of the run's reported attempt, or None when another attempt's job is among them."""
+    jobs = list(api.pages(_jobs_path(api.repo, run["id"], run["run_attempt"]), key="jobs"))
+    for job in jobs:
+        _validate_job(job)
+    if any(job.get("run_attempt") != run["run_attempt"] for job in jobs):
+        return None
+    return jobs
+
+
+class _EvidenceSearch(object):
+    """What the candidate heads proved so far; it stays usable when the API budget runs out."""
+
+    def __init__(self, cmap: dict):
+        self.nodes = list(cmap["nodes"])
+        self.expected = {node: cmap["nodes"][node].get("jobs", []) for node in self.nodes}
+        self.current = {node: components.selection_spec(cmap, node) for node in self.nodes}
+        self.evidence = {}
+        self.incompatible = set()
+
+    def complete(self) -> bool:
+        return len(self.evidence) == len(self.nodes)
+
+    def add_attempt(self, sha: str, jobs: List[dict], specs: Optional[dict]) -> None:
+        """Take one complete attempt: a green node is evidence only under an equal map."""
+        for node in self.nodes:
+            if node in self.evidence or not node_is_green(node, self.expected[node], jobs):
+                continue
+            if specs is not None and specs.get(node) == self.current[node]:
+                self.evidence[node] = NodeEvidence(sha, None)
+            else:
+                self.incompatible.add(node)
+
+    def result(self, exhausted: bool) -> Dict[str, NodeEvidence]:
+        result = {}
+        for node in self.nodes:
+            if node in self.evidence:
+                result[node] = self.evidence[node]
+            elif not exhausted and node in self.incompatible:
+                result[node] = NodeEvidence(None, "incompatible map")
+            else:
+                # Budget exhaustion makes every node without evidence never passed,
+                # whatever an earlier candidate suggested.
+                result[node] = NodeEvidence(None, "never passed")
+        return result
+
+
 def find_bases(
     api: Api,
     cmap: dict,
@@ -273,74 +360,23 @@ def find_bases(
     is_ancestor: Callable[[str, str], bool],
 ) -> Dict[str, NodeEvidence]:
     """Last usable green head per node; never combines runs or attempts."""
-    nodes = list(cmap["nodes"])
-    current = {node: components.selection_spec(cmap, node) for node in nodes}
-    evidence = {}
-    incompatible = set()
+    search = _EvidenceSearch(cmap)
     exhausted = False
     try:
-        commits = []
-        for item in api.pages("/repos/%s/pulls/%d/commits" % (api.repo, number)):
-            if not isinstance(item, dict) or not isinstance(item.get("sha"), str):
-                raise LastGreenError("pull request %d has a malformed commit" % number)
-            commits.append(item["sha"])
-        for sha in candidate_heads(commits, head, is_ancestor):
-            if len(evidence) == len(nodes):
+        for sha in candidate_heads(_commit_shas(api, number), head, is_ancestor):
+            if search.complete():
                 break
-            runs = list(api.pages(
-                "/repos/%s/actions/workflows/ci.yml/runs" % api.repo,
-                {"event": "pull_request", "head_sha": sha},
-                key="workflow_runs",
-            ))
-            accepted = []
-            for run in runs:
-                _validate_run(run)
-                if run["head_sha"] != sha:
-                    # The head_sha filter must never leak evidence from another
-                    # commit into this candidate; an inconsistent response is an
-                    # API problem, so fail closed instead of skipping it.
-                    raise LastGreenError(
-                        "workflow run %d reports head_sha %r for candidate %r"
-                        % (run["id"], run["head_sha"], sha)
-                    )
-                if run["status"] != "completed" or run.get("event") != "pull_request":
-                    continue
-                if not run_belongs_to_pr(run, number, head_repo, head_ref):
-                    continue
-                accepted.append(run)
+            accepted = _accepted_runs(api, sha, number, head_repo, head_ref)
             if not accepted:
                 continue
-            specs = _map_specs(show_map(sha), nodes)
+            specs = _map_specs(show_map(sha), search.nodes)
             for run in accepted:
-                jobs = list(
-                    api.pages(_jobs_path(api.repo, run["id"], run["run_attempt"]), key="jobs")
-                )
-                for job in jobs:
-                    _validate_job(job)
-                if any(job.get("run_attempt") != run["run_attempt"] for job in jobs):
-                    continue
-                for node in nodes:
-                    if node in evidence:
-                        continue
-                    if not node_is_green(node, cmap["nodes"][node].get("jobs", []), jobs):
-                        continue
-                    if specs is not None and specs.get(node) == current[node]:
-                        evidence[node] = NodeEvidence(sha, None)
-                    else:
-                        incompatible.add(node)
+                jobs = _attempt_jobs(api, run)
+                if jobs is not None:
+                    search.add_attempt(sha, jobs, specs)
     except BudgetExhausted:
         exhausted = True
-    result = {}
-    for node in nodes:
-        if node in evidence:
-            result[node] = evidence[node]
-        elif not exhausted and node in incompatible:
-            result[node] = NodeEvidence(None, "incompatible map")
-        else:
-            # Budget exhaustion makes every node without evidence never passed,
-            # whatever an earlier candidate suggested.
-            result[node] = NodeEvidence(None, "never passed")
-    return result
+    return search.result(exhausted)
 
 
 def _git(args):

@@ -37,6 +37,74 @@ def _check_node_names(owner, names, nodes):
             raise ValueError("%s: unknown node %r" % (owner, name))
 
 
+def _check_jobs(name, jobs):
+    if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
+        raise ValueError("%s: jobs must be a list of job names" % name)
+
+
+def _check_legacy_release(name, legacy):
+    if not isinstance(legacy, dict):
+        raise ValueError("%s: legacy-release must be an object" % name)
+    _check_paths(name + " legacy-release", legacy.get("paths"))
+    epoch = legacy.get("epoch-path")
+    if not isinstance(epoch, str) or not epoch:
+        raise ValueError("%s: legacy-release epoch-path must be a path" % name)
+    _check_paths(name + " legacy-release epoch-path", [epoch])
+
+
+def _check_release(name, node):
+    if not isinstance(node.get("release"), bool):
+        raise ValueError("%s: 'release' must be true or false" % name)
+    if not node["release"]:
+        return
+    for field in ("tag-prefix", "initial-version"):
+        if not node.get(field):
+            raise ValueError("%s: release node is missing %s" % (name, field))
+    if not SEMVER_RE.match(node["initial-version"]):
+        raise ValueError("%s: initial-version %r is not semver" % (name, node["initial-version"]))
+
+
+def _check_node(name, node):
+    if not isinstance(node, dict):
+        raise ValueError("%s: node must be an object" % name)
+    _check_paths(name, node.get("paths"))
+    for key in ("ci-paths", "release-paths"):
+        if key in node:
+            _check_paths("%s %s" % (name, key), node[key])
+    if "jobs" in node:
+        _check_jobs(name, node["jobs"])
+    if "legacy-release" in node:
+        _check_legacy_release(name, node["legacy-release"])
+    _check_release(name, node)
+
+
+def _check_file_name(name):
+    if (
+        not isinstance(name, str)
+        or not name
+        or "/" in name
+        or "\\" in name
+        or any(c in name for c in "*?[]{}")
+        or ".." in name
+    ):
+        raise ValueError("basename-owners: key %r must be a plain file name" % (name,))
+
+
+def _check_owner_sections(cmap, nodes):
+    """The three sections that map a path or a file name to its nodes."""
+    for path, names in cmap["global-overrides"].items():
+        _check_paths("global-overrides", [path])
+        if path.endswith("/"):
+            raise ValueError("global-overrides: key %r must be an exact file name" % path)
+        _check_node_names("global-overrides " + path, names, nodes)
+    for prefix, names in cmap["retired-paths"].items():
+        _check_paths("retired-paths", [prefix])
+        _check_node_names("retired-paths " + prefix, names, nodes)
+    for name, names in cmap["basename-owners"].items():
+        _check_file_name(name)
+        _check_node_names("basename-owners " + name, names, nodes)
+
+
 def parse_map(text):
     cmap = json.loads(text)
     if not SHA_RE.match(str(cmap.get("since", ""))):
@@ -48,58 +116,13 @@ def parse_map(text):
     if not isinstance(nodes, dict) or not nodes:
         raise ValueError("nodes: must be a non-empty object")
     for name, node in nodes.items():
-        if not isinstance(node, dict):
-            raise ValueError("%s: node must be an object" % name)
-        _check_paths(name, node.get("paths"))
-        if "ci-paths" in node:
-            _check_paths(name + " ci-paths", node["ci-paths"])
-        if "release-paths" in node:
-            _check_paths(name + " release-paths", node["release-paths"])
-        if "jobs" in node:
-            jobs = node["jobs"]
-            if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
-                raise ValueError("%s: jobs must be a list of job names" % name)
-        if "legacy-release" in node:
-            legacy = node["legacy-release"]
-            if not isinstance(legacy, dict):
-                raise ValueError("%s: legacy-release must be an object" % name)
-            _check_paths(name + " legacy-release", legacy.get("paths"))
-            epoch = legacy.get("epoch-path")
-            if not isinstance(epoch, str) or not epoch:
-                raise ValueError("%s: legacy-release epoch-path must be a path" % name)
-            _check_paths(name + " legacy-release epoch-path", [epoch])
-        if not isinstance(node.get("release"), bool):
-            raise ValueError("%s: 'release' must be true or false" % name)
-        if node["release"]:
-            for field in ("tag-prefix", "initial-version"):
-                if not node.get(field):
-                    raise ValueError("%s: release node is missing %s" % (name, field))
-            if not SEMVER_RE.match(node["initial-version"]):
-                raise ValueError("%s: initial-version %r is not semver" % (name, node["initial-version"]))
+        _check_node(name, node)
     for key in ("global-overrides", "retired-paths", "basename-owners"):
         section = cmap.get(key, {})
         if not isinstance(section, dict):
             raise ValueError("%s: must be an object" % key)
         cmap[key] = section
-    for path, names in cmap["global-overrides"].items():
-        _check_paths("global-overrides", [path])
-        if path.endswith("/"):
-            raise ValueError("global-overrides: key %r must be an exact file name" % path)
-        _check_node_names("global-overrides " + path, names, nodes)
-    for prefix, names in cmap["retired-paths"].items():
-        _check_paths("retired-paths", [prefix])
-        _check_node_names("retired-paths " + prefix, names, nodes)
-    for name, names in cmap["basename-owners"].items():
-        if (
-            not isinstance(name, str)
-            or not name
-            or "/" in name
-            or "\\" in name
-            or any(c in name for c in "*?[]{}")
-            or ".." in name
-        ):
-            raise ValueError("basename-owners: key %r must be a plain file name" % (name,))
-        _check_node_names("basename-owners " + name, names, nodes)
+    _check_owner_sections(cmap, nodes)
     return cmap
 
 
@@ -303,6 +326,48 @@ def _select_nodes(cmap, files, node_head, bases, notes, cwd):
     return result, reasons
 
 
+def _load_inputs(args):
+    """The component map, the `--node-bases` object or None, and the `--evidence-notes` object."""
+    cmap = load_map(args.map)
+    bases = _load_json_object(args.node_bases, "--node-bases") if getattr(args, "node_bases", None) else None
+    notes = (
+        _load_json_object(args.evidence_notes, "--evidence-notes")
+        if getattr(args, "evidence_notes", None) else {}
+    )
+    if bases is not None:
+        _check_node_bases(bases, cmap["nodes"])
+    _check_evidence_notes(notes, cmap["nodes"])
+    return cmap, bases, notes
+
+
+def _report_unaccounted(files):
+    for f in files:
+        print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
+    return 1 if files else 0
+
+
+def _check_command(cmap, cwd):
+    listing = _git(["ls-files", "-z"], cwd)
+    if listing.returncode != 0:
+        print("components: git ls-files failed: %s" % listing.stderr.strip(), file=sys.stderr)
+        return 1
+    tracked = [f for f in listing.stdout.split("\0") if f]
+    return _report_unaccounted(unaccounted(tracked, cmap))
+
+
+def _changed_command(args, cmap, bases, notes, cwd):
+    files = changed_files(args.base, args.head, cwd)
+    bad = [] if files is None else unaccounted(files, cmap)
+    if files is None or bad or args.all_nodes:
+        result = {n: True for n in cmap["nodes"]}
+        reasons = {n: ("none", "fallback") for n in result}
+    else:
+        result, reasons = _select_nodes(cmap, files, args.node_head or args.head, bases, notes, cwd)
+    _write_outputs(result, args.github_output)
+    _write_summary(result, reasons, args.summary_out)
+    return _report_unaccounted(bad)
+
+
 def main(argv=None, cwd=None):
     parser = argparse.ArgumentParser(prog="components.py")
     parser.add_argument("--map", default=MAP_PATH)
@@ -320,49 +385,13 @@ def main(argv=None, cwd=None):
     args = parser.parse_args(argv)
     cwd = cwd or REPO
     try:
-        cmap = load_map(args.map)
-        bases = _load_json_object(args.node_bases, "--node-bases") if getattr(args, "node_bases", None) else None
-        notes = (
-            _load_json_object(args.evidence_notes, "--evidence-notes")
-            if getattr(args, "evidence_notes", None) else {}
-        )
-        if bases is not None:
-            _check_node_bases(bases, cmap["nodes"])
-        _check_evidence_notes(notes, cmap["nodes"])
+        cmap, bases, notes = _load_inputs(args)
     except (ValueError, OSError) as error:
         print("components: invalid input: %s" % error, file=sys.stderr)
         return 1
     if args.command == "check":
-        listing = _git(["ls-files", "-z"], cwd)
-        if listing.returncode != 0:
-            print("components: git ls-files failed: %s" % listing.stderr.strip(), file=sys.stderr)
-            return 1
-        tracked = [f for f in listing.stdout.split("\0") if f]
-        bad = unaccounted(tracked, cmap)
-        for f in bad:
-            print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
-        return 1 if bad else 0
-    files = changed_files(args.base, args.head, cwd)
-    if files is None:
-        result = {n: True for n in cmap["nodes"]}
-        _write_outputs(result, args.github_output)
-        _write_summary(result, {n: ("none", "fallback") for n in result}, args.summary_out)
-        return 0
-    bad = unaccounted(files, cmap)
-    if bad or args.all_nodes:
-        result = {n: True for n in cmap["nodes"]}
-        _write_outputs(result, args.github_output)
-        _write_summary(result, {n: ("none", "fallback") for n in result}, args.summary_out)
-        if bad:
-            for f in bad:
-                print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
-            return 1
-        return 0
-    node_head = args.node_head or args.head
-    result, reasons = _select_nodes(cmap, files, node_head, bases, notes, cwd)
-    _write_outputs(result, args.github_output)
-    _write_summary(result, reasons, args.summary_out)
-    return 0
+        return _check_command(cmap, cwd)
+    return _changed_command(args, cmap, bases, notes, cwd)
 
 
 if __name__ == "__main__":
