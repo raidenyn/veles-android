@@ -123,45 +123,33 @@ def _select(component: str, version: str, directory: Path) -> Dict[str, Path]:
     return chosen
 
 
-def stage(
-    plan: dict,
-    inputs: Dict[str, Path],
-    carried: Path,
-    out: Path,
-    previous_manifest: Optional[dict] = None,
-) -> Dict[str, str]:
-    """Copy new (RELEASE) and carried (CARRY) assets into `out` under their release names, then write
-    release-manifest.json and SHA256SUMS. Returns {asset name: sha256} for every staged file."""
-    out = Path(out)
-    if out.exists() and any(out.iterdir()):
-        raise AssetError("output directory %s is not empty" % out)
-    sources = {}  # type: Dict[str, Path]
-    entries = {}
-    for component, info in plan["components"].items():
-        if component not in LAYOUT:
-            raise AssetError("unknown release component %r in plan" % component)
-        if info["action"] == "RELEASE":
-            version = info["next"]
-            if component not in inputs:
-                raise AssetError("%s is RELEASE but no build input was given" % component)
-            chosen = _select(component, version, Path(inputs[component]))
-        elif info["action"] == "CARRY":
-            version = info["current"]
-            if not version:
-                raise AssetError("%s is CARRY without a current version" % component)
-            chosen = {name: Path(carried) / name for name in expected_assets(component, version)}
-            if previous_manifest is not None:
-                listed_version, assets = _listed(previous_manifest, component)
-                if listed_version != version:
-                    raise AssetError("%s: carried %s but previous manifest lists %s" % (component, version, listed_version))
-                _check_digests(component, assets, Path(carried))
-            for name, path in chosen.items():
-                if not path.is_file():
-                    raise AssetError("%s: carried asset %s is missing" % (component, name))
-        else:
-            raise AssetError("%s: unknown action %r" % (component, info["action"]))
-        sources.update(chosen)
-        entries[component] = {"version": version, "names": list(chosen)}
+def _release_sources(component: str, info: dict, inputs: Dict[str, Path]):
+    """The new version of a RELEASE component and its build output per asset name."""
+    version = info["next"]
+    if component not in inputs:
+        raise AssetError("%s is RELEASE but no build input was given" % component)
+    return version, _select(component, version, Path(inputs[component]))
+
+
+def _carry_sources(component: str, info: dict, carried: Path, previous_manifest: Optional[dict]):
+    """The current version of a CARRY component and its verified carried file per asset name."""
+    version = info["current"]
+    if not version:
+        raise AssetError("%s is CARRY without a current version" % component)
+    chosen = {name: Path(carried) / name for name in expected_assets(component, version)}
+    if previous_manifest is not None:
+        listed_version, assets = _listed(previous_manifest, component)
+        if listed_version != version:
+            raise AssetError("%s: carried %s but previous manifest lists %s" % (component, version, listed_version))
+        _check_digests(component, assets, Path(carried))
+    for name, path in chosen.items():
+        if not path.is_file():
+            raise AssetError("%s: carried asset %s is missing" % (component, name))
+    return version, chosen
+
+
+def _write_staged(plan: dict, out: Path, sources: Dict[str, Path], entries: dict) -> Dict[str, str]:
+    """Copy the chosen files, then write the manifest over them and the sums over both."""
     out.mkdir(parents=True, exist_ok=True)
     digests = {}
     for name, source in sources.items():
@@ -183,6 +171,34 @@ def stage(
     return digests
 
 
+def stage(
+    plan: dict,
+    inputs: Dict[str, Path],
+    carried: Path,
+    out: Path,
+    previous_manifest: Optional[dict] = None,
+) -> Dict[str, str]:
+    """Copy new (RELEASE) and carried (CARRY) assets into `out` under their release names, then write
+    release-manifest.json and SHA256SUMS. Returns {asset name: sha256} for every staged file."""
+    out = Path(out)
+    if out.exists() and any(out.iterdir()):
+        raise AssetError("output directory %s is not empty" % out)
+    sources = {}  # type: Dict[str, Path]
+    entries = {}
+    for component, info in plan["components"].items():
+        if component not in LAYOUT:
+            raise AssetError("unknown release component %r in plan" % component)
+        if info["action"] == "RELEASE":
+            version, chosen = _release_sources(component, info, inputs)
+        elif info["action"] == "CARRY":
+            version, chosen = _carry_sources(component, info, carried, previous_manifest)
+        else:
+            raise AssetError("%s: unknown action %r" % (component, info["action"]))
+        sources.update(chosen)
+        entries[component] = {"version": version, "names": list(chosen)}
+    return _write_staged(plan, out, sources, entries)
+
+
 def verify_draft(expected: Dict[str, str], directory: Path) -> None:
     present = _files(directory)
     missing = sorted(set(expected) - set(present))
@@ -198,6 +214,27 @@ def verify_draft(expected: Dict[str, str], directory: Path) -> None:
 def _read_json(path):
     with open(str(path), encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _parse_inputs(items: List[str]) -> Dict[str, Path]:
+    inputs = {}
+    for item in items:
+        component, sep, directory = item.partition("=")
+        if not sep or not component or not directory:
+            raise AssetError("--input must be COMPONENT=DIR, got %r" % item)
+        inputs[component] = Path(directory)
+    return inputs
+
+
+def _stage_command(args) -> None:
+    inputs = _parse_inputs(args.input)
+    previous = _read_json(args.manifest_json) if args.manifest_json else None
+    digests = stage(_read_json(args.plan_json), inputs, Path(args.carried), Path(args.out), previous or None)
+    text = json.dumps(digests, indent=2, sort_keys=True) + "\n"
+    if args.digests_out:
+        Path(args.digests_out).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
 
 
 def main(argv=None) -> int:
@@ -226,19 +263,7 @@ def main(argv=None) -> int:
                          Path(args.sha256sums) if args.sha256sums else None)
             print("release_assets: %s carried assets verified" % args.component)
         elif args.command == "stage":
-            inputs = {}
-            for item in args.input:
-                component, sep, directory = item.partition("=")
-                if not sep or not component or not directory:
-                    raise AssetError("--input must be COMPONENT=DIR, got %r" % item)
-                inputs[component] = Path(directory)
-            previous = _read_json(args.manifest_json) if args.manifest_json else None
-            digests = stage(_read_json(args.plan_json), inputs, Path(args.carried), Path(args.out), previous or None)
-            text = json.dumps(digests, indent=2, sort_keys=True) + "\n"
-            if args.digests_out:
-                Path(args.digests_out).write_text(text, encoding="utf-8")
-            else:
-                sys.stdout.write(text)
+            _stage_command(args)
         else:
             verify_draft(_read_json(args.expected_json), Path(args.dir))
             print("release_assets: draft assets match the recorded digests")

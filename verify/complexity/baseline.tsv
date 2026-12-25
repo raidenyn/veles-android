@@ -2,11 +2,6 @@
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
 build.gradle.kts	registerInstallerProducer	77
-scripts/release_assets.py	main	18
-scripts/release_assets.py	stage	30
-scripts/release_plan.py	main	24
-scripts/release_plan.py	make_plan	59
-scripts/release_ready.py	ready	20
 scripts/verify.py	Config._validated	16
 scripts/verify.py	Runner.run	25
 scripts/verify.py	_inputs_digest	34

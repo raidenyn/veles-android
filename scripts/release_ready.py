@@ -28,6 +28,19 @@ def _result(needs: dict, job: str):
     return entry.get("result") if isinstance(entry, dict) else None
 
 
+def _component_problems(needs: dict, component: str, action) -> List[str]:
+    if action not in WANT:
+        return ["%s: plan action is %s, expected RELEASE or CARRY" % (component, action or "missing")]
+    problems = []
+    for job in COMPONENT_JOBS[component]:
+        result = _result(needs, job)
+        if result != WANT[action]:
+            problems.append(
+                "%s (%s %s): expected %s, got %s" % (job, component, action, WANT[action], result or "missing")
+            )
+    return problems
+
+
 def ready(needs: dict, plan: dict) -> List[str]:
     """Problems that block drafting; an empty list means ready."""
     problems = []
@@ -39,19 +52,11 @@ def ready(needs: dict, plan: dict) -> List[str]:
     for component in sorted(set(planned) - set(COMPONENT_JOBS)):
         problems.append("%s: unknown component in plan" % component)
     any_release = False
-    for component, jobs in COMPONENT_JOBS.items():
+    for component in COMPONENT_JOBS:
         info = planned.get(component)
         action = info.get("action") if isinstance(info, dict) else None
-        if action not in WANT:
-            problems.append("%s: plan action is %s, expected RELEASE or CARRY" % (component, action or "missing"))
-            continue
+        problems += _component_problems(needs, component, action)
         any_release = any_release or action == "RELEASE"
-        for job in jobs:
-            result = _result(needs, job)
-            if result != WANT[action]:
-                problems.append(
-                    "%s (%s %s): expected %s, got %s" % (job, component, action, WANT[action], result or "missing")
-                )
     if not any_release:
         problems.append("plan: nothing to release")
     return problems
