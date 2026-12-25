@@ -4,7 +4,7 @@
 
 ## 2. Split
 
-- [ ] 2.1 Split `Registry.dispatch_at`; each function scores 15 or less, the Rust tests pass with and without the `conformance` feature and the baseline entry is gone
+- [x] 2.1 Split `Registry.dispatch_at`; each function scores 15 or less, the Rust tests pass with and without the `conformance` feature and the baseline entry is gone (evidence: cargo test 15+8 and 18+8 with conformance, clippy, fmt, complexity check --full at fd6d46c)
 - [ ] 2.2 Split the two listed test functions; the same number of tests passes and the two baseline entries are gone
 
 ## 3. Prove

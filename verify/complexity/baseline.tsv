@@ -55,8 +55,6 @@ protocol/checks/state.mjs	validateTraceShape.forEach(callback)	42
 protocol/checks/state.test.mjs	test("descriptor guard limits reference names defined in limits.json").walk	16
 protocol/tools/crosscheck-vectors/oracle.py	check_negative	77
 protocol/tools/crosscheck-vectors/oracle.py	main	43
-rust/veles-crypto/src/spake2_tests.rs	frozen_rfc_and_veles_vectors_match_real_core	17
-rust/veles-crypto/tests/protocol_fixtures.rs	decode_base64	19
 scripts/check-mac-comparisons.mjs	main	33
 scripts/components.py	main	21
 scripts/components.py	parse_map	52
