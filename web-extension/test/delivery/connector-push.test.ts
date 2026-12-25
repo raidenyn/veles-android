@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ApplicationHandler } from '../../src/session/engine';
 import { RecordType } from '../../src/session/wire';
-import {
-    HANDLE_CONNECTION,
-    HANDLE_CONNECTION_2,
-    wireErrorEvent,
-} from '../connector/fixtures';
+import { HANDLE_CONNECTION, HANDLE_CONNECTION_2, wireErrorEvent } from '../connector/fixtures';
 import {
     ackDisconnect,
     answerPull,

@@ -653,6 +653,8 @@ export interface AppFixtureOptions {
     hint?: string;
     handler?: ApplicationHandler;
     extraPhones?: number;
+    /** Labels of the extra phones, in order. */
+    extraLabels?: string[];
     /** Addresses of the extra phones, in order. */
     extraHints?: string[];
     /** The live 0 ms timer, so that remembered phones connect by themselves. */
@@ -682,7 +684,7 @@ export async function createAppFixture(options: AppFixtureOptions = {}): Promise
         const other = await TestPhone.create();
         const otherId = await trust.addPeer(other, {
             state: options.state ?? 'active',
-            label: `Second phone ${index + 1}`,
+            label: options.extraLabels?.[index] ?? `Second phone ${index + 1}`,
             hint: options.extraHints?.[index],
         });
         extra.push({ phone: other, peerId: otherId });
