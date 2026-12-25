@@ -1,0 +1,25 @@
+{
+  "case": "a1-two-computers",
+  "clock": "phone",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-a1-two-computers-run-2.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "pc",
+      "file": "page-pc.json"
+    },
+    {
+      "name": "mac",
+      "file": "page-mac.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 240000
+}

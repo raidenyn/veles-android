@@ -1,0 +1,39 @@
+-- after attempt 1
+11:18:21 inbound sent connection=25d0baf7c1c34824
+11:18:27 inbound message connection=25d0baf7c1c34824 bytes=114
+11:18:27 outbound send_queued connection=25d0baf7c1c34824 bytes=71
+11:18:27 inbound sent connection=25d0baf7c1c34824
+11:18:28 local session_terminated code=connection_closed connection=25d0baf7c1c34824
+11:18:28 inbound disconnected connection=25d0baf7c1c34824
+11:18:28 local connection_closed code=user connection=25d0baf7c1c34824
+11:19:01 inbound error code=connect_failed stage=setup_timeout
+11:19:01 outbound start_scan
+11:19:01 local scan_started scan=23c3ab35003dc4ad
+11:19:01 inbound scan_state scan=23c3ab35003dc4ad
+11:19:03 inbound device_found scan=23c3ab35003dc4ad device=4cf7145a322490ce bytes=0
+-- after attempt 2
+11:19:01 inbound error code=connect_failed stage=setup_timeout
+11:19:01 outbound start_scan
+11:19:01 local scan_started scan=23c3ab35003dc4ad
+11:19:01 inbound scan_state scan=23c3ab35003dc4ad
+11:19:03 inbound device_found scan=23c3ab35003dc4ad device=4cf7145a322490ce bytes=0
+11:19:10 outbound stop_scan scan=23c3ab35003dc4ad
+11:19:10 inbound scan_state scan=23c3ab35003dc4ad
+11:19:15 outbound start_scan
+11:19:15 local scan_started scan=8e4fc7516b80cfe0
+11:19:15 inbound scan_state scan=8e4fc7516b80cfe0
+11:19:17 inbound device_found scan=8e4fc7516b80cfe0 device=929210aee4ddd801 bytes=0
+11:19:38 inbound error code=connect_failed stage=setup_timeout
+-- after attempt 3
+11:19:15 outbound start_scan
+11:19:15 local scan_started scan=8e4fc7516b80cfe0
+11:19:15 inbound scan_state scan=8e4fc7516b80cfe0
+11:19:17 inbound device_found scan=8e4fc7516b80cfe0 device=929210aee4ddd801 bytes=0
+11:19:38 inbound error code=connect_failed stage=setup_timeout
+11:19:45 outbound stop_scan scan=8e4fc7516b80cfe0
+11:19:45 inbound scan_state scan=8e4fc7516b80cfe0
+11:19:50 outbound start_scan
+11:19:50 local scan_started scan=e374153427c89596
+11:19:50 inbound scan_state scan=e374153427c89596
+11:19:50 inbound device_found scan=e374153427c89596 device=fbd5df071f4c3798 bytes=0
+11:20:12 inbound error code=connect_failed stage=setup_timeout

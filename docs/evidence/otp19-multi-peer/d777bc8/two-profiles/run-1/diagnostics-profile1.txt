@@ -1,0 +1,7 @@
+14:00:00 inbound ready
+14:00:00 outbound start_scan
+14:00:00 local scan_started scan=bd42a5b007ea33b3
+14:00:00 inbound scan_state scan=bd42a5b007ea33b3
+14:00:01 inbound device_found scan=bd42a5b007ea33b3 device=0f2b5d8a8e974e0c bytes=0
+14:00:05 inbound error code=connect_failed stage=access_denied
+14:00:07 inbound error code=connect_failed stage=access_denied

@@ -1,0 +1,105 @@
+2026-12-25T14:37:09.478Z | profile1: Connect  | clicked
+2026-12-25T14:37:21.504Z | profile1: chose a listed device | 1 of 2
+2026-12-25T14:37:33.518Z | profile1: chose a listed device | 2 of 2
+2026-12-25T14:37:45.534Z | profile1: chose a listed device | 1 of 2
+2026-12-25T14:37:57.549Z | profile1: chose a listed device | 2 of 2
+2026-12-25T14:38:09.565Z | profile1: chose a listed device | 1 of 2
+2026-12-25T14:38:21.581Z | profile1: chose a listed device | 2 of 2
+2026-12-25T14:38:21.583Z | profile1: connected  | false
+2026-12-25T14:38:29.595Z | profile2: Connect 1B88 83C1 D0BD | no enabled button
+2026-12-25T14:38:41.611Z | profile2: connected 1B88 83C1 D0BD | false
+2026-12-25T14:38:41.613Z | start: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:38:41.613Z | start: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:38:41.614Z | start: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:38:41.616Z | start: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:38:41.616Z | start: profile2 rows | Phone / Connecting… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T14:38:41.617Z | start: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:38:43.723Z | start: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:38:46.246Z | start: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:38:46.247Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:38:58.262Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:39:10.276Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:39:22.291Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:39:34.307Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:39:46.323Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:39:58.335Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:39:58.336Z | profile2: connected 897F 7B8C F5EF | false
+2026-12-25T14:40:03.343Z | after the refused connect: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:40:03.343Z | after the refused connect: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:03.344Z | after the refused connect: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:03.346Z | after the refused connect: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:40:03.346Z | after the refused connect: profile2 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:03.347Z | after the refused connect: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:05.436Z | after the refused connect: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:40:07.868Z | after the refused connect: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:40:07.870Z | profile2 stages | 
+2026-12-25T14:40:07.944Z | phone oneplus6t: post code 256855 | 
+2026-12-25T14:40:15.954Z | oneplus6t: profile1 shows the code | false
+2026-12-25T14:40:15.956Z | oneplus6t: profile2 shows the code | false
+2026-12-25T14:40:15.997Z | phone ne2215: post code 368917 | 
+2026-12-25T14:40:24.007Z | ne2215: profile1 shows the code | false
+2026-12-25T14:40:24.008Z | ne2215: profile2 shows the code | false
+2026-12-25T14:40:24.010Z | profile2: search | false
+2026-12-25T14:40:29.017Z | search: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:40:29.017Z | search: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:29.018Z | search: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:29.019Z | search: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:40:29.019Z | search: profile2 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:29.020Z | search: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:31.140Z | search: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:40:33.543Z | search: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:40:33.552Z | profile1: Disconnect | clicked
+2026-12-25T14:40:45.565Z | profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:40:45.565Z | profile1 disconnected: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:45.566Z | profile1 disconnected: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:45.568Z | profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:40:45.568Z | profile1 disconnected: profile2 rows | Phone / Searching… / Phone could not be verified. Remove it here and pair it again if this happens again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:40:45.569Z | profile1 disconnected: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Search again; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:40:47.676Z | profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:40:50.069Z | profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:40:50.070Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:41:02.086Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:41:14.102Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:41:26.118Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:41:38.134Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:41:50.149Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:42:02.158Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:42:02.159Z | profile2: connected 897F 7B8C F5EF | false
+2026-12-25T14:42:02.161Z | profile2 failure after the plain connect | 
+2026-12-25T14:42:02.162Z | plain connect after profile1 disconnected: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:42:02.162Z | plain connect after profile1 disconnected: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:42:02.164Z | plain connect after profile1 disconnected: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:42:02.165Z | plain connect after profile1 disconnected: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:42:02.165Z | plain connect after profile1 disconnected: profile2 rows | Phone / Connecting… / Phone could not be verified. Remove it here and pair it again if this happens again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:42:02.166Z | plain connect after profile1 disconnected: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Search again; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:42:04.245Z | plain connect after profile1 disconnected: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:42:06.645Z | plain connect after profile1 disconnected: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:42:18.661Z | profile2: host shut down and started again | 
+2026-12-25T14:42:18.662Z | profile2: Connect 1B88 83C1 D0BD | no enabled button
+2026-12-25T14:42:30.668Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:42:42.683Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:42:54.699Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:43:06.714Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:43:18.730Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:43:30.743Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:43:30.745Z | profile2: connected 1B88 83C1 D0BD | false
+2026-12-25T14:43:30.746Z | profile2: Connect 897F 7B8C F5EF | no enabled button
+2026-12-25T14:43:42.762Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:43:54.777Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:44:06.793Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:44:18.809Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:44:30.823Z | profile2: chose a listed device | 1 of 2
+2026-12-25T14:44:42.835Z | profile2: chose a listed device | 2 of 2
+2026-12-25T14:44:42.836Z | profile2: connected 897F 7B8C F5EF | false
+2026-12-25T14:44:42.838Z | after a new host: profile1 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again.
+2026-12-25T14:44:42.838Z | after a new host: profile1 rows | Phone / Searching… / This was not Phone, or it no longer trusts this computer. Choose another device, or remove Phone here and pair it again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:44:42.839Z | after a new host: profile1 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-3; Connect to BLE device device-1; Search again; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:44:42.840Z | after a new host: profile2 page | Veles OTP / Connector ready. / Bridge veles-native-host/0.1.0 · Windows · API 1 / 
+2026-12-25T14:44:42.840Z | after a new host: profile2 rows | Phone / Connecting… / Phone could not be verified. Remove it here and pair it again if this happens again. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T14:44:42.841Z | after a new host: profile2 enabled buttons | Turn on automatic copy; Remove Phone; Pair a phone; Connect to BLE device device-1; Connect to BLE device device-3; Stop search; Close; Reconnect; Shut down; Copy synthetic code; Arm one background copy; Start pairing; Cancel pairing; Revoke peer; Mutual remove; Clear incomplete record; Reset identity
+2026-12-25T14:44:44.957Z | after a new host: phone ne2215 | Share with paired devices / On. Paired devices nearby can connect. / No paired devices yet.
+2026-12-25T14:44:47.368Z | after a new host: phone oneplus6t | Share with paired devices / On. Paired devices nearby can connect. / Not connected / Chrome
+2026-12-25T14:44:47.412Z | phone ne2215: post code 518358 | 
+2026-12-25T14:44:55.421Z | ne2215 last: profile1 shows the code | false
+2026-12-25T14:44:55.422Z | ne2215 last: profile2 shows the code | false
+2026-12-25T14:45:12Z | setup failure | the NE2215 had lost its paired computers (a cleanup script ran on it by mistake) and the OnePlus had not paired again

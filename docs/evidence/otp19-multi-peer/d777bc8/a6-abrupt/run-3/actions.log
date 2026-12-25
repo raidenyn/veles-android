@@ -1,0 +1,37 @@
+2026-12-25T11:05:06.875Z | pc not connected | yes
+2026-12-25T11:05:06.885Z | mac not connected | yes
+2026-12-25T11:05:16.959Z | phone ne2215: PEER_TRACE_START --es run a6-abrupt-run-3 | trace started run=a6-abrupt-run-3
+2026-12-25T11:05:16.960Z | pc: startTrace | 
+2026-12-25T11:05:17.030Z | mac: startTrace | 
+2026-12-25T11:05:17.032Z | pc: Connect | clicked
+2026-12-25T11:05:20.045Z | pc connected | yes
+2026-12-25T11:05:20.109Z | mac: Connect | clicked
+2026-12-25T11:05:22.335Z | mac connected | yes
+2026-12-25T11:05:22.392Z | phone ne2215: post code 743111 | 
+2026-12-25T11:05:22.895Z | pc shows 743111 | yes
+2026-12-25T11:05:22.972Z | mac shows 743111 | yes
+2026-12-25T11:05:23.718Z | pc: host killed | 87012
+2026-12-25T11:05:23.768Z | phone ne2215: post code 706841 | 
+2026-12-25T11:05:24.406Z | mac shows 706841 | yes
+2026-12-25T11:05:24.418Z | mac: Refresh codes | clicked
+2026-12-25T11:05:27.496Z | phone ne2215: post code 889860 | 
+2026-12-25T11:05:28.194Z | mac shows 889860 | yes
+2026-12-25T11:05:28.196Z | pc row | Phone / Reconnecting… / Connect / Remove
+2026-12-25T11:05:28.200Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:06:58.579Z | pc recovers by itself | NO after 90000 ms
+2026-12-25T11:06:58.581Z | pc page | Veles OTP /  / Bluetooth is not available /  / Bridge veles-native-host/0.1.0 · Windows · API 1 /  / Allow Bluetooth access for the Veles Native Bridge in the system settings, then try again. /  / Allow Bluetooth access for the Veles Native Bridge in the system settings, then try again. / Recent codes /  / No recent codes. /  / Automatic copy /  / Automatic copy is off. /  / When this is on, each new code that a phone sends is copied to the clipboard at once, also while this tab is in the background. Each time a phone answers a request for its codes, for example after it connects, its newest c
+2026-12-25T11:06:58.583Z | pc: Reconnect | clicked
+2026-12-25T11:07:06.116Z | pc connected | yes
+2026-12-25T11:07:06.478Z | pc: new host | 100172
+2026-12-25T11:07:06.480Z | pc shows 889860 | yes
+2026-12-25T11:07:06.481Z | pc row | Phone / Connected / Received 5 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T11:07:06.491Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T11:07:06.494Z | pc: Disconnect | clicked
+2026-12-25T11:07:06.996Z | pc not connected | yes
+2026-12-25T11:07:07.015Z | mac: Disconnect | clicked
+2026-12-25T11:07:07.019Z | mac not connected | yes
+2026-12-25T11:07:07.096Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a6-abrupt-run-3 peers=2 truncated=false
+2026-12-25T11:07:07.189Z | pc: trace saved | 30 entries truncated=false
+2026-12-25T11:07:07.204Z | mac: trace saved | 29 entries truncated=false
+2026-12-25T11:07:07.256Z | evaluator | pass exit=0 overlap=66148 unmatched=3 violations=[]
+2026-12-25T11:07:07.256Z | links | ["mac:in=10,out=19","pc:in=11,out=19"]

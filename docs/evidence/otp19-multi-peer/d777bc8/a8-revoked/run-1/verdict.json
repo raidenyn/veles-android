@@ -1,0 +1,30 @@
+{
+  "case": "a8-revoked",
+  "links": [
+    {
+      "codes": [],
+      "in": 10,
+      "out": 19,
+      "page": "mac",
+      "peer": "peer-2",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    },
+    {
+      "codes": [],
+      "in": 7,
+      "out": 11,
+      "page": "pc",
+      "peer": "peer-1",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    }
+  ],
+  "overlap_ms": 20326,
+  "unlabelled_handles": [],
+  "unmatched_disturbed": 0,
+  "verdict": "pass",
+  "violations": []
+}

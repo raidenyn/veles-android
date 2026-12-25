@@ -1,0 +1,20 @@
+{
+  "case": "a7-ninth",
+  "links": [
+    {
+      "codes": [],
+      "in": 7,
+      "out": 11,
+      "page": "pc",
+      "peer": "peer-1",
+      "pending_dropped": 0,
+      "pending_unresolved": 0,
+      "phone": "ne2215"
+    }
+  ],
+  "overlap_ms": 106324,
+  "unlabelled_handles": [],
+  "unmatched_disturbed": 0,
+  "verdict": "pass",
+  "violations": []
+}

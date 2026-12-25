@@ -1,0 +1,60 @@
+2026-12-25T11:21:08.995Z | pc not connected | yes
+2026-12-25T11:21:09.008Z | mac not connected | yes
+2026-12-25T11:21:19.080Z | phone ne2215: OCCUPY_SLOTS --es slots 7 | slots occupied=7
+2026-12-25T11:21:19.135Z | phone ne2215: PEER_TRACE_START --es run a7-ninth-run-2 | trace started run=a7-ninth-run-2
+2026-12-25T11:21:19.136Z | pc: startTrace | 
+2026-12-25T11:21:19.188Z | mac: startTrace | 
+2026-12-25T11:21:21.314Z | phone refusal text before the first attempt | false
+2026-12-25T11:21:21.326Z | mac: Connect | clicked
+2026-12-25T11:21:23.433Z | mac connected | yes
+2026-12-25T11:21:23.435Z | pc: Connect | clicked
+2026-12-25T11:21:53.544Z | pc attempt 1 finished | yes
+2026-12-25T11:21:58.695Z | phone refusal text after attempt 1 | true
+2026-12-25T11:21:58.697Z | pc row after refused attempt 1 | Phone / Searching… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:21:58.698Z | pc search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / Search running / Stop search / Close
+2026-12-25T11:21:58.699Z | pc host failure stage | 11:20:48 local connection_closed code=user connection=670a1ab3b7f862bd
+2026-12-25T11:21:58.701Z | pc: Stop search | clicked
+2026-12-25T11:21:58.704Z | pc: Close | clicked
+2026-12-25T11:22:03.710Z | pc row after closing the search | Phone / Not connected / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:22:03.712Z | pc: Connect | clicked
+2026-12-25T11:22:33.828Z | pc attempt 2 finished | yes
+2026-12-25T11:22:38.953Z | phone refusal text after attempt 2 | true
+2026-12-25T11:22:38.955Z | pc row after refused attempt 2 | Phone / Searching… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:22:38.956Z | pc search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / Search running / Stop search / Close
+2026-12-25T11:22:38.957Z | pc host failure stage | 11:20:48 local connection_closed code=user connection=670a1ab3b7f862bd
+2026-12-25T11:22:38.959Z | pc: Stop search | clicked
+2026-12-25T11:22:38.961Z | pc: Close | clicked
+2026-12-25T11:22:43.967Z | pc row after closing the search | Phone / Not connected / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:22:43.969Z | pc: Connect | clicked
+2026-12-25T11:23:14.085Z | pc attempt 3 finished | yes
+2026-12-25T11:23:19.256Z | phone refusal text after attempt 3 | true
+2026-12-25T11:23:19.572Z | pc row after refused attempt 3 | Phone / Searching… / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Remove
+2026-12-25T11:23:19.573Z | pc search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / BLE device device-2 / Connect / Search running / Stop search / Close
+2026-12-25T11:23:19.575Z | pc host failure stage | 11:20:48 local connection_closed code=user connection=670a1ab3b7f862bd
+2026-12-25T11:23:19.577Z | pc: Stop search | clicked
+2026-12-25T11:23:19.578Z | pc: Close | clicked
+2026-12-25T11:23:24.585Z | pc row after closing the search | Phone / Not connected / Could not connect to Phone. Try again. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Connect / Remove
+2026-12-25T11:23:26.736Z | phone screen texts | Back / Connections / Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet. / Share with paired devices / On. Paired devices nearby can connect. / 8 devices are connected, the most that Veles supports. Another device was refused. Disconnect one to connect it. / Pair a device / Paired. Check that the other device shows 73F3 DCEC 0A1D. If it doesn't, remove it. / Pair another device / Connected / Chrome / Not connected / Chrome / When codes may be sent / Phone unlocked / Safest. Codes wait until you unlock the phone. / Screen on / Also while the lock screen shows. / Always
+2026-12-25T11:23:26.791Z | phone ne2215: post code 568361 | 
+2026-12-25T11:23:26.887Z | mac shows 568361 | yes
+2026-12-25T11:23:26.888Z | pc has the code | false
+2026-12-25T11:23:26.900Z | mac: Disconnect | clicked
+2026-12-25T11:23:26.906Z | mac not connected | yes
+2026-12-25T11:23:27.029Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a7-ninth-run-2 peers=2 truncated=false
+2026-12-25T11:23:27.072Z | pc: trace saved | 0 entries truncated=false
+2026-12-25T11:23:27.086Z | mac: trace saved | 20 entries truncated=false
+2026-12-25T11:23:27.116Z | evaluator | pass exit=0 overlap=124154 unmatched=0 violations=[]
+2026-12-25T11:23:27.116Z | links | ["mac:in=8,out=12"]
+2026-12-25T11:23:37.346Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:23:37.364Z | mac: Connect | clicked
+2026-12-25T11:23:39.985Z | mac connected | yes
+2026-12-25T11:23:42.992Z | pc: Connect | clicked
+2026-12-25T11:23:44.997Z | pc connected | yes
+2026-12-25T11:23:45.035Z | phone ne2215: post code 749285 | 
+2026-12-25T11:23:45.620Z | mac shows 749285 | yes
+2026-12-25T11:23:45.621Z | pc shows 749285 | yes
+2026-12-25T11:23:45.624Z | pc: Disconnect | clicked
+2026-12-25T11:23:46.127Z | pc not connected | yes
+2026-12-25T11:23:46.142Z | mac: Disconnect | clicked
+2026-12-25T11:23:46.148Z | mac not connected | yes
+2026-12-25T11:23:46.232Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0

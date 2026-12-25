@@ -1,0 +1,28 @@
+{
+  "case": "b2-automatic-copy",
+  "clock": "page",
+  "phones": [
+    {
+      "name": "ne2215",
+      "label": "Phone",
+      "files": [
+        "phone-ne2215-b2-automatic-copy-run-1.json"
+      ]
+    },
+    {
+      "name": "oneplus6t",
+      "label": "Phone",
+      "files": [
+        "phone-oneplus6t-b2-automatic-copy-run-1.json"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "pc",
+      "file": "page-pc.json"
+    }
+  ],
+  "links": 2,
+  "min_overlap_ms": 0
+}

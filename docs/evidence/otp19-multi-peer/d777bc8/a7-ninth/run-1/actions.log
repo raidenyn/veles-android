@@ -1,0 +1,57 @@
+2026-12-25T11:12:56.708Z | pc not connected | yes
+2026-12-25T11:13:41.862Z | mac not connected | NO after 45000 ms
+2026-12-25T11:13:51.969Z | phone ne2215: OCCUPY_SLOTS --es slots 7 | slots occupied=7
+2026-12-25T11:13:52.018Z | phone ne2215: PEER_TRACE_START --es run a7-ninth-run-1 | trace started run=a7-ninth-run-1
+2026-12-25T11:13:52.019Z | pc: startTrace | 
+2026-12-25T11:13:52.114Z | mac: startTrace | 
+2026-12-25T11:13:52.116Z | pc: Connect | clicked
+2026-12-25T11:13:54.628Z | pc connected | yes
+2026-12-25T11:13:54.680Z | mac: Connect | clicked
+2026-12-25T11:14:23.822Z | phone refusal text after attempt 1 | true
+2026-12-25T11:14:23.831Z | mac row after refused attempt 1 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:14:23.836Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:14:23.847Z | mac: Stop search | clicked
+2026-12-25T11:14:23.854Z | mac: Close | clicked
+2026-12-25T11:14:28.872Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:14:28.898Z | mac: Connect | clicked
+2026-12-25T11:14:30.921Z | mac: device chosen in the search list | yes
+2026-12-25T11:14:58.057Z | phone refusal text after attempt 2 | true
+2026-12-25T11:14:58.159Z | mac row after refused attempt 2 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:14:58.163Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:14:58.174Z | mac: Stop search | clicked
+2026-12-25T11:14:58.180Z | mac: Close | clicked
+2026-12-25T11:15:03.276Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:15:03.286Z | mac: Connect | clicked
+2026-12-25T11:15:05.335Z | mac: device chosen in the search list | yes
+2026-12-25T11:15:32.523Z | phone refusal text after attempt 3 | true
+2026-12-25T11:15:32.936Z | mac row after refused attempt 3 | Phone / Searching… / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Remove
+2026-12-25T11:15:32.940Z | mac search panel |  / Find Phone /  / Choose Phone from the list. /  / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / BLE device device-1 / Connect / Search running / Stop search / Close
+2026-12-25T11:15:32.948Z | mac: Stop search | clicked
+2026-12-25T11:15:32.953Z | mac: Close | clicked
+2026-12-25T11:15:37.966Z | mac row after closing the search | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. / Connect / Remove
+2026-12-25T11:15:40.067Z | phone screen texts | Back / Connections / Share one-time codes with your own computer over Bluetooth. Nothing goes over the internet. / Share with paired devices / On. Paired devices nearby can connect. / 8 devices are connected, the most that Veles supports. Another device was refused. Disconnect one to connect it. / Pair a device / Paired. Check that the other device shows 73F3 DCEC 0A1D. If it doesn't, remove it. / Pair another device / Connected / Chrome / Not connected / Chrome / When codes may be sent / Phone unlocked / Safest. Codes wait until you unlock the phone. / Screen on / Also while the lock screen shows. / Always
+2026-12-25T11:15:40.109Z | mac failure lines | 
+2026-12-25T11:15:40.163Z | phone ne2215: post code 742135 | 
+2026-12-25T11:15:40.667Z | pc shows 742135 | yes
+2026-12-25T11:15:40.672Z | mac has the code | false
+2026-12-25T11:15:40.675Z | pc: Disconnect | clicked
+2026-12-25T11:15:41.179Z | pc not connected | yes
+2026-12-25T11:15:41.264Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a7-ninth-run-1 peers=2 truncated=false
+2026-12-25T11:15:41.310Z | pc: trace saved | 18 entries truncated=false
+2026-12-25T11:15:41.322Z | mac: trace saved | 0 entries truncated=false
+2026-12-25T11:15:41.350Z | evaluator | pass exit=0 overlap=106007 unmatched=0 violations=[]
+2026-12-25T11:15:41.350Z | links | ["pc:in=7,out=11"]
+2026-12-25T11:15:51.543Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0
+2026-12-25T11:15:51.545Z | pc: Connect | clicked
+2026-12-25T11:15:54.056Z | pc connected | yes
+2026-12-25T11:15:57.191Z | mac: Connect | clicked
+2026-12-25T11:15:59.312Z | mac: device chosen in the search list | yes
+2026-12-25T11:16:01.538Z | mac connected | yes
+2026-12-25T11:16:01.594Z | phone ne2215: post code 741891 | 
+2026-12-25T11:16:02.097Z | pc shows 741891 | yes
+2026-12-25T11:16:02.105Z | mac shows 741891 | yes
+2026-12-25T11:16:02.107Z | pc: Disconnect | clicked
+2026-12-25T11:16:02.611Z | pc not connected | yes
+2026-12-25T11:16:02.675Z | mac: Disconnect | clicked
+2026-12-25T11:16:02.681Z | mac not connected | yes
+2026-12-25T11:16:02.738Z | phone ne2215: OCCUPY_SLOTS --es slots 0 | slots occupied=0

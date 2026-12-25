@@ -1,0 +1,32 @@
+2026-12-25T10:54:25.890Z | pc not connected | yes
+2026-12-25T10:54:25.901Z | mac not connected | yes
+2026-12-25T10:54:35.966Z | phone ne2215: PEER_TRACE_START --es run a4-failed-run-1 | trace started run=a4-failed-run-1
+2026-12-25T10:54:35.967Z | pc: startTrace | 
+2026-12-25T10:54:35.974Z | mac: startTrace | 
+2026-12-25T10:54:35.975Z | pc: Connect | clicked
+2026-12-25T10:54:38.487Z | pc connected | yes
+2026-12-25T10:54:38.565Z | mac: Connect | clicked
+2026-12-25T10:54:40.300Z | mac connected | yes
+2026-12-25T10:54:40.347Z | phone ne2215: post code 456065 | 
+2026-12-25T10:54:40.851Z | pc shows 456065 | yes
+2026-12-25T10:54:40.916Z | mac shows 456065 | yes
+2026-12-25T10:54:41.437Z | pc: Bluetooth off | Off
+2026-12-25T10:54:46.495Z | phone ne2215: post code 316688 | 
+2026-12-25T10:54:47.059Z | mac shows 316688 | yes
+2026-12-25T10:54:47.073Z | mac: Refresh codes | clicked
+2026-12-25T10:54:50.132Z | phone ne2215: post code 890802 | 
+2026-12-25T10:54:50.232Z | mac shows 890802 | yes
+2026-12-25T10:54:50.234Z | pc row | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Connect / Remove
+2026-12-25T10:54:50.237Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:54:51.022Z | pc: Bluetooth on | On
+2026-12-25T10:56:21.504Z | pc reconnects by itself | NO after 90000 ms
+2026-12-25T10:56:21.505Z | pc row | Phone / Not connected / Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings. / Connect / Remove
+2026-12-25T10:56:21.580Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:56:21.598Z | mac: Disconnect | clicked
+2026-12-25T10:56:21.603Z | mac not connected | yes
+2026-12-25T10:56:21.720Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a4-failed-run-1 peers=2 truncated=false
+2026-12-25T10:56:21.846Z | pc: trace saved | 16 entries truncated=false
+2026-12-25T10:56:21.858Z | mac: trace saved | 29 entries truncated=false
+2026-12-25T10:56:21.886Z | evaluator | pass exit=0 overlap=558 unmatched=0 violations=[]
+2026-12-25T10:56:21.886Z | links | ["mac:in=10,out=19","pc:in=6,out=10"]
+2026-12-25T10:56:38Z | failed | no reconnect within 90 s of Bluetooth returning; the script did not press Connect, so recovery was not shown

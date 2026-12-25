@@ -24,9 +24,9 @@
 
 ## 5. Real devices
 
-- [ ] 5.1 Topology A, one phone with Windows and macOS, runs twice with every case of the plan, including the refused ninth client; the evaluator's verdicts are stored.
-- [ ] 5.2 Topology B, one computer with two phones, runs twice on Windows and twice on macOS with every case of the plan; the verdicts are stored.
-- [ ] 5.3 Two Chrome profiles on one computer are observed, and the document says what was seen.
-- [ ] 5.4 `docs/evidence/otp19-multi-peer/` holds the manifest, raw captures, checksums and an adjudication by an agent that did not run the cases; defects are fixed and rerun, or filed as issues that name the Gate C task.
+- [x] 5.1 Topology A, one phone with Windows and macOS, runs twice with every case of the plan, including the refused ninth client; the evaluator's verdicts are stored. Done; deviations in `d777bc8/manifest.json` and `adjudication.md`.
+- [x] 5.2 Topology B, one computer with two phones, runs twice on Windows and twice on macOS with every case of the plan; the verdicts are stored. Done; deviations in `d777bc8/manifest.json` and `adjudication.md`.
+- [x] 5.3 Two Chrome profiles on one computer are observed, and the document says what was seen. Done; seen again after the fix in `88e8cca/`.
+- [x] 5.4 `docs/evidence/otp19-multi-peer/` holds the manifest, raw captures, checksums and an adjudication by an agent that did not run the cases; defects are fixed and rerun, or filed as issues that name the Gate C task. Done; one defect fixed in `88e8cca`, the reconnect gaps filed as #241.
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

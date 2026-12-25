@@ -1,0 +1,25 @@
+14:56:59 local session_terminated code=port_closed connection=9897fa29fd9ac3dd
+14:57:00 inbound ready
+14:57:07 inbound connected connection=e845b6001d54bb17
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=106
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 inbound message connection=e845b6001d54bb17 bytes=106
+14:57:07 inbound message connection=e845b6001d54bb17 bytes=68
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=68
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=72
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 inbound message connection=e845b6001d54bb17 bytes=72
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=39
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 inbound message connection=e845b6001d54bb17 bytes=41
+14:57:07 inbound message connection=e845b6001d54bb17 bytes=265
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=71
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=71
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:07 outbound send_queued connection=e845b6001d54bb17 bytes=71
+14:57:07 inbound sent connection=e845b6001d54bb17
+14:57:14 inbound message connection=e845b6001d54bb17 bytes=114
+14:57:14 outbound send_queued connection=e845b6001d54bb17 bytes=71
+14:57:14 inbound sent connection=e845b6001d54bb17

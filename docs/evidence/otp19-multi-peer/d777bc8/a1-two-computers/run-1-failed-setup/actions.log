@@ -1,0 +1,21 @@
+2026-12-25T10:25:30.694Z | pc: Disconnect | clicked
+2026-12-25T10:25:31.199Z | pc not connected | yes
+2026-12-25T10:25:31.280Z | mac: Disconnect | clicked
+2026-12-25T10:25:31.286Z | mac not connected | yes
+2026-12-25T10:25:31.368Z | phone ne2215: PEER_TRACE_START --es run a1-two-computers-run-1 | trace started run=a1-two-computers-run-1
+2026-12-25T10:25:31.370Z | pc: startTrace | 
+2026-12-25T10:25:31.376Z | mac: startTrace | 
+2026-12-25T10:25:31.379Z | pc: Connect | clicked
+2026-12-25T10:26:16.596Z | pc connected | NO after 45000 ms
+2026-12-25T10:26:16.614Z | mac: Connect | clicked
+2026-12-25T10:26:18.397Z | mac connected | yes
+2026-12-25T10:26:18.441Z | phone ne2215: post code 305420 | 
+2026-12-25T10:26:48.601Z | pc shows 305420 | NO after 30000 ms
+2026-12-25T10:26:48.613Z | mac shows 305420 | yes
+2026-12-25T10:28:02.270Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a1-two-computers-run-1 peers=2 truncated=false
+2026-12-25T10:28:02.337Z | pc: trace saved | 2 entries truncated=false
+2026-12-25T10:28:02.357Z | mac: trace saved | 14 entries truncated=false
+2026-12-25T10:28:02.357Z | setup failure | Connect about 1 s after Disconnect: phone rejected the Windows handshake while the old BLE link was still up; row stayed Searching with only Remove
+2026-12-25T10:28:02.371Z | pc: Reconnect | clicked
+2026-12-25T10:28:10.382Z | pc row after page Reconnect | Phone / Connected / Received 2 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T10:28:10.438Z | mac row after page Reconnect | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove

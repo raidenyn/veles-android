@@ -1,0 +1,40 @@
+2026-12-25T10:53:05.729Z | pc: Disconnect | clicked
+2026-12-25T10:53:06.233Z | pc not connected | yes
+2026-12-25T10:53:06.257Z | mac: Disconnect | clicked
+2026-12-25T10:53:06.269Z | mac not connected | yes
+2026-12-25T10:53:16.329Z | phone ne2215: PEER_TRACE_START --es run a3-slow-run-2 | trace started run=a3-slow-run-2
+2026-12-25T10:53:16.330Z | pc: startTrace | 
+2026-12-25T10:53:16.434Z | mac: startTrace | 
+2026-12-25T10:53:16.435Z | pc: Connect | clicked
+2026-12-25T10:53:18.948Z | pc connected | yes
+2026-12-25T10:53:18.999Z | mac: Connect | clicked
+2026-12-25T10:53:20.729Z | mac connected | yes
+2026-12-25T10:53:20.782Z | phone ne2215: post code 800730 | 
+2026-12-25T10:53:21.285Z | pc shows 800730 | yes
+2026-12-25T10:53:21.351Z | mac shows 800730 | yes
+2026-12-25T10:53:25.399Z | pc: debugger break in the page | paused
+2026-12-25T10:53:25.465Z | phone ne2215: post code 904782 | 
+2026-12-25T10:53:25.552Z | mac shows 904782 | yes
+2026-12-25T10:53:25.561Z | mac: Refresh codes | clicked
+2026-12-25T10:53:28.616Z | phone ne2215: post code 701219 | 
+2026-12-25T10:53:28.722Z | mac shows 701219 | yes
+2026-12-25T10:54:05.472Z | pc: debugger resume | 
+2026-12-25T10:54:05.472Z | fault held for | 40 s
+2026-12-25T10:54:20.489Z | pc row | Phone / Connected / Received 5 recent codes. / Disconnect / Refresh codes / Remove
+2026-12-25T10:54:20.548Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:54:20.601Z | phone ne2215: post code 140669 | 
+2026-12-25T10:54:21.152Z | mac shows 140669 | yes
+2026-12-25T10:54:21.225Z | phone ne2215: post code 808356 | 
+2026-12-25T10:54:21.736Z | mac shows 808356 | yes
+2026-12-25T10:54:21.738Z | pc shows 808356 | yes
+2026-12-25T10:54:21.739Z | pc row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:54:21.743Z | mac row | Phone / Connected / Received a new code. / Disconnect / Refresh codes / Remove
+2026-12-25T10:54:21.746Z | pc: Disconnect | clicked
+2026-12-25T10:54:22.250Z | pc not connected | yes
+2026-12-25T10:54:22.266Z | mac: Disconnect | clicked
+2026-12-25T10:54:22.271Z | mac not connected | yes
+2026-12-25T10:54:22.373Z | phone ne2215: PEER_TRACE_SAVE  | trace saved run=a3-slow-run-2 peers=2 truncated=false
+2026-12-25T10:54:22.415Z | pc: trace saved | 40 entries truncated=false
+2026-12-25T10:54:22.427Z | mac: trace saved | 31 entries truncated=false
+2026-12-25T10:54:22.485Z | evaluator | pass exit=0 overlap=60860 unmatched=1 violations=[]
+2026-12-25T10:54:22.485Z | links | ["mac:in=11,out=20","pc:in=17,out=23"]
