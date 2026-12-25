@@ -92,12 +92,14 @@ Source: criteria
 Re-check: holds
 
 Batched review: 1 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
 - Review mode: batch (all criteria hold).
 - Re-check: holds
 - Batched review: 1 rounds, clean
+- Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The setting is on the connector page, not on the options page.
 - What "newest" and "new push" mean, as in Key Decisions.
