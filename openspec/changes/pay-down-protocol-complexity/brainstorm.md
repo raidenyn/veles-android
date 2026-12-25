@@ -63,6 +63,10 @@ Batched review: 2 rounds, clean
 - No device run and no consumer run on a device: no behaviour changes, and no product code imports these files.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- No new failing test was written first: this is a behaviour-preserving split under the existing 181 tests.
+- `master` was merged into the branch before the patches were applied; it touched no file of `protocol/`, only the baseline among the files of this change.
+- The commits are authored as `Shadow`, the identity of the earlier commits, because no git identity is set on this machine.
+- Beyond the plan, the oracle also ran on Python 3.8.20 (18 verified, 0 failed).
 
 ## Open Questions
 
