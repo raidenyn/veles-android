@@ -23,6 +23,17 @@ export function gateNativePort(
         if (disconnect && !transportEnded) raw.disconnect();
         if (notify) for (const listener of losses) listener(capturedError);
     };
+    const deliverNext = (): void => {
+        const item = queue.shift();
+        if (item === undefined) return;
+        bytes -= item.bytes;
+        if (item.outgoing) {
+            if (!transportEnded) raw.postMessage(item.value);
+        } else for (const listener of listeners) listener(item.value);
+    };
+    const finishEnded = (): void => {
+        if (transportEnded && !closed) close(true, false);
+    };
     const pump = async (): Promise<void> => {
         if (pumping || closed) return;
         pumping = true;
@@ -33,14 +44,9 @@ export function gateNativePort(
                     break;
                 }
                 if (closed) break;
-                const item = queue.shift();
-                if (item === undefined) break;
-                bytes -= item.bytes;
-                if (item.outgoing) {
-                    if (!transportEnded) raw.postMessage(item.value);
-                } else for (const listener of listeners) listener(item.value);
+                deliverNext();
             }
-            if (transportEnded && !closed) close(true, false);
+            finishEnded();
         } catch {
             close(true, true);
         } finally {

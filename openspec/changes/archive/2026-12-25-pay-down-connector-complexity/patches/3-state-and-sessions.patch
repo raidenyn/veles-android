@@ -1,0 +1,592 @@
+diff --git a/web-extension/src/connector/controller.ts b/web-extension/src/connector/controller.ts
+index 167a560..5eb458c 100644
+--- a/web-extension/src/connector/controller.ts
++++ b/web-extension/src/connector/controller.ts
+@@ -502,58 +502,14 @@ export class ConnectorController {
+             this.selectedApiVersion = event.api_version;
+         }
+ 
+-        if (event.type === 'scan_state' && event.status === 'started') {
+-            if (event.request_id !== undefined) {
+-                const context = this.requestContexts.get(event.request_id);
+-                this.requestContexts.delete(event.request_id);
+-                if (
+-                    context !== undefined &&
+-                    context.kind === 'scan' &&
+-                    context.portEpoch === this.portEpoch &&
+-                    this.state.acceptScan(event.scan_handle, context.generation)
+-                ) {
+-                    this.scheduleScanTimer(
+-                        event.scan_handle,
+-                        context.generation,
+-                        context.portEpoch,
+-                    );
+-                }
+-            }
+-        }
+-
+-        if (event.type === 'connected') {
+-            const context = this.requestContexts.get(event.request_id);
+-            this.requestContexts.delete(event.request_id);
+-            if (
+-                context !== undefined &&
+-                context.kind === 'connect' &&
+-                context.portEpoch === this.portEpoch
+-            ) {
+-                this.state.acceptConnection(
+-                    event.connection_handle,
+-                    context.generation,
+-                    event.platform_hint,
+-                );
+-            }
+-        }
+-
++        if (event.type === 'scan_state' && event.status === 'started') this.acceptScan(event);
++        if (event.type === 'connected') this.acceptConnection(event);
+         if (event.type === 'scan_state' && event.status === 'stopped') {
+             this.clearScanTimer(event.scan_handle);
+         }
+ 
+         const application = this.state.apply(event);
+-        if (event.type === 'message' && application === 'applied') {
+-            const bytes = decodeBase64(event.record_base64);
+-            if (bytes !== null) {
+-                for (const listener of [...this.recordListeners]) {
+-                    try {
+-                        listener({ connectionHandle: event.connection_handle, bytes });
+-                    } catch {
+-                        // A record consumer must not break routing.
+-                    }
+-                }
+-            }
+-        }
++        if (event.type === 'message' && application === 'applied') this.emitRecord(event);
+ 
+         this.emitChange();
+         if (application === 'protocol_violation') {
+@@ -561,6 +517,49 @@ export class ConnectorController {
+         }
+     }
+ 
++    /** Takes a started scan only when it answers a scan request of this port. */
++    private acceptScan(event: ScanStateEvent): void {
++        if (event.request_id === undefined) return;
++        const context = this.takeRequestContext(event.request_id, 'scan');
++        if (context === undefined) return;
++        if (this.state.acceptScan(event.scan_handle, context.generation)) {
++            this.scheduleScanTimer(event.scan_handle, context.generation, context.portEpoch);
++        }
++    }
++
++    private acceptConnection(event: ConnectedEvent): void {
++        const context = this.takeRequestContext(event.request_id, 'connect');
++        if (context === undefined) return;
++        this.state.acceptConnection(
++            event.connection_handle,
++            context.generation,
++            event.platform_hint,
++        );
++    }
++
++    /** Forgets the request's context and returns it when it is of this kind and this port. */
++    private takeRequestContext(
++        requestId: string,
++        kind: RequestContext['kind'],
++    ): RequestContext | undefined {
++        const context = this.requestContexts.get(requestId);
++        this.requestContexts.delete(requestId);
++        if (context?.kind !== kind || context.portEpoch !== this.portEpoch) return undefined;
++        return context;
++    }
++
++    private emitRecord(event: Extract<WireEvent, { type: 'message' }>): void {
++        const bytes = decodeBase64(event.record_base64);
++        if (bytes === null) return;
++        for (const listener of [...this.recordListeners]) {
++            try {
++                listener({ connectionHandle: event.connection_handle, bytes });
++            } catch {
++                // A record consumer must not break routing.
++            }
++        }
++    }
++
+     private handleClose(close: ConnectorClose): void {
+         this.portEpoch += 1;
+         this.requestContexts.clear();
+diff --git a/web-extension/src/connector/lifecycle.ts b/web-extension/src/connector/lifecycle.ts
+index eb03c35..e844f0e 100644
+--- a/web-extension/src/connector/lifecycle.ts
++++ b/web-extension/src/connector/lifecycle.ts
+@@ -23,6 +23,17 @@ export function gateNativePort(
+         if (disconnect && !transportEnded) raw.disconnect();
+         if (notify) for (const listener of losses) listener(capturedError);
+     };
++    const deliverNext = (): void => {
++        const item = queue.shift();
++        if (item === undefined) return;
++        bytes -= item.bytes;
++        if (item.outgoing) {
++            if (!transportEnded) raw.postMessage(item.value);
++        } else for (const listener of listeners) listener(item.value);
++    };
++    const finishEnded = (): void => {
++        if (transportEnded && !closed) close(true, false);
++    };
+     const pump = async (): Promise<void> => {
+         if (pumping || closed) return;
+         pumping = true;
+@@ -33,14 +44,9 @@ export function gateNativePort(
+                     break;
+                 }
+                 if (closed) break;
+-                const item = queue.shift();
+-                if (item === undefined) break;
+-                bytes -= item.bytes;
+-                if (item.outgoing) {
+-                    if (!transportEnded) raw.postMessage(item.value);
+-                } else for (const listener of listeners) listener(item.value);
++                deliverNext();
+             }
+-            if (transportEnded && !closed) close(true, false);
++            finishEnded();
+         } catch {
+             close(true, true);
+         } finally {
+diff --git a/web-extension/src/connector/sessions.ts b/web-extension/src/connector/sessions.ts
+index e6070d4..2c73448 100644
+--- a/web-extension/src/connector/sessions.ts
++++ b/web-extension/src/connector/sessions.ts
+@@ -208,24 +208,7 @@ export class SessionManager {
+         this.verifier = async (peer, stage, proof) => {
+             if (stage !== 'phone_active' && stage !== 'authenticated') return false;
+             for (const session of this.byHandle.values()) {
+-                if (session.peerId !== peer.installationId) continue;
+-                if (!this.isCurrent(session, session.generation)) continue;
+-                // The proof is the engine's immutable, fully verified phone
+-                // confirm; raw inbound bytes are never used as evidence.
+-                const confirm = session.engine.verifiedPhoneConfirm;
+-                if (confirm === null || !equalBytes(confirm, proof)) continue;
+-                if (
+-                    stage === 'phone_active' &&
+-                    session.phase === 'handshake' &&
+-                    session.engine.phoneConfirmFinalizing &&
+-                    // OTP2-SID-001: only a proof that the phone reported itself active
+-                    // (`peer_state = 0x01`) may upgrade a durable mirror; a below-active
+-                    // confirm still opens the session but proves nothing to the mirror.
+-                    session.engine.verifiedPeerState === PEER_STATE_ACTIVE
+-                ) {
+-                    return true;
+-                }
+-                if (stage === 'authenticated' && session.phase === 'open') return true;
++                if (this.provesPeer(session, peer.installationId, stage, proof)) return true;
+             }
+             return false;
+         };
+@@ -234,6 +217,29 @@ export class SessionManager {
+         this.controller.onClose(() => this.abortAll());
+     }
+ 
++    private provesPeer(
++        session: Session,
++        peerId: string,
++        stage: 'phone_active' | 'authenticated',
++        proof: Uint8Array,
++    ): boolean {
++        if (session.peerId !== peerId) return false;
++        if (!this.isCurrent(session, session.generation)) return false;
++        // The proof is the engine's immutable, fully verified phone
++        // confirm; raw inbound bytes are never used as evidence.
++        const confirm = session.engine.verifiedPhoneConfirm;
++        if (confirm === null || !equalBytes(confirm, proof)) return false;
++        if (stage === 'authenticated') return session.phase === 'open';
++        return (
++            session.phase === 'handshake' &&
++            session.engine.phoneConfirmFinalizing &&
++            // OTP2-SID-001: only a proof that the phone reported itself active
++            // (`peer_state = 0x01`) may upgrade a durable mirror; a below-active
++            // confirm still opens the session but proves nothing to the mirror.
++            session.engine.verifiedPeerState === PEER_STATE_ACTIVE
++        );
++    }
++
+     /**
+      * `explicit` wins; otherwise exactly one active-family trusted record (by
+      * installation id) is chosen. Zero or several candidates are unresolved:
+@@ -503,50 +509,12 @@ export class SessionManager {
+         for (const effect of effects) {
+             if (!this.isCurrent(session, generation)) return;
+             switch (effect.kind) {
+-                case 'send': {
+-                    const sent = await this.controller.send(session.handle, effect.bytes);
+-                    if (!this.isCurrent(session, generation)) return;
+-                    if (effect.completionToken !== undefined) {
+-                        // Completion belongs to this serialized step: applying it
+-                        // inline opens the gate before any buffered inbound record
+-                        // (e.g. the phone confirm and its first application record)
+-                        // is dequeued, so nothing is rejected merely because the
+-                        // local confirm acknowledgement was still pending.
+-                        const token = effect.completionToken;
+-                        const completion = await session.engine.onSendComplete(token, sent.ok);
+-                        if (!this.isCurrent(session, generation)) return;
+-                        await this.apply(session, generation, completion);
+-                    } else if (!sent.ok) {
+-                        this.terminate(session, 'send_failed', true);
+-                        return;
+-                    }
++                case 'send':
++                    if (!(await this.applySend(session, generation, effect))) return;
+                     break;
+-                }
+-                case 'authenticated': {
+-                    const applications = effect.unprompted ?? [];
+-                    try {
+-                        await this.authenticated(session, effect.peerId);
+-                        if (!this.isCurrent(session, generation)) return;
+-                        // OTP2-STA-010b steps 0/5: the owner sends what the session owes only
+-                        // after it handled the gate, never from inside the handler's context hook.
+-                        for (const application of applications) {
+-                            const sent = await session.engine.sendApplication(
+-                                application.type,
+-                                application.body,
+-                            );
+-                            await this.apply(session, generation, sent);
+-                            if (
+-                                session.phase === 'closed' ||
+-                                !this.isCurrent(session, generation)
+-                            ) {
+-                                return;
+-                            }
+-                        }
+-                    } finally {
+-                        for (const application of applications) application.body.fill(0);
+-                    }
++                case 'authenticated':
++                    await this.applyAuthenticated(session, generation, effect);
+                     return;
+-                }
+                 case 'terminated': {
+                     this.terminate(session, effect.reason, true, effect.holdForDelivery === true);
+                     return;
+@@ -563,6 +531,55 @@ export class SessionManager {
+         }
+     }
+ 
++    /** False when the session ended, so that no later effect of the step may run. */
++    private async applySend(
++        session: Session,
++        generation: number,
++        effect: Extract<SessionEffect, { kind: 'send' }>,
++    ): Promise<boolean> {
++        const sent = await this.controller.send(session.handle, effect.bytes);
++        if (!this.isCurrent(session, generation)) return false;
++        if (effect.completionToken !== undefined) {
++            // Completion belongs to this serialized step: applying it
++            // inline opens the gate before any buffered inbound record
++            // (e.g. the phone confirm and its first application record)
++            // is dequeued, so nothing is rejected merely because the
++            // local confirm acknowledgement was still pending.
++            const token = effect.completionToken;
++            const completion = await session.engine.onSendComplete(token, sent.ok);
++            if (!this.isCurrent(session, generation)) return false;
++            await this.apply(session, generation, completion);
++        } else if (!sent.ok) {
++            this.terminate(session, 'send_failed', true);
++            return false;
++        }
++        return true;
++    }
++
++    private async applyAuthenticated(
++        session: Session,
++        generation: number,
++        effect: Extract<SessionEffect, { kind: 'authenticated' }>,
++    ): Promise<void> {
++        const applications = effect.unprompted ?? [];
++        try {
++            await this.authenticated(session, effect.peerId);
++            if (!this.isCurrent(session, generation)) return;
++            // OTP2-STA-010b steps 0/5: the owner sends what the session owes only
++            // after it handled the gate, never from inside the handler's context hook.
++            for (const application of applications) {
++                const sent = await session.engine.sendApplication(
++                    application.type,
++                    application.body,
++                );
++                await this.apply(session, generation, sent);
++                if (session.phase === 'closed' || !this.isCurrent(session, generation)) return;
++            }
++        } finally {
++            for (const application of applications) application.body.fill(0);
++        }
++    }
++
+     private async authenticated(session: Session, peerId: string): Promise<void> {
+         if (session.phase !== 'handshake') return;
+         // The class is fixed at this point; the verifier's `authenticated`
+diff --git a/web-extension/src/connector/state.ts b/web-extension/src/connector/state.ts
+index dbad23d..a77f483 100644
+--- a/web-extension/src/connector/state.ts
++++ b/web-extension/src/connector/state.ts
+@@ -513,38 +513,16 @@ export class ConnectorState {
+                     type: 'connected',
+                     connection_handle: event.connection_handle,
+                 });
+-                if (this.connections.has(event.connection_handle)) return 'applied';
+-                return this.connectionTombstones.has(event.connection_handle)
+-                    ? 'stale'
+-                    : 'protocol_violation';
+-            case 'disconnected': {
+-                this.diagnostics.push({
+-                    direction: 'inbound',
+-                    type: 'disconnected',
+-                    connection_handle: event.connection_handle,
+-                });
+-                const connection = this.connections.get(event.connection_handle);
+-                if (connection !== undefined) {
+-                    this.closeConnection(
+-                        event.connection_handle,
+-                        connection.status === 'disconnecting' ? 'user' : 'loss',
+-                    );
+-                    return 'applied';
+-                }
+-                return this.connectionTombstones.has(event.connection_handle)
+-                    ? 'stale'
+-                    : 'protocol_violation';
+-            }
++                return this.connectionApplication(event.connection_handle);
++            case 'disconnected':
++                return this.applyDisconnected(event);
+             case 'sent':
+                 this.diagnostics.push({
+                     direction: 'inbound',
+                     type: 'sent',
+                     connection_handle: event.connection_handle,
+                 });
+-                if (this.connections.has(event.connection_handle)) return 'applied';
+-                return this.connectionTombstones.has(event.connection_handle)
+-                    ? 'stale'
+-                    : 'protocol_violation';
++                return this.connectionApplication(event.connection_handle);
+             case 'message': {
+                 const bytes = decodedBase64Length(event.record_base64);
+                 this.diagnostics.push({
+@@ -553,10 +531,7 @@ export class ConnectorState {
+                     connection_handle: event.connection_handle,
+                     bytes,
+                 });
+-                if (this.connections.has(event.connection_handle)) return 'applied';
+-                return this.connectionTombstones.has(event.connection_handle)
+-                    ? 'stale'
+-                    : 'protocol_violation';
++                return this.connectionApplication(event.connection_handle);
+             }
+             case 'shutdown_complete':
+                 this.diagnostics.push({
+@@ -565,31 +540,7 @@ export class ConnectorState {
+                 });
+                 return 'applied';
+             case 'error':
+-                this.diagnostics.push({
+-                    direction: 'inbound',
+-                    type: 'error',
+-                    ...(event.code === undefined ? {} : { code: event.code }),
+-                    ...(event.stage === undefined ? {} : { stage: event.stage }),
+-                    ...(event.scan_handle === undefined ? {} : { scan_handle: event.scan_handle }),
+-                    ...(event.connection_handle === undefined
+-                        ? {}
+-                        : { connection_handle: event.connection_handle }),
+-                });
+-                if (
+-                    event.connection_handle !== undefined &&
+-                    !this.connections.has(event.connection_handle) &&
+-                    !this.connectionTombstones.has(event.connection_handle)
+-                ) {
+-                    return 'protocol_violation';
+-                }
+-                if (
+-                    event.scan_handle !== undefined &&
+-                    !this.scans.has(event.scan_handle) &&
+-                    !this.scanTombstones.has(event.scan_handle)
+-                ) {
+-                    return 'protocol_violation';
+-                }
+-                return 'applied';
++                return this.applyError(event);
+         }
+     }
+ 
+@@ -678,6 +629,59 @@ export class ConnectorState {
+         this.diagnostics.clear();
+     }
+ 
++    /** What an event for this connection is when the connection is live, closed or unknown. */
++    private connectionApplication(handle: string): EventApplication {
++        if (this.connections.has(handle)) return 'applied';
++        return this.connectionTombstones.has(handle) ? 'stale' : 'protocol_violation';
++    }
++
++    private applyDisconnected(
++        event: Extract<WireEvent, { type: 'disconnected' }>,
++    ): EventApplication {
++        this.diagnostics.push({
++            direction: 'inbound',
++            type: 'disconnected',
++            connection_handle: event.connection_handle,
++        });
++        const application = this.connectionApplication(event.connection_handle);
++        const connection = this.connections.get(event.connection_handle);
++        if (connection !== undefined) {
++            this.closeConnection(
++                event.connection_handle,
++                connection.status === 'disconnecting' ? 'user' : 'loss',
++            );
++        }
++        return application;
++    }
++
++    private applyError(event: Extract<WireEvent, { type: 'error' }>): EventApplication {
++        this.diagnostics.push({
++            direction: 'inbound',
++            type: 'error',
++            ...(event.code === undefined ? {} : { code: event.code }),
++            ...(event.stage === undefined ? {} : { stage: event.stage }),
++            ...(event.scan_handle === undefined ? {} : { scan_handle: event.scan_handle }),
++            ...(event.connection_handle === undefined
++                ? {}
++                : { connection_handle: event.connection_handle }),
++        });
++        if (
++            event.connection_handle !== undefined &&
++            !this.connections.has(event.connection_handle) &&
++            !this.connectionTombstones.has(event.connection_handle)
++        ) {
++            return 'protocol_violation';
++        }
++        if (
++            event.scan_handle !== undefined &&
++            !this.scans.has(event.scan_handle) &&
++            !this.scanTombstones.has(event.scan_handle)
++        ) {
++            return 'protocol_violation';
++        }
++        return 'applied';
++    }
++
+     private applyScanState(event: Extract<WireEvent, { type: 'scan_state' }>): EventApplication {
+         this.diagnostics.push({
+             direction: 'inbound',
+@@ -712,46 +716,9 @@ export class ConnectorState {
+             event.advertisement === undefined ? 0 : decodedBase64Length(event.advertisement);
+         const existing = this.devices.get(event.device_handle);
+         if (existing !== undefined) {
+-            existing.label = event.label;
+-            existing.advertisementBytes = advertisementBytes;
+-            if (event.platform_hint === undefined) {
+-                delete existing.platformHint;
+-            } else {
+-                existing.platformHint = event.platform_hint;
+-            }
+-            if (existing.scanHandle !== event.scan_handle) {
+-                this.scans.get(existing.scanHandle)?.devices.delete(existing.handle);
+-                existing.scanHandle = event.scan_handle;
+-            }
+-            scan.devices.add(existing.handle);
+-        } else {
+-            if (this.devices.size >= CONNECTOR_DISCOVERED_DEVICES_MAX) {
+-                const connected = new Set(
+-                    [...this.connections.values()]
+-                        .map((connection) => connection.deviceHandle)
+-                        .filter((handle): handle is string => handle !== undefined),
+-                );
+-                let evicted: string | undefined;
+-                for (const handle of this.devices.keys()) {
+-                    if (!connected.has(handle)) {
+-                        evicted = handle;
+-                        break;
+-                    }
+-                }
+-                if (evicted === undefined) return 'protocol_violation';
+-                this.evictDevice(evicted);
+-            }
+-            this.nextDeviceGeneration += 1;
+-            const device: DeviceRecord = {
+-                handle: event.device_handle,
+-                label: event.label,
+-                advertisementBytes,
+-                scanHandle: event.scan_handle,
+-                generation: this.nextDeviceGeneration,
+-            };
+-            if (event.platform_hint !== undefined) device.platformHint = event.platform_hint;
+-            this.devices.set(device.handle, device);
+-            scan.devices.add(device.handle);
++            this.updateDevice(existing, scan, event, advertisementBytes);
++        } else if (!this.addDevice(scan, event, advertisementBytes)) {
++            return 'protocol_violation';
+         }
+ 
+         this.diagnostics.push({
+@@ -764,6 +731,63 @@ export class ConnectorState {
+         return 'applied';
+     }
+ 
++    private updateDevice(
++        existing: DeviceRecord,
++        scan: ScanRecord,
++        event: Extract<WireEvent, { type: 'device_found' }>,
++        advertisementBytes: number,
++    ): void {
++        existing.label = event.label;
++        existing.advertisementBytes = advertisementBytes;
++        if (event.platform_hint === undefined) {
++            delete existing.platformHint;
++        } else {
++            existing.platformHint = event.platform_hint;
++        }
++        if (existing.scanHandle !== event.scan_handle) {
++            this.scans.get(existing.scanHandle)?.devices.delete(existing.handle);
++            existing.scanHandle = event.scan_handle;
++        }
++        scan.devices.add(existing.handle);
++    }
++
++    /** False when the cache is full of devices that hold a connection. */
++    private addDevice(
++        scan: ScanRecord,
++        event: Extract<WireEvent, { type: 'device_found' }>,
++        advertisementBytes: number,
++    ): boolean {
++        if (this.devices.size >= CONNECTOR_DISCOVERED_DEVICES_MAX) {
++            const evicted = this.oldestUnconnectedDevice();
++            if (evicted === undefined) return false;
++            this.evictDevice(evicted);
++        }
++        this.nextDeviceGeneration += 1;
++        const device: DeviceRecord = {
++            handle: event.device_handle,
++            label: event.label,
++            advertisementBytes,
++            scanHandle: event.scan_handle,
++            generation: this.nextDeviceGeneration,
++        };
++        if (event.platform_hint !== undefined) device.platformHint = event.platform_hint;
++        this.devices.set(device.handle, device);
++        scan.devices.add(device.handle);
++        return true;
++    }
++
++    private oldestUnconnectedDevice(): string | undefined {
++        const connected = new Set(
++            [...this.connections.values()]
++                .map((connection) => connection.deviceHandle)
++                .filter((handle): handle is string => handle !== undefined),
++        );
++        for (const handle of this.devices.keys()) {
++            if (!connected.has(handle)) return handle;
++        }
++        return undefined;
++    }
++
+     private stopScanRecord(scan: ScanRecord): void {
+         this.scans.delete(scan.handle);
+         this.scanTombstones.set(scan.handle, scan.generation);

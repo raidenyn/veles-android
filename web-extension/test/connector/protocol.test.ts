@@ -591,3 +591,109 @@ describe('validateInbound — API phase and correlation', () => {
         );
     });
 });
+
+describe('validateInbound — the stage of each correlation failure', () => {
+    const live = readyWithPending({
+        pending: pendingOf({
+            [CONNECT_REQUEST_ID]: { kind: 'connect' },
+            [START_SCAN_REQUEST_ID]: { kind: 'start_scan' },
+            [STOP_SCAN_REQUEST_ID]: { kind: 'stop_scan', handle: HANDLE_SCAN },
+            [SEND_REQUEST_ID]: { kind: 'send', handle: HANDLE_CONNECTION, generation: 1 },
+        }),
+    });
+    const gone = readyWithPending({
+        pending: pendingOf({
+            [STOP_SCAN_REQUEST_ID]: { kind: 'stop_scan', handle: HANDLE_SCAN },
+            [SEND_REQUEST_ID]: { kind: 'send', handle: HANDLE_CONNECTION, generation: 1 },
+        }),
+        scans: new Map(),
+        connections: new Map(),
+    });
+    const replaced = readyWithPending({
+        pending: live.pending,
+        connections: new Map([[HANDLE_CONNECTION, { status: 'connected', generation: 2 }]]),
+    });
+    const scan = { scan_handle: HANDLE_SCAN };
+    const connection = { connection_handle: HANDLE_CONNECTION };
+
+    it.each([
+        ['connect error names a scan', live, CONNECT_REQUEST_ID, scan, 'scan_handle'],
+        [
+            'connect error names a connection',
+            live,
+            CONNECT_REQUEST_ID,
+            connection,
+            'connection_handle',
+        ],
+        ['stop error names a connection', live, STOP_SCAN_REQUEST_ID, connection, 'scan_handle'],
+        [
+            'stop error names another scan',
+            live,
+            STOP_SCAN_REQUEST_ID,
+            { scan_handle: HANDLE_SCAN_2 },
+            'scan_handle',
+        ],
+        ['stop error names a scan that is gone', gone, STOP_SCAN_REQUEST_ID, scan, 'scan_handle'],
+        ['send error names a scan', live, SEND_REQUEST_ID, scan, 'connection_handle'],
+        [
+            'send error names another connection',
+            live,
+            SEND_REQUEST_ID,
+            { connection_handle: HANDLE_CONNECTION_2 },
+            'connection_handle',
+        ],
+        ['send error without its connection', gone, SEND_REQUEST_ID, {}, 'connection_handle'],
+        ['send error of a replaced connection', replaced, SEND_REQUEST_ID, {}, 'generation'],
+        ['error of an unknown request', live, ERROR_REQUEST_ID, {}, 'request_id'],
+    ])('%s', (_name, context, requestId, handles, stage) => {
+        expect(rejected(wireErrorEvent({ request_id: requestId, ...handles }), context)).toEqual({
+            ok: false,
+            code: 'unexpected_correlation',
+            stage,
+        });
+    });
+
+    it.each([
+        ['handle-less error of a stop', STOP_SCAN_REQUEST_ID, {}],
+        ['error of a stop that names its scan', STOP_SCAN_REQUEST_ID, scan],
+        ['error of a send that names its connection', SEND_REQUEST_ID, connection],
+    ])('accepts the %s', (_name, requestId, handles) => {
+        accepted(wireErrorEvent({ request_id: requestId, ...handles }), live);
+    });
+
+    it.each([
+        ['started answers a stop', { ...scan, status: 'started' }, 'request_kind'],
+        [
+            'stopped names another scan',
+            { scan_handle: HANDLE_SCAN_2, status: 'stopped' },
+            'scan_handle',
+        ],
+    ])('%s', (_name, fields, stage) => {
+        const value = scanStoppedEvent({ request_id: STOP_SCAN_REQUEST_ID, ...fields });
+        expect(rejected(value, live).stage).toBe(stage);
+    });
+
+    it('keeps the stages of a scan that is known twice, gone or unsolicited', () => {
+        expect(rejected(scanStartedEvent(), live).stage).toBe('scan_handle');
+        expect(rejected(scanStoppedEvent(), gone).stage).toBe('scan_handle');
+        expect(rejected(scanStartedEvent({ request_id: undefined }), live).stage).toBe(
+            'request_id',
+        );
+    });
+
+    it('refuses an event of the wrong phase or API version at stage phase', () => {
+        const early = preReadyContext();
+        for (const [value, context] of [
+            [readyEvent(), live],
+            [messageEvent(), early],
+            [messageEvent({ api_version: 2 }), live],
+            [wireErrorEvent({ request_id: HELLO_REQUEST_ID }), early],
+            [wireErrorEvent({ request_id: undefined, api_version: undefined }), live],
+        ] as const) {
+            expect(rejected(value, context)).toMatchObject({
+                code: 'invalid_event',
+                stage: 'phase',
+            });
+        }
+    });
+});

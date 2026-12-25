@@ -582,3 +582,61 @@ describe('automatic copy in the view model', () => {
         expect(failed.title).toBe('Not copied – Veles OTP Connector');
     });
 });
+
+describe('status texts and controls by state', () => {
+    const reconnect = {
+        attempts: 1,
+        maxAttempts: 3,
+        scheduled: false,
+        inFlight: false,
+        suppressed: false,
+        exhausted: false,
+    };
+
+    it.each([
+        [{ inFlight: true, scheduled: true }, 'Reconnect attempt 1 of 3 in progress.'],
+        [{ scheduled: true }, 'Reconnect attempt 2 of 3 pending.'],
+        [{ scheduled: true, attempts: 3 }, 'Reconnect attempt 3 of 3 pending.'],
+        [{ exhausted: true, attempts: 3 }, 'Reconnect stopped after 3 of 3 attempts.'],
+        [{}, null],
+    ])('reconnect %o', (state, text) => {
+        const view = buildViewModel(snapshot(), { reconnect: { ...reconnect, ...state } });
+        expect(view.reconnectStatusText).toBe(text);
+    });
+
+    it.each([
+        ['starting', 'starting', 'Starting connector…', true],
+        ['connecting_host', 'connecting', 'Connecting to the Veles Native Bridge…', true],
+        ['ready', 'ready', 'Connector ready.', true],
+        ['failed', 'failed', 'Starting connector…', true],
+        ['disconnected', 'closed', 'Starting connector…', true],
+        ['shut_down', 'closed', 'Native bridge shut down.', false],
+    ] as const)('phase %s', (phase, host, text, canShutDown) => {
+        const view = buildViewModel(snapshot(), { phase });
+        expect(view.host.state).toBe(host);
+        expect(view.statusText).toBe(text);
+        expect(view.controls.shutdown.enabled).toBe(canShutDown);
+        expect(view.controls.search.enabled).toBe(phase === 'ready');
+    });
+
+    it.each([
+        ['starting', false, 'Starting search…', false, false],
+        ['started', false, 'Searching · 1 phone found.', true, true],
+        ['started', true, 'Searching · 1 phone found.', true, false],
+        ['stopping', false, 'Stopping search · 1 phone found.', true, false],
+        ['stopped', false, 'Not searching.', false, false],
+    ] as const)('scan %s, expired %s', (status, locallyExpired, text, visible, enabled) => {
+        const scan = {
+            handle: 'a000000000000001',
+            status,
+            generation: 1,
+            deviceCount: 1,
+            startedAt: 0,
+            expiresAt: 1,
+            locallyExpired,
+        };
+        const view = buildViewModel(snapshot({ scans: [scan] }), { phase: 'ready' });
+        expect(view.scanStatusText).toBe(text);
+        expect(view.controls.stopScan).toMatchObject({ visible, enabled });
+    });
+});

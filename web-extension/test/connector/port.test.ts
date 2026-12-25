@@ -18,6 +18,7 @@ import {
     connectedEvent,
     disconnectedEvent,
     messageEvent,
+    preReadyContext,
     readyEvent,
     scanStartedEvent,
     sentEvent,
@@ -908,5 +909,39 @@ describe('NativeConnectorPort — timeout ambiguity and fail-closed correlation'
         expect(expectFailure(await send).code).toBe('protocol_violation');
         expect(failures).toEqual(['protocol_violation']);
         expect(context.port.isOpen()).toBe(false);
+    });
+});
+
+describe('NativeConnectorPort — local refusals and uncorrelated failures', () => {
+    it('refuses a request whose id hook throws, without posting it', async () => {
+        const mock = new MockNativePort();
+        const port = new NativeConnectorPort({
+            connectNative: () => mock,
+            validationContext: () => preReadyContext(),
+            onRequestIssued: () => {
+                throw new Error('hook');
+            },
+        });
+        port.open();
+        expect(await port.hello()).toMatchObject({
+            ok: false,
+            error: { code: 'internal', stage: 'request_id_hook' },
+        });
+        expect(mock.posted).toEqual([]);
+    });
+
+    it('fails closed on an unsupported ready that answers no request', async () => {
+        const mock = new MockNativePort();
+        const failures: unknown[] = [];
+        const port = new NativeConnectorPort({
+            connectNative: () => mock,
+            validationContext: () => preReadyContext(),
+        });
+        port.onFailure((failure) => failures.push(failure));
+        port.open();
+        await mock.emit(readyEvent({ request_id: 'other', api_version: 2 }));
+        expect(failures).toHaveLength(1);
+        expect(failures[0]).toMatchObject({ code: 'incompatible_api' });
+        expect(port.isOpen()).toBe(false);
     });
 });

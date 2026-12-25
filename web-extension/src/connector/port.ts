@@ -155,22 +155,26 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
     const hasRange = Object.hasOwn(fields, 'api_version_range');
     if (hasVersions === hasRange) return false;
 
-    if (hasVersions) {
-        const versions = fields.api_versions;
-        if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
-        const seen = new Set<number>();
-        let previous = 0;
-        for (const version of versions) {
-            if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
-            if (version <= previous) return false;
-            if (seen.has(version)) return false;
-            seen.add(version);
-            previous = version;
-        }
-        return true;
-    }
+    return hasVersions
+        ? validVersionList(fields.api_versions)
+        : validVersionRange(fields.api_version_range);
+}
 
-    const range = fields.api_version_range;
+function validVersionList(versions: unknown): boolean {
+    if (!Array.isArray(versions) || versions.length < 1 || versions.length > 16) return false;
+    const seen = new Set<number>();
+    let previous = 0;
+    for (const version of versions) {
+        if (!isApiVersion(version) || !isSupportedApiVersion(version)) return false;
+        if (version <= previous) return false;
+        if (seen.has(version)) return false;
+        seen.add(version);
+        previous = version;
+    }
+    return true;
+}
+
+function validVersionRange(range: unknown): boolean {
     if (!isPlainObject(range) || !hasOnlyFields(range, ['min', 'max'])) return false;
     const min = range.min;
     const max = range.max;
@@ -179,68 +183,53 @@ function validApiOffer(fields: Record<string, unknown>): boolean {
     return min <= max;
 }
 
-function validateRequestFields(
-    kind: PendingKind,
-    fields: Record<string, unknown>,
-): { ok: true } | { ok: false } {
-    if (!isPlainObject(fields)) return { ok: false };
-    for (const key of Object.keys(fields)) {
-        if (RESERVED_REQUEST_FIELDS.has(key)) return { ok: false };
-        const value = fields[key];
-        if (value === null || value === undefined) return { ok: false };
-    }
+function validConnectTarget(fields: Record<string, unknown>): boolean {
+    const hasDevice = Object.hasOwn(fields, 'device_handle');
+    const hasHint = Object.hasOwn(fields, 'platform_hint');
+    if (hasDevice === hasHint) return false;
+    if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint'])) return false;
+    return hasDevice ? isHandle(fields.device_handle) : isPlatformHint(fields.platform_hint);
+}
 
+function validRequestFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
+    if (!isPlainObject(fields)) return false;
+    for (const key of Object.keys(fields)) {
+        if (RESERVED_REQUEST_FIELDS.has(key)) return false;
+        const value = fields[key];
+        if (value === null || value === undefined) return false;
+    }
+    return validKindFields(kind, fields);
+}
+
+function validKindFields(kind: PendingKind, fields: Record<string, unknown>): boolean {
     switch (kind) {
         case 'hello':
-            if (
-                !hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) ||
-                !validApiOffer(fields)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, [], ['api_versions', 'api_version_range']) &&
+                validApiOffer(fields)
+            );
         case 'start_scan':
-            if (
-                !hasOnlyFields(fields, ['service_uuid']) ||
-                !isServiceUuid(fields.service_uuid) ||
-                fields.service_uuid !== VELES_SERVICE_UUID
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['service_uuid']) &&
+                isServiceUuid(fields.service_uuid) &&
+                fields.service_uuid === VELES_SERVICE_UUID
+            );
         case 'stop_scan':
-            if (!hasOnlyFields(fields, ['scan_handle']) || !isHandle(fields.scan_handle)) {
-                return { ok: false };
-            }
-            return { ok: true };
-        case 'connect': {
-            const hasDevice = Object.hasOwn(fields, 'device_handle');
-            const hasHint = Object.hasOwn(fields, 'platform_hint');
-            if (hasDevice === hasHint) return { ok: false };
-            if (!hasOnlyFields(fields, [], ['device_handle', 'platform_hint']))
-                return { ok: false };
-            if (hasDevice) return isHandle(fields.device_handle) ? { ok: true } : { ok: false };
-            return isPlatformHint(fields.platform_hint) ? { ok: true } : { ok: false };
-        }
+            return hasOnlyFields(fields, ['scan_handle']) && isHandle(fields.scan_handle);
+        case 'connect':
+            return validConnectTarget(fields);
         case 'disconnect':
-            if (
-                !hasOnlyFields(fields, ['connection_handle']) ||
-                !isHandle(fields.connection_handle)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['connection_handle']) && isHandle(fields.connection_handle)
+            );
         case 'send':
-            if (
-                !hasOnlyFields(fields, ['connection_handle', 'record_base64']) ||
-                !isHandle(fields.connection_handle) ||
-                !isCanonicalBase64(fields.record_base64, 1, 5120)
-            ) {
-                return { ok: false };
-            }
-            return { ok: true };
+            return (
+                hasOnlyFields(fields, ['connection_handle', 'record_base64']) &&
+                isHandle(fields.connection_handle) &&
+                isCanonicalBase64(fields.record_base64, 1, 5120)
+            );
         case 'shutdown':
-            return hasOnlyFields(fields, []) ? { ok: true } : { ok: false };
+            return hasOnlyFields(fields, []);
     }
 }
 
@@ -252,6 +241,16 @@ function operationHandle(kind: PendingKind, fields: Record<string, unknown>): st
         return typeof fields.connection_handle === 'string' ? fields.connection_handle : undefined;
     }
     return undefined;
+}
+
+function requestIdOf(message: unknown): string | undefined {
+    return isPlainObject(message) && isRequestId(message.request_id)
+        ? message.request_id
+        : undefined;
+}
+
+function localFailure<T extends WireEvent>(error: ConnectorFailure): ConnectorResult<T> {
+    return { ok: false, source: 'local', error };
 }
 
 function normalizeRequestNumber(value: number | undefined): number {
@@ -379,74 +378,45 @@ export class NativeConnectorPort {
         return this.intent !== null;
     }
 
+    /** Why this request may not be posted now; null when it may. */
+    private requestRefusal(
+        kind: PendingKind,
+        fields: Record<string, unknown>,
+    ): ConnectorFailure | null {
+        if (this.closed) return synthesizePortClosed(kind);
+        if (this.port === null) return this.createFailure ?? synthesizePortClosed(kind);
+        if (this.phase === 'pre_ready' && kind !== 'hello') {
+            return synthesizeProtocolViolation('pre_ready');
+        }
+        if (this.phase === 'ready' && kind === 'hello') {
+            return synthesizeProtocolViolation('repeated_hello');
+        }
+        if (!validRequestFields(kind, fields)) return synthesizeProtocolViolation('request_fields');
+        if (this.pending.size >= PENDING_MAX) return synthesizeCapExceeded();
+        return null;
+    }
+
     private startRequest<T extends WireEvent>(
         kind: PendingKind,
         fields: Record<string, unknown>,
     ): Promise<ConnectorResult<T>> {
-        if (this.closed) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizePortClosed(kind),
-            });
-        }
-        if (this.port === null) {
-            if (this.createFailure !== null) {
-                return Promise.resolve({ ok: false, source: 'local', error: this.createFailure });
-            }
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizePortClosed(kind),
-            });
-        }
-        if (this.phase === 'pre_ready' && kind !== 'hello') {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('pre_ready'),
-            });
-        }
-        if (this.phase === 'ready' && kind === 'hello') {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('repeated_hello'),
-            });
-        }
-        if (!validateRequestFields(kind, fields).ok) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeProtocolViolation('request_fields'),
-            });
-        }
-        if (this.pending.size >= PENDING_MAX) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeCapExceeded(),
-            });
-        }
+        const refusal = this.requestRefusal(kind, fields);
+        if (refusal !== null) return Promise.resolve(localFailure(refusal));
 
         const requestId = this.nextToken();
         if (requestId === null) {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: this.closed
-                    ? synthesizePortClosed(kind)
-                    : synthesizeInternal('request_id_overflow'),
-            });
+            return Promise.resolve(
+                localFailure(
+                    this.closed
+                        ? synthesizePortClosed(kind)
+                        : synthesizeInternal('request_id_overflow'),
+                ),
+            );
         }
         try {
             this.deps.onRequestIssued?.(requestId, kind);
         } catch {
-            return Promise.resolve({
-                ok: false,
-                source: 'local',
-                error: synthesizeInternal('request_id_hook'),
-            });
+            return Promise.resolve(localFailure(synthesizeInternal('request_id_hook')));
         }
 
         const handle = operationHandle(kind, fields);
@@ -531,40 +501,13 @@ export class NativeConnectorPort {
         if (generation !== this.generation || this.port === null || this.closed) return;
 
         if (this.isIncompatibleReady(message)) {
-            const requestId =
-                isPlainObject(message) && isRequestId(message.request_id)
-                    ? message.request_id
-                    : undefined;
-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
-            if (entry !== undefined) {
-                this.failPending(entry, synthesizeIncompatibleApi());
-            } else {
-                this.emitFailure(synthesizeIncompatibleApi());
-            }
-            this.closeSync('protocol');
+            this.rejectIncompatible(message);
             return;
         }
 
         const validation = validateInbound(message, this.currentValidationContext());
         if (!validation.ok) {
-            const requestId =
-                isPlainObject(message) && isRequestId(message.request_id)
-                    ? message.request_id
-                    : undefined;
-            const stage =
-                requestId !== undefined && this.tombstones.has(requestId)
-                    ? 'duplicate_terminal'
-                    : validation.stage;
-            const failure = synthesizeProtocolViolation(stage);
-            const entry = requestId === undefined ? undefined : this.pending.get(requestId);
-            if (entry !== undefined) {
-                this.failPending(entry, failure);
-            } else {
-                this.emitFailure(
-                    requestId === undefined ? failure : { ...failure, request_id: requestId },
-                );
-            }
-            this.closeSync('protocol');
+            this.rejectInvalid(message, validation.stage);
             return;
         }
 
@@ -592,6 +535,35 @@ export class NativeConnectorPort {
         ) {
             this.closeSync('protocol');
         }
+    }
+
+    private rejectIncompatible(message: unknown): void {
+        const requestId = requestIdOf(message);
+        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+        if (entry !== undefined) {
+            this.failPending(entry, synthesizeIncompatibleApi());
+        } else {
+            this.emitFailure(synthesizeIncompatibleApi());
+        }
+        this.closeSync('protocol');
+    }
+
+    private rejectInvalid(message: unknown, invalidStage: string): void {
+        const requestId = requestIdOf(message);
+        const stage =
+            requestId !== undefined && this.tombstones.has(requestId)
+                ? 'duplicate_terminal'
+                : invalidStage;
+        const failure = synthesizeProtocolViolation(stage);
+        const entry = requestId === undefined ? undefined : this.pending.get(requestId);
+        if (entry !== undefined) {
+            this.failPending(entry, failure);
+        } else {
+            this.emitFailure(
+                requestId === undefined ? failure : { ...failure, request_id: requestId },
+            );
+        }
+        this.closeSync('protocol');
     }
 
     /**
