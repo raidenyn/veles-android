@@ -131,51 +131,59 @@ fn encode_hex(bytes: &[u8]) -> String {
 
 const BASE64_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-// Canonical RFC 4648 decoding only (mirrors the envelope validator's policy):
-// multiples of 4, standard alphabet, trailing padding, and zero pad bits.
-fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
-    let bytes = text.as_bytes();
-    let malformed = |reason: String| format!("malformed base64 record: {} (\"{}\")", reason, text);
+// Checks length, padding position and alphabet; returns the number of pad characters.
+fn base64_pad_count(bytes: &[u8]) -> Result<usize, &'static str> {
     if !bytes.len().is_multiple_of(4) {
-        return Err(malformed("length is not a multiple of 4".to_string()));
+        return Err("length is not a multiple of 4");
     }
     let pad_count = bytes.iter().rev().take_while(|&&byte| byte == b'=').count();
     if pad_count < bytes.iter().filter(|&&byte| byte == b'=').count() {
-        return Err(malformed("padding must only be at the end".to_string()));
+        return Err("padding must only be at the end");
     }
     if pad_count > 2 {
-        return Err(malformed("more than two pad characters".to_string()));
+        return Err("more than two pad characters");
     }
     if !bytes
         .iter()
         .all(|&byte| byte == b'=' || BASE64_ALPHABET.contains(&byte))
     {
-        return Err(malformed("non-canonical alphabet".to_string()));
+        return Err("non-canonical alphabet");
     }
+    Ok(pad_count)
+}
+
+fn base64_index(byte: u8) -> Result<u32, &'static str> {
+    if byte == b'=' {
+        return Ok(0);
+    }
+    BASE64_ALPHABET
+        .iter()
+        .position(|&entry| entry == byte)
+        .map(|position| position as u32)
+        .ok_or("non-canonical alphabet")
+}
+
+fn base64_bytes(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let pad_count = base64_pad_count(bytes)?;
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3 - pad_count);
     for group in bytes.chunks(4) {
-        let mut indexes = [0usize; 4];
-        for (index, &byte) in group.iter().enumerate() {
-            indexes[index] = if byte == b'=' {
-                0
-            } else {
-                match BASE64_ALPHABET.iter().position(|&entry| entry == byte) {
-                    Some(position) => position,
-                    None => return Err(malformed("non-canonical alphabet".to_string())),
-                }
-            };
+        let mut grouped = 0u32;
+        for &byte in group {
+            grouped = (grouped << 6) | base64_index(byte)?;
         }
-        let grouped = ((indexes[0] as u32) << 18)
-            | ((indexes[1] as u32) << 12)
-            | ((indexes[2] as u32) << 6)
-            | (indexes[3] as u32);
         let group_pads = group.iter().filter(|&&byte| byte == b'=').count();
-        for byte in grouped.to_be_bytes()[1..4 - group_pads].iter() {
-            out.push(*byte);
-        }
+        out.extend_from_slice(&grouped.to_be_bytes()[1..4 - group_pads]);
     }
+    Ok(out)
+}
+
+// Canonical RFC 4648 decoding only (mirrors the envelope validator's policy):
+// multiples of 4, standard alphabet, trailing padding, and zero pad bits.
+fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
+    let malformed = |reason: &str| format!("malformed base64 record: {} (\"{}\")", reason, text);
+    let out = base64_bytes(text.as_bytes()).map_err(malformed)?;
     if encode_base64(&out) != text {
-        return Err(malformed("non-canonical pad bits".to_string()));
+        return Err(malformed("non-canonical pad bits"));
     }
     Ok(out)
 }

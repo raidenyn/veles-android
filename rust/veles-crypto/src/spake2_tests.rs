@@ -12,6 +12,61 @@ fn bytes(value: &Value) -> Vec<u8> {
         .collect()
 }
 
+struct Vector<'a> {
+    w: Vec<u8>,
+    ctx: Vec<u8>,
+    ids: (&'a [u8], &'a [u8]),
+}
+
+fn anchor_vector(input: &Value) -> Vector<'_> {
+    Vector {
+        w: bytes(&input["w"]),
+        ctx: vec![],
+        ids: (
+            input["id_a"].as_str().unwrap().as_bytes(),
+            input["id_b"].as_str().unwrap().as_bytes(),
+        ),
+    }
+}
+
+fn pairing_vector(input: &Value, out: &Value) -> Vector<'static> {
+    let w = bytes(&out["w"]);
+    assert_eq!(
+        crate::spake2::password_scalar(
+            input["code"].as_str().unwrap().as_bytes(),
+            &bytes(&input["pairing_id"])
+        )
+        .unwrap()
+        .as_slice(),
+        w
+    );
+    Vector {
+        w,
+        ctx: bytes(&out["ctx"]),
+        ids: (
+            b"Veles Android SPAKE2 party A v1",
+            b"Veles client SPAKE2 party B v1",
+        ),
+    }
+}
+
+fn assert_exchange_matches(vector: &Vector, input: &Value, out: &Value) {
+    let Vector { w, ctx, ids } = vector;
+    let mut a = Pairing::deterministic(Role::A, w, &bytes(&input["x"]), ctx, *ids).unwrap();
+    let mut b = Pairing::deterministic(Role::B, w, &bytes(&input["y"]), ctx, *ids).unwrap();
+    assert_eq!(a.public_point(), bytes(&out["p_a"]));
+    assert_eq!(b.public_point(), bytes(&out["p_b"]));
+    let ca = a.exchange(&b.public_point()).unwrap();
+    assert_eq!(ca, bytes(&out["c_a"]));
+    assert!(b.exchange(&a.public_point()).unwrap().is_empty());
+    let cb = b.confirm(&ca).unwrap();
+    assert_eq!(cb, bytes(&out["c_b"]));
+    assert!(a.confirm(&cb).unwrap().is_empty());
+    assert_eq!(a.finish().unwrap().as_slice(), bytes(&out["ke"]));
+    assert_eq!(b.finish().unwrap().as_slice(), bytes(&out["ke"]));
+    assert!(a.finish().is_err());
+}
+
 #[test]
 fn frozen_rfc_and_veles_vectors_match_real_core() {
     let root: Value =
@@ -19,59 +74,16 @@ fn frozen_rfc_and_veles_vectors_match_real_core() {
     let mut tested = 0;
     for f in root["fixtures"].as_array().unwrap() {
         let input = &f["input"];
-        let kind = input["kind"].as_str().unwrap_or("");
-        if kind != "rfc9382_anchor" && kind != "spake2_pairing" {
-            continue;
-        }
         let out = &f["expected"]["outputs"];
         if out.is_null() {
             continue;
         }
-        let ctx = if kind == "spake2_pairing" {
-            bytes(&out["ctx"])
-        } else {
-            vec![]
+        let vector = match input["kind"].as_str() {
+            Some("rfc9382_anchor") => anchor_vector(input),
+            Some("spake2_pairing") => pairing_vector(input, out),
+            _ => continue,
         };
-        let w = bytes(if kind == "spake2_pairing" {
-            &out["w"]
-        } else {
-            &input["w"]
-        });
-        let ids = if kind == "spake2_pairing" {
-            (
-                b"Veles Android SPAKE2 party A v1".as_slice(),
-                b"Veles client SPAKE2 party B v1".as_slice(),
-            )
-        } else {
-            (
-                input["id_a"].as_str().unwrap().as_bytes(),
-                input["id_b"].as_str().unwrap().as_bytes(),
-            )
-        };
-        if kind == "spake2_pairing" {
-            assert_eq!(
-                crate::spake2::password_scalar(
-                    input["code"].as_str().unwrap().as_bytes(),
-                    &bytes(&input["pairing_id"])
-                )
-                .unwrap()
-                .as_slice(),
-                w
-            );
-        }
-        let mut a = Pairing::deterministic(Role::A, &w, &bytes(&input["x"]), &ctx, ids).unwrap();
-        let mut b = Pairing::deterministic(Role::B, &w, &bytes(&input["y"]), &ctx, ids).unwrap();
-        assert_eq!(a.public_point(), bytes(&out["p_a"]));
-        assert_eq!(b.public_point(), bytes(&out["p_b"]));
-        let ca = a.exchange(&b.public_point()).unwrap();
-        assert_eq!(ca, bytes(&out["c_a"]));
-        assert!(b.exchange(&a.public_point()).unwrap().is_empty());
-        let cb = b.confirm(&ca).unwrap();
-        assert_eq!(cb, bytes(&out["c_b"]));
-        assert!(a.confirm(&cb).unwrap().is_empty());
-        assert_eq!(a.finish().unwrap().as_slice(), bytes(&out["ke"]));
-        assert_eq!(b.finish().unwrap().as_slice(), bytes(&out["ke"]));
-        assert!(a.finish().is_err());
+        assert_exchange_matches(&vector, input, out);
         tested += 1;
     }
     assert!(tested >= 4);
