@@ -144,11 +144,15 @@ connect cannot be cancelled, so ending a reconnect cycle only stops further atte
 **Which phones.** The hint source reads `repository.peers()` and returns the active family with a saved address, not
 only state `active`: a phone whose activation is not yet mirrored can reconnect too.
 
-**Automatic.** Whenever the host becomes ready, `connectRemembered()` starts one `peer:<id>` cycle, without the first
-delay, for each of these phones that is not connected and not held back. A phone is held back in this page after the
+**Automatic.** Whenever the host becomes ready, `connectRemembered()` starts one `peer:<id>` cycle, after
+`RELEASE_DELAY_MS`, for each of these phones that is not connected and not held back. A phone is held back in this page after the
 user disconnected it and after its pull failed (`otp-protected-pull` forbids an automatic reconnect then). A user
 action on its row, a successful connect that the user started and a completed pairing lift that. `ReconnectPolicy.schedule` gets an optional first delay. A successful authentication
 ends the phone's cycle, whoever started the connect.
+
+**Old links.** A reload, a host restart and a finished pairing leave a link up for a few seconds, and a `hello` on it
+is rejected. The remembered connects and the first connect after a pairing wait `RELEASE_DELAY_MS`, and so does a
+Connect of the user while that wait of a new host runs.
 
 **The `host` cycle** now only reopens the host; it no longer connects or scans itself, so one path connects
 remembered phones. `hello` alone does not renew its allowance of three attempts: a host that dies while it connects
@@ -169,7 +173,7 @@ held back gets the same treatment when the host becomes ready, as the RFC sectio
 starts, or its row says to choose Connect.
 
 **By the user.** Connect on a row stops a running cycle and tries the saved address once, or joins the connect in
-flight. On a phone or address failure it searches for that phone; only an address failure drops the address first.
+flight. On a phone or address failure it searches for that phone; only an address failure drops the address.
 Without a saved address it searches at once.
 
 **Search target.** The app holds `searchTarget: { kind: 'phone', peerId } | { kind: 'pair' } | null`. Choosing a
