@@ -101,6 +101,7 @@ Re-check: holds (apply)
 - Batched review: 1 rounds, clean
 - Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The setting is on the connector page, not on the options page.
 - What "newest" and "new push" mean, as in Key Decisions.
 - After a failure the title of the connector tab changes, so that it is visible from another tab.
