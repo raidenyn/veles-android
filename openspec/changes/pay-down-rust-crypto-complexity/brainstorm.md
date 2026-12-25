@@ -51,6 +51,7 @@ Source: criteria
 - Reversible: holds — source, tests and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
@@ -58,6 +59,8 @@ Batched review: 2 rounds, clean
 - Review mode: batch (criteria).
 - Re-check: holds
 - Batched review: 2 rounds, clean
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - Five characterization tests are added, although the issue asks only for the split.
