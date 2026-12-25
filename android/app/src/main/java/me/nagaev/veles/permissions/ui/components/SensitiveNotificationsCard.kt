@@ -61,11 +61,7 @@ fun SensitiveNotificationsCard(
     onOpenAppInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state == SensitiveNotificationsUiState.NotApplicable ||
-        state == SensitiveNotificationsUiState.Granted
-    ) {
-        return
-    }
+    if (state.needsNoCard()) return
     val uriHandler = LocalUriHandler.current
     var fallbacksExpanded by rememberSaveable { mutableStateOf(false) }
     val showFallbacks =
@@ -85,59 +81,15 @@ fun SensitiveNotificationsCard(
         Column(modifier = Modifier.padding(16.dp)) {
             StatusRow(state)
             Spacer(Modifier.height(12.dp))
-            if (state == SensitiveNotificationsUiState.Verifying ||
-                state == SensitiveNotificationsUiState.ApplyingGrant
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (state == SensitiveNotificationsUiState.Verifying) {
-                            stringResource(R.string.sensitive_card_checking)
-                        } else {
-                            stringResource(R.string.sensitive_card_applying)
-                        },
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
+            if (state.isInProgress()) {
+                ProgressRow(state)
             } else {
-                if (showForceStopButton) {
-                    Text(
-                        text = stringResource(R.string.sensitive_card_force_stop_help),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = onOpenAppInfo,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.testTag(TestTags.SENSITIVE_FORCE_STOP_BUTTON),
-                    ) { Text(stringResource(R.string.sensitive_card_open_app_info)) }
-                    Spacer(Modifier.height(8.dp))
-                }
-                if (cdmSupported && (state == SensitiveNotificationsUiState.NotGranted || state == SensitiveNotificationsUiState.Unknown)) {
-                    Text(
-                        text = stringResource(R.string.sensitive_card_pairing_explanation),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    TextButton(
-                        onClick = { uriHandler.openUri(VelesLinks.PAIRING) },
-                        modifier = Modifier.testTag(TestTags.SENSITIVE_PAIRING_GUIDE),
-                    ) { Text(stringResource(R.string.sensitive_card_pairing_guide)) }
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = onEnableViaCompanion,
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        modifier = Modifier.testTag(TestTags.SENSITIVE_ENABLE_BUTTON),
-                    ) { Text(stringResource(R.string.sensitive_card_enable)) }
-                    Spacer(Modifier.height(8.dp))
-                }
+                GrantSections(
+                    offerForceStop = showForceStopButton,
+                    offerCompanion = cdmSupported && state.canEnableViaCompanion(),
+                    onOpenAppInfo = onOpenAppInfo,
+                    onEnableViaCompanion = onEnableViaCompanion,
+                )
                 if (showFallbacks) {
                     FallbackSection(
                         settingsLocation = settingsLocation,
@@ -160,6 +112,92 @@ fun SensitiveNotificationsCard(
             }
         }
     }
+}
+
+private fun SensitiveNotificationsUiState.needsNoCard(): Boolean = this == SensitiveNotificationsUiState.NotApplicable ||
+    this == SensitiveNotificationsUiState.Granted
+
+private fun SensitiveNotificationsUiState.isInProgress(): Boolean = this == SensitiveNotificationsUiState.Verifying ||
+    this == SensitiveNotificationsUiState.ApplyingGrant
+
+private fun SensitiveNotificationsUiState.canEnableViaCompanion(): Boolean = this == SensitiveNotificationsUiState.NotGranted ||
+    this == SensitiveNotificationsUiState.Unknown
+
+@Composable
+private fun ProgressRow(state: SensitiveNotificationsUiState) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (state == SensitiveNotificationsUiState.Verifying) {
+                stringResource(R.string.sensitive_card_checking)
+            } else {
+                stringResource(R.string.sensitive_card_applying)
+            },
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+}
+
+/** Emits into the card's column. */
+@Composable
+private fun GrantSections(
+    offerForceStop: Boolean,
+    offerCompanion: Boolean,
+    onOpenAppInfo: () -> Unit,
+    onEnableViaCompanion: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    if (offerForceStop) ForceStopHelp(onOpenAppInfo)
+    if (offerCompanion) {
+        CompanionOffer(
+            onOpenPairingGuide = { uriHandler.openUri(VelesLinks.PAIRING) },
+            onEnableViaCompanion = onEnableViaCompanion,
+        )
+    }
+}
+
+/** Emits into the card's column. */
+@Composable
+private fun ForceStopHelp(onOpenAppInfo: () -> Unit) {
+    Text(
+        text = stringResource(R.string.sensitive_card_force_stop_help),
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+    )
+    Spacer(Modifier.height(4.dp))
+    OutlinedButton(
+        onClick = onOpenAppInfo,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.testTag(TestTags.SENSITIVE_FORCE_STOP_BUTTON),
+    ) { Text(stringResource(R.string.sensitive_card_open_app_info)) }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** Emits into the card's column. */
+@Composable
+private fun CompanionOffer(onOpenPairingGuide: () -> Unit, onEnableViaCompanion: () -> Unit) {
+    Text(
+        text = stringResource(R.string.sensitive_card_pairing_explanation),
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+    )
+    TextButton(
+        onClick = onOpenPairingGuide,
+        modifier = Modifier.testTag(TestTags.SENSITIVE_PAIRING_GUIDE),
+    ) { Text(stringResource(R.string.sensitive_card_pairing_guide)) }
+    Spacer(Modifier.height(12.dp))
+    Button(
+        onClick = onEnableViaCompanion,
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
+        modifier = Modifier.testTag(TestTags.SENSITIVE_ENABLE_BUTTON),
+    ) { Text(stringResource(R.string.sensitive_card_enable)) }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable

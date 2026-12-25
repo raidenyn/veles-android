@@ -1,0 +1,195 @@
+diff --git a/android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt b/android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt
+index 06f556d..0e1f8d8 100644
+--- a/android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt
++++ b/android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt
+@@ -34,40 +34,7 @@ class HandlerChainReloader(
+                 failed = false
+                 try {
+                     configs.collect { list ->
+-                        val handlers = list.mapNotNull { config ->
+-                            val invalidFields = BankConfigValidator.invalidFields(
+-                                name = config.name,
+-                                otpRegex = config.otpRegex,
+-                                moneyRegex = config.moneyRegex,
+-                                merchantRegex = config.merchantRegex,
+-                            )
+-                            if (invalidFields.isNotEmpty()) {
+-                                logger().log(
+-                                    Level.WARNING,
+-                                    "Skipping invalid handler config {0}: {1}",
+-                                    arrayOf(config.name, invalidFields.joinToString()),
+-                                )
+-                                null
+-                            } else {
+-                                try {
+-                                    RegexMessageHandler(
+-                                        name = config.name,
+-                                        otpRegex = config.otpRegex,
+-                                        moneyRegex = config.moneyRegex,
+-                                        merchantRegex = config.merchantRegex,
+-                                        notifier = notifier,
+-                                    )
+-                                } catch (e: PatternSyntaxException) {
+-                                    logger().log(
+-                                        Level.WARNING,
+-                                        "Skipping handler config {0}: construction failed",
+-                                        config.name,
+-                                    )
+-                                    null
+-                                }
+-                            }
+-                        }
+-                        messageHandler = CompositeMessageHandler(handlers)
++                        messageHandler = CompositeMessageHandler(list.mapNotNull(::handlerFor))
+                     }
+                 } catch (e: CancellationException) {
+                     throw e
+@@ -86,5 +53,39 @@ class HandlerChainReloader(
+         job?.cancel()
+     }
+ 
++    /** Null for a config that is not usable: it is skipped, and the other configs still work. */
++    private fun handlerFor(config: BankHandlerConfig): MessageHandler? {
++        val invalidFields = BankConfigValidator.invalidFields(
++            name = config.name,
++            otpRegex = config.otpRegex,
++            moneyRegex = config.moneyRegex,
++            merchantRegex = config.merchantRegex,
++        )
++        if (invalidFields.isNotEmpty()) {
++            logger().log(
++                Level.WARNING,
++                "Skipping invalid handler config {0}: {1}",
++                arrayOf(config.name, invalidFields.joinToString()),
++            )
++            return null
++        }
++        return try {
++            RegexMessageHandler(
++                name = config.name,
++                otpRegex = config.otpRegex,
++                moneyRegex = config.moneyRegex,
++                merchantRegex = config.merchantRegex,
++                notifier = notifier,
++            )
++        } catch (e: PatternSyntaxException) {
++            logger().log(
++                Level.WARNING,
++                "Skipping handler config {0}: construction failed",
++                config.name,
++            )
++            null
++        }
++    }
++
+     private fun logger(): Logger = Logger.getLogger("HandlerChainReloader")
+ }
+diff --git a/android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt b/android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt
+index 9cdc6c9..9a10ab0 100644
+--- a/android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt
++++ b/android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt
+@@ -6,6 +6,7 @@ import android.companion.CompanionDeviceManager
+ import android.content.Context
+ import android.content.IntentSender
+ import android.content.pm.PackageManager
++import kotlinx.coroutines.CancellableContinuation
+ import kotlinx.coroutines.suspendCancellableCoroutine
+ import java.util.concurrent.Executor
+ import kotlin.coroutines.resume
+@@ -48,25 +49,7 @@ class CompanionAssociationService(
+                 cdm.associate(
+                     buildRequest(),
+                     executor ?: context.mainExecutor,
+-                    object : CompanionDeviceManager.Callback() {
+-                        override fun onAssociationPending(intentSender: IntentSender) {
+-                            intentSenderLauncher.launch(intentSender) { resultOk ->
+-                                if (cont.isActive) {
+-                                    cont.resume(
+-                                        if (resultOk) AssociationOutcome.Associated else AssociationOutcome.Cancelled,
+-                                    )
+-                                }
+-                            }
+-                        }
+-
+-                        override fun onAssociationCreated(associationInfo: AssociationInfo) {
+-                            if (cont.isActive) cont.resume(AssociationOutcome.Associated)
+-                        }
+-
+-                        override fun onFailure(error: CharSequence?) {
+-                            if (cont.isActive) cont.resume(AssociationOutcome.Failed(error?.toString()))
+-                        }
+-                    },
++                    associationCallback(cont),
+                 )
+             }
+         } catch (e: Exception) { // resilience boundary: CDM can throw SecurityException, NPE, etc.
+@@ -74,6 +57,26 @@ class CompanionAssociationService(
+         }
+     }
+ 
++    private fun associationCallback(cont: CancellableContinuation<AssociationOutcome>) = object : CompanionDeviceManager.Callback() {
++        override fun onAssociationPending(intentSender: IntentSender) {
++            intentSenderLauncher.launch(intentSender) { resultOk ->
++                if (cont.isActive) {
++                    cont.resume(
++                        if (resultOk) AssociationOutcome.Associated else AssociationOutcome.Cancelled,
++                    )
++                }
++            }
++        }
++
++        override fun onAssociationCreated(associationInfo: AssociationInfo) {
++            if (cont.isActive) cont.resume(AssociationOutcome.Associated)
++        }
++
++        override fun onFailure(error: CharSequence?) {
++            if (cont.isActive) cont.resume(AssociationOutcome.Failed(error?.toString()))
++        }
++    }
++
+     fun disassociate() {
+         manager()?.let { cdm ->
+             cdm.myAssociations
+diff --git a/android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt b/android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt
+index 65778bf..5b48dce 100644
+--- a/android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt
++++ b/android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt
+@@ -383,10 +383,7 @@ class PhoneSessionEngine(
+         // OTP2-REC-013 requester fencing: while a response is awaited only that response may
+         // arrive (the allowed heartbeat and app_error returned above). Without the mark, a
+         // response is a protocol violation. Either way the session ends and nothing is deleted.
+-        if (!removals.accepts(opened.type)) return terminate(STAGE_AUTHORIZATION)
+-        if (opened.type == RecordType.RECONNECT_CONFIRM.wire) return terminate(STAGE_AUTHORIZATION)
+-        val cls = fixedClass ?: return terminate(STAGE_AUTHORIZATION)
+-        if (!RecordPolicy.authorized(opened.type, Direction.CLIENT_TO_PHONE, cls)) {
++        if (!removals.accepts(opened.type) || !classAllows(opened.type, Direction.CLIENT_TO_PHONE)) {
+             return terminate(STAGE_AUTHORIZATION)
+         }
+         val applicationHandler = sessionHandler ?: return terminateUnhandled()
+@@ -496,11 +493,7 @@ class PhoneSessionEngine(
+      */
+     @Suppress("ThrowsCount") // One generic rejection for every §7.3/§11.4 authorization failure.
+     private fun sealApplication(type: Int, body: ByteArray): ByteArray? = synchronized(finality) {
+-        if (state == State.CLOSED) throw SessionReject()
+-        if (outboundExhausted) throw SessionReject()
+-        if (type == RecordType.RECONNECT_CONFIRM.wire) throw SessionReject()
+-        val cls = fixedClass ?: throw SessionReject()
+-        if (!RecordPolicy.authorized(type, Direction.PHONE_TO_CLIENT, cls)) throw SessionReject()
++        if (state == State.CLOSED || outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
+         val now = clock()
+         if (type == RecordType.APP_HEARTBEAT.wire && heartbeatSendTooEarly(now)) return null
+         val open = keys ?: throw SessionReject()
+@@ -526,6 +519,13 @@ class PhoneSessionEngine(
+         return record
+     }
+ 
++    /** False for the handshake's own confirm record, and for every type while no class is fixed. */
++    private fun classAllows(type: Int, direction: Direction): Boolean {
++        if (type == RecordType.RECONNECT_CONFIRM.wire) return false
++        val cls = fixedClass ?: return false
++        return RecordPolicy.authorized(type, direction, cls)
++    }
++
+     private fun heartbeatSendTooEarly(now: Long): Boolean {
+         val last = lastHeartbeatSentAt ?: return false
+         return now - last < SessionLimits.HEARTBEAT_MIN_INTERVAL_MS

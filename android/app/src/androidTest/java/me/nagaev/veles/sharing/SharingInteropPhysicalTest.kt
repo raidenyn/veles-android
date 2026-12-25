@@ -62,55 +62,53 @@ class SharingInteropPhysicalTest {
 
     private fun field(server: SharingGattServer, name: String): Any = requireNotNull(server.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(server))
 
-    @Test fun holdObservedPeripheral() {
-        val id = runId()
-        val output = File(context.filesDir, "otp23-a01-server.json")
-        val readyFile = File(context.filesDir, "otp23-a01-ready")
-        val stop = File(context.filesDir, "otp23-a01-stop")
-        val command = File(context.filesDir, "otp23-a01-command.json")
-        val ack = File(context.filesDir, "otp23-a01-ack.json")
+    /** The observed server of one run and the evidence it leaves. Its state changes on the main thread, as in the app. */
+    private inner class ObservedPeripheral(private val id: String) : ConnectionListener {
         val states = JSONArray()
         val records = JSONArray()
         val injections = JSONArray()
-        val connected = CountDownLatch(1)
-        var server: SharingGattServer? = null
-        var previousState = ""
-        var handledNonce: String? = null
-        var failure: Throwable? = null
-        listOf(readyFile, stop, command, ack).forEach { it.delete() }
-        check(SyntheticTransportFixture.telemetry == null) { "Another fixture is running" }
-        SyntheticTransportFixture.telemetry = TransportTelemetry(id)
-        TransportMode.instrumentationEcho = true
-        val echoListener = object : ConnectionListener {
-            override fun onConnected(gen: ConnectionGeneration) = Unit
+        private var server: SharingGattServer? = null
+        private var previousState = ""
+        private var handledNonce: String? = null
 
-            override fun onRecord(gen: ConnectionGeneration, bytes: ByteArray, admission: RecordAdmission) {
-                try {
-                    records.put(
-                        JSONObject().put("epoch_ms", System.currentTimeMillis())
-                            .put("elapsed_ms", SystemClock.elapsedRealtime()).put("bytes", bytes.size)
-                            .put("sha256", SyntheticTransportFixture.sha256Hex(bytes)),
-                    )
-                    val response = SyntheticTransportFixture.reply(bytes)
-                    if (response != null) {
-                        try {
-                            server?.send(gen, response, null)
-                        } finally {
-                            response.fill(0)
-                        }
-                    }
-                } finally {
-                    bytes.fill(0)
-                    admission.release()
-                }
-            }
-
-            override fun onDisconnected(gen: ConnectionGeneration) = Unit
-
-            override fun onSendComplete(gen: ConnectionGeneration, token: Long, ok: Boolean) = Unit
+        fun start(onAdvertising: () -> Unit) {
+            server = SharingGattServer(context, { state ->
+                if (state == SharingAvailability.Advertising) onAdvertising()
+            }, this).also { it.start() }
         }
 
-        fun snapshot(): JSONObject {
+        fun close() {
+            server?.close()
+        }
+
+        override fun onConnected(gen: ConnectionGeneration) = Unit
+
+        override fun onRecord(gen: ConnectionGeneration, bytes: ByteArray, admission: RecordAdmission) {
+            try {
+                records.put(
+                    JSONObject().put("epoch_ms", System.currentTimeMillis())
+                        .put("elapsed_ms", SystemClock.elapsedRealtime()).put("bytes", bytes.size)
+                        .put("sha256", SyntheticTransportFixture.sha256Hex(bytes)),
+                )
+                val response = SyntheticTransportFixture.reply(bytes)
+                if (response != null) {
+                    try {
+                        server?.send(gen, response, null)
+                    } finally {
+                        response.fill(0)
+                    }
+                }
+            } finally {
+                bytes.fill(0)
+                admission.release()
+            }
+        }
+
+        override fun onDisconnected(gen: ConnectionGeneration) = Unit
+
+        override fun onSendComplete(gen: ConnectionGeneration, token: Long, ok: Boolean) = Unit
+
+        private fun snapshot(): JSONObject {
             val own = requireNotNull(server)
             val peers = (field(own, "devices") as Map<*, *>).values.filterIsInstance<BluetoothDevice>()
             return JSONObject()
@@ -122,61 +120,83 @@ class SharingInteropPhysicalTest {
                 .put("records", records.length())
         }
 
+        /** Called on the instrumentation thread: the callback and the check after it are separate main-thread turns. */
+        fun handleCommand(command: File, ack: File) {
+            if (!command.exists()) return
+            val request = JSONObject(command.readText())
+            val nonce = request.getString("nonce")
+            if (request.getString("run_id") != id || nonce == handledNonce) return
+            require(request.getString("cmd") == "inject_duplicate_connected")
+            lateinit var before: JSONObject
+            instrumentation.runOnMainSync { before = injectDuplicateConnected() }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { acknowledgeInjection(before, nonce, ack) }
+            handledNonce = nonce
+        }
+
+        private fun injectDuplicateConnected(): JSONObject {
+            val before = snapshot()
+            val own = requireNotNull(server)
+            val devices = (field(own, "devices") as Map<*, *>).values.filterIsInstance<BluetoothDevice>()
+            check(devices.size == 1 && before.getInt("ready_count") == 1 && before.getInt("subscribed_count") == 1)
+            (field(own, "callbacks") as BluetoothGattServerCallback)
+                .onConnectionStateChange(devices.single(), BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            return before
+        }
+
+        private fun acknowledgeInjection(before: JSONObject, nonce: String, ack: File) {
+            val after = snapshot()
+            assertEquals(before.getJSONArray("peers").toString(), after.getJSONArray("peers").toString())
+            assertEquals(before.getJSONArray("connected_at_elapsed_ms").toString(), after.getJSONArray("connected_at_elapsed_ms").toString())
+            assertEquals(1, after.getInt("ready_count"))
+            assertEquals(1, after.getInt("subscribed_count"))
+            val event = JSONObject().put("run_id", id).put("nonce", nonce)
+                .put("origin", "instrumentation injection into the real callback on a live physical link; not a naturally repeated OS callback")
+                .put("before", before).put("after", after)
+            injections.put(event)
+            write(ack, event)
+        }
+
+        /** Keeps only state/event changes, with the actual sample time retained. */
+        fun sample(): String {
+            val state = snapshot()
+            val key = state.toString().replace(Regex("\"(?:epoch_ms|elapsed_ms)\":\\d+,?"), "")
+            if (key != previousState) {
+                check(states.length() < 2000) { "State evidence exceeded its bound" }
+                states.put(state)
+                previousState = key
+            }
+            return JSONObject().put("run_id", id).put("status", "RUNNING")
+                .put("states", states).put("records", records).put("injections", injections).toString()
+        }
+    }
+
+    @Test fun holdObservedPeripheral() {
+        val id = runId()
+        val output = File(context.filesDir, "otp23-a01-server.json")
+        val readyFile = File(context.filesDir, "otp23-a01-ready")
+        val stop = File(context.filesDir, "otp23-a01-stop")
+        val command = File(context.filesDir, "otp23-a01-command.json")
+        val ack = File(context.filesDir, "otp23-a01-ack.json")
+        val peripheral = ObservedPeripheral(id)
+        val connected = CountDownLatch(1)
+        var failure: Throwable? = null
+        listOf(readyFile, stop, command, ack).forEach { it.delete() }
+        check(SyntheticTransportFixture.telemetry == null) { "Another fixture is running" }
+        SyntheticTransportFixture.telemetry = TransportTelemetry(id)
+        TransportMode.instrumentationEcho = true
+
         try {
             ActivityScenario.launch(PermissionsActivity::class.java).use {
-                instrumentation.runOnMainSync {
-                    server = SharingGattServer(context, { state ->
-                        if (state == SharingAvailability.Advertising) connected.countDown()
-                    }, echoListener).also { it.start() }
-                }
+                instrumentation.runOnMainSync { peripheral.start { connected.countDown() } }
                 assertTrue("Advertising did not start", connected.await(10, TimeUnit.SECONDS))
                 readyFile.writeText(id)
                 val deadline = SystemClock.elapsedRealtime() + 600000
                 while (!stop.exists()) {
                     check(SystemClock.elapsedRealtime() < deadline) { "Physical fixture deadline expired" }
-                    if (command.exists()) {
-                        val request = JSONObject(command.readText())
-                        val nonce = request.getString("nonce")
-                        if (request.getString("run_id") == id && nonce != handledNonce) {
-                            require(request.getString("cmd") == "inject_duplicate_connected")
-                            lateinit var before: JSONObject
-                            instrumentation.runOnMainSync {
-                                before = snapshot()
-                                val own = requireNotNull(server)
-                                val devices = (field(own, "devices") as Map<*, *>).values.filterIsInstance<BluetoothDevice>()
-                                check(devices.size == 1 && before.getInt("ready_count") == 1 && before.getInt("subscribed_count") == 1)
-                                (field(own, "callbacks") as BluetoothGattServerCallback)
-                                    .onConnectionStateChange(devices.single(), BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
-                            }
-                            instrumentation.waitForIdleSync()
-                            instrumentation.runOnMainSync {
-                                val after = snapshot()
-                                assertEquals(before.getJSONArray("peers").toString(), after.getJSONArray("peers").toString())
-                                assertEquals(before.getJSONArray("connected_at_elapsed_ms").toString(), after.getJSONArray("connected_at_elapsed_ms").toString())
-                                assertEquals(1, after.getInt("ready_count"))
-                                assertEquals(1, after.getInt("subscribed_count"))
-                                val event = JSONObject().put("run_id", id).put("nonce", nonce)
-                                    .put("origin", "instrumentation injection into the real callback on a live physical link; not a naturally repeated OS callback")
-                                    .put("before", before).put("after", after)
-                                injections.put(event)
-                                write(ack, event)
-                            }
-                            handledNonce = nonce
-                        }
-                    }
+                    peripheral.handleCommand(command, ack)
                     var liveOutput = ""
-                    instrumentation.runOnMainSync {
-                        val state = snapshot()
-                        // Keep only state/event changes, with the actual sample time retained.
-                        val key = state.toString().replace(Regex("\"(?:epoch_ms|elapsed_ms)\":\\d+,?"), "")
-                        if (key != previousState) {
-                            check(states.length() < 2000) { "State evidence exceeded its bound" }
-                            states.put(state)
-                            previousState = key
-                        }
-                        liveOutput = JSONObject().put("run_id", id).put("status", "RUNNING")
-                            .put("states", states).put("records", records).put("injections", injections).toString()
-                    }
+                    instrumentation.runOnMainSync { liveOutput = peripheral.sample() }
                     write(output, JSONObject(liveOutput))
                     Thread.sleep(100)
                 }
@@ -185,7 +205,7 @@ class SharingInteropPhysicalTest {
             failure = error
             throw error
         } finally {
-            instrumentation.runOnMainSync { server?.close() }
+            instrumentation.runOnMainSync { peripheral.close() }
             Thread.sleep(750)
             val telemetry = requireNotNull(SyntheticTransportFixture.telemetry).snapshot()
             write(
@@ -194,9 +214,9 @@ class SharingInteropPhysicalTest {
                     runId = id,
                     status = if (failure == null) "CAPTURED" else "ERROR",
                     error = failure?.javaClass?.simpleName,
-                    states = states,
-                    records = records,
-                    injections = injections,
+                    states = peripheral.states,
+                    records = peripheral.records,
+                    injections = peripheral.injections,
                     snapshot = telemetry,
                 ),
             )

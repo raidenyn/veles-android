@@ -105,66 +105,8 @@ private fun VelesNavHost(
         composable(Routes.CONNECTIONS) {
             ConnectionsRoute(onBack = { navController.popBackStack() })
         }
-        composable(Routes.TEST) {
-            val testViewModel: TestViewModel = hiltViewModel()
-            val testState by testViewModel.uiState.collectAsStateWithLifecycle()
-            TestScreen(
-                state = testState,
-                onTextChanged = testViewModel::onTextChanged,
-                onSend = testViewModel::send,
-                logRawContent = testState.logRawContent,
-                onLogRawContentToggled = testViewModel::onLogRawContentToggled,
-            )
-        }
-        composable(Routes.BANK_CONFIGS) {
-            val context = LocalContext.current
-            val vm: BankConfigsViewModel = hiltViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner) {
-                val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        vm.refresh()
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
-
-            val createDocumentLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.CreateDocument("application/json"),
-            ) { uri ->
-                if (uri != null) vm.writeExportToUri(context, uri) else vm.cancelExport()
-            }
-            val openDocumentLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.OpenDocument(),
-            ) { uri ->
-                if (uri != null) vm.onImportUri(context, uri)
-            }
-
-            LaunchedEffect(state.pendingExportJson) {
-                if (state.pendingExportJson != null) {
-                    createDocumentLauncher.launch("veles-bank-configs.json")
-                }
-            }
-
-            BankConfigsScreen(
-                state = state,
-                onAdd = { navController.navigate("bank-config-edit") },
-                onEdit = { id -> navController.navigate("bank-config-edit?id=$id") },
-                onRequestDelete = vm::requestDelete,
-                onCancelDelete = vm::cancelDelete,
-                onConfirmDelete = vm::confirmDelete,
-                onExport = vm::onExportRequested,
-                onToggleExportItem = vm::toggleExportItem,
-                onCancelExportSelection = vm::cancelExportSelection,
-                onConfirmExportSelection = vm::confirmExportSelection,
-                onImport = { openDocumentLauncher.launch(arrayOf("application/json", "*/*")) },
-                onConfirmImport = vm::confirmImport,
-                onCancelImport = vm::cancelImport,
-                onDismissMessage = vm::dismissMessage,
-            )
-        }
+        composable(Routes.TEST) { TestDestination() }
+        composable(Routes.BANK_CONFIGS) { BankConfigsDestination(navController) }
         composable(
             route = Routes.BANK_CONFIG_EDIT,
             arguments = listOf(
@@ -174,23 +116,96 @@ private fun VelesNavHost(
                 },
             ),
         ) { backStackEntry ->
-            val rawId = backStackEntry.arguments?.getLong("id") ?: -1L
-            val configId: Long? = if (rawId == -1L) null else rawId
-            val vm: BankConfigEditViewModel = hiltViewModel()
-            val state by vm.state.collectAsStateWithLifecycle()
-            BankConfigEditScreen(
-                state = state,
-                isNew = configId == null,
-                onNameChanged = vm::onNameChanged,
-                onOtpRegexChanged = vm::onOtpRegexChanged,
-                onMoneyRegexChanged = vm::onMoneyRegexChanged,
-                onMerchantRegexChanged = vm::onMerchantRegexChanged,
-                onSave = vm::save,
-                onNavigateBack = { navController.popBackStack() },
-            )
+            BankConfigEditDestination(navController, configId = backStackEntry.arguments?.getLong("id") ?: -1L)
         }
     }
     // After NavHost, which gives the controller its graph.
+    OpenConnectionsEffect(navController, openConnections)
+}
+
+@Composable
+private fun TestDestination() {
+    val testViewModel: TestViewModel = hiltViewModel()
+    val testState by testViewModel.uiState.collectAsStateWithLifecycle()
+    TestScreen(
+        state = testState,
+        onTextChanged = testViewModel::onTextChanged,
+        onSend = testViewModel::send,
+        logRawContent = testState.logRawContent,
+        onLogRawContentToggled = testViewModel::onLogRawContentToggled,
+    )
+}
+
+@Composable
+private fun BankConfigsDestination(navController: NavHostController) {
+    val context = LocalContext.current
+    val vm: BankConfigsViewModel = hiltViewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) vm.writeExportToUri(context, uri) else vm.cancelExport()
+    }
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) vm.onImportUri(context, uri)
+    }
+
+    LaunchedEffect(state.pendingExportJson) {
+        if (state.pendingExportJson != null) {
+            createDocumentLauncher.launch("veles-bank-configs.json")
+        }
+    }
+
+    BankConfigsScreen(
+        state = state,
+        onAdd = { navController.navigate("bank-config-edit") },
+        onEdit = { id -> navController.navigate("bank-config-edit?id=$id") },
+        onRequestDelete = vm::requestDelete,
+        onCancelDelete = vm::cancelDelete,
+        onConfirmDelete = vm::confirmDelete,
+        onExport = vm::onExportRequested,
+        onToggleExportItem = vm::toggleExportItem,
+        onCancelExportSelection = vm::cancelExportSelection,
+        onConfirmExportSelection = vm::confirmExportSelection,
+        onImport = { openDocumentLauncher.launch(arrayOf("application/json", "*/*")) },
+        onConfirmImport = vm::confirmImport,
+        onCancelImport = vm::cancelImport,
+        onDismissMessage = vm::dismissMessage,
+    )
+}
+
+/** A [configId] of -1, the default of the route's argument, means a new config. */
+@Composable
+private fun BankConfigEditDestination(navController: NavHostController, configId: Long) {
+    val vm: BankConfigEditViewModel = hiltViewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    BankConfigEditScreen(
+        state = state,
+        isNew = configId == -1L,
+        onNameChanged = vm::onNameChanged,
+        onOtpRegexChanged = vm::onOtpRegexChanged,
+        onMoneyRegexChanged = vm::onMoneyRegexChanged,
+        onMerchantRegexChanged = vm::onMerchantRegexChanged,
+        onSave = vm::save,
+        onNavigateBack = { navController.popBackStack() },
+    )
+}
+
+@Composable
+private fun OpenConnectionsEffect(navController: NavHostController, openConnections: Flow<Unit>) {
     LaunchedEffect(openConnections) {
         openConnections.collect {
             if (navController.currentDestination?.route != Routes.CONNECTIONS) {

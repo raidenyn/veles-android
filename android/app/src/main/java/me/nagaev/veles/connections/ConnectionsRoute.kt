@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,16 +53,7 @@ internal fun ConnectionsRoute(onBack: () -> Unit, viewModel: ConnectionsViewMode
     }
     RecheckEffect(viewModel::recheck)
 
-    val actions = remember(viewModel) {
-        object : ConnectionsActions by viewModel {
-            override fun setEnabled(value: Boolean) {
-                val missing = NEARBY.any {
-                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-                }
-                if (value && missing) permissions.launch(NEARBY) else viewModel.setEnabled(value)
-            }
-        }
-    }
+    val actions = remember(viewModel) { connectionsActions(viewModel, context, permissions) }
     val phase = state.pairing
     // The code lives only here, for as long as its window is shown.
     val code = if (phase is PairingPhase.Open) remember(phase.generation) { viewModel.code() } else null
@@ -81,6 +73,20 @@ internal fun ConnectionsRoute(onBack: () -> Unit, viewModel: ConnectionsViewMode
         },
         onBack = onBack,
     )
+}
+
+/** The view model's actions, with the permission request before sharing is switched on. */
+private fun connectionsActions(
+    viewModel: ConnectionsViewModel,
+    context: Context,
+    permissions: ActivityResultLauncher<Array<String>>,
+): ConnectionsActions = object : ConnectionsActions by viewModel {
+    override fun setEnabled(value: Boolean) {
+        val missing = NEARBY.any {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (value && missing) permissions.launch(NEARBY) else viewModel.setEnabled(value)
+    }
 }
 
 /** Keeps screenshots and the recent-apps preview free of the code while it is shown. */
