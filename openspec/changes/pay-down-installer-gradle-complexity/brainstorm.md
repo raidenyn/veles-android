@@ -68,6 +68,7 @@ Re-check: holds (apply)
 - Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - `origin/master` (#251) was merged into the branch before the first edit: it removes baseline lines next to the one this change removes.
+- Apply, whole-branch review: 1 round, 0 critical, 0 high, 1 low (head `c1d2263`). The low finding is deferred: the class comment does not warn that a member of a task block wins over a field; `design.md` records the rule.
 
 ## Open Questions
 
