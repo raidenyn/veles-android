@@ -424,6 +424,52 @@ describe('protected records', () => {
     });
 });
 
+type RecordVector = Awaited<ReturnType<typeof vectorFor>>;
+
+async function expectEmptyBodyRoundTrip(
+    v: RecordVector,
+    type: number,
+    body: Uint8Array,
+    label: string,
+): Promise<void> {
+    expect(body.length, `${label} must stay an empty body`).toBe(0);
+    const sealed = await sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body);
+    const opened = await openRecord(v.key, v.prefix, v.sid, v.direction, 0n, sealed);
+    expect(opened.type, `${label} type`).toBe(type);
+    expect(opened.body, `${label} body`).toEqual(body);
+}
+
+async function expectTrailingByteRefused(
+    v: RecordVector,
+    type: number,
+    body: Uint8Array,
+    label: string,
+): Promise<void> {
+    await expect(
+        sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body),
+        `${label} seal must refuse a trailing byte`,
+    ).rejects.toBeInstanceOf(SessionReject);
+    await expect(
+        openRecord(v.key, v.prefix, v.sid, v.direction, 0n, await sealRaw(v, type, body)),
+        `${label} open must refuse a trailing byte`,
+    ).rejects.toBeInstanceOf(SessionReject);
+}
+
+async function expectRemovalBody(
+    fixture: ReturnType<typeof bodyFixtures>[number],
+    v: RecordVector,
+    type: number,
+    body: Uint8Array,
+    name: string,
+): Promise<void> {
+    if (fixture.expected.accepted) {
+        await expectEmptyBodyRoundTrip(v, type, body, `${fixture.id} ${name}`);
+    } else {
+        expect(fixture.expected.stage, `${fixture.id} stage`).toBe('trailing');
+        await expectTrailingByteRefused(v, type, body, `${fixture.id} ${name}`);
+    }
+}
+
 // OTP2-REC-013 (OTP-11 "Removal conformance"): the shared body-encoding fixtures for the mutual
 // removal records, executed against the production codec in both directions. The two empty bodies
 // must seal and open as zero-length bodies, and the trailing-byte negative must be refused by the
@@ -447,45 +493,7 @@ describe('removal body fixtures', () => {
             const body = hex(fixture.input.bytes);
             for (const { direction, name } of DIRECTIONS) {
                 const v = await vectorFor(direction);
-                if (fixture.expected.accepted) {
-                    expect(body.length, `${fixture.id} must stay an empty body`).toBe(0);
-                    const sealed = await sealRecord(
-                        v.key,
-                        v.prefix,
-                        v.sid,
-                        v.direction,
-                        type,
-                        0n,
-                        body,
-                    );
-                    const opened = await openRecord(
-                        v.key,
-                        v.prefix,
-                        v.sid,
-                        v.direction,
-                        0n,
-                        sealed,
-                    );
-                    expect(opened.type, `${fixture.id} ${name} type`).toBe(type);
-                    expect(opened.body, `${fixture.id} ${name} body`).toEqual(body);
-                } else {
-                    expect(fixture.expected.stage, `${fixture.id} stage`).toBe('trailing');
-                    await expect(
-                        sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, body),
-                        `${fixture.id} ${name} seal must refuse a trailing byte`,
-                    ).rejects.toBeInstanceOf(SessionReject);
-                    await expect(
-                        openRecord(
-                            v.key,
-                            v.prefix,
-                            v.sid,
-                            v.direction,
-                            0n,
-                            await sealRaw(v, type, body),
-                        ),
-                        `${fixture.id} ${name} open must refuse a trailing byte`,
-                    ).rejects.toBeInstanceOf(SessionReject);
-                }
+                await expectRemovalBody(fixture, v, type, body, name);
             }
         }
         // Only `removal_request` has a shared trailing-byte negative, so the §7.3 empty-body rule
@@ -493,21 +501,7 @@ describe('removal body fixtures', () => {
         for (const type of REMOVAL_LAYOUTS.values()) {
             for (const { direction, name } of DIRECTIONS) {
                 const v = await vectorFor(direction);
-                await expect(
-                    sealRecord(v.key, v.prefix, v.sid, v.direction, type, 0n, TRAILING_BYTE),
-                    `${name} seal ${type}`,
-                ).rejects.toBeInstanceOf(SessionReject);
-                await expect(
-                    openRecord(
-                        v.key,
-                        v.prefix,
-                        v.sid,
-                        v.direction,
-                        0n,
-                        await sealRaw(v, type, TRAILING_BYTE),
-                    ),
-                    `${name} open ${type}`,
-                ).rejects.toBeInstanceOf(SessionReject);
+                await expectTrailingByteRefused(v, type, TRAILING_BYTE, `${name} ${type}`);
             }
         }
     });

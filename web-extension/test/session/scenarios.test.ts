@@ -525,6 +525,27 @@ function classify(effects: SessionEffect[]): {
     return { terminated, closed, sentTypes, deliveredTypes, genericAbort };
 }
 
+function simulatedType(step: Step): number | null {
+    return step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
+}
+
+function simulatedSequence(step: Step): bigint | null {
+    return step.simulate.sequence === undefined ? null : BigInt(step.simulate.sequence);
+}
+
+/** The receive sequence after `sequence` opened; the last one has no successor. */
+function nextSequence(sequence: bigint): bigint {
+    return sequence === 0xffffffffffffffffn ? sequence : sequence + 1n;
+}
+
+/** True when a step that ended with `terminated` still opened its inbound record. */
+function opensRecord(terminated: string | null): boolean {
+    return (
+        terminated === null ||
+        !['record_invalid', 'unexpected_frame', 'sequence'].includes(terminated)
+    );
+}
+
 type PersistedState = 'active' | 'active_activation_pending' | 'pending' | 'deleted';
 
 type DurableState = 'pending' | 'active_activation_pending' | 'active';
@@ -626,6 +647,26 @@ class ClientRepository {
     delete(): void {
         this.store.delete(this.peerId);
         this.durable.delete(this.peerId);
+    }
+}
+
+function outboundBody(
+    type: number,
+    step: Step,
+    installationId: Uint8Array,
+    handler: ScenarioHandler,
+): Uint8Array {
+    switch (type) {
+        case RecordType.PULL_EVENTS:
+            return pullEventsBody(installationId, Number(step.simulate.event_count ?? 0), handler);
+        case RecordType.PUSH_EVENT:
+            return pushEventBody(installationId, handler);
+        case RecordType.EVENT_ACK:
+            return ackBody(installationId, handler, true);
+        case RecordType.PHONE_POLICY_STATE:
+            return policyBody(step.simulate.pull_response === 'true');
+        default:
+            return new Uint8Array(0);
     }
 }
 
@@ -938,8 +979,7 @@ class ClientScenario {
      */
     private replay(step: Step): Step {
         if (roleOf(this.fixture) === 'client' || step.event !== 'protected_record') return step;
-        const type =
-            step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
+        const type = simulatedType(step);
         if (type === null) return step;
         const recordType = recordTypeFromWire(type);
         if (recordType !== null && recordTypeAllows(recordType, Direction.PHONE_TO_CLIENT)) {
@@ -948,189 +988,263 @@ class ClientScenario {
         return { ...step, event: 'send_protected_record' };
     }
 
-    private async execute(index: number, traceStep: Step): Promise<void> {
-        const step = this.replay(traceStep);
+    private requireMappedKeys(step: Step): void {
         const unmapped = Object.keys(step.simulate).filter((key) => !MAPPED_SIMULATE_KEYS.has(key));
         if (unmapped.length > 0) {
             throw new Error(
                 `unmapped simulate keys ${unmapped.join(', ')} in an executed id (${this.fixture.id})`,
             );
         }
+    }
+
+    private async execute(index: number, traceStep: Step): Promise<void> {
+        const step = this.replay(traceStep);
+        this.requireMappedKeys(step);
         this.clock.value = step.t_ms;
         this.oversizeBuilt = false;
         const authenticatedBefore = this.observations.sessionClass !== null;
         const inboundBefore = this.generation?.harness.engine._inboundSequence ?? 0n;
         const outboundBefore = this.generation?.harness.engine._outboundSequence ?? 0n;
         const expectedBefore = this.expectedRx;
-        let effects: SessionEffect[] = [];
-        let eventCount =
-            step.simulate.event_count === undefined ? null : Number(step.simulate.event_count);
-        const type =
-            step.simulate.record_type === undefined ? null : Number(step.simulate.record_type);
-        const sequence =
-            step.simulate.sequence === undefined ? null : BigInt(step.simulate.sequence);
+        const type = simulatedType(step);
+        const sequence = simulatedSequence(step);
+        const { effects, eventCount } = await this.perform(step, type, sequence);
 
+        const classified = classify(effects);
+        this.observeEffects(classified);
+        const unauthorized =
+            type !== null && step.event === 'protected_record' && !this.authorized(type);
+        const unknownType = type !== null && recordTypeFromWire(type) === null;
+        const sequenceMismatch =
+            step.event === 'protected_record' && sequence !== null && sequence !== expectedBefore;
+        const crossed = type === RecordType.APP_HEARTBEAT && classified.terminated === null;
+        const opened = step.event === 'protected_record' && opensRecord(classified.terminated);
+        if (opened && sequence !== null) this.expectedRx = nextSequence(sequence);
+        else if (crossed && step.event === 'send_protected_record') {
+            this.expectedRx = expectedBefore + 1n;
+        }
+        this.persistRepository();
+        this.observations.steps.push({
+            index,
+            event: step.event,
+            simulate: step.simulate,
+            recordType: type,
+            terminated: classified.terminated,
+            closed: classified.closed,
+            sentTypes: classified.sentTypes,
+            deliveredTypes: classified.deliveredTypes,
+            genericAbort: classified.genericAbort,
+            unauthorized,
+            unknownType,
+            oversize: this.oversizeBuilt,
+            recordOpened: opened,
+            sequenceMismatch,
+            heartbeatCrossed: crossed,
+            eventCount,
+            authenticatedBefore,
+            expectedRxBefore: expectedBefore,
+            inboundBefore,
+            inboundAfter: this.generation?.harness.engine._inboundSequence ?? 0n,
+            outboundBefore,
+            inboundAtTeardown: this.generation?.harness.engine._inboundSequenceAtTeardown ?? 0n,
+            outboundAtTeardown: this.generation?.harness.engine._outboundSequenceAtTeardown ?? 0n,
+            snapshot: this.snapshot(),
+            accepted: classified.terminated === null && !classified.closed,
+        });
+    }
+
+    /** Drives one trace step; `eventCount` is the count the step's events body carried. */
+    private async perform(
+        step: Step,
+        type: number | null,
+        sequence: bigint | null,
+    ): Promise<{ effects: SessionEffect[]; eventCount: number | null }> {
+        const eventCount =
+            step.simulate.event_count === undefined ? null : Number(step.simulate.event_count);
+        if (step.event === 'protected_record') {
+            return this.onProtectedRecord(step, type, sequence, eventCount);
+        }
+        return { effects: await this.performUncounted(step, type), eventCount };
+    }
+
+    private async performUncounted(step: Step, type: number | null): Promise<SessionEffect[]> {
         switch (step.event) {
-            case 'process_load': {
-                // OTP2-STA-010d: process death tears the engine down and drops the repository.
-                // The next connection loads a new repository over the durable store; the
-                // repository itself compares the boot continuity token and deletes incomplete
-                // `pending` records, leaving a durable active mirror untouched.
-                this.generation?.harness.engine.teardown();
-                this.generation = null;
-                this.repository = null;
-                this.started = null;
-                this.repositoryStale = true;
-                if (step.simulate.continuity_token_matches === 'false') {
-                    this.observations.continuityLost = true;
-                    this.processToken = `${this.processToken}-restart`;
-                } else {
-                    this.processToken = this.persistedToken;
-                }
-                // The restarted process loads a fresh repository instance now; the next
-                // connection reuses it. The continuity comparison happens inside the
-                // repository against the durable record, not from a copied fixture flag.
-                await this.ensureDurable();
-                this.loadRepository();
-                break;
-            }
+            case 'process_load':
+                await this.onProcessLoad(step);
+                return [];
             case 'send_hello': {
                 const generation = await this.open();
-                const started = await generation.harness.start();
-                this.started = started;
-                effects = started.effects;
-                break;
+                this.started = await generation.harness.start();
+                return this.started.effects;
             }
-            case 'reconnect_hello': {
-                // A client trace opens its connection with `send_hello`; a replayed phone trace
-                // starts at the client's hello, which the client sends as its opening move, so
-                // the runner opens the generation and sends it here.
-                const generation =
-                    roleOf(this.fixture) === 'client' ? this.live() : await this.openAndStart();
-                if (step.simulate.record_exists === 'false') {
-                    this.repository?.delete();
-                    this.persistedState = 'deleted';
-                    this.observations.storeState = 'deleted';
-                }
-                const payload =
-                    step.simulate.hello_valid === 'false'
-                        ? invalidCapsHello(generation.harness.phone.helloPayload())
-                        : undefined;
-                effects =
-                    payload === undefined
-                        ? await generation.harness.deliverPhoneHello()
-                        : await generation.harness.deliverPhoneHello(payload);
-                break;
-            }
-            case 'reconnect_signature': {
-                const generation = this.live();
-                const started = this.started;
-                if (started === null) throw new Error('reconnect_signature before send_hello');
-                const phoneHelloPayload = generation.harness.phone.helloPayload();
-                const transcript = reconnectRbase(phoneHelloPayload, started.clientHelloPayload);
-                const phoneSignature = await generation.harness.phone.sign(transcript);
-                const delivered =
-                    step.simulate.sig_ok === 'false'
-                        ? flipSignature(phoneSignature)
-                        : phoneSignature;
-                effects = await generation.harness.deliverPhoneSignature(transcript, delivered);
-                if (step.simulate.sig_ok === 'false') break;
-                const drive = await generation.harness.adoptHandshake(
-                    started,
-                    phoneHelloPayload,
-                    phoneSignature,
-                    effects,
-                );
-                this.observations.clientConfirmPeerStates.push(drive.clientConfirm.body[32]);
-                const token = effects.find(
-                    (effect) => effect.kind === 'send' && effect.completionToken !== undefined,
-                );
-                if (token?.kind === 'send' && token.completionToken !== undefined) {
-                    await generation.harness.engine.onSendComplete(token.completionToken, true);
-                }
-                break;
-            }
+            case 'reconnect_hello':
+                return this.onReconnectHello(step);
+            case 'reconnect_signature':
+                return this.onReconnectSignature(step);
             case 'send_reconnect_confirm':
                 // The client's confirm is emitted with its signature above; this explicit
                 // fixture step produces no second emission.
-                break;
-            case 'reconnect_confirm': {
-                const generation = this.live();
-                const peerState =
-                    step.simulate.peer_state === undefined
-                        ? PEER_STATE_ACTIVE
-                        : Number(step.simulate.peer_state);
-                const keys = generation.harness.keys;
-                if (keys === null) throw new Error('no session keys for the phone confirm');
-                let record: Uint8Array;
-                if (step.simulate.hmac_ok === 'false') {
-                    const corrupted = new Uint8Array(
-                        await confirmation(keys.phoneConfirmKey, generation.harness.confirmInput),
-                    );
-                    corrupted[0] ^= 0x01;
-                    record = await generation.harness.confirmRecord(peerState, {
-                        confirmation: corrupted,
-                    });
-                } else {
-                    record = await generation.harness.confirmRecord(peerState);
-                }
-                effects = await generation.harness.engine.onInbound(record);
-                const authenticated = effects.find((effect) => effect.kind === 'authenticated');
-                if (authenticated?.kind === 'authenticated') {
-                    this.observations.authenticated = true;
-                    this.observations.sessionClass = authenticated.sessionClass;
-                    this.observations.sessionClasses.push(authenticated.sessionClass);
-                    this.expectedRx = 1n;
-                    this.observations.upgrades = Math.max(
-                        this.observations.upgrades,
-                        generation.harness.calls.upgrade.length,
-                    );
-                }
-                break;
-            }
-            case 'send_protected_record': {
+                return [];
+            case 'reconnect_confirm':
+                return this.onReconnectConfirm(step);
+            case 'send_protected_record':
                 if (type === null) throw new Error('send_protected_record without record_type');
-                effects = await this.send(type, step);
-                break;
-            }
-            case 'protected_record': {
-                if (type === null || sequence === null) {
-                    throw new Error('protected_record without record_type or sequence');
-                }
-                const body = await this.inboundBody(type, step, eventCount);
-                const record = await sealPhoneRecord(this.live().harness, type, sequence, body, {
-                    tagOk: step.simulate.tag_ok !== 'false',
-                    lengthOk: step.simulate.length_ok !== 'false',
-                    sessionIdOk: step.simulate.session_id_ok !== 'false',
-                });
-                this.oversizeBuilt = record.length > RECORD_MAX_BYTES;
-                effects = await this.live().harness.engine.onInbound(record);
-                if (type === RecordType.PULL_EVENTS) eventCount = body[0];
-                break;
-            }
+                return this.send(type, step);
             case 'close_connection':
                 this.live().harness.engine.teardown();
-                break;
-            case 'revoke': {
-                // OTP2-REV-001/design D1/D2: the local revoke runs through the production
-                // coordinator, which owns the fence → delete → terminate → sweep → release order.
-                // The adapters bind only the runner's real repository and its live engine to the
-                // coordinator's own seams, so a coordinator that failed to delete or to disconnect
-                // leaves the fixture's final state wrong instead of being masked by the runner.
-                const before = this.recordState();
-                await createRevocationCoordinator({
-                    repo: this.revocationRepository(),
-                    sessions: this.revocationSessions(),
-                }).revoke(this.requirePeerId());
-                this.observations.revokedTrust =
-                    before !== 'deleted' && this.recordState() === 'deleted';
-                break;
-            }
+                return [];
+            case 'revoke':
+                await this.onRevoke();
+                return [];
             default:
                 throw new Error(`unmapped scenario event '${step.event}' in ${this.fixture.id}`);
         }
+    }
 
-        const classified = classify(effects);
+    private async onProcessLoad(step: Step): Promise<void> {
+        // OTP2-STA-010d: process death tears the engine down and drops the repository.
+        // The next connection loads a new repository over the durable store; the
+        // repository itself compares the boot continuity token and deletes incomplete
+        // `pending` records, leaving a durable active mirror untouched.
+        this.generation?.harness.engine.teardown();
+        this.generation = null;
+        this.repository = null;
+        this.started = null;
+        this.repositoryStale = true;
+        if (step.simulate.continuity_token_matches === 'false') {
+            this.observations.continuityLost = true;
+            this.processToken = `${this.processToken}-restart`;
+        } else {
+            this.processToken = this.persistedToken;
+        }
+        // The restarted process loads a fresh repository instance now; the next
+        // connection reuses it. The continuity comparison happens inside the
+        // repository against the durable record, not from a copied fixture flag.
+        await this.ensureDurable();
+        this.loadRepository();
+    }
+
+    private async onReconnectHello(step: Step): Promise<SessionEffect[]> {
+        // A client trace opens its connection with `send_hello`; a replayed phone trace
+        // starts at the client's hello, which the client sends as its opening move, so
+        // the runner opens the generation and sends it here.
+        const generation =
+            roleOf(this.fixture) === 'client' ? this.live() : await this.openAndStart();
+        if (step.simulate.record_exists === 'false') {
+            this.repository?.delete();
+            this.persistedState = 'deleted';
+            this.observations.storeState = 'deleted';
+        }
+        const payload =
+            step.simulate.hello_valid === 'false'
+                ? invalidCapsHello(generation.harness.phone.helloPayload())
+                : undefined;
+        return payload === undefined
+            ? generation.harness.deliverPhoneHello()
+            : generation.harness.deliverPhoneHello(payload);
+    }
+
+    private async onReconnectSignature(step: Step): Promise<SessionEffect[]> {
+        const generation = this.live();
+        const started = this.started;
+        if (started === null) throw new Error('reconnect_signature before send_hello');
+        const phoneHelloPayload = generation.harness.phone.helloPayload();
+        const transcript = reconnectRbase(phoneHelloPayload, started.clientHelloPayload);
+        const phoneSignature = await generation.harness.phone.sign(transcript);
+        const delivered =
+            step.simulate.sig_ok === 'false' ? flipSignature(phoneSignature) : phoneSignature;
+        const effects = await generation.harness.deliverPhoneSignature(transcript, delivered);
+        if (step.simulate.sig_ok === 'false') return effects;
+        const drive = await generation.harness.adoptHandshake(
+            started,
+            phoneHelloPayload,
+            phoneSignature,
+            effects,
+        );
+        this.observations.clientConfirmPeerStates.push(drive.clientConfirm.body[32]);
+        const token = effects.find(
+            (effect) => effect.kind === 'send' && effect.completionToken !== undefined,
+        );
+        if (token?.kind === 'send' && token.completionToken !== undefined) {
+            await generation.harness.engine.onSendComplete(token.completionToken, true);
+        }
+        return effects;
+    }
+
+    private async onReconnectConfirm(step: Step): Promise<SessionEffect[]> {
+        const generation = this.live();
+        const peerState =
+            step.simulate.peer_state === undefined
+                ? PEER_STATE_ACTIVE
+                : Number(step.simulate.peer_state);
+        const keys = generation.harness.keys;
+        if (keys === null) throw new Error('no session keys for the phone confirm');
+        let record: Uint8Array;
+        if (step.simulate.hmac_ok === 'false') {
+            const corrupted = new Uint8Array(
+                await confirmation(keys.phoneConfirmKey, generation.harness.confirmInput),
+            );
+            corrupted[0] ^= 0x01;
+            record = await generation.harness.confirmRecord(peerState, {
+                confirmation: corrupted,
+            });
+        } else {
+            record = await generation.harness.confirmRecord(peerState);
+        }
+        const effects = await generation.harness.engine.onInbound(record);
+        const authenticated = effects.find((effect) => effect.kind === 'authenticated');
+        if (authenticated?.kind === 'authenticated') {
+            this.observeAuthenticated(authenticated.sessionClass);
+        }
+        return effects;
+    }
+
+    private observeAuthenticated(sessionClass: SessionClass): void {
+        this.observations.authenticated = true;
+        this.observations.sessionClass = sessionClass;
+        this.observations.sessionClasses.push(sessionClass);
+        this.expectedRx = 1n;
+        this.observations.upgrades = Math.max(
+            this.observations.upgrades,
+            this.live().harness.calls.upgrade.length,
+        );
+    }
+
+    private async onProtectedRecord(
+        step: Step,
+        type: number | null,
+        sequence: bigint | null,
+        eventCount: number | null,
+    ): Promise<{ effects: SessionEffect[]; eventCount: number | null }> {
+        if (type === null || sequence === null) {
+            throw new Error('protected_record without record_type or sequence');
+        }
+        const body = await this.inboundBody(type, step, eventCount);
+        const record = await sealPhoneRecord(this.live().harness, type, sequence, body, {
+            tagOk: step.simulate.tag_ok !== 'false',
+            lengthOk: step.simulate.length_ok !== 'false',
+            sessionIdOk: step.simulate.session_id_ok !== 'false',
+        });
+        this.oversizeBuilt = record.length > RECORD_MAX_BYTES;
+        const effects = await this.live().harness.engine.onInbound(record);
+        return { effects, eventCount: type === RecordType.PULL_EVENTS ? body[0] : eventCount };
+    }
+
+    private async onRevoke(): Promise<void> {
+        // OTP2-REV-001/design D1/D2: the local revoke runs through the production
+        // coordinator, which owns the fence → delete → terminate → sweep → release order.
+        // The adapters bind only the runner's real repository and its live engine to the
+        // coordinator's own seams, so a coordinator that failed to delete or to disconnect
+        // leaves the fixture's final state wrong instead of being masked by the runner.
+        const before = this.recordState();
+        await createRevocationCoordinator({
+            repo: this.revocationRepository(),
+            sessions: this.revocationSessions(),
+        }).revoke(this.requirePeerId());
+        this.observations.revokedTrust = before !== 'deleted' && this.recordState() === 'deleted';
+    }
+
+    private observeEffects(classified: ReturnType<typeof classify>): void {
         for (const sent of classified.sentTypes) {
             if (
                 sent === RecordType.ENROLLMENT_PREPARE ||
@@ -1153,54 +1267,6 @@ class ClientScenario {
             this.observations.removalResponseSent = true;
         }
         if (classified.deliveredTypes.length > 0) this.observations.delivered = true;
-        const unauthorized =
-            type !== null && step.event === 'protected_record' && !this.authorized(type);
-        const unknownType = type !== null && recordTypeFromWire(type) === null;
-        const sequenceMismatch =
-            step.event === 'protected_record' && sequence !== null && sequence !== expectedBefore;
-        const opened =
-            step.event === 'protected_record' &&
-            (classified.terminated === null ||
-                !['record_invalid', 'unexpected_frame', 'sequence'].includes(
-                    classified.terminated,
-                ));
-        if (opened && sequence !== null) {
-            this.expectedRx = sequence === 0xffffffffffffffffn ? sequence : sequence + 1n;
-        } else if (
-            step.event === 'send_protected_record' &&
-            type === RecordType.APP_HEARTBEAT &&
-            classified.terminated === null
-        ) {
-            this.expectedRx = expectedBefore + 1n;
-        }
-        this.persistRepository();
-        this.observations.steps.push({
-            index,
-            event: step.event,
-            simulate: step.simulate,
-            recordType: type,
-            terminated: classified.terminated,
-            closed: classified.closed,
-            sentTypes: classified.sentTypes,
-            deliveredTypes: classified.deliveredTypes,
-            genericAbort: classified.genericAbort,
-            unauthorized,
-            unknownType,
-            oversize: this.oversizeBuilt,
-            recordOpened: opened,
-            sequenceMismatch,
-            heartbeatCrossed: type === RecordType.APP_HEARTBEAT && classified.terminated === null,
-            eventCount,
-            authenticatedBefore,
-            expectedRxBefore: expectedBefore,
-            inboundBefore,
-            inboundAfter: this.generation?.harness.engine._inboundSequence ?? 0n,
-            outboundBefore,
-            inboundAtTeardown: this.generation?.harness.engine._inboundSequenceAtTeardown ?? 0n,
-            outboundAtTeardown: this.generation?.harness.engine._outboundSequenceAtTeardown ?? 0n,
-            snapshot: this.snapshot(),
-            accepted: classified.terminated === null && !classified.closed,
-        });
     }
 
     private persistRepository(): void {
@@ -1219,17 +1285,7 @@ class ClientScenario {
         // the session must already be closed with its keys erased here: the fixture's later
         // `close_connection` step must not be able to mask a delayed teardown.
         if (type === RecordType.REMOVAL_RESPONSE) {
-            if (!this.observations.removalResponseSent) {
-                throw new Error(
-                    `${this.fixture.id}: the fixture observes a removal_response the handler never sent`,
-                );
-            }
-            const engine = this.generation?.harness.engine;
-            if (engine === undefined || engine.isOpen || !engine._keysErased) {
-                throw new Error(
-                    `${this.fixture.id}: the removal responded on a session it did not close`,
-                );
-            }
+            this.requireRemovalClosed();
             return [];
         }
         // COMMIT/ACK are observations, never fabricated: the activation handler must already
@@ -1242,18 +1298,22 @@ class ClientScenario {
             }
             return [];
         }
-        const count = Number(step.simulate.event_count ?? 0);
-        const body =
-            type === RecordType.PULL_EVENTS
-                ? pullEventsBody(harness.phone.installationId, count, handler)
-                : type === RecordType.PUSH_EVENT
-                  ? pushEventBody(harness.phone.installationId, handler)
-                  : type === RecordType.EVENT_ACK
-                    ? ackBody(harness.phone.installationId, handler, true)
-                    : type === RecordType.PHONE_POLICY_STATE
-                      ? policyBody(step.simulate.pull_response === 'true')
-                      : new Uint8Array(0);
+        const body = outboundBody(type, step, harness.phone.installationId, handler);
         return harness.engine.sendApplication(type, body);
+    }
+
+    private requireRemovalClosed(): void {
+        if (!this.observations.removalResponseSent) {
+            throw new Error(
+                `${this.fixture.id}: the fixture observes a removal_response the handler never sent`,
+            );
+        }
+        const engine = this.generation?.harness.engine;
+        if (engine === undefined || engine.isOpen || !engine._keysErased) {
+            throw new Error(
+                `${this.fixture.id}: the removal responded on a session it did not close`,
+            );
+        }
     }
 
     private async inboundBody(
@@ -1673,6 +1733,30 @@ describe('OTP-09 scenario inventory', () => {
     });
 });
 
+function expectStepSnapshots(fixture: Fixture, run: RunObservations): void {
+    for (const [index, step] of stepsOf(fixture).entries()) {
+        for (const [key, value] of Object.entries(step.expect ?? {})) {
+            expect(run.steps[index].snapshot.get(key), `${fixture.id} step ${index} ${key}`).toBe(
+                value,
+            );
+        }
+    }
+}
+
+function expectMirrorReloaded(run: RunObservations): void {
+    expect(run.loads, 'initial load plus the restart reload').toBe(2);
+    expect(run.reloads, 'the restart must drop and reload the repository').toBe(1);
+    expect(run.continuityLost, 'the continuity token must change').toBe(true);
+    expect(run.continuityMatched, 'the repository must observe the mismatch').toBe(false);
+    expect(run.deletedIncomplete, 'an active mirror must survive the restart').toBe(false);
+    expect(run.reloadedState, 'the mirror must load as activation-pending').toBe(
+        'active_activation_pending',
+    );
+    expect(run.storeState, 'the handshake must upgrade the mirror').toBe('active');
+    expect(run.durableState, 'the upgrade must be persisted durably').toBe('active');
+    expect(run.generations, 'the reloaded engine must handshake again').toBe(1);
+}
+
 describe('client conformance scenarios', () => {
     for (const [id, entry] of Object.entries(EXECUTION_INVENTORY)) {
         const fixture = byId(id);
@@ -1687,32 +1771,9 @@ describe('client conformance scenarios', () => {
                 expect(finalSnapshot(run)).toEqual(
                     parseAssignments(fixture.expected.final_state as string),
                 );
-                for (const [index, step] of stepsOf(fixture).entries()) {
-                    for (const [key, value] of Object.entries(step.expect ?? {})) {
-                        expect(
-                            run.steps[index].snapshot.get(key),
-                            `${id} step ${index} ${key}`,
-                        ).toBe(value);
-                    }
-                }
+                expectStepSnapshots(fixture, run);
                 if (id === 'st-rec-client-mirror-durable-across-restart') {
-                    expect(run.loads, 'initial load plus the restart reload').toBe(2);
-                    expect(run.reloads, 'the restart must drop and reload the repository').toBe(1);
-                    expect(run.continuityLost, 'the continuity token must change').toBe(true);
-                    expect(run.continuityMatched, 'the repository must observe the mismatch').toBe(
-                        false,
-                    );
-                    expect(run.deletedIncomplete, 'an active mirror must survive the restart').toBe(
-                        false,
-                    );
-                    expect(run.reloadedState, 'the mirror must load as activation-pending').toBe(
-                        'active_activation_pending',
-                    );
-                    expect(run.storeState, 'the handshake must upgrade the mirror').toBe('active');
-                    expect(run.durableState, 'the upgrade must be persisted durably').toBe(
-                        'active',
-                    );
-                    expect(run.generations, 'the reloaded engine must handshake again').toBe(1);
+                    expectMirrorReloaded(run);
                 }
                 for (const name of effectsOf(fixture).require ?? []) {
                     expect(observe(run, name), `${id} requires ${name}`).toBe(true);

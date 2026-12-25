@@ -67,6 +67,26 @@ function apiVersion(message: Message, postReady: boolean): void {
     if (message.api_version !== 1) fail('post-ready api_version must be 1');
 }
 
+function apiOffer(message: Message): void {
+    const versions = message.api_versions;
+    const range = message.api_version_range;
+    if ((versions === undefined) === (range === undefined)) {
+        fail('hello must carry exactly one API offer');
+    }
+    if (versions !== undefined) {
+        if (!Array.isArray(versions) || versions.length !== 1 || versions[0] !== 1) {
+            fail('hello api_versions');
+        }
+    } else if (typeof range !== 'object' || range === null || Array.isArray(range)) {
+        fail('hello api_version_range');
+    } else {
+        const { min, max, ...rest } = range as Record<string, unknown>;
+        if (Object.keys(rest).length !== 0 || min !== 1 || max !== 1) {
+            fail('hello api_version_range values');
+        }
+    }
+}
+
 export function assertOutgoingEnvelope(value: unknown, options: { postReady: boolean }): void {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         fail('not an object');
@@ -85,23 +105,7 @@ export function assertOutgoingEnvelope(value: unknown, options: { postReady: boo
             );
             requestId(message);
             apiVersion(message, false);
-            const versions = message.api_versions;
-            const range = message.api_version_range;
-            if ((versions === undefined) === (range === undefined)) {
-                fail('hello must carry exactly one API offer');
-            }
-            if (versions !== undefined) {
-                if (!Array.isArray(versions) || versions.length !== 1 || versions[0] !== 1) {
-                    fail('hello api_versions');
-                }
-            } else if (typeof range !== 'object' || range === null || Array.isArray(range)) {
-                fail('hello api_version_range');
-            } else {
-                const { min, max, ...rest } = range as Record<string, unknown>;
-                if (Object.keys(rest).length !== 0 || min !== 1 || max !== 1) {
-                    fail('hello api_version_range values');
-                }
-            }
+            apiOffer(message);
             return;
         }
         case 'start_scan':

@@ -104,13 +104,3 @@ verify/verify-sboms.mjs	cargoDevOnlyPackages	16
 verify/verify-sboms.mjs	selectShippedCargoComponents	17
 verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
 verify/verify-sboms.mjs	validateSboms	44
-web-extension/test/connector/contract-oracle.ts	assertOutgoingEnvelope	25
-web-extension/test/gate-b/import-guard.test.ts	closureOf	22
-web-extension/test/gate-b/transport.ts	runJourney	25
-web-extension/test/pairing/enrollment-scenarios.test.ts	TraceRun.onProtectedRecord	19
-web-extension/test/pairing/enrollment.test.ts	describe("shared enroll_identity fixtures").it("${fixture.id}_${fixture.expected.accepted ? 'accepts' : 'rejects'}")	16
-web-extension/test/protocol-fixtures.test.ts	describe("OTP-02 shared protocol fixtures (web extension consumer)").it("crypto outputs decode byte-for-byte and negatives bind to existing positives")	16
-web-extension/test/session/record.test.ts	describe("removal body fixtures").it("executes the shared empty bodies and the trailing-byte negative in both directions")	16
-web-extension/test/session/scenarios.test.ts	ClientScenario.execute	53
-web-extension/test/session/scenarios.test.ts	ClientScenario.send	21
-web-extension/test/session/scenarios.test.ts	describe("client conformance scenarios").it("${id} passes")	24
