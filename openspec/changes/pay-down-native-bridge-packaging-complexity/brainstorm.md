@@ -60,6 +60,8 @@ Re-check: holds (apply)
 - Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply, whole-branch review: 1 round, 0 critical, 0 high, 0 low (head `15612af`).
+- The gitleaks hook was missing at the start of apply; it was installed with `./gradlew installGitleaks` and the later commits were scanned.
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - No device or Chrome run: the packaged bytes are proved equal, so nothing that a device could show changes.
 - No new test: the existing suite covers the split functions, and old and new code were compared on generated input.
