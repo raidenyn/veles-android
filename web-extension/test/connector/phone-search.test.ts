@@ -212,10 +212,10 @@ describe('connect from a phone row', () => {
         await connectPhone(fixture);
         await refuse(fixture, last(fixture, 'connect'), 'unreachable');
 
-        expect(await savedHint(fixture)).toBeUndefined();
         expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
         expect(facts(fixture).searching).toBe(true);
         await scanStarted(fixture);
+        expect(await savedHint(fixture)).toBeUndefined();
         const chosen = await chooseDevice(fixture);
         expect(chosen.device_handle).toBe(HANDLE_DEVICE);
         await accept(fixture, chosen, fixture.phone, HANDLE_CONNECTION, NEW_HINT);
@@ -329,6 +329,8 @@ describe('search that the page starts', () => {
     it('drops the address after three address failures', async () => {
         const fixture = await automatic();
         await threeFailures(fixture, ['unreachable', 'gatt_connect', 'setup_timeout']);
+        expect(await savedHint(fixture)).toBe(HINT_A);
+        await scanStarted(fixture);
 
         expect(await savedHint(fixture)).toBeUndefined();
         expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
@@ -342,6 +344,34 @@ describe('search that the page starts', () => {
 
         expect(await savedHint(fixture)).toBe(HINT_A);
         expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
+    // The Windows host fails a connect with the radio off like a lost phone: only the scan knows.
+    it('keeps the address when the search finds Bluetooth off', async () => {
+        const fixture = await automatic({ extraPhones: 1, extraHints: [HINT_B] });
+        for (const request of posted(fixture, 'connect')) {
+            await refuse(fixture, request, 'unreachable');
+        }
+        for (const delay of [2_000, 4_000]) {
+            const before = posted(fixture, 'connect').length;
+            await tick(fixture, delay);
+            for (const request of posted(fixture, 'connect').slice(before)) {
+                await refuse(fixture, request, 'unreachable');
+            }
+        }
+        await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
+
+        expect(await savedHint(fixture)).toBe(HINT_A);
+        expect(await savedHint(fixture, fixture.extra[0].peerId)).toBe(HINT_B);
+    });
+
+    it('keeps the address of a clicked phone with Bluetooth off', async () => {
+        const fixture = await started();
+        await connectPhone(fixture);
+        await refuse(fixture, last(fixture, 'connect'), 'device_lookup');
+        await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
+
+        expect(await savedHint(fixture)).toBe(HINT_A);
     });
 
     it('neither drops the address nor searches with Bluetooth off', async () => {

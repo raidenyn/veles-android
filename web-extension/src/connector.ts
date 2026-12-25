@@ -536,6 +536,11 @@ export class ConnectorApp {
     private readonly brokenRecordHandles = new Set<string>();
     /** Broken sessions in a row by peer id, without an answered pull between them. */
     private readonly brokenRecordCounts = new Map<string, number>();
+    /**
+     * Phones whose saved address goes once a scan runs: with the radio off the Windows host fails a
+     * connect like a lost phone does, and only its scan says so.
+     */
+    private readonly doubtedAddresses = new Set<string>();
     private readonly connectionPeerTargets = new Map<string, PeerTarget>();
     private readonly phoneStates = new PhoneStates();
     /** Null when this connector has no trust wiring. */
@@ -1665,19 +1670,31 @@ export class ConnectorApp {
         if (!key.startsWith('peer:')) return;
         const peerId = key.slice('peer:'.length);
         if (this.removedPeers.has(peerId)) return;
-        if (this.phoneStates.endCycle(peerId)) await this.forgetAddress(peerId);
+        if (this.phoneStates.endCycle(peerId)) await this.doubtAddress(peerId);
         this.offerSearch(peerId);
     }
 
-    private async forgetAddress(peerId: string): Promise<void> {
-        // The store reports its own failure.
-        await this.repository?.forgetHint(peerId).catch(() => undefined);
+    /** A scan that already runs shows that the radio works. */
+    private async doubtAddress(peerId: string): Promise<void> {
+        this.doubtedAddresses.add(peerId);
+        const scanning = this.controller.snapshot().scans.some((scan) => scan.status === 'started');
+        if (scanning) await this.dropDoubtedAddresses();
+    }
+
+    private async dropDoubtedAddresses(): Promise<void> {
+        const doubted = [...this.doubtedAddresses];
+        this.doubtedAddresses.clear();
+        for (const peerId of doubted) {
+            // The store reports its own failure.
+            await this.repository?.forgetHint(peerId).catch(() => undefined);
+        }
     }
 
     /** Starts the search for a phone, unless one is running or Bluetooth cannot be used. */
     private offerSearch(peerId: string): void {
         if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return;
         if (this.removedPeers.has(peerId)) return;
+        if (isBluetoothFailure(this.failure)) this.doubtedAddresses.delete(peerId);
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
             this.phoneStates.chooseConnect.add(peerId);
             this.render();
@@ -1715,8 +1732,10 @@ export class ConnectorApp {
         if (result.ok) {
             if (byUser) this.proveHost();
             this.markReady();
+            await this.dropDoubtedAddresses();
             return;
         }
+        this.doubtedAddresses.clear();
         this.searchTarget = null;
         this.applyFailure(result.error);
     }
@@ -1820,7 +1839,7 @@ export class ConnectorApp {
         if (outcome.kind !== 'failed') return;
         if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
         this.userFailure = { peerId, failure: outcome.failure, chosen: false };
-        if (outcome.scope === 'address') await this.forgetAddress(peerId);
+        if (outcome.scope === 'address') await this.doubtAddress(peerId);
         await this.searchForPhone(peerId);
     }
 
@@ -1837,6 +1856,7 @@ export class ConnectorApp {
     /** A choice of the user for this phone ends its cycle and lifts an earlier hold-back. */
     private takeOver(peerId: string): void {
         this.brokenRecordCounts.delete(peerId);
+        this.doubtedAddresses.delete(peerId);
         this.phoneStates.heldBack.delete(peerId);
         this.phoneStates.chooseConnect.delete(peerId);
         this.phoneStates.endCycle(peerId);
@@ -1983,6 +2003,7 @@ export class ConnectorApp {
         this.phoneStates.succeeded(peerId);
         // Whoever started the connect, the phone's cycle is over.
         this.reconnect.noteSuccess(`peer:${peerId}`);
+        this.doubtedAddresses.delete(peerId);
         this.recoveryEpochs.delete(`peer:${peerId}`);
         this.proveHost();
         this.refreshPhones();
@@ -2269,6 +2290,7 @@ export class ConnectorApp {
         this.searchTarget = null;
         this.userFailure = null;
         this.phoneStates.forgetPort();
+        this.doubtedAddresses.clear();
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
