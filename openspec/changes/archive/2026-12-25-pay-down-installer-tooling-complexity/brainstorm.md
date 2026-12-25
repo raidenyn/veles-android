@@ -66,6 +66,7 @@ Batched review: 1 round, clean
 - No new test: the existing suites cover the split functions, and old and new code were compared on random input.
 - No device run, since behaviour does not change. The Windows and macOS installer builds, signing and notarization are listed as NOT RUN in the pull request.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
+- The loop over the other workflows, with its three search patterns, moved into `_other_workflow_errors(workflows)`: the tooling suite (`verify/test/workflow-contracts.test.mjs`) reads the patterns from that loop, which the first split broke.
 
 ## Open Questions
 
