@@ -15,6 +15,6 @@
 ## 4. Prove
 
 - [x] 4.1 Run the full complexity check, the extension's checks, the Kotlin loopback and the browser scripts; all pass (evidence: complexity check --full, npm checks, build, test:bundle, package, sessionLoopbackCheck, browser scripts at 3dfaef2)
-- [ ] 4.2 Run the pairing, reconnect and removal flow in Chrome on Windows with a real phone and record the results for the pull request
+- [x] 4.2 Run the pairing, reconnect and removal flow in Chrome on Windows with a real phone and record the results for the pull request (evidence: device-run.md at c32afc8)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
