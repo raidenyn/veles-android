@@ -25,7 +25,7 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
-import { connectFailureScope, isBluetoothFailure } from './connector/failure-scope';
+import { connectFailureScope, isBluetoothFailure, linkFailure } from './connector/failure-scope';
 import {
     createChromeTrustHintSource,
     type PeerHint,
@@ -2036,7 +2036,9 @@ export class ConnectorApp {
             if (result.ok) await this.closeUnowned(result.event.connection_handle);
             return { kind: 'stale' };
         }
-        if (!result.ok) return connectFailed(result.error, target);
+        if (!result.ok) {
+            return connectFailed(linkFailure(result.error, this.ready?.platform), target);
+        }
         const handle = result.event.connection_handle;
         this.openingHandles.add(handle);
         try {

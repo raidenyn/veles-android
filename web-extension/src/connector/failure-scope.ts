@@ -30,6 +30,18 @@ const BLUETOOTH_STAGES: ReadonlySet<string> = new Set([
     'permission_pending',
 ]);
 
+/**
+ * Windows says `access_denied` when it refuses one phone's GATT link. macOS says it for the
+ * permission of the whole computer, and there it stays as it is.
+ */
+export function linkFailure(failure: FailureLike, platform: string | undefined): FailureLike {
+    const { code, stage } = failure;
+    if (platform !== 'windows' || code !== 'connect_failed' || stage !== 'access_denied') {
+        return failure;
+    }
+    return { ...failure, stage: 'link_denied' };
+}
+
 /** Also the failure of a scan: it says the same about the computer. */
 export function isBluetoothFailure(failure: FailureLike | null): boolean {
     if (failure === null) return false;

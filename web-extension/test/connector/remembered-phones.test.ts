@@ -294,6 +294,28 @@ describe('remembered phones', () => {
         expect(posted(fixture, 'connect')).toHaveLength(3);
     });
 
+    it('keeps a link that Windows refused on its phone', async () => {
+        const fixture = await opened();
+        const a = await nextConnect(fixture);
+        const b = await nextConnect(fixture);
+        await accept(fixture, a, fixture.phone);
+        await refuse(fixture, b, 'access_denied', 'connect_failed', 'fatal');
+        const second = fixture.extra[0].peerId;
+
+        expect(fixture.view.last.phase).toBe('ready');
+        expect(fixture.view.last.error).toBeNull();
+        expect(facts(fixture, second).failure).toMatchObject({ scope: 'phone' });
+        const [first, refused] = [fixture.peerId, second].map((peerId) =>
+            fixture.view.last.phones.find((row) => row.peerId === peerId),
+        );
+        expect(refused?.note).toContain('Could not connect to');
+        expect(refused?.connect.enabled).toBe(true);
+        expect(first?.disconnect.enabled).toBe(true);
+        void fixture.app.handleAction({ type: 'search' });
+        await flush();
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
     it('shows a bridge failure for the page', async () => {
         const fixture = await opened({ extraPhones: 0 });
         await refuse(fixture, await nextConnect(fixture), 'connect', 'internal');

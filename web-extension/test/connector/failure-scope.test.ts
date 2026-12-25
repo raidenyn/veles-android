@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { connectFailureScope, isBluetoothFailure } from '../../src/connector/failure-scope';
+import {
+    connectFailureScope,
+    isBluetoothFailure,
+    linkFailure,
+} from '../../src/connector/failure-scope';
 import type { ConnectorFailure, ConnectorFailureCode } from '../../src/connector/errors';
 
 const failure = (code: ConnectorFailureCode, stage: string): ConnectorFailure => ({
@@ -78,5 +82,23 @@ describe('isBluetoothFailure', () => {
         expect(isBluetoothFailure(failure('connect_failed', 'unreachable'))).toBe(false);
         expect(isBluetoothFailure(failure('internal', 'radio_off'))).toBe(false);
         expect(isBluetoothFailure(null)).toBe(false);
+    });
+});
+
+describe('linkFailure', () => {
+    it('takes a Windows access_denied of a connect as the link of that phone', () => {
+        const denied = failure('connect_failed', 'access_denied');
+
+        expect(connectFailureScope(linkFailure(denied, 'windows'), 'address')).toBe('phone');
+    });
+
+    it.each([
+        ['macos', 'connect_failed', 'access_denied'],
+        ['windows', 'scan_failed', 'access_denied'],
+        ['windows', 'connect_failed', 'access_denied_system'],
+    ])('leaves a %s %s %s about the computer', (platform, code, stage) => {
+        const given = failure(code as ConnectorFailureCode, stage);
+
+        expect(linkFailure(given, platform)).toBe(given);
     });
 });
