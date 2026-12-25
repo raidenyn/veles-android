@@ -49,13 +49,13 @@ Source: criteria
 - Downstream cost: holds — the approach is measured, and no later work builds on an open decision.
 - Reversible: holds — test-only checks, tests and a generated list; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
