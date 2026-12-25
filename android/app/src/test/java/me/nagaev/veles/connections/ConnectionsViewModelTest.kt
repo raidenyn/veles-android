@@ -172,6 +172,16 @@ class ConnectionsViewModelTest {
         assertNull(fixFor(SharingAvailability.Advertising))
     }
 
+    @Test fun refusedDeviceFollowsTheSharingState() = test {
+        sharing.deviceRefused.value = true
+        val vm = viewModel()
+        assertTrue(state(vm).deviceRefused)
+        sharing.deviceRefused.value = false
+        assertFalse(state(vm).deviceRefused)
+        sharing.deviceRefused.value = true
+        assertTrue(state(vm).deviceRefused)
+    }
+
     @Test fun pairNeedsRunningSharing() = test {
         val vm = viewModel()
         vm.pair()

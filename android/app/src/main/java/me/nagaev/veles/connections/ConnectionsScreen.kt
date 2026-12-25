@@ -135,6 +135,14 @@ private fun LazyListScope.sharing(
             sharingCardLines(state.enabled, state.availability).forEach { Text(stringResource(it)) }
         }
     }
+    if (state.deviceRefused) {
+        item {
+            Text(
+                stringResource(R.string.connections_device_refused),
+                GUTTER.testTag(TestTags.CONNECTIONS_REFUSED).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
     val fix = state.fix ?: return
     item {
         Button(onClick = { onFix(fix) }, modifier = GUTTER.heightIn(min = MIN_TARGET).testTag(TestTags.CONNECTIONS_FIX)) {

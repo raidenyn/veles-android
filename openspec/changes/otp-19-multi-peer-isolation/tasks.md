@@ -1,6 +1,6 @@
 ## 1. Phone
 
-- [ ] 1.1 `SharingGattServer` reports a refused link and its end; `SharingState` and `DesktopSharing` expose it. Tests: eight subscribed clients keep exchanging records while the ninth is refused, a freed slot is used, the report ends on a leave and on close.
+- [x] 1.1 `SharingGattServer` reports a refused link and its end; `SharingState` and `DesktopSharing` expose it. Tests: eight subscribed clients keep exchanging records while the ninth is refused, a freed slot is used, the report ends on a leave and on close. (evidence: sharing unit tests at aae7ed8)
 - [ ] 1.2 The Connections screen shows the refusal text in a polite live region, and hides it when the state ends. Tests of the view model and the screen pass.
 - [ ] 1.3 `MultiPeerIsolationTest` proves separate keys, record numbers, queues and ends for two computers on one `SessionHost`.
 

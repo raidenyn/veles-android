@@ -55,6 +55,7 @@ object TestTags {
     const val CONNECTIONS_CONFIRM_CANCEL = "connections_confirm_cancel"
     const val CONNECTIONS_RESET = "connections_reset"
     const val CONNECTIONS_NOTICE = "connections_notice"
+    const val CONNECTIONS_REFUSED = "connections_refused"
     val CONNECTIONS_DEVICE = { id: String -> "connections_device_$id" }
     val CONNECTIONS_POLICY = { policy: DeliveryPolicy -> "connections_policy_$policy" }
 }

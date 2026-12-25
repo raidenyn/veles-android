@@ -28,9 +28,8 @@ internal object SharingState {
     private val deviceRefusedMutable = MutableStateFlow(false)
     val deviceRefused = deviceRefusedMutable.asStateFlow()
 
-    fun updateDeviceRefused(value: Boolean) {
-        deviceRefusedMutable.value = value
-    }
+    /** A value, not a function: the GATT server takes it as its sink. */
+    val updateDeviceRefused: (Boolean) -> Unit = { deviceRefusedMutable.value = it }
 
     /** The coordinator's status sink (OTP-11 design D6): one value, never a second message. */
     private val trustStatusMutable = MutableStateFlow(TrustStatus.OK)
