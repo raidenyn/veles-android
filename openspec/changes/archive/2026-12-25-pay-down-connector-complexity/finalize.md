@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/215-pay-down-cognitive-complexity-extension`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/236`
+- **Archive**: `openspec/changes/archive/2026-12-25-pay-down-connector-complexity/, specs synced: no`
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-215-pay-down-cogni-492078e6fa04d399`
