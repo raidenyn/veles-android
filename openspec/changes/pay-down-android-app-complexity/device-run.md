@@ -47,3 +47,16 @@ Restored on NE2215: notification access, companion association (and with it the 
 sharing off, screen setting, test template, exported file and test files; the normal
 fixture build is installed. The test package stays installed (nothing is uninstalled).
 The Windows registry keys, scheduled task, profile and build folder of this run are removed.
+
+## Instrumented tests
+
+The emulator (Pixel_10_Pro, Android 17, 16 KB pages) had the debug app from another signer;
+the owner chose to uninstall it.
+
+- Pairing vectors, `rust/scripts/test-jni-conformance.sh` with `VELES_RUN_EXPIRY=false`, on the
+  emulator: `OK (6 tests)`.
+- The five screen test classes on the emulator: **failed** with 151 error entries, from
+  espresso (`InputManager.getInstance`) and MockK (`libmockkjvmtiagent.so` not aligned for
+  16 KB pages). A build of the merge base `af73de2` failed in the same tests, so these are not
+  from the split.
+- The same five classes on the NE2215 (Android 15), fixture-signed build: `OK (49 tests)`.

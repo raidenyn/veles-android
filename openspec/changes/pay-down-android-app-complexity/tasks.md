@@ -8,7 +8,7 @@
 ## 2. Prove
 
 - [x] 2.1 Run the full complexity check, the Android unit tests, the style checks and the release guard; all pass (evidence: check --full, testDebugUnitTest (1099, 0 failed), detekt, spotlessCheck, lintDebug, assembleRelease, releaseHookGuard at 21ab04e)
-- [ ] 2.2 Run the affected instrumented tests on the emulator, the pairing vectors included; all pass
+- [x] 2.2 Run the affected instrumented tests on the emulator, the pairing vectors included; all pass (pairing vectors on the emulator, screen tests on the NE2215: `device-run.md`)
 - [x] 2.3 Run the screens, the code recognition and the sharing flow on a real phone with Chrome on Windows, and the two opt-in radio tests, and record the results for the pull request (`device-run.md`)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

@@ -71,3 +71,13 @@ Batched review: 2 rounds, clean
 ## Open Questions
 
 None.
+
+## Questions to the owner
+
+### 2026-12-25: Emulator already has the debug app from another signer
+
+The Pixel_10_Pro emulator has `me.nagaev.veles.debug` signed with another key, so the pairing
+vectors and screen tests could not install. Options: a separate package (recommended), uninstall
+the old app and its test package, or skip the emulator tests.
+
+Answer: uninstall the old app, then run the plan's commands as written.
