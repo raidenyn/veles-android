@@ -15,11 +15,6 @@ android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSes
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
-native-bridge/host/scripts/accdrv/rig.py	PhoneRig.bind_phones	21
-native-bridge/host/scripts/accdrv/rig.py	PhoneRig.observe_link_release	29
-native-bridge/host/scripts/accdrv/rig.py	PhoneRig.observe_pending_cancellation	34
-native-bridge/host/scripts/accdrv/rig.py	PhoneRig.send_boundary_sizes	23
-native-bridge/host/scripts/accdrv/rig.py	RigConfig.__init__	19
 native-bridge/host/scripts/test_build_contract.py	check_gradle	50
 native-bridge/host/scripts/test_build_contract.py	check_host_workflow	38
 native-bridge/host/scripts/test_build_contract.py	check_vendor_manifest	17
