@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/100-otp-18-add-opt-in-automatic-copy-and-vis`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/237`
+- **Archive**: `openspec/changes/archive/2026-12-25-otp-18-automatic-copy/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-100-otp-18-add-opt-068474b0d0f33343`
