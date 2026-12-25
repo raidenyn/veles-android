@@ -18,6 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -1221,6 +1222,83 @@ class SharingGattServerTest {
         callbacks.add(10_000L)
         assertEquals(true, callbacks.consume(10_500L))
         assertEquals(false, callbacks.outstanding)
+    }
+
+    private fun writeCccd(device: BluetoothDevice, requestId: Int, value: ByteArray, responseNeeded: Boolean = true) {
+        val descriptor = service.captured.getCharacteristic(SharingGattServer.NOTIFY_UUID)
+            .getDescriptor(SharingGattServer.CCCD_UUID)
+        callback.captured.onDescriptorWriteRequest(device, requestId, descriptor, false, responseNeeded, 0, value)
+    }
+
+    @Test fun disablingNotificationsAnswersAndEndsTheLink() {
+        val a = device("a")
+        subscribe(a)
+        writeCccd(a, 21, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+        flush()
+        verify(exactly = 1) { platform.cancelConnection(a) }
+        verify(exactly = 1) { platform.sendResponse(a, 21, BluetoothGatt.GATT_SUCCESS, 0, null) }
+        verifyOrder {
+            platform.cancelConnection(a)
+            platform.sendResponse(a, 21, BluetoothGatt.GATT_SUCCESS, 0, null)
+        }
+        assertEquals(connections, disconnections)
+    }
+
+    @Test fun repeatedEnableAndUnknownCccdValuesLeaveTheLinkAlone() {
+        val a = device("a")
+        subscribe(a)
+        writeCccd(a, 22, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE, responseNeeded = false)
+        writeCccd(a, 23, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+        flush()
+        verify(exactly = 0) { platform.cancelConnection(a) }
+        verify(exactly = 0) { platform.sendResponse(a, 22, any(), any(), any()) }
+        verify(exactly = 1) { platform.sendResponse(a, 23, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null) }
+        assertTrue(disconnections.isEmpty())
+    }
+
+    @Test fun failedCallbackOfTheLiveFragmentFailsItsRecordAndTheLink() {
+        val sent = mutableListOf<ByteArray>()
+        every { platform.notifyCharacteristicChanged(any(), any(), any(), capture(sent)) } returns 0
+        val a = device("a")
+        subscribe(a, 517)
+        assertTrue(subject.send(connections.last(), ByteArray(20) { 1 }, 5L))
+        flush()
+        callback.captured.onNotificationSent(a, BluetoothGatt.GATT_FAILURE)
+        flush()
+        assertEquals(listOf(5L to false), completions)
+        assertEquals(connections, disconnections)
+        verify(exactly = 1) { platform.cancelConnection(a) }
+
+        // The failed callback consumed its flight, so nothing fences the next link.
+        subscribe(a, 517)
+        assertTrue(subject.send(connections.last(), ByteArray(20) { 2 }, 6L))
+        flush()
+        assertEquals("the next link sends without waiting for another callback", 2, sent.size)
+        callback.captured.onNotificationSent(a, BluetoothGatt.GATT_SUCCESS)
+        flush()
+        assertEquals(listOf(5L to false, 6L to true), completions)
+    }
+
+    @Test fun fragmentQueuedForAnEndedGenerationNeverReachesTheNextOne() = withTelemetry { telemetry ->
+        val a = device("a")
+        subscribe(a)
+        val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
+        val frame = byteArrayOf(0x80.toByte(), 1, 0, 1, 5)
+        // Nothing is flushed in between: the write arrives while the old generation is still current.
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_DISCONNECTED)
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_CONNECTED)
+        callback.captured.onMtuChanged(a, 185)
+        writeCccd(a, 24, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+        callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, frame)
+        flush()
+        assertEquals(2, connections.size)
+        assertEquals("the stale fragment is dropped", 0, records)
+        val dropped = telemetry.snapshot().peers.flatMap { it.events }.filter { it.kind == "fragment_dropped" }
+        assertEquals(listOf("stale_generation"), dropped.map { it.label })
+
+        callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, frame)
+        flush()
+        assertEquals("the new generation receives its own record", 1, records)
     }
 
     @Test fun duplicateNotificationCallbackNeverAcknowledgesASecondRecord() {
