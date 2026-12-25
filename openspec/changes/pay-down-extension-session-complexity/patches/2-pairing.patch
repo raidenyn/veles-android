@@ -1,0 +1,363 @@
+diff --git a/web-extension/src/pairing/activation.ts b/web-extension/src/pairing/activation.ts
+index 0695eb3..c455335 100644
+--- a/web-extension/src/pairing/activation.ts
++++ b/web-extension/src/pairing/activation.ts
+@@ -113,19 +113,7 @@ class SessionActivation implements ApplicationHandler {
+         const recovery = this.#recovery;
+         if (et === null || recovery === null) return this.#rejectUnverifiable();
+         if (type === RecordType.ENROLLMENT_PREPARE) {
+-            await this.#verify(recovery.kRecPhone, et, STAGE_PREPARE, body);
+-            // Step 0: only a genuinely pending client may re-commit. An active-family mirror
+-            // (also `activation_recovery`) already owes the step-5 ack and never commits here.
+-            if (this.#context.sessionClass !== SessionClass.ACTIVATION_RECOVERY) return;
+-            if ((await this.#localState()) !== 'pending') return;
+-            const commit = await activationMac(recovery.kRecClient, et, STAGE_COMMIT);
+-            try {
+-                await reply(RecordType.ACTIVATION_COMMIT, commit);
+-                this.#commitSent = true;
+-            } finally {
+-                commit.fill(0);
+-            }
+-            return;
++            return this.#onPrepare(recovery, et, body, reply);
+         }
+         if (type !== RecordType.ACTIVATION_COMPLETE) throw new SessionReject();
+         await this.#verify(recovery.kRecPhone, et, STAGE_COMPLETE, body);
+@@ -153,6 +141,26 @@ class SessionActivation implements ApplicationHandler {
+         }
+     }
+ 
++    async #onPrepare(
++        recovery: RecoveryKeys,
++        et: Uint8Array,
++        body: Uint8Array,
++        reply: (type: number, body: Uint8Array) => Promise<void>,
++    ): Promise<void> {
++        await this.#verify(recovery.kRecPhone, et, STAGE_PREPARE, body);
++        // Step 0: only a genuinely pending client may re-commit. An active-family mirror
++        // (also `activation_recovery`) already owes the step-5 ack and never commits here.
++        if (this.#context.sessionClass !== SessionClass.ACTIVATION_RECOVERY) return;
++        if ((await this.#localState()) !== 'pending') return;
++        const commit = await activationMac(recovery.kRecClient, et, STAGE_COMMIT);
++        try {
++            await reply(RecordType.ACTIVATION_COMMIT, commit);
++            this.#commitSent = true;
++        } finally {
++            commit.fill(0);
++        }
++    }
++
+     async #localState(): Promise<string | undefined> {
+         const peers = await this.#trust.peers();
+         return peers.find((peer) => peer.installationId === this.#context.peerId)?.state;
+diff --git a/web-extension/src/pairing/link.ts b/web-extension/src/pairing/link.ts
+index e450fb2..cf54e2b 100644
+--- a/web-extension/src/pairing/link.ts
++++ b/web-extension/src/pairing/link.ts
+@@ -115,6 +115,32 @@ function defaultClock(): number {
+     return typeof performance === 'undefined' ? Date.now() : performance.now();
+ }
+ 
++/** Throws when the connector no longer owns the startup; an abort wins over a cancellation. */
++function requireOwned(isCancelled: () => boolean, isAborted: () => boolean): void {
++    if (isAborted()) throw new PairingAborted();
++    if (isCancelled()) throw new PairingCancelled();
++}
++
++/**
++ * `isUnowned` stops the machine too: a record already in flight when the attempt is cancelled
++ * or aborted must not complete the machine's asynchronous work either.
++ */
++function clientMachineFor(deps: PairingLinkDeps, isUnowned: () => boolean): ClientMachine {
++    return new ClientMachine({
++        core: deps.core ?? PairingExecution,
++        repo: deps.repo,
++        clock: deps.clock ?? defaultClock,
++        code: deps.code,
++        ...(deps.proofs === undefined ? {} : { proofs: deps.proofs }),
++        ...(deps.label === undefined ? {} : { label: deps.label }),
++        ...(deps.deviceType === undefined ? {} : { deviceType: deps.deviceType }),
++        ...(deps.nonce === undefined ? {} : { nonce: deps.nonce }),
++        ...(deps.identityNonce === undefined ? {} : { identityNonce: deps.identityNonce }),
++        isCancelled: isUnowned,
++        ...(deps.validatePoint === undefined ? {} : { validatePoint: deps.validatePoint }),
++    });
++}
++
+ /** One live enrollment attempt over the BLE link. */
+ export class PairingLink {
+     readonly machine: ClientMachine;
+@@ -175,28 +201,12 @@ export class PairingLink {
+     static async start(deps: PairingLinkDeps): Promise<PairingLink> {
+         const isCancelled = deps.isCancelled ?? (() => false);
+         const isAborted = deps.isAborted ?? (() => false);
+-        if (isAborted()) throw new PairingAborted();
+-        if (isCancelled()) throw new PairingCancelled();
++        requireOwned(isCancelled, isAborted);
+         await (deps.init ?? initPairingCore)();
+-        if (isAborted()) throw new PairingAborted();
+-        if (isCancelled()) throw new PairingCancelled();
++        requireOwned(isCancelled, isAborted);
+         // Construct (and validate the code/caps) before opening a link: a bad
+         // request can never leave a connected BLE link without an owner.
+-        const machine = new ClientMachine({
+-            core: deps.core ?? PairingExecution,
+-            repo: deps.repo,
+-            clock: deps.clock ?? defaultClock,
+-            code: deps.code,
+-            ...(deps.proofs === undefined ? {} : { proofs: deps.proofs }),
+-            ...(deps.label === undefined ? {} : { label: deps.label }),
+-            ...(deps.deviceType === undefined ? {} : { deviceType: deps.deviceType }),
+-            ...(deps.nonce === undefined ? {} : { nonce: deps.nonce }),
+-            ...(deps.identityNonce === undefined ? {} : { identityNonce: deps.identityNonce }),
+-            // A record already in flight when the attempt is cancelled or aborted must not
+-            // complete the machine's asynchronous work either.
+-            isCancelled: () => isCancelled() || isAborted(),
+-            ...(deps.validatePoint === undefined ? {} : { validatePoint: deps.validatePoint }),
+-        });
++        const machine = clientMachineFor(deps, () => isCancelled() || isAborted());
+         const connected = await deps.controller.connect({ deviceHandle: deps.deviceHandle });
+         if (!connected.ok) throw new Error('pairing connect failed');
+         const handle = connected.event.connection_handle;
+@@ -215,18 +225,9 @@ export class PairingLink {
+             isCancelled,
+             isAborted,
+         );
+-        if (isAborted()) {
+-            // The trust teardown owns this attempt: release the handle and the core, keep the
+-            // durable record, and never install the link.
+-            await link.abandon();
+-            throw new PairingAborted();
+-        }
+-        if (isCancelled()) {
+-            // The transport is already connected: close it and erase the machine
+-            // before anyone can mistake this attempt for an installed link.
+-            await link.dispose();
+-            throw new PairingCancelled();
+-        }
++        // The transport is already connected: close it and erase the machine before anyone can
++        // mistake this attempt for an installed link.
++        if (link.isUnowned()) await link.rejectUnowned();
+         // Subscribe the close signal before the first send: the phone can end the connection
+         // before the activation ack's send resolves, and the hold must already know.
+         link.unsubscribeClose = deps.controller.onConnectionClosed(handle, () => {
+@@ -240,8 +241,7 @@ export class PairingLink {
+             void link.receive(record.bytes);
+         });
+         try {
+-            if (isAborted()) throw new PairingAborted();
+-            if (isCancelled()) throw new PairingCancelled();
++            requireOwned(isCancelled, isAborted);
+             await link.send(machine.start());
+         } catch (error) {
+             if (isAborted()) {
+@@ -253,29 +253,41 @@ export class PairingLink {
+             await link.dispose();
+             throw error;
+         }
+-        if (isAborted()) {
+-            // An abort that landed while the initial send was pending: `receive` may already
+-            // have torn the link down, so terminate and never install a timer or an unowned link.
+-            await link.terminate();
++        // An abort or a cancel that landed while the initial send was pending: `receive` may
++        // already have torn the link down, so never install a timer or return an unowned link.
++        if (link.isUnowned()) await link.rejectUnowned();
++        link.startTicking(deps);
++        return link;
++    }
++
++    /** True once the trust teardown or a cancellation took this attempt from the connector. */
++    private isUnowned(): boolean {
++        return this.isAborted() || this.isCancelled();
++    }
++
++    /**
++     * Ends a startup the connector no longer owns. An abort is non-destructive: it releases the
++     * handle and the core and keeps the durable record. A cancellation also deletes the
++     * attempt's pending record.
++     */
++    private async rejectUnowned(): Promise<never> {
++        if (this.isAborted()) {
++            await this.terminate();
+             throw new PairingAborted();
+         }
+-        if (isCancelled()) {
+-            // A cancel that landed while the initial send was pending: `receive`
+-            // may already have torn the link down, so dispose and never install a
+-            // timer or return an unowned link.
+-            await link.dispose();
+-            throw new PairingCancelled();
+-        }
++        await this.dispose();
++        throw new PairingCancelled();
++    }
++
++    private startTicking(deps: PairingLinkDeps): void {
+         const tick = deps.tickIntervalMs ?? DEFAULT_TICK_MS;
+-        if (tick > 0) {
+-            const setIntervalFn = deps.setInterval ?? ((fn, ms) => globalThis.setInterval(fn, ms));
+-            link.timer = setIntervalFn(() => {
+-                void link.machine.onTick().then((abandoned) => {
+-                    if (abandoned) void link.stop();
+-                });
+-            }, tick);
+-        }
+-        return link;
++        if (tick <= 0) return;
++        const setIntervalFn = deps.setInterval ?? ((fn, ms) => globalThis.setInterval(fn, ms));
++        this.timer = setIntervalFn(() => {
++            void this.machine.onTick().then((abandoned) => {
++                if (abandoned) void this.stop();
++            });
++        }, tick);
+     }
+ 
+     /**
+@@ -306,74 +318,7 @@ export class PairingLink {
+ 
+     /** Processes one record or pairing frame from this link's connection. */
+     receive(bytes: Uint8Array): Promise<void> {
+-        const next = this.queue.then(async () => {
+-            // A held link processes nothing: the phone answers a rejected ack with a reject frame
+-            // and a disconnect, and that must not re-classify a confirmed activation.
+-            if (this.disposed || this.stopped || this.draining) return;
+-            if (this.isAborted()) {
+-                // The trust teardown owns the attempt: erase the machine and close the handle
+-                // without touching this enrollment's durable record.
+-                this.abortInFlight();
+-                return;
+-            }
+-            if (this.isCancelled()) {
+-                // A cancelled attempt must not process an offer or release `pB`
+-                // (or a later confirmation): erase the machine and drop the link,
+-                // including this enrollment's pending record.
+-                await this.dispose();
+-                return;
+-            }
+-            try {
+-                const frames = await this.machine.onFrame(bytes);
+-                this.rememberPeerId();
+-                if (this.isAborted()) {
+-                    this.abortInFlight();
+-                    return;
+-                }
+-                if (this.isCancelled()) {
+-                    // The machine was fenced mid-transition: drop the link and this
+-                    // enrollment's pending record instead of sending its frames.
+-                    await this.dispose();
+-                    return;
+-                }
+-                for (const frame of frames) await this.send(frame);
+-                // A verified prepare authorizes the activation commit, and the link
+-                // owns that step: `onFrame` deliberately returns no frame for it.
+-                if (this.machine.state === 'verified_prepare_ready') {
+-                    if (this.isAborted()) {
+-                        this.abortInFlight();
+-                        return;
+-                    }
+-                    if (this.isCancelled()) {
+-                        await this.dispose();
+-                        return;
+-                    }
+-                    await this.send(await this.machine.commit());
+-                    this.rememberPeerId();
+-                }
+-                if (this.machine.closed || this.machine.failed) {
+-                    if (this.activationCompleted()) this.armHold();
+-                    else await this.stop();
+-                }
+-            } catch {
+-                if (this.isAborted()) {
+-                    this.abortInFlight();
+-                    return;
+-                }
+-                if (this.isCancelled()) {
+-                    // Cancelled while the machine was doing asynchronous work: the
+-                    // attempt is over, so delete its pending record rather than
+-                    // treating this as a link loss.
+-                    await this.dispose();
+-                    return;
+-                }
+-                // A transport failure tears the link down; erasure keeps any durable
+-                // pending record for the recovery path, exactly like link loss. A completed
+-                // activation is terminal: there is nothing live to erase and no failure to report.
+-                if (!this.activationCompleted()) await this.machine.onDisconnect();
+-                await this.stop();
+-            }
+-        });
++        const next = this.queue.then(() => this.process(bytes));
+         this.queue = next.then(
+             () => undefined,
+             () => undefined,
+@@ -381,6 +326,71 @@ export class PairingLink {
+         return next;
+     }
+ 
++    private async process(bytes: Uint8Array): Promise<void> {
++        // A held link processes nothing: the phone answers a rejected ack with a reject frame
++        // and a disconnect, and that must not re-classify a confirmed activation.
++        if (this.disposed || this.stopped || this.draining) return;
++        if (this.isUnowned()) {
++            // The attempt must not process an offer or release `pB` (or a later confirmation).
++            await this.releaseUnowned();
++            return;
++        }
++        try {
++            await this.exchange(bytes);
++        } catch {
++            if (this.isUnowned()) {
++                // The attempt ended while the machine was doing asynchronous work: this is not
++                // a link loss.
++                await this.releaseUnowned();
++                return;
++            }
++            // A transport failure tears the link down; erasure keeps any durable
++            // pending record for the recovery path, exactly like link loss. A completed
++            // activation is terminal: there is nothing live to erase and no failure to report.
++            if (!this.activationCompleted()) await this.machine.onDisconnect();
++            await this.stop();
++        }
++    }
++
++    /** Hands one record to the machine and sends what it answers. */
++    private async exchange(bytes: Uint8Array): Promise<void> {
++        const frames = await this.machine.onFrame(bytes);
++        this.rememberPeerId();
++        if (this.isUnowned()) {
++            // The machine was fenced mid-transition: drop the link instead of sending its frames.
++            await this.releaseUnowned();
++            return;
++        }
++        for (const frame of frames) await this.send(frame);
++        // A verified prepare authorizes the activation commit, and the link
++        // owns that step: `onFrame` deliberately returns no frame for it.
++        if (this.machine.state === 'verified_prepare_ready') {
++            if (this.isUnowned()) {
++                await this.releaseUnowned();
++                return;
++            }
++            await this.send(await this.machine.commit());
++            this.rememberPeerId();
++        }
++        if (this.machine.closed || this.machine.failed) {
++            if (this.activationCompleted()) this.armHold();
++            else await this.stop();
++        }
++    }
++
++    /**
++     * Drops the link of an attempt the connector no longer owns, inside the frame queue. An abort
++     * erases the machine and closes the handle without touching this enrollment's durable record;
++     * a cancellation also deletes its pending record.
++     */
++    private async releaseUnowned(): Promise<void> {
++        if (this.isAborted()) {
++            this.abortInFlight();
++            return;
++        }
++        await this.dispose();
++    }
++
+     /**
+      * The non-destructive teardown of an abort observed inside this link's own frame queue. It
+      * cannot be awaited here: `terminate()` waits for this very queue item to finish, so the
