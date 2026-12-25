@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `fix/101-otp-19-complete-multi-phone-and-multi-co`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/243`
+- **Archive**: `openspec/changes/archive/2026-12-25-otp-19-multi-peer-isolation/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/fix-101-otp-19-complete-9eede0e7082d240f`
