@@ -38,28 +38,32 @@ fn exceeds_nesting_limit(bytes: &[u8]) -> bool {
     let mut escaped = false;
     for &byte in bytes {
         if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-        } else {
-            match byte {
-                b'"' => in_string = true,
-                b'[' | b'{' => {
-                    depth += 1;
-                    if depth > MAX_NESTING_DEPTH {
-                        return true;
-                    }
+            in_string = stays_in_string(byte, &mut escaped);
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_NESTING_DEPTH {
+                    return true;
                 }
-                b']' | b'}' => depth = depth.saturating_sub(1),
-                _ => {}
             }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
         }
     }
     false
+}
+
+/// Steps over one byte inside a string; `false` when it is the closing quote.
+fn stays_in_string(byte: u8, escaped: &mut bool) -> bool {
+    if *escaped {
+        *escaped = false;
+        return true;
+    }
+    *escaped = byte == b'\\';
+    byte != b'"'
 }
 
 struct Strict(Value);

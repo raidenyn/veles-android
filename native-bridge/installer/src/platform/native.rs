@@ -167,6 +167,75 @@ pub(crate) trait NativeFs {
     ) -> InstallResult<()>;
 }
 
+/// Check the lowest existing directory of the chain that ends in the `Veles` container.
+fn check_layout_ancestor(
+    current: &Path,
+    is_container: bool,
+    metadata: &fs::Metadata,
+) -> InstallResult<()> {
+    if is_container {
+        // The `Veles` container is installer-owned: it must be a
+        // real, private directory.
+        if is_link_like(metadata) || !metadata.is_dir() {
+            return Err(unsafe_path());
+        }
+    } else {
+        // An OS/user known folder above it is never mutated and
+        // never validated for ownership. It must resolve to a
+        // directory here, but the anchored open used for every
+        // mutation walks the chain with no-follow semantics and
+        // therefore refuses a link anywhere above the installer
+        // container: a relocated/junctioned known folder is not
+        // silently followed into a tree the installer did not
+        // create (fail closed, `UnsafePath`).
+        let resolved = fs::metadata(current).map_err(|_| io_failure())?;
+        if !resolved.is_dir() {
+            return Err(unsafe_path());
+        }
+    }
+    Ok(())
+}
+
+/// Create `parent` and every missing directory above it, topmost first.
+fn create_missing_ancestors(fs: &impl NativeFs, parent: &Path) -> InstallResult<()> {
+    let mut missing = Vec::new();
+    let mut current = parent;
+    loop {
+        match fs::symlink_metadata(current) {
+            Ok(metadata) => {
+                check_layout_ancestor(current, current == parent, &metadata)?;
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                missing.push(current.to_path_buf());
+                current = current.parent().ok_or_else(io_failure)?;
+            }
+            Err(_) => return Err(io_failure()),
+        }
+    }
+    for directory in missing.iter().rev() {
+        fs.create_directory(directory)?;
+    }
+    Ok(())
+}
+
+/// Create one private directory of the layout, or prove that the existing one is private.
+fn ensure_private_directory(fs: &impl NativeFs, directory: &Path) -> InstallResult<()> {
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) => {
+            if is_link_like(&metadata) || !metadata.is_dir() {
+                return Err(unsafe_path());
+            }
+            fs.validate_private_directory(directory)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs.create_directory(directory)?;
+        }
+        Err(_) => return Err(io_failure()),
+    }
+    Ok(())
+}
+
 /// Create the fixed private layout with the adapter's native directory security.
 ///
 /// An existing directory is never simply adopted: it must still be owned by this
@@ -178,43 +247,7 @@ pub(crate) fn native_ensure_layout(fs: &impl NativeFs, paths: &InstallPaths) -> 
     // Support`) is created with the adapter's private-directory security, one
     // validated component at a time — never with `create_dir_all`'s ambient mode.
     if let Some(parent) = paths.root().parent() {
-        let mut missing = Vec::new();
-        let mut current = parent;
-        loop {
-            match fs::symlink_metadata(current) {
-                Ok(metadata) => {
-                    if current == parent {
-                        // The `Veles` container is installer-owned: it must be a
-                        // real, private directory.
-                        if is_link_like(&metadata) || !metadata.is_dir() {
-                            return Err(unsafe_path());
-                        }
-                    } else {
-                        // An OS/user known folder above it is never mutated and
-                        // never validated for ownership. It must resolve to a
-                        // directory here, but the anchored open used for every
-                        // mutation walks the chain with no-follow semantics and
-                        // therefore refuses a link anywhere above the installer
-                        // container: a relocated/junctioned known folder is not
-                        // silently followed into a tree the installer did not
-                        // create (fail closed, `UnsafePath`).
-                        let resolved = fs::metadata(current).map_err(|_| io_failure())?;
-                        if !resolved.is_dir() {
-                            return Err(unsafe_path());
-                        }
-                    }
-                    break;
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    missing.push(current.to_path_buf());
-                    current = current.parent().ok_or_else(io_failure)?;
-                }
-                Err(_) => return Err(io_failure()),
-            }
-        }
-        for directory in missing.iter().rev() {
-            fs.create_directory(directory)?;
-        }
+        create_missing_ancestors(fs, parent)?;
         fs.validate_private_directory(parent)?;
     }
     for directory in [
@@ -224,18 +257,7 @@ pub(crate) fn native_ensure_layout(fs: &impl NativeFs, paths: &InstallPaths) -> 
         paths.state(),
         paths.staging(),
     ] {
-        match fs::symlink_metadata(directory) {
-            Ok(metadata) => {
-                if is_link_like(&metadata) || !metadata.is_dir() {
-                    return Err(unsafe_path());
-                }
-                fs.validate_private_directory(directory)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                fs.create_directory(directory)?;
-            }
-            Err(_) => return Err(io_failure()),
-        }
+        ensure_private_directory(fs, directory)?;
     }
     Ok(())
 }

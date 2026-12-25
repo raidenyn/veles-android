@@ -6,7 +6,7 @@
 //! observe what the core would receive. They do not exercise WinRT itself (Windows only).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use veles_ble_host::admission::{
@@ -171,6 +171,38 @@ fn cancelled_setup_emits_nothing_and_erases_staged_payloads() {
     assert!(!gate.is_open());
 }
 
+/// A round whose gate latched a contention failure: an ordered prefix, then exactly one loss.
+fn assert_failed_closed_in_order(
+    round: usize,
+    gate: &AdmissionGate,
+    receiver: &BackendReceiver,
+    mut seen: Vec<String>,
+) {
+    // A callback lost the race for the gate: it failed closed (latched) rather than
+    // waiting. Whatever was admitted is still strictly ordered, and the link ends in
+    // exactly one loss (from `open` when the latch preceded it, else the worker's
+    // terminate).
+    let lost_by_open = seen.last().is_some_and(|name| name == "lost");
+    if !lost_by_open {
+        assert!(gate.terminate(|ann| link_contention_terminal(7, ann)));
+        seen.extend(names(&drain(receiver)));
+    }
+    assert_eq!(
+        seen.last().map(String::as_str),
+        Some("lost"),
+        "round {round}"
+    );
+    seen.pop();
+    let tags: Vec<u32> = seen
+        .iter()
+        .map(|name| name.trim_start_matches("frag").parse().unwrap())
+        .collect();
+    assert!(
+        tags.windows(2).all(|w| w[0] < w[1]),
+        "round {round}: ordered {tags:?}"
+    );
+}
+
 #[test]
 fn concurrent_callbacks_racing_open_are_ordered_and_either_complete_or_fail_closed() {
     for round in 0..50 {
@@ -196,29 +228,7 @@ fn concurrent_callbacks_racing_open_are_ordered_and_either_complete_or_fail_clos
         let mut seen = names(&drain(&receiver));
         assert_eq!(seen.remove(0), "connected", "round {round}");
         if gate.contention_failed() {
-            // A callback lost the race for the gate: it failed closed (latched) rather than
-            // waiting. Whatever was admitted is still strictly ordered, and the link ends in
-            // exactly one loss (from `open` when the latch preceded it, else the worker's
-            // terminate).
-            let lost_by_open = seen.last().is_some_and(|name| name == "lost");
-            if !lost_by_open {
-                assert!(gate.terminate(|ann| link_contention_terminal(7, ann)));
-                seen.extend(names(&drain(&receiver)));
-            }
-            assert_eq!(
-                seen.last().map(String::as_str),
-                Some("lost"),
-                "round {round}"
-            );
-            seen.pop();
-            let tags: Vec<u32> = seen
-                .iter()
-                .map(|name| name.trim_start_matches("frag").parse().unwrap())
-                .collect();
-            assert!(
-                tags.windows(2).all(|w| w[0] < w[1]),
-                "round {round}: ordered {tags:?}"
-            );
+            assert_failed_closed_in_order(round, &gate, &receiver, seen);
         } else {
             let expected: Vec<String> = (0..10).map(|tag| format!("frag{tag}")).collect();
             assert_eq!(seen, expected, "round {round}: ordered, none lost");
@@ -980,13 +990,20 @@ fn callbacks_held_before_open_stage_in_order_and_open_is_not_failed() {
     assert_eq!(names(&drain(&receiver)), ["connected", "frag1", "frag2"]);
 }
 
+/// Waits until fewer than `window` events are outstanding, then counts one more.
+fn take_credit(credits: &AtomicUsize, window: usize) {
+    while credits.load(Ordering::Acquire) >= window {
+        std::thread::yield_now();
+    }
+    credits.fetch_add(1, Ordering::AcqRel);
+}
+
 /// Real concurrent callbacks (WinRT may deliver GATT notifications on several threadpool
 /// threads) hammering one open gate while the consumer also drains: nothing is lost, each
 /// callback thread's own events stay in order, and no contention failure is ever latched.
 #[test]
 fn concurrent_callbacks_on_one_gate_lose_nothing_and_never_fail_the_link() {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     const THREADS: usize = 4;
     const PER_THREAD: u32 = 3_000;
     const WINDOW: usize = 3; // per thread: 4 x 3 = 12 < the 16-event per-link ingress bound
@@ -1003,10 +1020,7 @@ fn concurrent_callbacks_on_one_gate_lose_nothing_and_never_fail_the_link() {
             let credits = Arc::clone(&credits);
             std::thread::spawn(move || {
                 for seq in 0..PER_THREAD {
-                    while credits[t].load(Ordering::Acquire) >= WINDOW {
-                        std::thread::yield_now();
-                    }
-                    credits[t].fetch_add(1, Ordering::AcqRel);
+                    take_credit(&credits[t], WINDOW);
                     let mut bytes = vec![t as u8];
                     bytes.extend_from_slice(&seq.to_be_bytes());
                     let pushed = gate.push(BackendEvent::Fragment {

@@ -1,0 +1,329 @@
+diff --git a/native-bridge/host/scripts/accdrv/rig.py b/native-bridge/host/scripts/accdrv/rig.py
+index b3897ab..2e9ff44 100644
+--- a/native-bridge/host/scripts/accdrv/rig.py
++++ b/native-bridge/host/scripts/accdrv/rig.py
+@@ -88,8 +88,8 @@ class FixtureLayout:
+ 
+ 
+ class RigConfig:
+-    def __init__(self, serials, expected_cert_sha256, package=DEFAULT_PACKAGE, layout=None, source_key=None,
+-                 expected_apk_sha256=None, run_id=None, io_timeout_s=15.0, release_bound_s=RELEASE_BOUND_S):
++    @staticmethod
++    def _check_serials(serials):
+         if not isinstance(serials, dict) or not serials or set(serials) - {"A", "B"}:
+             raise Refused("serials must map slot A (and optionally B) to adb serials")
+         for slot, serial in serials.items():
+@@ -97,6 +97,10 @@ class RigConfig:
+                 raise Refused(f"slot {slot}: malformed adb serial or a network (TCP/wireless) transport; only USB serials are accepted")
+         if len(set(serials.values())) != len(serials):
+             raise Refused("two slots share one adb serial: distinct phones are required")
++
++    def __init__(self, serials, expected_cert_sha256, package=DEFAULT_PACKAGE, layout=None, source_key=None,
++                 expected_apk_sha256=None, run_id=None, io_timeout_s=15.0, release_bound_s=RELEASE_BOUND_S):
++        self._check_serials(serials)
+         if not PACKAGE_RE.match(package):
+             raise Refused("malformed package name")
+         if not HEX64.match(expected_cert_sha256 or ""):
+@@ -371,32 +375,43 @@ class PhoneRig(UnattachedRig):
+         return {slot: self._read(ctx, st, slot) for slot in self.cfg.serials}
+ 
+     # -- phone binding (no install, no clear) ----------------------------------------------------------------------------
++    def _fixture_ready(self, ctx, slot):
++        """Whether the fixture of this run is ready on the slot's phone; an absent one is Blocked only when the case needs the slot."""
++        ready = self.adb(slot, "shell", "run-as", self.cfg.package, "ls", "files")
++        names = ready.out.decode("utf-8", "replace").split()
++        if ready.rc != 0 or self.cfg.layout.ready_file not in names:
++            if slot in self._needed(ctx):
++                raise Blocked(f"slot {slot}: fixture ready file absent (the controller starts the fixture; this driver does not)")
++            return False
++        ready_doc = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.ready_file)
++        if ready_doc.rc != 0 or ready_doc.out.decode("utf-8", "replace").strip() != self.cfg.run_id:
++            raise Blocked(f"slot {slot}: fixture ready file does not carry run id {self.cfg.run_id!r} (stale or foreign fixture)")
++        return True
++
++    def _installed_apk(self, slot):
++        """(APK sha256, signing certificate sha256) of the installed app, both checked against the expected ones."""
++        path = self.adb.apk_path(slot)
++        pulled = self.adb(slot, "exec-out", "cat", path)
++        if pulled.rc != 0 or not pulled.out:
++            raise Blocked(f"slot {slot}: could not read the installed APK")
++        apk_sha = hashlib.sha256(pulled.out).hexdigest()
++        cert = self.cert_reader(pulled.out)
++        if cert != self.cfg.expected_cert_sha256:
++            raise Refused(f"slot {slot}: installed APK signing certificate differs from the expected fingerprint; "
++                          "no replacement or data clear is ever done by this driver")
++        if self.cfg.expected_apk_sha256 is not None and apk_sha != self.cfg.expected_apk_sha256:
++            raise Refused(f"slot {slot}: installed APK bytes differ from the expected build")
++        return apk_sha, cert
++
+     def bind_phones(self, ctx, st):
+         rs = self._rs(ctx, st)
+         if rs["bound"]:
+             return
+         records = []
+         for slot in self.cfg.serials:
+-            ready = self.adb(slot, "shell", "run-as", self.cfg.package, "ls", "files")
+-            names = ready.out.decode("utf-8", "replace").split()
+-            if ready.rc != 0 or self.cfg.layout.ready_file not in names:
+-                if slot in self._needed(ctx):
+-                    raise Blocked(f"slot {slot}: fixture ready file absent (the controller starts the fixture; this driver does not)")
++            if not self._fixture_ready(ctx, slot):
+                 continue
+-            ready_doc = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.ready_file)
+-            if ready_doc.rc != 0 or ready_doc.out.decode("utf-8", "replace").strip() != self.cfg.run_id:
+-                raise Blocked(f"slot {slot}: fixture ready file does not carry run id {self.cfg.run_id!r} (stale or foreign fixture)")
+-            path = self.adb.apk_path(slot)
+-            pulled = self.adb(slot, "exec-out", "cat", path)
+-            if pulled.rc != 0 or not pulled.out:
+-                raise Blocked(f"slot {slot}: could not read the installed APK")
+-            apk_sha = hashlib.sha256(pulled.out).hexdigest()
+-            cert = self.cert_reader(pulled.out)
+-            if cert != self.cfg.expected_cert_sha256:
+-                raise Refused(f"slot {slot}: installed APK signing certificate differs from the expected fingerprint; "
+-                              "no replacement or data clear is ever done by this driver")
+-            if self.cfg.expected_apk_sha256 is not None and apk_sha != self.cfg.expected_apk_sha256:
+-                raise Refused(f"slot {slot}: installed APK bytes differ from the expected build")
++            apk_sha, cert = self._installed_apk(slot)
+             version = parse_version(self.adb(slot, "shell", "dumpsys", "package", self.cfg.package))
+             offset, unc, samples = self.measure_clock(slot)
+             view = self._read(ctx, st, slot)
+@@ -655,30 +670,32 @@ class PhoneRig(UnattachedRig):
+                           "(peer MTU exists in TransportTelemetry but is not serialized); a capacity_probe must be injected")
+         return budget_from(self.capacity_probe(slot, link["connection"]))
+ 
+-    def send_boundary_sizes(self, ctx, st):
++    def _send_boundary_size(self, ctx, st, slot, entry, payload):
+         rs = self._rs(ctx, st)
++        size = entry if isinstance(entry, int) else {"chunk-1": payload - 1, "chunk": payload, "chunk+1": payload + 1,
++                                                      "multiple-of-chunk": 2 * payload}[entry]
++        if not 1 <= size <= 4096:
++            raise Blocked(f"phone {slot} {entry}: resolved size {size} is outside 1..4096")
++        data = fixture_record(size, seed_for(rs["nonce"], "xfer", entry, size, slot=slot))
++        sha_now = hashlib.sha256(data).hexdigest()
++        if any(t["size"] == size and t["slot"] != slot and t["expected_sha256"] == sha_now for t in rs["transfers"]):
++            raise Blocked(f"size {size}: both phones would receive identical bytes, so receipts could not tell them apart")
++        reply, rec, sha, host_time = self._prove_send(ctx, st, slot, data, str(entry))
++        if rec is None:
++            raise ProductFailure(f"phone {slot} {entry}: send answered {reply.get('type')!r} code={reply.get('code')!r}")
++        rs["transfers"].append({"slot": slot, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": sha,
++                                "received_sha256": rec["sha256"], "outcome": "ok" if rec["sha256"] == sha and rec["bytes"] == size else "mismatch"})
++        rs["receipts"].append({"slot": slot, "source_hash": self.cfg.source_hash(slot), "size": size, "sha256": rec["sha256"],
++                               "phone_time": iso(rec["epoch_ms"]), "host_time": host_time})
++        if rs["transfers"][-1]["outcome"] != "ok":
++            raise ProductFailure(f"phone {slot} {entry}: received digest differs from the sent bytes")
++
++    def send_boundary_sizes(self, ctx, st):
+         sizes = ctx.case["sizes"]["accept"]
+         budgets = {slot: self._payload_budget(ctx, st, slot) for slot in self._needed(ctx)}  # BEFORE any send
+         for slot in self._needed(ctx):
+-            payload = budgets[slot]
+             for entry in sizes:
+-                size = entry if isinstance(entry, int) else {"chunk-1": payload - 1, "chunk": payload, "chunk+1": payload + 1,
+-                                                              "multiple-of-chunk": 2 * payload}[entry]
+-                if not 1 <= size <= 4096:
+-                    raise Blocked(f"phone {slot} {entry}: resolved size {size} is outside 1..4096")
+-                data = fixture_record(size, seed_for(rs["nonce"], "xfer", entry, size, slot=slot))
+-                sha_now = hashlib.sha256(data).hexdigest()
+-                if any(t["size"] == size and t["slot"] != slot and t["expected_sha256"] == sha_now for t in rs["transfers"]):
+-                    raise Blocked(f"size {size}: both phones would receive identical bytes, so receipts could not tell them apart")
+-                reply, rec, sha, host_time = self._prove_send(ctx, st, slot, data, str(entry))
+-                if rec is None:
+-                    raise ProductFailure(f"phone {slot} {entry}: send answered {reply.get('type')!r} code={reply.get('code')!r}")
+-                rs["transfers"].append({"slot": slot, "label": str(entry), "size": size, "chunk": payload, "expected_sha256": sha,
+-                                        "received_sha256": rec["sha256"], "outcome": "ok" if rec["sha256"] == sha and rec["bytes"] == size else "mismatch"})
+-                rs["receipts"].append({"slot": slot, "source_hash": self.cfg.source_hash(slot), "size": size, "sha256": rec["sha256"],
+-                                       "phone_time": iso(rec["epoch_ms"]), "host_time": host_time})
+-                if rs["transfers"][-1]["outcome"] != "ok":
+-                    raise ProductFailure(f"phone {slot} {entry}: received digest differs from the sent bytes")
++                self._send_boundary_size(ctx, st, slot, entry, budgets[slot])
+ 
+     def send_rejected_sizes(self, ctx, st):
+         rs = self._rs(ctx, st)
+@@ -838,62 +855,79 @@ class PhoneRig(UnattachedRig):
+             "mode": spec["mode"], "trigger": spec["trigger"], "per_request_outcome": "unknown",
+             "host_correlated_cancellation_claimed": False, "reason": reason, "capture_ref": ref}
+ 
+-    def observe_pending_cancellation(self, ctx, st):
+-        """Strict host-correlated cancellation (explicit shutdown, per-phone failure). The proof comes from the connector's `completionLog`,
+-        which contains host-delivered events only, never the connector's own synthesized errors."""
+-        rs = self._rs(ctx, st)
+-        spec = ctx.case.get("pending_request_handling") or {}
++    @staticmethod
++    def _armed_before_trigger(st, spec, armed):
++        """The armed request that was proven pending before exactly the trigger the case names, or Blocked."""
+         if spec.get("mode") != "host_correlated_cancellation":
+             raise Blocked("this case does not require host-correlated pending cancellation (abrupt EOF cases use record_pending_disposition)")
+         if st.get("trigger") != spec["trigger"]:
+             raise Blocked(f"the recorded trigger is {st.get('trigger')!r}, not {spec['trigger']!r}")
+-        armed = rs.get("armed")
+         if not armed or not armed.get("proven"):
+             raise Blocked("pending-request cancellation was not exercised: " + (armed or {}).get("reason", "no request was armed before the trigger"))
+-        rid = armed["request_id"]
+-        if not self._page_reachable(ctx, st):
+-            raise Blocked("the connector page is unreachable, so the host's correlated terminal event for the armed request cannot be read")
++        return armed
++
++    def _await_host_events(self, ctx, st, request_id):
++        """(host log, its events for the request), read until such an event arrives or the time limit passes."""
+         deadline = ctx.clock() + self.cfg.io_timeout_s
+         while True:
+             log = ctx.js(st, "velesAcceptance.completionLog()") or []
+-            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == rid]
++            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == request_id]
+             if mine or ctx.clock() >= deadline:
+-                break
++                return log, mine
+             ctx.sleep(0.2)
++
++    @staticmethod
++    def _raise_no_terminal(spec, still_pending, completes):
++        """The host log has no event for the armed request: a failure when the host's behaviour is observed, else Blocked."""
++        if still_pending:
++            raise ProductFailure(f"the armed request was still pending and never received a host terminal event after {spec['trigger']}"
++                                 + (" although the host logged shutdown_complete" if completes else ""))
++        if spec.get("ordering") == "terminal_error_before_shutdown_complete" and completes:
++            # observed violation, not missing observability: the host completed shutdown while a request proven pending had no
++            # host terminal error (the request only ended through the connector's own synthesized outcome, which is local)
++            raise ProductFailure("shutdown_complete was logged by the host but the request proven pending at the trigger received no "
++                                 "correlated host terminal error (any port_closed outcome is connector-synthesized and local)")
++        raise Blocked("the armed request ended without any host-delivered terminal event (only a connector-synthesized outcome) and no "
++                      "host shutdown_complete was logged, so the host's behaviour is not observed: not proof")
++
++    @staticmethod
++    def _check_before_shutdown_complete(entry, completes):
++        if len(completes) != 1:
++            raise Blocked("shutdown_complete is not in the host-event log, so the ordering of the cancellation cannot be shown")
++        if not entry["seq"] < completes[0]["seq"]:
++            raise ProductFailure("shutdown_complete preceded the armed request's terminal error")
++
++    def observe_pending_cancellation(self, ctx, st):
++        """Strict host-correlated cancellation (explicit shutdown, per-phone failure). The proof comes from the connector's `completionLog`,
++        which contains host-delivered events only, never the connector's own synthesized errors."""
++        rs = self._rs(ctx, st)
++        spec = ctx.case.get("pending_request_handling") or {}
++        armed = self._armed_before_trigger(st, spec, rs.get("armed"))
++        rid = armed["request_id"]
++        if not self._page_reachable(ctx, st):
++            raise Blocked("the connector page is unreachable, so the host's correlated terminal event for the armed request cannot be read")
++        log, mine = self._await_host_events(ctx, st, rid)
+         snap = ctx.js(st, "velesAcceptance.snapshot()") or {}
+-        self._cap(ctx, "pending-cancellation", "host_events", {"armed": armed, "pending_after": snap.get("pending"), "host_log_for_armed": mine,
+-                                                               "shutdown_complete": [e for e in log if isinstance(e, dict) and e.get("type") == "shutdown_complete"]})
+         completes = [e for e in log if isinstance(e, dict) and e.get("type") == "shutdown_complete"]
++        self._cap(ctx, "pending-cancellation", "host_events", {"armed": armed, "pending_after": snap.get("pending"), "host_log_for_armed": mine,
++                                                               "shutdown_complete": completes})
+         if not mine:
+-            if rid in (snap.get("pending") or []):
+-                raise ProductFailure(f"the armed request was still pending and never received a host terminal event after {spec['trigger']}"
+-                                     + (" although the host logged shutdown_complete" if completes else ""))
+-            if spec.get("ordering") == "terminal_error_before_shutdown_complete" and completes:
+-                # observed violation, not missing observability: the host completed shutdown while a request proven pending had no
+-                # host terminal error (the request only ended through the connector's own synthesized outcome, which is local)
+-                raise ProductFailure("shutdown_complete was logged by the host but the request proven pending at the trigger received no "
+-                                     "correlated host terminal error (any port_closed outcome is connector-synthesized and local)")
+-            raise Blocked("the armed request ended without any host-delivered terminal event (only a connector-synthesized outcome) and no "
+-                          "host shutdown_complete was logged, so the host's behaviour is not observed: not proof")
++            self._raise_no_terminal(spec, rid in (snap.get("pending") or []), completes)
+         if len(mine) != 1:
+             raise ProductFailure(f"the armed request received {len(mine)} terminal events; exactly one is required")
+         entry = mine[0]
+         if not self._allowed_cancellation(spec, entry, armed):
+             raise Blocked(f"the armed request's host event was {entry.get('type')!r} {entry.get('code')!r}/{entry.get('stage')!r}, not the "
+                           f"documented cancellation signal {spec['terminal_error']} for {spec['trigger']!r}")
+-        before_complete = None
+-        if spec.get("ordering") == "terminal_error_before_shutdown_complete":
+-            if len(completes) != 1:
+-                raise Blocked("shutdown_complete is not in the host-event log, so the ordering of the cancellation cannot be shown")
+-            if not entry["seq"] < completes[0]["seq"]:
+-                raise ProductFailure("shutdown_complete preceded the armed request's terminal error")
+-            before_complete = True
++        ordered = spec.get("ordering") == "terminal_error_before_shutdown_complete"
++        if ordered:
++            self._check_before_shutdown_complete(entry, completes)
+         ref = "pending-cancellation"
+         block = {"mode": spec["mode"], "trigger": spec["trigger"], "request_id": rid, "armed_pending_proven": True,
+                  "terminal": {"type": "error", "request_id": rid, "code": entry["code"], "stage": entry["stage"], "synthesized": False,
+                               "connection_handle": entry.get("connection_handle"), "source": "connector completionLog (host-delivered)"},
+                  "capture_ref": next(c["name"] for c in reversed(ctx.rec.captures) if c["name"].startswith(ref))}
+-        if before_complete:
++        if ordered:
+             block["terminal_before_shutdown_complete"] = True
+         ctx.rec.fields["pending_request_handling"] = block
+ 
+@@ -922,17 +956,12 @@ class PhoneRig(UnattachedRig):
+         ctx.rec.control("survivor_progress_after_failure", "pass", ref)
+ 
+     # -- link release (phone-side, independent of the host process) ----------------------------------------------------------------
+-    def observe_link_release(self, ctx, st):
++    def _await_releases(self, ctx, st, slots, trig_ms):
++        """{slot: release result}, read until every slot has a final result or the release bound (plus 5 s) passes."""
+         rs = self._rs(ctx, st)
+-        trigger = st.get("trigger")
+-        trig_ms = parse_iso_ms(st["trigger_wall"]) if st.get("trigger_wall") else None
+-        if trigger is None or trig_ms is None:
+-            raise Blocked("no recorded trigger to attribute a link release to")
+-        expect_released = ["A"] if trigger == "fail_phone_A_link" else list(self._needed(ctx))
+-        expect_held = [s for s in self._needed(ctx) if s not in expect_released]
+         results = {}
+         deadline = ctx.clock() + self.cfg.release_bound_s + 5
+-        pending = set(expect_released)
++        pending = set(slots)
+         while pending:
+             for slot in sorted(pending):
+                 view = self._read(ctx, st, slot)
+@@ -943,26 +972,44 @@ class PhoneRig(UnattachedRig):
+                 break
+             if pending:
+                 ctx.sleep(0.5)
++        return results
++
++    @staticmethod
++    def _check_release_observable(released):
++        if any(r.get("not_connected_before_trigger") for r in released):
++            raise Blocked("the phone state did not show the host's own peer connected before the trigger; release cannot be attributed")
++        if any(r.get("stopped_fixture_no_release_state") for r in released):
++            raise Blocked("the failed phone's fixture stopped (CAPTURED) without recording the peer's departure: release of the link is not "
++                          "observable from this telemetry and is not guessed")
++
++    @staticmethod
++    def _record_release_controls(ctx, trigger, in_time, ref):
++        if "release_measured_independently_of_process_exit" in ctx.case["required_controls"]:
++            ctx.rec.control("release_measured_independently_of_process_exit", "pass" if in_time else "fail", ref)
++        if trigger in GLOBAL_TRIGGERS and in_time and "survivor_progress_not_applicable_for_global_trigger" in ctx.case["required_controls"]:
++            # evidence: the trigger is process/port/Chrome-wide and the measured result shows EVERY link released, i.e. no survivor exists
++            ctx.rec.control("survivor_progress_not_applicable_for_global_trigger", "pass", ref)
++
++    def observe_link_release(self, ctx, st):
++        rs = self._rs(ctx, st)
++        trigger = st.get("trigger")
++        trig_ms = parse_iso_ms(st["trigger_wall"]) if st.get("trigger_wall") else None
++        if trigger is None or trig_ms is None:
++            raise Blocked("no recorded trigger to attribute a link release to")
++        expect_released = ["A"] if trigger == "fail_phone_A_link" else list(self._needed(ctx))
++        expect_held = [s for s in self._needed(ctx) if s not in expect_released]
++        results = self._await_releases(ctx, st, expect_released, trig_ms)
+         for slot in expect_held:
+             states = self._read(ctx, st, slot)["states"]
+             results[slot] = {"held": bool(states) and rs["links"][slot]["peer"] in states[-1]["peers"]}
+         ref = self._cap(ctx, "link-release", "phone_telemetry", {"trigger": trigger, "results": results, "bound_s": self.cfg.release_bound_s,
+                                                                    "tracked_peer": "the host's own central peer hash recorded when the link was bound",
+                                                                    "source": "fixture peers list (phone-side), not host process exit"})
+-        if any(results[s].get("not_connected_before_trigger") for s in expect_released):
+-            raise Blocked("the phone state did not show the host's own peer connected before the trigger; release cannot be attributed")
+-        if any(results[s].get("stopped_fixture_no_release_state") for s in expect_released):
+-            raise Blocked("the failed phone's fixture stopped (CAPTURED) without recording the peer's departure: release of the link is not "
+-                          "observable from this telemetry and is not guessed")
++        self._check_release_observable([results[s] for s in expect_released])
+         unreleased = [s for s in expect_released if results[s].get("released_at_host_ms") is None]
+         late = [s for s in expect_released if results[s].get("gap_ms") is not None and results[s]["gap_ms"] > self.cfg.release_bound_s * 1000]
+         lost = [s for s in expect_held if not results[s]["held"]]
+-        if "release_measured_independently_of_process_exit" in ctx.case["required_controls"]:
+-            ctx.rec.control("release_measured_independently_of_process_exit", "pass" if not unreleased and not late else "fail", ref)
+-        if trigger in GLOBAL_TRIGGERS and not unreleased and not late and \
+-                "survivor_progress_not_applicable_for_global_trigger" in ctx.case["required_controls"]:
+-            # evidence: the trigger is process/port/Chrome-wide and the measured result shows EVERY link released, i.e. no survivor exists
+-            ctx.rec.control("survivor_progress_not_applicable_for_global_trigger", "pass", ref)
++        self._record_release_controls(ctx, trigger, not unreleased and not late, ref)
+         if unreleased or late or lost:
+             raise ProductFailure(f"link release: unreleased={unreleased} late={late} survivor_lost={lost}")
+ 
