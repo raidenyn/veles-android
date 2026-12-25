@@ -26,7 +26,7 @@ MUST show a stored event only when its phone is in the trust store in state `act
 
 #### Scenario: Browser restart
 - **WHEN** Chrome is closed and started again
-- **THEN** the history is empty until a phone answers a pull
+- **THEN** the history is empty until a phone answers a pull or sends a push
 
 #### Scenario: Stored event of an unknown phone
 - **WHEN** the storage holds an event whose phone is not in the trust store
@@ -37,8 +37,8 @@ MUST show a stored event only when its phone is in the trust store in state `act
 - **THEN** no stored event is shown and the storage is emptied
 
 ### Requirement: Lifetime is never extended
-Chrome MUST count an event's remaining lifetime from the moment it sent the pull request. It MUST treat the event
-as expired as soon as either the monotonic clock or the system clock reaches that lifetime. A repeated event
+Chrome MUST count a pulled event's remaining lifetime from the moment it sent the pull request, and a pushed
+event's from the moment the push arrived. It MUST treat the event as expired as soon as either the monotonic clock or the system clock reaches that lifetime. A repeated event
 MUST NOT get a later expiry. An event received with a remaining lifetime of 0 MUST NOT be stored or shown. For a
 stored event the page MUST start from the lifetime that is left by the system clock, and MUST discard all stored
 events when the system clock reads more than 2 seconds less than the highest value stored with them. When the system
@@ -81,6 +81,14 @@ lifetime that it had left when it was stored.
 - **WHEN** an answer holds an event with a remaining lifetime of 0
 - **THEN** the event is not stored or shown
 
+#### Scenario: Pushed event
+- **WHEN** a push with a remaining lifetime of 60 arrives
+- **THEN** the event leaves the history 60 seconds later
+
+#### Scenario: Repeated push
+- **WHEN** a pushed event with 50 seconds left is pushed again with a remaining lifetime of 55
+- **THEN** it still expires after 50 seconds
+
 ### Requirement: Expired events disappear without a user action
 Chrome MUST remove an expired event from memory and from the page without a new pull, and MUST check again when
 the page becomes visible. It MUST remove an expired event from browser-session storage within 35 seconds after the
@@ -101,8 +109,8 @@ expiry, also when the page is hidden, frozen or closed.
 ### Requirement: Events that Chrome may no longer keep are cleared
 Revoking a phone or a mutual removal MUST clear that phone's events only. An identity reset, a trust-store
 failure and the end of a native port that had become ready MUST clear all events, in memory and in storage. An
-answer that was requested before the clearing, and stored events that are being loaded during it, MUST NOT restore
-cleared events. A disconnect, a blocked pull, a Native Bridge that never became ready, and the closing, reloading,
+answer that was requested before the clearing, a push on a session that was open before it, and stored events that
+are being loaded during it, MUST NOT restore cleared events. A disconnect, a blocked pull, a Native Bridge that never became ready, and the closing, reloading,
 freezing or discarding of the page MUST NOT clear events that are still live.
 
 #### Scenario: One phone is revoked
@@ -128,6 +136,10 @@ freezing or discarding of the page MUST NOT clear events that are still live.
 #### Scenario: Phone disconnects
 - **WHEN** a phone disconnects while its event has 100 seconds left
 - **THEN** the event stays until it expires
+
+#### Scenario: Push in progress during revocation
+- **WHEN** a phone is revoked while its push is being processed
+- **THEN** no event of that phone is in the history afterwards
 
 ## ADDED Requirements
 
