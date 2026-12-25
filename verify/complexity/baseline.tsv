@@ -51,10 +51,7 @@ native-bridge/host/scripts/validate-evidence.py	list_regular	16
 native-bridge/host/scripts/validate-evidence.py	validate_run	23
 native-bridge/host/src/admission.rs	AdmissionGate.apply	17
 native-bridge/host/src/core.rs	Core<B>.on_tick	16
-native-bridge/host/src/fragment.rs	Reassembler.push	18
 native-bridge/host/src/ingress.rs	Shared.commit	35
-native-bridge/host/src/protocol.rs	parse_request	40
-native-bridge/host/src/strict_json.rs	exceeds_nesting_limit	16
 native-bridge/host/src/winrt.rs	prepare_scan	20
 native-bridge/host/src/winrt.rs	run_link	22
 native-bridge/host/src/winrt.rs	set_up_link	19

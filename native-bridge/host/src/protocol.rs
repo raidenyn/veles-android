@@ -237,120 +237,121 @@ pub fn parse_request(bytes: &[u8], phase: Phase) -> Result<Request, ParseFailure
         .to_string();
     let kind = str_field(object, "type").ok_or(ParseFailure::Uncorrelatable)?;
 
-    let reject = |code, stage| {
-        ParseFailure::Rejected(Rejection {
-            request_id: request_id.clone(),
+    let body = match phase {
+        Phase::PreReady => pre_ready_body(kind, object),
+        Phase::Ready { api_version } => ready_body(kind, object, api_version),
+    };
+    match body {
+        Ok(body) => Ok(Request { request_id, body }),
+        Err((code, stage)) => Err(ParseFailure::Rejected(Rejection {
+            request_id,
             code,
             recoverability: Recoverability::Fatal,
             stage,
-        })
-    };
-    let invalid = |stage| reject(ErrorCode::InvalidRequest, stage);
-    let ok = |body| {
-        Ok(Request {
-            request_id: request_id.clone(),
-            body,
-        })
-    };
+        })),
+    }
+}
 
-    match phase {
-        Phase::PreReady => {
-            if kind != "hello" {
-                return Err(invalid("pre_ready"));
-            }
-            match parse_offer(object) {
-                Some(offer) => ok(RequestBody::Hello(offer)),
-                None => Err(invalid("negotiation")),
-            }
-        }
-        Phase::Ready { api_version } => {
-            if object.get("api_version").and_then(Value::as_u64) != Some(api_version) {
-                return Err(invalid("api_version"));
-            }
-            let schema = || invalid("schema");
-            let handle_of = |key: &str| {
-                str_field(object, key)
-                    .filter(|h| valid_handle(h))
-                    .map(str::to_string)
-            };
-            match kind {
-                "hello" => Err(invalid("post_ready")),
-                "start_scan" => {
-                    if !fields_ok(object, &["service_uuid"], &[]) {
-                        return Err(schema());
-                    }
-                    match str_field(object, "service_uuid").filter(|u| valid_uuid(u)) {
-                        Some(uuid) => ok(RequestBody::StartScan {
-                            service_uuid: uuid.to_string(),
-                        }),
-                        None => Err(schema()),
-                    }
-                }
-                "stop_scan" => {
-                    if !fields_ok(object, &["scan_handle"], &[]) {
-                        return Err(schema());
-                    }
-                    handle_of("scan_handle")
-                        .map(|scan_handle| RequestBody::StopScan { scan_handle })
-                        .map_or_else(|| Err(schema()), ok)
-                }
-                "connect" => {
-                    if !fields_ok(object, &[], &["device_handle", "platform_hint"]) {
-                        return Err(schema());
-                    }
-                    match (
-                        object.contains_key("device_handle"),
-                        object.contains_key("platform_hint"),
-                    ) {
-                        (true, false) => handle_of("device_handle")
-                            .map(|h| RequestBody::Connect(Target::Device(h)))
-                            .map_or_else(|| Err(schema()), ok),
-                        (false, true) => str_field(object, "platform_hint")
-                            .filter(|h| valid_hint(h))
-                            .map(|h| RequestBody::Connect(Target::Hint(h.to_string())))
-                            .map_or_else(|| Err(schema()), ok),
-                        _ => Err(schema()),
-                    }
-                }
-                "disconnect" => {
-                    if !fields_ok(object, &["connection_handle"], &[]) {
-                        return Err(schema());
-                    }
-                    handle_of("connection_handle")
-                        .map(|connection_handle| RequestBody::Disconnect { connection_handle })
-                        .map_or_else(|| Err(schema()), ok)
-                }
-                "send" => {
-                    if !fields_ok(object, &["connection_handle", "record_base64"], &[]) {
-                        return Err(schema());
-                    }
-                    let Some(connection_handle) = handle_of("connection_handle") else {
-                        return Err(schema());
-                    };
-                    let Some(text) = str_field(object, "record_base64") else {
-                        return Err(schema());
-                    };
-                    match base64::decode(text, DECODED_RECORD_MAX_BYTES) {
-                        Ok(record) => ok(RequestBody::Send {
-                            connection_handle,
-                            record: Payload::new(record),
-                        }),
-                        Err(Base64Error::Size) if !text.is_empty() => {
-                            Err(reject(ErrorCode::OversizeRecord, "record"))
-                        }
-                        Err(_) => Err(reject(ErrorCode::InvalidBase64, "record")),
-                    }
-                }
-                "shutdown" => {
-                    if fields_ok(object, &[], &[]) {
-                        ok(RequestBody::Shutdown)
-                    } else {
-                        Err(schema())
-                    }
-                }
-                _ => Err(reject(ErrorCode::UnknownRequest, "schema")),
-            }
-        }
+/// The error code and the stage that refuse a correlated request.
+type Refusal = (ErrorCode, &'static str);
+
+const SCHEMA: Refusal = (ErrorCode::InvalidRequest, "schema");
+
+fn pre_ready_body(kind: &str, object: &Map<String, Value>) -> Result<RequestBody, Refusal> {
+    if kind != "hello" {
+        return Err((ErrorCode::InvalidRequest, "pre_ready"));
+    }
+    parse_offer(object)
+        .map(RequestBody::Hello)
+        .ok_or((ErrorCode::InvalidRequest, "negotiation"))
+}
+
+fn ready_body(
+    kind: &str,
+    object: &Map<String, Value>,
+    api_version: u64,
+) -> Result<RequestBody, Refusal> {
+    if object.get("api_version").and_then(Value::as_u64) != Some(api_version) {
+        return Err((ErrorCode::InvalidRequest, "api_version"));
+    }
+    match kind {
+        "hello" => Err((ErrorCode::InvalidRequest, "post_ready")),
+        "start_scan" => start_scan_body(object).ok_or(SCHEMA),
+        "stop_scan" => stop_scan_body(object).ok_or(SCHEMA),
+        "connect" => connect_body(object).ok_or(SCHEMA),
+        "disconnect" => disconnect_body(object).ok_or(SCHEMA),
+        "send" => send_body(object),
+        "shutdown" => fields_ok(object, &[], &[])
+            .then_some(RequestBody::Shutdown)
+            .ok_or(SCHEMA),
+        _ => Err((ErrorCode::UnknownRequest, "schema")),
+    }
+}
+
+fn handle_field(object: &Map<String, Value>, key: &str) -> Option<String> {
+    str_field(object, key)
+        .filter(|h| valid_handle(h))
+        .map(str::to_string)
+}
+
+fn start_scan_body(object: &Map<String, Value>) -> Option<RequestBody> {
+    if !fields_ok(object, &["service_uuid"], &[]) {
+        return None;
+    }
+    let service_uuid = str_field(object, "service_uuid")
+        .filter(|u| valid_uuid(u))?
+        .to_string();
+    Some(RequestBody::StartScan { service_uuid })
+}
+
+fn stop_scan_body(object: &Map<String, Value>) -> Option<RequestBody> {
+    if !fields_ok(object, &["scan_handle"], &[]) {
+        return None;
+    }
+    let scan_handle = handle_field(object, "scan_handle")?;
+    Some(RequestBody::StopScan { scan_handle })
+}
+
+fn connect_body(object: &Map<String, Value>) -> Option<RequestBody> {
+    if !fields_ok(object, &[], &["device_handle", "platform_hint"]) {
+        return None;
+    }
+    let target = match (
+        object.contains_key("device_handle"),
+        object.contains_key("platform_hint"),
+    ) {
+        (true, false) => Target::Device(handle_field(object, "device_handle")?),
+        (false, true) => Target::Hint(
+            str_field(object, "platform_hint")
+                .filter(|h| valid_hint(h))?
+                .to_string(),
+        ),
+        _ => return None,
+    };
+    Some(RequestBody::Connect(target))
+}
+
+fn disconnect_body(object: &Map<String, Value>) -> Option<RequestBody> {
+    if !fields_ok(object, &["connection_handle"], &[]) {
+        return None;
+    }
+    let connection_handle = handle_field(object, "connection_handle")?;
+    Some(RequestBody::Disconnect { connection_handle })
+}
+
+fn send_body(object: &Map<String, Value>) -> Result<RequestBody, Refusal> {
+    if !fields_ok(object, &["connection_handle", "record_base64"], &[]) {
+        return Err(SCHEMA);
+    }
+    let connection_handle = handle_field(object, "connection_handle").ok_or(SCHEMA)?;
+    let text = str_field(object, "record_base64").ok_or(SCHEMA)?;
+    match base64::decode(text, DECODED_RECORD_MAX_BYTES) {
+        Ok(record) => Ok(RequestBody::Send {
+            connection_handle,
+            record: Payload::new(record),
+        }),
+        Err(Base64Error::Size) if !text.is_empty() => Err((ErrorCode::OversizeRecord, "record")),
+        Err(_) => Err((ErrorCode::InvalidBase64, "record")),
     }
 }
 
