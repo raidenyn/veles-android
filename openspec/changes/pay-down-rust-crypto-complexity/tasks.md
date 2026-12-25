@@ -9,7 +9,7 @@
 
 ## 3. Prove
 
-- [ ] 3.1 Run the full complexity check, the Rust checks, the WASM boundary and vector tests and the Kotlin loopback; all pass
+- [x] 3.1 Run the full complexity check, the Rust checks, the WASM boundary and vector tests and the Kotlin loopback; all pass (evidence: rustFormat rustLint rustTest rustWasmConformanceTest, sessionLoopbackCheck 34/34, npm test 1489 passed, testDebugUnitTest, complexity check --full at 7709f70)
 - [ ] 3.2 Run the JNI tests and vectors on an Android emulator and the pairing flow between a real phone and Chrome on Windows, and record the results for the pull request
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
