@@ -242,39 +242,51 @@ def _inexact_pin_errors(value: Any, path: str = "lock") -> list[str]:
     return errors
 
 
+def _macos_target_errors(entry: dict) -> list[str]:
+    errors: list[str] = []
+    developer_dir = entry.get("developer_dir")
+    if not _is_exact_string(developer_dir) or not str(developer_dir).startswith("/Applications/Xcode_"):
+        errors.append("target 'macos-arm64' must pin the absolute Xcode developer directory")
+    if entry.get("minimum_os") is None:
+        errors.append("target 'macos-arm64' must pin the minimum macOS version")
+    return errors
+
+
+def _target_errors(name: str, entry: Any) -> list[str]:
+    if not isinstance(entry, dict):
+        return [f"target {name!r} must be a JSON object"]
+    errors: list[str] = []
+    unknown = sorted(set(entry) - TARGET_KEYS)
+    if unknown:
+        errors.append(f"target {name!r} has unknown fields: {', '.join(unknown)}")
+    for field in ("runner", "build_target"):
+        if not _is_exact_string(entry.get(field)):
+            errors.append(f"target {name!r} must pin an exact {field}")
+    minimum_os = entry.get("minimum_os")
+    if minimum_os is not None and not _is_exact_string(minimum_os):
+        errors.append(f"target {name!r} minimum_os must be an exact version")
+    if name == "macos-arm64":
+        errors.extend(_macos_target_errors(entry))
+    return errors
+
+
 def _validate_targets(targets: dict) -> list[str]:
     errors: list[str] = []
     if set(targets) != set(TARGET_NAMES):
         errors.append(f"lock targets must be exactly {list(TARGET_NAMES)}, found {sorted(targets)}")
     for name in sorted(targets):
-        entry = targets[name]
-        if not isinstance(entry, dict):
-            errors.append(f"target {name!r} must be a JSON object")
-            continue
-        unknown = sorted(set(entry) - TARGET_KEYS)
-        if unknown:
-            errors.append(f"target {name!r} has unknown fields: {', '.join(unknown)}")
-        for field in ("runner", "build_target"):
-            if not _is_exact_string(entry.get(field)):
-                errors.append(f"target {name!r} must pin an exact {field}")
-        minimum_os = entry.get("minimum_os")
-        if minimum_os is not None and not _is_exact_string(minimum_os):
-            errors.append(f"target {name!r} minimum_os must be an exact version")
-        if name == "macos-arm64":
-            developer_dir = entry.get("developer_dir")
-            if not _is_exact_string(developer_dir) or not str(developer_dir).startswith("/Applications/Xcode_"):
-                errors.append("target 'macos-arm64' must pin the absolute Xcode developer directory")
-            if minimum_os is None:
-                errors.append("target 'macos-arm64' must pin the minimum macOS version")
+        errors.extend(_target_errors(name, targets[name]))
     return errors
 
 
-def _validate_tools(tools: dict, target_names: set[str]) -> list[str]:
-    errors: list[str] = []
+def _tool_set_errors(tools: dict) -> list[str]:
+    """The lock records exactly the mandatory tools.
 
-    # The mandatory tool set and its applicability are fixed by the plan, not by
-    # the lock: deleting an inconvenient entry, or hollowing it out to a
-    # placeholder identity, cannot shrink what a real build must present.
+    The mandatory tool set and its applicability are fixed by the plan, not by
+    the lock: deleting an inconvenient entry, or hollowing it out to a
+    placeholder identity, cannot shrink what a real build must present.
+    """
+    errors: list[str] = []
     for name in sorted(REQUIRED_TOOLS):
         if name not in tools:
             errors.append(
@@ -293,44 +305,56 @@ def _validate_tools(tools: dict, target_names: set[str]) -> list[str]:
                 f"tool {name!r} is not a reviewed installer tool; the lock pins exactly "
                 f"{sorted(REQUIRED_TOOLS)}"
             )
+    return errors
 
+
+def _tool_target_errors(name: str, tool_targets: list, requirement: dict, target_names: set[str]) -> list[str]:
+    errors: list[str] = []
+    if len(set(tool_targets)) != len(tool_targets):
+        errors.append(f"tool {name!r} lists a duplicate target")
+    for target in tool_targets:
+        if target not in target_names:
+            errors.append(f"tool {name!r} names unlocked target {target!r}")
+    required_targets = list(requirement["targets"])
+    if set(tool_targets) != set(required_targets):
+        errors.append(
+            f"tool {name!r} must apply to exactly {required_targets}, found {sorted(tool_targets)}"
+        )
+    return errors
+
+
+def _tool_errors(name: str, entry: Any, requirement: dict, target_names: set[str]) -> list[str]:
+    if not isinstance(entry, dict):
+        return [f"tool {name!r} must be a JSON object"]
+    errors: list[str] = []
+    unknown = sorted(set(entry) - TOOL_KEYS)
+    if unknown:
+        errors.append(f"tool {name!r} has unknown fields: {', '.join(unknown)}")
+
+    tool_targets = entry.get("targets")
+    if not isinstance(tool_targets, list) or not tool_targets:
+        errors.append(f"tool {name!r} must list the targets it applies to")
+        return errors
+    errors.extend(_tool_target_errors(name, tool_targets, requirement, target_names))
+
+    identity = entry.get("identity")
+    unresolved = entry.get("required_unresolved")
+    if (identity is None) == (unresolved is None):
+        errors.append(f"tool {name!r} must pin exactly one of identity or required_unresolved")
+    elif identity is not None:
+        errors.extend(_pinned_identity_errors(name, identity, requirement))
+    else:
+        errors.extend(_unresolved_identity_errors(name, unresolved, requirement))
+    return errors
+
+
+def _validate_tools(tools: dict, target_names: set[str]) -> list[str]:
+    errors = _tool_set_errors(tools)
     for name in sorted(tools):
         requirement = REQUIRED_TOOLS.get(name)
         if requirement is None:
             continue  # unknown tools are already rejected above
-        entry = tools[name]
-        if not isinstance(entry, dict):
-            errors.append(f"tool {name!r} must be a JSON object")
-            continue
-        unknown = sorted(set(entry) - TOOL_KEYS)
-        if unknown:
-            errors.append(f"tool {name!r} has unknown fields: {', '.join(unknown)}")
-
-        tool_targets = entry.get("targets")
-        if not isinstance(tool_targets, list) or not tool_targets:
-            errors.append(f"tool {name!r} must list the targets it applies to")
-            continue
-        if len(set(tool_targets)) != len(tool_targets):
-            errors.append(f"tool {name!r} lists a duplicate target")
-        for target in tool_targets:
-            if target not in target_names:
-                errors.append(f"tool {name!r} names unlocked target {target!r}")
-        required_targets = list(requirement["targets"])
-        if set(tool_targets) != set(required_targets):
-            errors.append(
-                f"tool {name!r} must apply to exactly {required_targets}, found {sorted(tool_targets)}"
-            )
-
-        identity = entry.get("identity")
-        unresolved = entry.get("required_unresolved")
-        if (identity is None) == (unresolved is None):
-            errors.append(f"tool {name!r} must pin exactly one of identity or required_unresolved")
-            continue
-        if identity is not None:
-            errors.extend(_pinned_identity_errors(name, identity, requirement))
-        else:
-            errors.extend(_unresolved_identity_errors(name, unresolved, requirement))
-
+        errors.extend(_tool_errors(name, tools[name], requirement, target_names))
     return errors
 
 
@@ -399,7 +423,8 @@ def _unresolved_identity_errors(name: str, unresolved: Any, requirement: dict) -
     return errors
 
 
-def _validate_archives(archives: dict) -> list[str]:
+def _foreign_archive_errors(archives: dict) -> list[str]:
+    """The lock names no archive but the reviewed NSIS one."""
     errors: list[str] = []
     for name in sorted(archives):
         if name == "nsis":
@@ -415,7 +440,23 @@ def _validate_archives(archives: dict) -> list[str]:
                 f"archive {name!r} is not permitted: the standalone installer extracts "
                 "exactly the one reviewed NSIS archive"
             )
+    return errors
 
+
+def _nsis_path_errors(field: str, value: Any) -> list[str]:
+    errors: list[str] = []
+    if not _is_safe_relative_archive_path(value):
+        errors.append(f"archive 'nsis' field {field!r} must be a relative path without escaping segments")
+    if isinstance(value, str):
+        lowered = value.lower()
+        for token in FORBIDDEN_PAYLOAD_TOKENS:
+            if token in lowered:
+                errors.append(f"archive 'nsis' field {field!r} must not reference {token}: {value!r}")
+    return errors
+
+
+def _validate_archives(archives: dict) -> list[str]:
+    errors = _foreign_archive_errors(archives)
     nsis = archives.get("nsis")
     if not isinstance(nsis, dict):
         errors.append("lock must pin the 'nsis' archive")
@@ -447,14 +488,51 @@ def _validate_archives(archives: dict) -> list[str]:
     if not isinstance(url, str) or not url.startswith("https://"):
         errors.append("archive 'nsis' url must be an https URL")
     for field in ("archive_file", "extract_root", "makensis"):
-        value = nsis.get(field)
-        if not _is_safe_relative_archive_path(value):
-            errors.append(f"archive 'nsis' field {field!r} must be a relative path without escaping segments")
-        if isinstance(value, str):
-            lowered = value.lower()
-            for token in FORBIDDEN_PAYLOAD_TOKENS:
-                if token in lowered:
-                    errors.append(f"archive 'nsis' field {field!r} must not reference {token}: {value!r}")
+        errors.extend(_nsis_path_errors(field, nsis.get(field)))
+    return errors
+
+
+def _observed_tool_errors(name: str, entry: dict, observed_tools: dict) -> list[str]:
+    if "required_unresolved" in entry:
+        unresolved = entry["required_unresolved"]
+        return [
+            f"tool {name!r} identity is required but unresolved: supply "
+            f"{', '.join(unresolved['must_supply'])} from the approved build runner; "
+            "reproducible native builds are blocked until the lock records that identity"
+        ]
+    identity = entry["identity"]
+    seen = observed_tools.get(name)
+    if not isinstance(seen, dict):
+        return [
+            f"missing observed identity for tool {name!r} "
+            f"(required fields: {', '.join(sorted(identity))})"
+        ]
+    errors: list[str] = []
+    for field in sorted(identity):
+        expected = identity[field]
+        if field not in seen:
+            errors.append(f"missing observed {name}.{field} (the lock pins {expected!r})")
+        elif str(seen[field]) != expected:
+            errors.append(
+                f"tool mismatch: {name}.{field} observed {seen[field]!r} "
+                f"but the lock pins {expected!r}"
+            )
+    return errors
+
+
+def _observed_archive_errors(name: str, entry: dict, seen: Any) -> list[str]:
+    if not isinstance(seen, dict):
+        return [f"missing observed archive {name!r} identity"]
+    errors: list[str] = []
+    for field in ("version", "sha256"):
+        expected = entry[field]
+        if field not in seen:
+            errors.append(f"missing observed archive {name}.{field} (the lock pins {expected!r})")
+        elif str(seen[field]) != expected:
+            errors.append(
+                f"archive mismatch: {name}.{field} observed {seen[field]!r} "
+                f"but the lock pins {expected!r}"
+            )
     return errors
 
 
@@ -473,55 +551,17 @@ def _validate_observation(lock: dict, observed: Any) -> list[str]:
     if not isinstance(observed_tools, dict):
         errors.append("observed tools must be a JSON object")
         observed_tools = {}
-
     for name in sorted(lock["tools"]):
         entry = lock["tools"][name]
-        if target not in entry["targets"]:
-            continue
-        if "required_unresolved" in entry:
-            unresolved = entry["required_unresolved"]
-            errors.append(
-                f"tool {name!r} identity is required but unresolved: supply "
-                f"{', '.join(unresolved['must_supply'])} from the approved build runner; "
-                "reproducible native builds are blocked until the lock records that identity"
-            )
-            continue
-        identity = entry["identity"]
-        seen = observed_tools.get(name)
-        if not isinstance(seen, dict):
-            errors.append(
-                f"missing observed identity for tool {name!r} "
-                f"(required fields: {', '.join(sorted(identity))})"
-            )
-            continue
-        for field in sorted(identity):
-            expected = identity[field]
-            if field not in seen:
-                errors.append(f"missing observed {name}.{field} (the lock pins {expected!r})")
-            elif str(seen[field]) != expected:
-                errors.append(
-                    f"tool mismatch: {name}.{field} observed {seen[field]!r} "
-                    f"but the lock pins {expected!r}"
-                )
+        if target in entry["targets"]:
+            errors.extend(_observed_tool_errors(name, entry, observed_tools))
 
     archives = observed.get("archives")
-    if archives is not None:
-        if not isinstance(archives, dict):
-            errors.append("observed archives must be a JSON object")
-        else:
-            for name in sorted(lock["archives"]):
-                entry = lock["archives"][name]
-                seen = archives.get(name)
-                if not isinstance(seen, dict):
-                    errors.append(f"missing observed archive {name!r} identity")
-                    continue
-                for field in ("version", "sha256"):
-                    expected = entry[field]
-                    if field not in seen:
-                        errors.append(f"missing observed archive {name}.{field} (the lock pins {expected!r})")
-                    elif str(seen[field]) != expected:
-                        errors.append(
-                            f"archive mismatch: {name}.{field} observed {seen[field]!r} "
-                            f"but the lock pins {expected!r}"
-                        )
+    if archives is None:
+        return errors
+    if not isinstance(archives, dict):
+        errors.append("observed archives must be a JSON object")
+        return errors
+    for name in sorted(lock["archives"]):
+        errors.extend(_observed_archive_errors(name, lock["archives"][name], archives.get(name)))
     return errors

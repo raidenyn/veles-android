@@ -153,6 +153,20 @@ function expectedRejected(fixture: Fixture): boolean {
 
 // ---------- tests ----------
 
+/** Round-trips every hex output of a positive crypto fixture and returns how many it had. */
+function checkedHexOutputs(fixture: Fixture): number {
+    const outputs = fixture.expected.outputs as Record<string, string> | undefined;
+    let hexByteOutputs = 0;
+    for (const [, value] of Object.entries(outputs ?? {})) {
+        expect(typeof value).toBe('string');
+        if (value.startsWith('0x')) {
+            expect(encodeHex(decodeHex(value.slice(2)))).toBe(value.slice(2));
+            hexByteOutputs += 1;
+        }
+    }
+    return hexByteOutputs;
+}
+
 describe('OTP-02 shared protocol fixtures (web extension consumer)', () => {
     let encodingIds: string[] = [];
     let cryptoIds: string[] = [];
@@ -255,14 +269,7 @@ describe('OTP-02 shared protocol fixtures (web extension consumer)', () => {
                 ).deviation;
                 expect(positiveIds).toContain(deviation.negates);
             } else {
-                const outputs = fixture.expected.outputs as Record<string, string> | undefined;
-                for (const [, value] of Object.entries(outputs ?? {})) {
-                    expect(typeof value).toBe('string');
-                    if (value.startsWith('0x')) {
-                        expect(encodeHex(decodeHex(value.slice(2)))).toBe(value.slice(2));
-                        hexByteOutputs += 1;
-                    }
-                }
+                hexByteOutputs += checkedHexOutputs(fixture);
             }
         }
         expect(hexByteOutputs).toBeGreaterThan(0);

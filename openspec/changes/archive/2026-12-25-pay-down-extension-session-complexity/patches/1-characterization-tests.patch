@@ -1,0 +1,453 @@
+diff --git a/web-extension/test/connector/revocation-integration.test.ts b/web-extension/test/connector/revocation-integration.test.ts
+index f9b34b0..5ae0203 100644
+--- a/web-extension/test/connector/revocation-integration.test.ts
++++ b/web-extension/test/connector/revocation-integration.test.ts
+@@ -513,6 +513,7 @@ async function startLink(
+         code?: string;
+         deviceHandle?: string;
+         isAborted?: () => boolean;
++        isCancelled?: () => boolean;
+     } = {},
+ ): Promise<{ link: PairingLink; transport: FakeTransport }> {
+     const transport = new FakeTransport();
+@@ -527,6 +528,7 @@ async function startLink(
+         setTimeout: stack.clock.setTimeout,
+         clearTimeout: stack.clock.clearTimeout,
+         ...(options.isAborted === undefined ? {} : { isAborted: options.isAborted }),
++        ...(options.isCancelled === undefined ? {} : { isCancelled: options.isCancelled }),
+     });
+     // The coordinator selects a live enrollment link by its bound peer id; the manager's
+     // registry is how a directly started link becomes visible to it (as the app's is).
+@@ -848,6 +850,38 @@ describe('revocation integration: revoke races an enrollment', () => {
+         }
+     });
+ 
++    it('settles the pending record by who ended an attempt whose commit send fails', async () => {
++        for (const end of ['aborted', 'cancelled', 'link lost'] as const) {
++            const stack = await createStack();
++            const phone = await PhonePeer.create({ code: CODE });
++            let ended = false;
++            const { link, transport } = await startLink(stack, {
++                isAborted: () => ended && end === 'aborted',
++                isCancelled: () => ended && end === 'cancelled',
++            });
++            try {
++                await driveToPending(link, transport, phone);
++                const entered = transport.nextSendEntered();
++                transport.failNextSend = true;
++                const received = link.receive(await phone.prepareFrame());
++                await entered;
++                ended = true;
++                await received;
++                await link.terminate();
++
++                expect(transport.disconnectCount, end).toBe(1);
++                expect(transport.sent, end).toHaveLength(4);
++                expect(link.machine.state, end).toBe('idle');
++                // Only a cancellation owns the durable record.
++                expect(await stack.repository.peers(), end).toHaveLength(
++                    end === 'cancelled' ? 0 : 1,
++                );
++            } finally {
++                phone.close();
++            }
++        }
++    });
++
+     it('closes a signed-recovery session after a revoke', async () => {
+         const stack = await createStack();
+         const phone = await TestPhone.create();
+diff --git a/web-extension/test/pairing/activation.test.ts b/web-extension/test/pairing/activation.test.ts
+index a9cd987..b3126ae 100644
+--- a/web-extension/test/pairing/activation.test.ts
++++ b/web-extension/test/pairing/activation.test.ts
+@@ -228,6 +228,44 @@ describe('chrome activation engine', () => {
+         expect(recordType(sendOf(effects))).toBe(RecordType.ACTIVATION_COMMIT);
+     });
+ 
++    it('erases_the_commit_after_its_reply_and_commits_only_in_recovery', async () => {
++        const key = new Uint8Array(32).fill(0x11);
++        for (const sessionClass of [
++            SessionClass.ACTIVATION_RECOVERY,
++            SessionClass.FULL_PENDING_PEER,
++        ]) {
++            const trust = new FakeTrust();
++            trust.peerId = 'peer';
++            const handler = new ActivationEngine({
++                trust,
++                proofs: new ProofRegistry(),
++            }).forSession({
++                sessionIdPrefix: new Uint8Array(8),
++                sessionClass,
++                peerId: 'peer',
++                et: ET,
++                peerState: PEER_STATE_BELOW_ACTIVE,
++                recovery: { kRecClient: key.slice(), kRecPhone: key.slice() },
++            });
++            const replies: { type: number; copy: Uint8Array; body: Uint8Array }[] = [];
++            await handler.handle(
++                RecordType.ENROLLMENT_PREPARE,
++                await activationMac(key, 0),
++                async (type, body) => {
++                    replies.push({ type, copy: body.slice(), body });
++                },
++            );
++            if (sessionClass === SessionClass.FULL_PENDING_PEER) {
++                expect(replies).toEqual([]);
++                continue;
++            }
++            expect(replies).toHaveLength(1);
++            expect(replies[0]?.type).toBe(RecordType.ACTIVATION_COMMIT);
++            expect(replies[0]?.copy).toEqual(await activationMac(key, 1));
++            expect(replies[0]?.body.every((byte) => byte === 0)).toBe(true);
++        }
++    });
++
+     it('recovery_class_never_upgrades', async () => {
+         const trust = new FakeTrust();
+         const activation = new ActivationEngine({ trust, proofs: new ProofRegistry() });
+diff --git a/web-extension/test/pairing/client-machine.test.ts b/web-extension/test/pairing/client-machine.test.ts
+index b99b6f9..a4ea881 100644
+--- a/web-extension/test/pairing/client-machine.test.ts
++++ b/web-extension/test/pairing/client-machine.test.ts
+@@ -911,6 +911,31 @@ describe('client enrollment machine', () => {
+         }
+     });
+ 
++    it('link_installs_its_tick_only_for_a_positive_interval', async () => {
++        for (const tickIntervalMs of [0, 250]) {
++            const clock = new SessionClock();
++            const trust = await createTestTrust(clock);
++            const intervals: number[] = [];
++            const cleared: unknown[] = [];
++            const link = await PairingLink.start({
++                controller: new FakeTransport(),
++                repo: trust.repository,
++                code: '000042',
++                clock: clock.now,
++                deviceHandle: 'device-tick',
++                tickIntervalMs,
++                setInterval: (_fn, ms) => {
++                    intervals.push(ms);
++                    return 'tick';
++                },
++                clearInterval: (handle) => cleared.push(handle),
++            });
++            await link.dispose();
++            expect(intervals).toEqual(tickIntervalMs === 0 ? [] : [250]);
++            expect(cleared).toEqual(tickIntervalMs === 0 ? [] : ['tick']);
++        }
++    });
++
+     it('link_sends_the_activation_commit_after_a_verified_prepare', async () => {
+         const clock = new SessionClock();
+         const trust = await createTestTrust(clock);
+diff --git a/web-extension/test/session/engine-handshake.test.ts b/web-extension/test/session/engine-handshake.test.ts
+index dd64c74..9fbc73d 100644
+--- a/web-extension/test/session/engine-handshake.test.ts
++++ b/web-extension/test/session/engine-handshake.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
+ import { decodeFrame } from '../../src/session/frames';
+ import { decodeHello, LOCAL_CAPS } from '../../src/session/hello';
+ import { rbase as reconnectRbase } from '../../src/session/schedule';
++import type { SessionEffect } from '../../src/session/engine';
+ import { RecordType, Role } from '../../src/session/wire';
+ import {
+     PEER_STATE_ACTIVE,
+@@ -224,6 +225,113 @@ describe('client reconnect handshake', () => {
+         }
+     });
+ 
++    /**
++     * Delivers the phone signature, suspends the client while it seals its own confirm, runs
++     * `during` and reports the effects with the confirm key the derivation produced.
++     */
++    async function suspendConfirmSeal(
++        harness: PhoneHarness,
++        during: () => void,
++    ): Promise<{ effects: SessionEffect[]; confirmKey: Uint8Array }> {
++        const started = await harness.start();
++        const phoneHello = harness.phone.helloPayload();
++        await harness.deliverPhoneHello(phoneHello);
++        const transcript = reconnectRbase(phoneHello, started.clientHelloPayload);
++        const signature = await harness.phone.sign(transcript);
++
++        const macKeys: Uint8Array[] = [];
++        const importKey = takeSubtle('importKey');
++        const restoreImport = patchSubtle('importKey', async (...args) => {
++            const algorithm = args[2] as { name?: string } | undefined;
++            if (algorithm?.name === 'HMAC') macKeys.push(args[1] as Uint8Array);
++            return importKey(...args);
++        });
++        const encrypt = takeSubtle('encrypt');
++        const restoreEncrypt = patchSubtle('encrypt', async (...args) => {
++            const sealed = await encrypt(...args);
++            during();
++            return sealed;
++        });
++        try {
++            const effects = await harness.deliverPhoneSignature(transcript, signature);
++            const confirmKey = macKeys.at(-1);
++            if (confirmKey === undefined) throw new Error('no confirm key was used');
++            return { effects, confirmKey };
++        } finally {
++            restoreEncrypt();
++            restoreImport();
++        }
++    }
++
++    it('a confirm sealed after the handshake deadline is dropped and its keys erased', async () => {
++        const harness = await PhoneHarness.create();
++        const { effects, confirmKey } = await suspendConfirmSeal(harness, () => {
++            harness.clock.advance(30_000);
++        });
++
++        expect(effects).toEqual([
++            { kind: 'terminated', reason: 'handshake_timeout' },
++            { kind: 'close' },
++        ]);
++        expect(confirmKey.every((byte) => byte === 0)).toBe(true);
++        expect(harness.engine._keysErased).toBe(true);
++    });
++
++    it('a confirm sealed after a teardown emits nothing and its keys are erased', async () => {
++        const harness = await PhoneHarness.create();
++        const { effects, confirmKey } = await suspendConfirmSeal(harness, () => {
++            harness.engine.teardown();
++        });
++
++        expect(effects).toEqual([]);
++        expect(confirmKey.every((byte) => byte === 0)).toBe(true);
++        expect(harness.engine._keysErased).toBe(true);
++    });
++
++    it('a mirror upgrade that outlives the handshake deadline does not open the session', async () => {
++        const harness = await PhoneHarness.create({
++            state: 'active_activation_pending',
++            upgrade: async () => {
++                harness.clock.advance(30_000);
++            },
++        });
++        const drive = await harness.drive();
++        await harness.engine.onSendComplete(drive.token, true);
++
++        const effects = await harness.engine.onInbound(
++            await harness.confirmRecord(PEER_STATE_ACTIVE),
++        );
++
++        expect(harness.calls.upgrade).toHaveLength(1);
++        expect(effects).toEqual([
++            { kind: 'terminated', reason: 'handshake_timeout' },
++            { kind: 'close' },
++        ]);
++    });
++
++    it('a failed mirror upgrade ends the session, and a torn-down one reports nothing', async () => {
++        for (const tornDown of [false, true]) {
++            const harness = await PhoneHarness.create({
++                state: 'active_activation_pending',
++                upgrade: async () => {
++                    if (tornDown) harness.engine.teardown();
++                    throw new Error('trust store failed');
++                },
++            });
++            const drive = await harness.drive();
++            await harness.engine.onSendComplete(drive.token, true);
++
++            const effects = await harness.engine.onInbound(
++                await harness.confirmRecord(PEER_STATE_ACTIVE),
++            );
++
++            expect(effects).toEqual(
++                tornDown ? [] : [{ kind: 'terminated', reason: 'dependency' }, { kind: 'close' }],
++            );
++            expect(harness.engine.isOpen).toBe(false);
++        }
++    });
++
+     it('heartbeat sent only while processing inbound after 60 s outbound silence', async () => {
+         const harness = await PhoneHarness.create({ state: 'active' });
+         await harness.openSession();
+diff --git a/web-extension/test/session/engine-records.test.ts b/web-extension/test/session/engine-records.test.ts
+index 3e59a54..d460750 100644
+--- a/web-extension/test/session/engine-records.test.ts
++++ b/web-extension/test/session/engine-records.test.ts
+@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
+ import { normalizeLowS } from '../../src/session/ecdsa';
+ import { SessionReject } from '../../src/session/reject';
+ import { rbase as reconnectRbase } from '../../src/session/schedule';
+-import type { ApplicationHandler } from '../../src/session/engine';
++import type { ApplicationHandler, SessionEffect } from '../../src/session/engine';
+ import { AppErrorCode, Direction, RecordType } from '../../src/session/wire';
+ import {
+     PEER_STATE_ACTIVE,
+@@ -360,6 +360,82 @@ describe('client protected records and timing', () => {
+         expect(harness.engine.isOpen).toBe(false);
+     });
+ 
++    /** Opens a full session with `handle` and delivers one empty-policy record to it. */
++    async function deliverTo(
++        handle: (
++            reply: (type: number, body: Uint8Array) => Promise<void>,
++            harness: PhoneHarness,
++        ) => Promise<void>,
++    ): Promise<{ harness: PhoneHarness; effects: SessionEffect[] }> {
++        const harness: PhoneHarness = await PhoneHarness.create({
++            handler: {
++                handles: () => true,
++                handle: (_type, _body, reply) => handle(reply, harness),
++            },
++        });
++        await harness.openSession();
++        const effects = await harness.engine.onInbound(
++            await harness.phoneRecord(RecordType.PHONE_POLICY_STATE, 1n, Uint8Array.of(0, 0)),
++        );
++        return { harness, effects };
++    }
++
++    it('a handler that fails after its error reply still sends that reply', async () => {
++        const { harness, effects } = await deliverTo(async (reply) => {
++            await reply(RecordType.APP_ERROR, appErrorBody(AppErrorCode.PROTOCOL_VIOLATION));
++            throw new Error('handler failed');
++        });
++
++        expect(effects.map((effect) => effect.kind)).toEqual(['send', 'terminated', 'close']);
++        expect(effects[1]).toEqual({ kind: 'terminated', reason: 'app_error' });
++        const sent = await harness.openClientApplication(sendBytes(effects), 1n);
++        expect(sent.type).toBe(RecordType.APP_ERROR);
++    });
++
++    it('the first failed reply decides the stage, before the handler failure', async () => {
++        const oversize = new Uint8Array(5_000);
++        const failSeal = async (reply: (type: number, body: Uint8Array) => Promise<void>) => {
++            const restore = patchSubtle('encrypt', () => Promise.reject(new Error('seal failed')));
++            try {
++                await reply(RecordType.PULL_REQUEST, new Uint8Array(0)).catch(() => undefined);
++            } finally {
++                restore();
++            }
++        };
++        const sealFirst = await deliverTo(async (reply) => {
++            await failSeal(reply);
++            await reply(RecordType.PULL_REQUEST, oversize).catch(() => undefined);
++        });
++        expect(terminatedReason(sealFirst.effects)).toBe('dependency');
++
++        const rejectFirst = await deliverTo(async (reply) => {
++            await reply(RecordType.PULL_REQUEST, oversize).catch(() => undefined);
++            throw new Error('handler failed');
++        });
++        expect(terminatedReason(rejectFirst.effects)).toBe('authorization');
++    });
++
++    it('a reply after the handler returned is rejected and takes no sequence', async () => {
++        let late: ((type: number, body: Uint8Array) => Promise<void>) | undefined;
++        const { harness } = await deliverTo(async (reply) => {
++            late = reply;
++        });
++
++        await expect(late?.(RecordType.PULL_REQUEST, new Uint8Array(0))).rejects.toBeInstanceOf(
++            SessionReject,
++        );
++        expect(harness.engine._outboundSequence).toBe(1n);
++        expect(harness.engine.isOpen).toBe(true);
++    });
++
++    it('a handler that outlives the idle deadline without a reply delivers nothing', async () => {
++        const { effects } = await deliverTo(async (_reply, harness) => {
++            harness.clock.advance(180_000);
++        });
++
++        expect(effects).toEqual([{ kind: 'terminated', reason: 'idle' }, { kind: 'close' }]);
++    });
++
+     it('detached reply encryption is drained with distinct sequences', async () => {
+         const handler: ApplicationHandler = {
+             handles: (type) => type === RecordType.PULL_EVENTS,
+diff --git a/web-extension/test/session/record.test.ts b/web-extension/test/session/record.test.ts
+index 679f01c..4edf15a 100644
+--- a/web-extension/test/session/record.test.ts
++++ b/web-extension/test/session/record.test.ts
+@@ -382,6 +382,23 @@ describe('protected records', () => {
+         ).rejects.toBeInstanceOf(SessionReject);
+     });
+ 
++    it('rejects a control character in an app error reason', async () => {
++        const v = await vector(RECORD_CONFIRM);
++        const bodyOf = (code: number): Uint8Array =>
++            Uint8Array.of(AppErrorCode.PROTOCOL_VIOLATION, 0x00, 0x01, code);
++        for (const code of [0x00, 0x1f, 0x7f]) {
++            const record = await sealRaw(v, RecordType.APP_ERROR, bodyOf(code));
++            await expect(
++                openRecord(v.key, v.prefix, v.sid, v.direction, 0n, record),
++                `code ${code}`,
++            ).rejects.toBeInstanceOf(SessionReject);
++        }
++        const printable = await sealRaw(v, RecordType.APP_ERROR, bodyOf(0x20));
++        expect((await openRecord(v.key, v.prefix, v.sid, v.direction, 0n, printable)).body).toEqual(
++            bodyOf(0x20),
++        );
++    });
++
+     it('rejects an unknown app error code', async () => {
+         const v = await vector(RECORD_CONFIRM);
+         const unknownCode = Uint8Array.of(0x06, 0x00, 0x00);
+diff --git a/web-extension/test/trust.test.ts b/web-extension/test/trust.test.ts
+index 68cf070..beb8f4b 100644
+--- a/web-extension/test/trust.test.ts
++++ b/web-extension/test/trust.test.ts
+@@ -143,6 +143,54 @@ describe('Chrome trust repository', () => {
+         }
+     });
+ 
++    it('fails closed when only the key or another identity survives', async () => {
++        const s = setup();
++        const repo = s.make();
++        const identity = await repo.identity();
++        const original = structuredClone(s.get());
++        const foreign = [
++            { installationId: '00'.repeat(16), publicKey: identity.publicKey },
++            { installationId: identity.installationId, publicKey: '04' + '00'.repeat(64) },
++        ];
++        for (const other of foreign) {
++            s.corrupt({ ...original, identity: other });
++            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
++        }
++        s.corrupt(undefined);
++        const create = vi.spyOn(s.keys, 'create');
++        await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
++        expect(create).not.toHaveBeenCalled();
++        expect(s.get()).toBeUndefined();
++    });
++
++    it('fails closed on more than 256 stored peers before it validates one', async () => {
++        const s = setup();
++        const repo = s.make();
++        await repo.addPending(await candidate());
++        const original = structuredClone(s.get());
++        const digest = vi.spyOn(crypto.subtle, 'digest');
++        try {
++            s.corrupt({
++                ...original,
++                peers: Array.from({ length: 257 }, () => original.peers[0]),
++            });
++            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
++            expect(digest).not.toHaveBeenCalled();
++        } finally {
++            digest.mockRestore();
++        }
++    });
++
++    it('fails closed on a monotonic clock that is not a finite, non-negative number', async () => {
++        const s = setup();
++        const repo = s.make();
++        await repo.identity();
++        for (const now of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
++            s.tick(now);
++            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
++        }
++    });
++
+     it('rejects malformed hints before publishing and cannot authenticate an unknown peer', async () => {
+         const s = setup();
+         const repo = s.make();

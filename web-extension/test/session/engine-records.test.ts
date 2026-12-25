@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeLowS } from '../../src/session/ecdsa';
 import { SessionReject } from '../../src/session/reject';
 import { rbase as reconnectRbase } from '../../src/session/schedule';
-import type { ApplicationHandler } from '../../src/session/engine';
+import type { ApplicationHandler, SessionEffect } from '../../src/session/engine';
 import { AppErrorCode, Direction, RecordType } from '../../src/session/wire';
 import {
     PEER_STATE_ACTIVE,
@@ -358,6 +358,82 @@ describe('client protected records and timing', () => {
         expect(terminatedReason(effects.slice(1))).toBe('app_error');
         expect(effects.some((effect) => effect.kind === 'deliver')).toBe(false);
         expect(harness.engine.isOpen).toBe(false);
+    });
+
+    /** Opens a full session with `handle` and delivers one empty-policy record to it. */
+    async function deliverTo(
+        handle: (
+            reply: (type: number, body: Uint8Array) => Promise<void>,
+            harness: PhoneHarness,
+        ) => Promise<void>,
+    ): Promise<{ harness: PhoneHarness; effects: SessionEffect[] }> {
+        const harness: PhoneHarness = await PhoneHarness.create({
+            handler: {
+                handles: () => true,
+                handle: (_type, _body, reply) => handle(reply, harness),
+            },
+        });
+        await harness.openSession();
+        const effects = await harness.engine.onInbound(
+            await harness.phoneRecord(RecordType.PHONE_POLICY_STATE, 1n, Uint8Array.of(0, 0)),
+        );
+        return { harness, effects };
+    }
+
+    it('a handler that fails after its error reply still sends that reply', async () => {
+        const { harness, effects } = await deliverTo(async (reply) => {
+            await reply(RecordType.APP_ERROR, appErrorBody(AppErrorCode.PROTOCOL_VIOLATION));
+            throw new Error('handler failed');
+        });
+
+        expect(effects.map((effect) => effect.kind)).toEqual(['send', 'terminated', 'close']);
+        expect(effects[1]).toEqual({ kind: 'terminated', reason: 'app_error' });
+        const sent = await harness.openClientApplication(sendBytes(effects), 1n);
+        expect(sent.type).toBe(RecordType.APP_ERROR);
+    });
+
+    it('the first failed reply decides the stage, before the handler failure', async () => {
+        const oversize = new Uint8Array(5_000);
+        const failSeal = async (reply: (type: number, body: Uint8Array) => Promise<void>) => {
+            const restore = patchSubtle('encrypt', () => Promise.reject(new Error('seal failed')));
+            try {
+                await reply(RecordType.PULL_REQUEST, new Uint8Array(0)).catch(() => undefined);
+            } finally {
+                restore();
+            }
+        };
+        const sealFirst = await deliverTo(async (reply) => {
+            await failSeal(reply);
+            await reply(RecordType.PULL_REQUEST, oversize).catch(() => undefined);
+        });
+        expect(terminatedReason(sealFirst.effects)).toBe('dependency');
+
+        const rejectFirst = await deliverTo(async (reply) => {
+            await reply(RecordType.PULL_REQUEST, oversize).catch(() => undefined);
+            throw new Error('handler failed');
+        });
+        expect(terminatedReason(rejectFirst.effects)).toBe('authorization');
+    });
+
+    it('a reply after the handler returned is rejected and takes no sequence', async () => {
+        let late: ((type: number, body: Uint8Array) => Promise<void>) | undefined;
+        const { harness } = await deliverTo(async (reply) => {
+            late = reply;
+        });
+
+        await expect(late?.(RecordType.PULL_REQUEST, new Uint8Array(0))).rejects.toBeInstanceOf(
+            SessionReject,
+        );
+        expect(harness.engine._outboundSequence).toBe(1n);
+        expect(harness.engine.isOpen).toBe(true);
+    });
+
+    it('a handler that outlives the idle deadline without a reply delivers nothing', async () => {
+        const { effects } = await deliverTo(async (_reply, harness) => {
+            harness.clock.advance(180_000);
+        });
+
+        expect(effects).toEqual([{ kind: 'terminated', reason: 'idle' }, { kind: 'close' }]);
     });
 
     it('detached reply encryption is drained with distinct sequences', async () => {

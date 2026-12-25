@@ -432,6 +432,16 @@ interface EncodingFixture {
     };
 }
 
+function expectAcceptedIdentity(fixture: EncodingFixture, body: Uint8Array): void {
+    const fields = fixture.expected.fields;
+    if (fields === undefined) throw new Error('accepted fixture must carry fields');
+    const role = fields.device_type === '0x00' ? IdentityRole.PHONE : IdentityRole.CLIENT;
+    const decoded = decodeIdentityRecord(body, role);
+    expect(encodeIdentityRecord(decoded, role)).toEqual(body);
+    expect(decoded.label).toBe(fields.label);
+    expect('0x' + hexOf(decoded.installationId)).toBe(fields.installation_id);
+}
+
 describe('shared enroll_identity fixtures', () => {
     const document = JSON.parse(
         readFileSync(
@@ -451,14 +461,7 @@ describe('shared enroll_identity fixtures', () => {
         it(`${fixture.id}_${fixture.expected.accepted ? 'accepts' : 'rejects'}`, () => {
             const body = hex(fixture.input.bytes);
             if (fixture.expected.accepted) {
-                const fields = fixture.expected.fields;
-                if (fields === undefined) throw new Error('accepted fixture must carry fields');
-                const role =
-                    fields.device_type === '0x00' ? IdentityRole.PHONE : IdentityRole.CLIENT;
-                const decoded = decodeIdentityRecord(body, role);
-                expect(encodeIdentityRecord(decoded, role)).toEqual(body);
-                expect(decoded.label).toBe(fields.label);
-                expect('0x' + hexOf(decoded.installationId)).toBe(fields.installation_id);
+                expectAcceptedIdentity(fixture, body);
             } else {
                 for (const role of Object.values(IdentityRole)) {
                     expect(() => decodeIdentityRecord(body, role)).toThrow(EnrollmentReject);

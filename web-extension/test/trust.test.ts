@@ -143,6 +143,54 @@ describe('Chrome trust repository', () => {
         }
     });
 
+    it('fails closed when only the key or another identity survives', async () => {
+        const s = setup();
+        const repo = s.make();
+        const identity = await repo.identity();
+        const original = structuredClone(s.get());
+        const foreign = [
+            { installationId: '00'.repeat(16), publicKey: identity.publicKey },
+            { installationId: identity.installationId, publicKey: '04' + '00'.repeat(64) },
+        ];
+        for (const other of foreign) {
+            s.corrupt({ ...original, identity: other });
+            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
+        }
+        s.corrupt(undefined);
+        const create = vi.spyOn(s.keys, 'create');
+        await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
+        expect(create).not.toHaveBeenCalled();
+        expect(s.get()).toBeUndefined();
+    });
+
+    it('fails closed on more than 256 stored peers before it validates one', async () => {
+        const s = setup();
+        const repo = s.make();
+        await repo.addPending(await candidate());
+        const original = structuredClone(s.get());
+        const digest = vi.spyOn(crypto.subtle, 'digest');
+        try {
+            s.corrupt({
+                ...original,
+                peers: Array.from({ length: 257 }, () => original.peers[0]),
+            });
+            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
+            expect(digest).not.toHaveBeenCalled();
+        } finally {
+            digest.mockRestore();
+        }
+    });
+
+    it('fails closed on a monotonic clock that is not a finite, non-negative number', async () => {
+        const s = setup();
+        const repo = s.make();
+        await repo.identity();
+        for (const now of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+            s.tick(now);
+            await expect(repo.peers()).rejects.toBeInstanceOf(TrustStoreError);
+        }
+    });
+
     it('rejects malformed hints before publishing and cannot authenticate an unknown peer', async () => {
         const s = setup();
         const repo = s.make();

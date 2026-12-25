@@ -228,6 +228,44 @@ describe('chrome activation engine', () => {
         expect(recordType(sendOf(effects))).toBe(RecordType.ACTIVATION_COMMIT);
     });
 
+    it('erases_the_commit_after_its_reply_and_commits_only_in_recovery', async () => {
+        const key = new Uint8Array(32).fill(0x11);
+        for (const sessionClass of [
+            SessionClass.ACTIVATION_RECOVERY,
+            SessionClass.FULL_PENDING_PEER,
+        ]) {
+            const trust = new FakeTrust();
+            trust.peerId = 'peer';
+            const handler = new ActivationEngine({
+                trust,
+                proofs: new ProofRegistry(),
+            }).forSession({
+                sessionIdPrefix: new Uint8Array(8),
+                sessionClass,
+                peerId: 'peer',
+                et: ET,
+                peerState: PEER_STATE_BELOW_ACTIVE,
+                recovery: { kRecClient: key.slice(), kRecPhone: key.slice() },
+            });
+            const replies: { type: number; copy: Uint8Array; body: Uint8Array }[] = [];
+            await handler.handle(
+                RecordType.ENROLLMENT_PREPARE,
+                await activationMac(key, 0),
+                async (type, body) => {
+                    replies.push({ type, copy: body.slice(), body });
+                },
+            );
+            if (sessionClass === SessionClass.FULL_PENDING_PEER) {
+                expect(replies).toEqual([]);
+                continue;
+            }
+            expect(replies).toHaveLength(1);
+            expect(replies[0]?.type).toBe(RecordType.ACTIVATION_COMMIT);
+            expect(replies[0]?.copy).toEqual(await activationMac(key, 1));
+            expect(replies[0]?.body.every((byte) => byte === 0)).toBe(true);
+        }
+    });
+
     it('recovery_class_never_upgrades', async () => {
         const trust = new FakeTrust();
         const activation = new ActivationEngine({ trust, proofs: new ProofRegistry() });

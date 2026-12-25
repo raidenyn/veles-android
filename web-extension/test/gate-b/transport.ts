@@ -645,42 +645,53 @@ export function loadJourney(name: JourneyName): JourneyStep[] {
     return steps;
 }
 
+function assertLifetimes(action: string, result: StepResult, range: [number, number]): void {
+    const [minimum, maximum] = range;
+    const lifetimes = result.remainingLifetimes ?? [];
+    assert.ok(lifetimes.length > 0, `${action} returned no remaining lifetimes`);
+    for (const lifetime of lifetimes) {
+        assert.ok(
+            lifetime >= minimum && lifetime <= maximum,
+            `${action} lifetime ${lifetime} is outside ${minimum}..${maximum}`,
+        );
+    }
+}
+
+function assertExpected(step: JourneyStep, result: StepResult): void {
+    const expected = step.expect;
+    if (expected.session_class !== undefined) {
+        assert.equal(result.sessionClass, expected.session_class, step.action);
+    }
+    if (expected.event_count !== undefined) {
+        assert.equal(result.eventCount, expected.event_count, step.action);
+    }
+    if (expected.remaining_lifetime_range !== undefined) {
+        assertLifetimes(step.action, result, expected.remaining_lifetime_range);
+    }
+    if (expected.key_fresh !== undefined) {
+        assert.equal(result.keyFresh, expected.key_fresh, step.action);
+    }
+    if (expected.rejected !== undefined) {
+        assert.equal(result.rejected, expected.rejected, step.action);
+    }
+}
+
+function assertRepeatedPull(previousPullIds: string[] | null, ids: string[]): void {
+    assert.ok(previousPullIds !== null, 'there is no previous pull to compare');
+    assert.equal(new Set(ids).size, ids.length, 'the second pull repeated an event id');
+    for (const id of ids) {
+        assert.ok(previousPullIds.includes(id), `${id} was not in the previous pull`);
+    }
+    assert.ok(ids.length < previousPullIds.length, 'the second pull did not shrink');
+}
+
 export async function runJourney(steps: JourneyStep[], driver: JourneyDriver): Promise<void> {
     let previousPullIds: string[] | null = null;
     for (const step of steps) {
         const result = await driver.run(step);
-        const expected = step.expect;
-        if (expected.session_class !== undefined) {
-            assert.equal(result.sessionClass, expected.session_class, step.action);
-        }
-        if (expected.event_count !== undefined) {
-            assert.equal(result.eventCount, expected.event_count, step.action);
-        }
-        if (expected.remaining_lifetime_range !== undefined) {
-            const [minimum, maximum] = expected.remaining_lifetime_range;
-            const lifetimes = result.remainingLifetimes ?? [];
-            assert.ok(lifetimes.length > 0, `${step.action} returned no remaining lifetimes`);
-            for (const lifetime of lifetimes) {
-                assert.ok(
-                    lifetime >= minimum && lifetime <= maximum,
-                    `${step.action} lifetime ${lifetime} is outside ${minimum}..${maximum}`,
-                );
-            }
-        }
-        if (expected.key_fresh !== undefined) {
-            assert.equal(result.keyFresh, expected.key_fresh, step.action);
-        }
-        if (expected.rejected !== undefined) {
-            assert.equal(result.rejected, expected.rejected, step.action);
-        }
+        assertExpected(step, result);
         if (step.params['same_ids_as_previous_pull'] === true) {
-            assert.ok(previousPullIds !== null, 'there is no previous pull to compare');
-            const ids = result.eventIds ?? [];
-            assert.equal(new Set(ids).size, ids.length, 'the second pull repeated an event id');
-            for (const id of ids) {
-                assert.ok(previousPullIds.includes(id), `${id} was not in the previous pull`);
-            }
-            assert.ok(ids.length < previousPullIds.length, 'the second pull did not shrink');
+            assertRepeatedPull(previousPullIds, result.eventIds ?? []);
         }
         if (step.action === 'pull') previousPullIds = result.eventIds ?? [];
     }

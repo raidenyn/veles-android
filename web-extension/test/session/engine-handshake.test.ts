@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFrame } from '../../src/session/frames';
 import { decodeHello, LOCAL_CAPS } from '../../src/session/hello';
 import { rbase as reconnectRbase } from '../../src/session/schedule';
+import type { SessionEffect } from '../../src/session/engine';
 import { RecordType, Role } from '../../src/session/wire';
 import {
     PEER_STATE_ACTIVE,
@@ -221,6 +222,113 @@ describe('client reconnect handshake', () => {
             }
         } finally {
             restore();
+        }
+    });
+
+    /**
+     * Delivers the phone signature, suspends the client while it seals its own confirm, runs
+     * `during` and reports the effects with the confirm key the derivation produced.
+     */
+    async function suspendConfirmSeal(
+        harness: PhoneHarness,
+        during: () => void,
+    ): Promise<{ effects: SessionEffect[]; confirmKey: Uint8Array }> {
+        const started = await harness.start();
+        const phoneHello = harness.phone.helloPayload();
+        await harness.deliverPhoneHello(phoneHello);
+        const transcript = reconnectRbase(phoneHello, started.clientHelloPayload);
+        const signature = await harness.phone.sign(transcript);
+
+        const macKeys: Uint8Array[] = [];
+        const importKey = takeSubtle('importKey');
+        const restoreImport = patchSubtle('importKey', async (...args) => {
+            const algorithm = args[2] as { name?: string } | undefined;
+            if (algorithm?.name === 'HMAC') macKeys.push(args[1] as Uint8Array);
+            return importKey(...args);
+        });
+        const encrypt = takeSubtle('encrypt');
+        const restoreEncrypt = patchSubtle('encrypt', async (...args) => {
+            const sealed = await encrypt(...args);
+            during();
+            return sealed;
+        });
+        try {
+            const effects = await harness.deliverPhoneSignature(transcript, signature);
+            const confirmKey = macKeys.at(-1);
+            if (confirmKey === undefined) throw new Error('no confirm key was used');
+            return { effects, confirmKey };
+        } finally {
+            restoreEncrypt();
+            restoreImport();
+        }
+    }
+
+    it('a confirm sealed after the handshake deadline is dropped and its keys erased', async () => {
+        const harness = await PhoneHarness.create();
+        const { effects, confirmKey } = await suspendConfirmSeal(harness, () => {
+            harness.clock.advance(30_000);
+        });
+
+        expect(effects).toEqual([
+            { kind: 'terminated', reason: 'handshake_timeout' },
+            { kind: 'close' },
+        ]);
+        expect(confirmKey.every((byte) => byte === 0)).toBe(true);
+        expect(harness.engine._keysErased).toBe(true);
+    });
+
+    it('a confirm sealed after a teardown emits nothing and its keys are erased', async () => {
+        const harness = await PhoneHarness.create();
+        const { effects, confirmKey } = await suspendConfirmSeal(harness, () => {
+            harness.engine.teardown();
+        });
+
+        expect(effects).toEqual([]);
+        expect(confirmKey.every((byte) => byte === 0)).toBe(true);
+        expect(harness.engine._keysErased).toBe(true);
+    });
+
+    it('a mirror upgrade that outlives the handshake deadline does not open the session', async () => {
+        const harness = await PhoneHarness.create({
+            state: 'active_activation_pending',
+            upgrade: async () => {
+                harness.clock.advance(30_000);
+            },
+        });
+        const drive = await harness.drive();
+        await harness.engine.onSendComplete(drive.token, true);
+
+        const effects = await harness.engine.onInbound(
+            await harness.confirmRecord(PEER_STATE_ACTIVE),
+        );
+
+        expect(harness.calls.upgrade).toHaveLength(1);
+        expect(effects).toEqual([
+            { kind: 'terminated', reason: 'handshake_timeout' },
+            { kind: 'close' },
+        ]);
+    });
+
+    it('a failed mirror upgrade ends the session, and a torn-down one reports nothing', async () => {
+        for (const tornDown of [false, true]) {
+            const harness = await PhoneHarness.create({
+                state: 'active_activation_pending',
+                upgrade: async () => {
+                    if (tornDown) harness.engine.teardown();
+                    throw new Error('trust store failed');
+                },
+            });
+            const drive = await harness.drive();
+            await harness.engine.onSendComplete(drive.token, true);
+
+            const effects = await harness.engine.onInbound(
+                await harness.confirmRecord(PEER_STATE_ACTIVE),
+            );
+
+            expect(effects).toEqual(
+                tornDown ? [] : [{ kind: 'terminated', reason: 'dependency' }, { kind: 'close' }],
+            );
+            expect(harness.engine.isOpen).toBe(false);
         }
     });
 

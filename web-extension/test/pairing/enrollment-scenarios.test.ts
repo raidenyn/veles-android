@@ -399,65 +399,8 @@ class TraceRun {
         );
         const before = this.machine.state;
         if (type === RecordType.ENROLLMENT_PREPARE) {
-            const options = {
-                macOk: step.simulate.act_mac_ok !== 'false',
-                tagOk: step.simulate.tag_ok !== 'false',
-                lengthOk: step.simulate.length_ok !== 'false',
-                sessionIdOk: step.simulate.session_id_ok !== 'false',
-            };
-            // An early prepare can carry no MAC over an `ET` (the phone has not seen
-            // the client record), so it is a structurally valid 32-byte body that the
-            // ordering rule must reject before any MAC verification.
-            const frame =
-                before === 'awaiting_phone_identity'
-                    ? await this.phone.protectedRecord(
-                          RecordType.ENROLLMENT_PREPARE,
-                          new Uint8Array(32),
-                          options,
-                      )
-                    : await this.phone.prepareFrame(options);
-            const out = await this.machine.onFrame(frame);
-            expect(out).toEqual([]);
-            if (before === 'awaiting_phone_identity') {
-                expect(this.machine.state, `${this.fixture.id}: early prepare returns idle`).toBe(
-                    'idle',
-                );
-                expect(this.machine.failed, `${this.fixture.id}: early prepare fails`).toBe(true);
-                expect(this.keysErased(), `${this.fixture.id}: early prepare erases keys`).toBe(
-                    true,
-                );
-                expect(this.machine.closed, `${this.fixture.id}: early prepare closes`).toBe(true);
-                expect(await this.repository.peers()).toEqual([]);
-                if (this.machine.failed) this.observe('reject_out_of_order_prepare');
-                this.observeErasePairingState();
-                this.observeCloseConnection();
-                return;
-            }
-            if (before === 'awaiting_prepare') {
-                if (this.machine.state === 'verified_prepare_ready') {
-                    this.observe('verify_enrollment_prepare');
-                    return;
-                }
-                expect(this.machine.failed, `${this.fixture.id}: prepare mismatch fails`).toBe(
-                    true,
-                );
-                expect(
-                    await this.repository.peers(),
-                    `${this.fixture.id}: prepare mismatch deletes the pending record`,
-                ).toEqual([]);
-                expect(this.keysErased(), `${this.fixture.id}: prepare mismatch erases keys`).toBe(
-                    true,
-                );
-                expect(this.machine.closed, `${this.fixture.id}: prepare mismatch closes`).toBe(
-                    true,
-                );
-                if (this.machine.failed) this.observe('activation_mac_failure');
-                this.observe('erase_pending_record');
-                this.observe('erase_incomplete_materials');
-                this.observeCloseConnection();
-                return;
-            }
-            throw new Error(`${this.fixture.id} prepare arrived in ${before}`);
+            await this.onPrepare(before, step);
+            return;
         }
         const rxBefore = this.machine.rxSequenceForTest();
         const peersBefore = await this.repository.peers();
@@ -474,6 +417,66 @@ class TraceRun {
         if (this.machine.failed && this.machine.state === 'idle') {
             this.observe('reject_unauthorized_enrollment_record');
         }
+        this.observeCloseConnection();
+    }
+
+    private async onPrepare(before: ClientMachine['state'], step: Step): Promise<void> {
+        const options = {
+            macOk: step.simulate.act_mac_ok !== 'false',
+            tagOk: step.simulate.tag_ok !== 'false',
+            lengthOk: step.simulate.length_ok !== 'false',
+            sessionIdOk: step.simulate.session_id_ok !== 'false',
+        };
+        // An early prepare can carry no MAC over an `ET` (the phone has not seen
+        // the client record), so it is a structurally valid 32-byte body that the
+        // ordering rule must reject before any MAC verification.
+        const frame =
+            before === 'awaiting_phone_identity'
+                ? await this.phone.protectedRecord(
+                      RecordType.ENROLLMENT_PREPARE,
+                      new Uint8Array(32),
+                      options,
+                  )
+                : await this.phone.prepareFrame(options);
+        const out = await this.machine.onFrame(frame);
+        expect(out).toEqual([]);
+        if (before === 'awaiting_phone_identity') {
+            await this.observeEarlyPrepare();
+            return;
+        }
+        if (before === 'awaiting_prepare') {
+            await this.observePrepare();
+            return;
+        }
+        throw new Error(`${this.fixture.id} prepare arrived in ${before}`);
+    }
+
+    private async observeEarlyPrepare(): Promise<void> {
+        expect(this.machine.state, `${this.fixture.id}: early prepare returns idle`).toBe('idle');
+        expect(this.machine.failed, `${this.fixture.id}: early prepare fails`).toBe(true);
+        expect(this.keysErased(), `${this.fixture.id}: early prepare erases keys`).toBe(true);
+        expect(this.machine.closed, `${this.fixture.id}: early prepare closes`).toBe(true);
+        expect(await this.repository.peers()).toEqual([]);
+        if (this.machine.failed) this.observe('reject_out_of_order_prepare');
+        this.observeErasePairingState();
+        this.observeCloseConnection();
+    }
+
+    private async observePrepare(): Promise<void> {
+        if (this.machine.state === 'verified_prepare_ready') {
+            this.observe('verify_enrollment_prepare');
+            return;
+        }
+        expect(this.machine.failed, `${this.fixture.id}: prepare mismatch fails`).toBe(true);
+        expect(
+            await this.repository.peers(),
+            `${this.fixture.id}: prepare mismatch deletes the pending record`,
+        ).toEqual([]);
+        expect(this.keysErased(), `${this.fixture.id}: prepare mismatch erases keys`).toBe(true);
+        expect(this.machine.closed, `${this.fixture.id}: prepare mismatch closes`).toBe(true);
+        if (this.machine.failed) this.observe('activation_mac_failure');
+        this.observe('erase_pending_record');
+        this.observe('erase_incomplete_materials');
         this.observeCloseConnection();
     }
 

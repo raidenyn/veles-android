@@ -1,0 +1,697 @@
+diff --git a/native-bridge/installer/scripts/assemble_unsigned.py b/native-bridge/installer/scripts/assemble_unsigned.py
+index 7f2a4a8..a9ed651 100644
+--- a/native-bridge/installer/scripts/assemble_unsigned.py
++++ b/native-bridge/installer/scripts/assemble_unsigned.py
+@@ -202,12 +202,7 @@ def _is_int(value: Any) -> bool:
+     return isinstance(value, int) and not isinstance(value, bool)
+ 
+ 
+-def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
+-    """Why this config may not be packaged as ``channel`` for ``platform`` (empty: it may)."""
+-    if channel not in PACKAGEABLE_CHANNELS:
+-        raise ValueError(f"channel {channel!r} is not packageable (production or fixture only)")
+-    if platform not in PLATFORM_TARGET:
+-        raise ValueError(f"unknown platform {platform!r}")
++def _field_set_problems(config: dict) -> list[str]:
+     problems: list[str] = []
+     keys = set(config)
+     for name in COMPUTED_KEYS:
+@@ -217,6 +212,46 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
+         problems.append(f"unknown field {name!r}")
+     for name in sorted(CONFIG_KEYS - keys):
+         problems.append(f"missing field {name!r}")
++    return problems
++
++
++def _minimum_os_problems(minimum: Any, platform: str) -> list[str]:
++    if not (isinstance(minimum, str) and OS_RE.match(minimum)):
++        return ["minimum_os is malformed"]
++    parts = tuple(int(part) for part in minimum.split("."))
++    floor = MINIMUM_OS[platform]
++    if parts + (0,) * (len(floor) - len(parts)) < floor:
++        return [f"minimum_os {minimum} is below the supported floor {'.'.join(map(str, floor))}"]
++    return []
++
++
++def _policy_problems(policy: Any) -> list[str]:
++    if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
++        return ["policy must have exactly publishers, denied_payloads, rollback_payloads and epoch"]
++    problems: list[str] = []
++    publishers = policy["publishers"]
++    if not (
++        isinstance(publishers, list)
++        and 1 <= len(publishers) <= MAX_PUBLISHERS
++        and all(_valid_publisher(item) for item in publishers)
++        and len(set(publishers)) == len(publishers)
++    ):
++        problems.append("policy.publishers must be 1-64 unique trimmed publisher identities without control characters")
++    for name in ("denied_payloads", "rollback_payloads"):
++        if not _digest_list(policy[name]):
++            problems.append(f"policy.{name} must be unique lowercase SHA-256 digests")
++    if not (_is_int(policy["epoch"]) and policy["epoch"] >= 0):
++        problems.append("policy.epoch must be a non-negative integer")
++    return problems
++
++
++def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
++    """Why this config may not be packaged as ``channel`` for ``platform`` (empty: it may)."""
++    if channel not in PACKAGEABLE_CHANNELS:
++        raise ValueError(f"channel {channel!r} is not packageable (production or fixture only)")
++    if platform not in PLATFORM_TARGET:
++        raise ValueError(f"unknown platform {platform!r}")
++    problems = _field_set_problems(config)
+     if problems:
+         return problems
+     if config["schema"] != SCHEMA or not _is_int(config["schema"]):
+@@ -231,14 +266,7 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
+         problems.append(f"target {config['target']!r} is not {PLATFORM_TARGET[platform]!r}")
+     if not (isinstance(config["version"], str) and VERSION_RE.match(config["version"])):
+         problems.append("version must be three unsigned numeric components without leading zeros")
+-    minimum = config["minimum_os"]
+-    if not (isinstance(minimum, str) and OS_RE.match(minimum)):
+-        problems.append("minimum_os is malformed")
+-    else:
+-        parts = tuple(int(part) for part in minimum.split("."))
+-        floor = MINIMUM_OS[platform]
+-        if parts + (0,) * (len(floor) - len(parts)) < floor:
+-            problems.append(f"minimum_os {minimum} is below the supported floor {'.'.join(map(str, floor))}")
++    problems += _minimum_os_problems(config["minimum_os"], platform)
+     extension = config["extension_id"]
+     if resolve_extension_id(extension) is None:
+         problems.append(
+@@ -247,24 +275,7 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
+     api_min, api_max = config["api_min"], config["api_max"]
+     if not (_is_int(api_min) and _is_int(api_max) and 1 <= api_min <= api_max <= 1000):
+         problems.append("api_min/api_max must be integers with 1 <= api_min <= api_max <= 1000")
+-    policy = config["policy"]
+-    if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
+-        problems.append("policy must have exactly publishers, denied_payloads, rollback_payloads and epoch")
+-    else:
+-        publishers = policy["publishers"]
+-        if not (
+-            isinstance(publishers, list)
+-            and 1 <= len(publishers) <= MAX_PUBLISHERS
+-            and all(_valid_publisher(item) for item in publishers)
+-            and len(set(publishers)) == len(publishers)
+-        ):
+-            problems.append("policy.publishers must be 1-64 unique trimmed publisher identities without control characters")
+-        for name in ("denied_payloads", "rollback_payloads"):
+-            if not _digest_list(policy[name]):
+-                problems.append(f"policy.{name} must be unique lowercase SHA-256 digests")
+-        if not (_is_int(policy["epoch"]) and policy["epoch"] >= 0):
+-            problems.append("policy.epoch must be a non-negative integer")
+-    return problems
++    return problems + _policy_problems(config["policy"])
+ 
+ 
+ def tracked_problems(path: Path) -> list[str]:
+@@ -518,6 +529,23 @@ def _assemble_macos(
+ # ---------------------------------------------------------------------------
+ 
+ 
++def _carrier_section(data: bytes) -> tuple[int, int, int]:
++    """``(flags, offset, end)`` of the descriptor section, once the header and its bounds hold."""
++    if len(data) < CARRIER_HEADER_LEN or data[:8] != CARRIER_MAGIC:
++        raise AssemblyError("the carrier document does not start with the carrier magic")
++    version = int.from_bytes(data[8:10], "little")
++    flags = int.from_bytes(data[10:12], "little")
++    header_len = int.from_bytes(data[12:16], "little")
++    offset = int.from_bytes(data[16:24], "little")
++    length = int.from_bytes(data[24:32], "little")
++    if version != CARRIER_VERSION or flags not in (0, CARRIER_FLAG_SEALED) or header_len != CARRIER_HEADER_LEN:
++        raise AssemblyError("unsupported carrier header")
++    end = offset + length
++    if offset < CARRIER_HEADER_LEN or length == 0 or end > len(data):
++        raise AssemblyError("the carrier descriptor section is out of bounds")
++    return flags, offset, end
++
++
+ def verify_carrier(
+     *, carrier: Path, descriptor: Path, channel: str, image: Path | None = None
+ ) -> None:  # fmt: skip
+@@ -532,18 +560,7 @@ def verify_carrier(
+         raise AssemblyError(f"channel {channel!r} is not packageable")
+     data = _regular_file(Path(carrier), "carrier document").read_bytes()
+     expected = _regular_file(Path(descriptor), "descriptor.json").read_bytes()
+-    if len(data) < CARRIER_HEADER_LEN or data[:8] != CARRIER_MAGIC:
+-        raise AssemblyError("the carrier document does not start with the carrier magic")
+-    version = int.from_bytes(data[8:10], "little")
+-    flags = int.from_bytes(data[10:12], "little")
+-    header_len = int.from_bytes(data[12:16], "little")
+-    offset = int.from_bytes(data[16:24], "little")
+-    length = int.from_bytes(data[24:32], "little")
+-    if version != CARRIER_VERSION or flags not in (0, CARRIER_FLAG_SEALED) or header_len != CARRIER_HEADER_LEN:
+-        raise AssemblyError("unsupported carrier header")
+-    end = offset + length
+-    if offset < CARRIER_HEADER_LEN or length == 0 or end > len(data):
+-        raise AssemblyError("the carrier descriptor section is out of bounds")
++    flags, offset, end = _carrier_section(data)
+     if data[offset:end] != expected:
+         raise AssemblyError("the carrier's descriptor is not the package descriptor")
+     try:
+@@ -589,8 +606,8 @@ def _slot_tree(slot: Path, platform: str, commit: str) -> Path:
+     return tree
+ 
+ 
+-def _tar_tree(tree: Path) -> bytes:
+-    """A deterministic GNU tar: byte-ordered, mode 0755/0644 from the execute bit, no time or owner."""
++def _tree_nodes(tree: Path) -> list[tuple[str, Path, bool]]:
++    """Every ``(relative path, path, is_directory)`` below ``tree``; links and special files are refused."""
+     nodes: list[tuple[str, Path, bool]] = []
+     for current, directories, names in os.walk(tree, followlinks=False):
+         base = Path(current)
+@@ -604,6 +621,12 @@ def _tar_tree(tree: Path) -> bytes:
+             if path.is_symlink() or not path.is_file():
+                 raise AssemblyError(f"non-regular file in tree: {path}")
+             nodes.append((path.relative_to(tree).as_posix(), path, False))
++    return nodes
++
++
++def _tar_tree(tree: Path) -> bytes:
++    """A deterministic GNU tar: byte-ordered, mode 0755/0644 from the execute bit, no time or owner."""
++    nodes = _tree_nodes(tree)
+     buffer = io.BytesIO()
+     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.GNU_FORMAT) as archive:
+         for relative, path, is_directory in sorted(nodes, key=lambda node: node[0].encode("utf-8")):
+@@ -743,38 +766,46 @@ def _parser() -> argparse.ArgumentParser:
+     return parser
+ 
+ 
++def _cmd_check_config(args: argparse.Namespace) -> int:
++    if args.channel not in PACKAGEABLE_CHANNELS:
++        print(f"assemble_unsigned: channel {args.channel!r} is not packageable", file=sys.stderr)
++        return 2
++    problems = check_config(load_config(args.config), channel=args.channel, platform=args.platform)
++    if args.require_tracked:
++        problems += tracked_problems(args.config)
++    for problem in problems:
++        print(f"assemble_unsigned: {problem}", file=sys.stderr)
++    return 1 if problems else 0
++
++
++def _run_command(args: argparse.Namespace) -> int:
++    if args.command == "check-config":
++        return _cmd_check_config(args)
++    if args.command == "origin":
++        print(origin(load_config(args.config)))
++        return 0
++    if args.command == "assemble":
++        assemble(
++            platform=args.platform, channel=args.channel, config=args.config, commit=args.commit,
++            binaries=args.binaries, output=args.output, frontend=args.frontend, packager=args.packager,
++            version=args.version,
++        )  # fmt: skip
++        return 0
++    if args.command == "verify-carrier":
++        verify_carrier(carrier=args.carrier, descriptor=args.descriptor, channel=args.channel, image=args.image)
++        return 0
++    finalize(platform=args.platform, slot_a=args.slot_a, slot_b=args.slot_b, output=args.output, commit=args.commit,
++             tool_observation=load_config(args.tool_observation))
++    return 0
++
++
+ def main(argv: list[str] | None = None) -> int:
+     try:
+         args = _parser().parse_args(argv)
+     except SystemExit as exit_:
+         return 2 if exit_.code else 0
+     try:
+-        if args.command == "check-config":
+-            if args.channel not in PACKAGEABLE_CHANNELS:
+-                print(f"assemble_unsigned: channel {args.channel!r} is not packageable", file=sys.stderr)
+-                return 2
+-            problems = check_config(load_config(args.config), channel=args.channel, platform=args.platform)
+-            if args.require_tracked:
+-                problems += tracked_problems(args.config)
+-            for problem in problems:
+-                print(f"assemble_unsigned: {problem}", file=sys.stderr)
+-            return 1 if problems else 0
+-        if args.command == "origin":
+-            print(origin(load_config(args.config)))
+-            return 0
+-        if args.command == "assemble":
+-            assemble(
+-                platform=args.platform, channel=args.channel, config=args.config, commit=args.commit,
+-                binaries=args.binaries, output=args.output, frontend=args.frontend, packager=args.packager,
+-                version=args.version,
+-            )  # fmt: skip
+-            return 0
+-        if args.command == "verify-carrier":
+-            verify_carrier(carrier=args.carrier, descriptor=args.descriptor, channel=args.channel, image=args.image)
+-            return 0
+-        finalize(platform=args.platform, slot_a=args.slot_a, slot_b=args.slot_b, output=args.output, commit=args.commit,
+-                 tool_observation=load_config(args.tool_observation))
+-        return 0
++        return _run_command(args)
+     except AssemblyError as error:
+         print(f"assemble_unsigned: refused: {error}", file=sys.stderr)
+         return 1
+diff --git a/native-bridge/installer/scripts/development.py b/native-bridge/installer/scripts/development.py
+index c64fc10..f4b7ea6 100644
+--- a/native-bridge/installer/scripts/development.py
++++ b/native-bridge/installer/scripts/development.py
+@@ -129,6 +129,46 @@ def validate_extension_id(value: object, *, production_ids: frozenset[str] | set
+     return value
+ 
+ 
++def _read_production_config(config_dir: Path, name: str) -> dict | None:
++    """One approved producer release config, or ``None`` when it does not exist."""
++    try:
++        with (config_dir / name).open("rb") as handle:
++            raw = handle.read(MAX_DESCRIPTOR_BYTES + 1)
++    except FileNotFoundError:
++        return None
++    except OSError as error:
++        raise Refusal(f"approved release config {name} is unreadable") from error
++    if len(raw) > MAX_DESCRIPTOR_BYTES:
++        raise Refusal(f"approved release config {name} is oversized")
++    try:
++        config = json.loads(raw)
++    except ValueError as error:
++        raise Refusal(f"approved release config {name} is not valid JSON") from error
++    if not isinstance(config, dict):
++        raise Refusal(f"approved release config {name} must be an object")
++    return config
++
++
++def _production_extension_id(config: dict, name: str) -> str:
++    """The 32-character extension ID a production config names, by alias or raw."""
++    raw = config.get("extension_id")
++    if not isinstance(raw, str):
++        raise Refusal(f"approved release config {name} has no string extension_id")
++    try:
++        resolved = assemble_unsigned.resolve_extension_id(raw)
++    except ValueError as error:
++        raise Refusal(f"approved release config {name} has an unreadable extension allowlist") from error
++    if resolved is not None:
++        return resolved
++    # A raw id is a declared production id even if the packaging allowlist
++    # does not name it yet; an unknown alias or a malformed value is refused.
++    if not re.fullmatch(r"[a-p]{32}", raw):
++        raise Refusal(
++            f"approved release config {name} names an extension id that is neither an allowlist alias nor a 32-character id"
++        )
++    return raw
++
++
+ def production_extension_ids(config_dir: Path = _CONFIG_DIR) -> frozenset[str]:
+     """Extension IDs every approved producer release config names (empty when none exists).
+ 
+@@ -137,38 +177,9 @@ def production_extension_ids(config_dir: Path = _CONFIG_DIR) -> frozenset[str]:
+     """
+     found: set[str] = set()
+     for name in PRODUCTION_CONFIG_NAMES:
+-        try:
+-            with (config_dir / name).open("rb") as handle:
+-                raw = handle.read(MAX_DESCRIPTOR_BYTES + 1)
+-        except FileNotFoundError:
+-            continue
+-        except OSError as error:
+-            raise Refusal(f"approved release config {name} is unreadable") from error
+-        if len(raw) > MAX_DESCRIPTOR_BYTES:
+-            raise Refusal(f"approved release config {name} is oversized")
+-        try:
+-            config = json.loads(raw)
+-        except ValueError as error:
+-            raise Refusal(f"approved release config {name} is not valid JSON") from error
+-        if not isinstance(config, dict):
+-            raise Refusal(f"approved release config {name} must be an object")
+-        if config.get("channel") == "production":
+-            raw = config.get("extension_id")
+-            if not isinstance(raw, str):
+-                raise Refusal(f"approved release config {name} has no string extension_id")
+-            try:
+-                resolved = assemble_unsigned.resolve_extension_id(raw)
+-            except ValueError as error:
+-                raise Refusal(f"approved release config {name} has an unreadable extension allowlist") from error
+-            if resolved is None:
+-                # A raw id is a declared production id even if the packaging allowlist
+-                # does not name it yet; an unknown alias or a malformed value is refused.
+-                if not re.fullmatch(r"[a-p]{32}", raw):
+-                    raise Refusal(
+-                        f"approved release config {name} names an extension id that is neither an allowlist alias nor a 32-character id"
+-                    )
+-                resolved = raw
+-            found.add(resolved)
++        config = _read_production_config(config_dir, name)
++        if config is not None and config.get("channel") == "production":
++            found.add(_production_extension_id(config, name))
+     return frozenset(found)
+ 
+ 
+@@ -257,21 +268,7 @@ def _origins_in(data: bytes) -> set[bytes]:
+     return set(_ORIGIN_RE.findall(data))
+ 
+ 
+-def validate_dev_build(
+-    extension_id: str,
+-    host_binary: Path,
+-    *,
+-    production_ids: frozenset[str] | set[str],
+-    need_package: bool,
+-) -> tuple[Path, Path | None]:
+-    """Validate the dev build and return ``(maintenance_path, package_dir | None)``."""
+-    extension_id = validate_extension_id(extension_id, production_ids=production_ids)
+-    host_binary = Path(os.path.abspath(host_binary))
+-    _check_not_production_root(host_binary)
+-    build_dir = host_binary.parent
+-    descriptor = load_descriptor(build_dir)
+-
+-    expected_origin = origin_for(extension_id)
++def _check_descriptor_identity(descriptor: dict, extension_id: str, expected_origin: str) -> None:
+     if descriptor["schema"] != 1 or isinstance(descriptor["schema"], bool):
+         raise Refusal("unsupported dev build descriptor schema")
+     if descriptor["channel"] != "development":
+@@ -283,15 +280,8 @@ def validate_dev_build(
+     if descriptor["allowed_origins"] != [expected_origin]:
+         raise Refusal("the build descriptor must allow exactly the one declared extension origin")
+ 
+-    host_file = _safe_name(descriptor["host_file"], "host_file")
+-    maintenance_file = _safe_name(descriptor["maintenance_file"], "maintenance_file")
+-    if host_file != host_binary.name:
+-        raise Refusal("the host binary is not the build descriptor's host file")
+-    package_name = _safe_name(descriptor["package_dir"], "package_dir")
+-    for field in ("host_sha256", "maintenance_sha256"):
+-        if not isinstance(descriptor[field], str) or not _SHA_RE.fullmatch(descriptor[field]):
+-            raise Refusal(f"{field} must be a lowercase SHA-256 digest")
+ 
++def _check_host_image(host_binary: Path, descriptor: dict, expected_origin: str) -> None:
+     host_bytes = read_file(host_binary, "host binary")
+     if hashlib.sha256(host_bytes).hexdigest() != descriptor["host_sha256"]:
+         raise Refusal("the host binary does not match the build descriptor digest")
+@@ -299,7 +289,8 @@ def validate_dev_build(
+     if origins != {expected_origin.encode()}:
+         raise Refusal("the host binary's embedded origin allowlist does not equal the declared extension origin")
+ 
+-    maintenance_path = build_dir / maintenance_file
++
++def _check_maintenance_image(maintenance_path: Path, descriptor: dict, expected_origin: str) -> None:
+     maintenance_bytes = read_file(maintenance_path, "dev maintenance binary")
+     if hashlib.sha256(maintenance_bytes).hexdigest() != descriptor["maintenance_sha256"]:
+         raise Refusal("the dev maintenance binary does not match the build descriptor digest")
+@@ -310,15 +301,50 @@ def validate_dev_build(
+     if not os.access(maintenance_path, os.X_OK):
+         raise Refusal("the dev maintenance binary is not executable")
+ 
++
++def _checked_package_dir(package_dir: Path, host_file: str, descriptor: dict) -> Path:
++    """The absolute package directory, once its packaged host is the descriptor's host."""
++    if package_dir.is_symlink() or not package_dir.is_dir():
++        raise Refusal("the dev package directory is missing")
++    payload = package_dir / "payload" / host_file
++    if hashlib.sha256(read_file(payload, "packaged host binary")).hexdigest() != descriptor["host_sha256"]:
++        raise Refusal("the packaged host binary is not the descriptor's host")
++    return Path(os.path.abspath(package_dir))
++
++
++def validate_dev_build(
++    extension_id: str,
++    host_binary: Path,
++    *,
++    production_ids: frozenset[str] | set[str],
++    need_package: bool,
++) -> tuple[Path, Path | None]:
++    """Validate the dev build and return ``(maintenance_path, package_dir | None)``."""
++    extension_id = validate_extension_id(extension_id, production_ids=production_ids)
++    host_binary = Path(os.path.abspath(host_binary))
++    _check_not_production_root(host_binary)
++    build_dir = host_binary.parent
++    descriptor = load_descriptor(build_dir)
++
++    expected_origin = origin_for(extension_id)
++    _check_descriptor_identity(descriptor, extension_id, expected_origin)
++
++    host_file = _safe_name(descriptor["host_file"], "host_file")
++    maintenance_file = _safe_name(descriptor["maintenance_file"], "maintenance_file")
++    if host_file != host_binary.name:
++        raise Refusal("the host binary is not the build descriptor's host file")
++    package_name = _safe_name(descriptor["package_dir"], "package_dir")
++    for field in ("host_sha256", "maintenance_sha256"):
++        if not isinstance(descriptor[field], str) or not _SHA_RE.fullmatch(descriptor[field]):
++            raise Refusal(f"{field} must be a lowercase SHA-256 digest")
++
++    _check_host_image(host_binary, descriptor, expected_origin)
++    maintenance_path = build_dir / maintenance_file
++    _check_maintenance_image(maintenance_path, descriptor, expected_origin)
++
+     package_dir: Path | None = None
+     if need_package:
+-        package_dir = build_dir / package_name
+-        if package_dir.is_symlink() or not package_dir.is_dir():
+-            raise Refusal("the dev package directory is missing")
+-        payload = package_dir / "payload" / host_file
+-        if hashlib.sha256(read_file(payload, "packaged host binary")).hexdigest() != descriptor["host_sha256"]:
+-            raise Refusal("the packaged host binary is not the descriptor's host")
+-        package_dir = Path(os.path.abspath(package_dir))
++        package_dir = _checked_package_dir(build_dir / package_name, host_file, descriptor)
+     return maintenance_path, package_dir
+ 
+ 
+diff --git a/native-bridge/installer/scripts/nsis_model.py b/native-bridge/installer/scripts/nsis_model.py
+index 4758d8d..5768640 100644
+--- a/native-bridge/installer/scripts/nsis_model.py
++++ b/native-bridge/installer/scripts/nsis_model.py
+@@ -21,6 +21,8 @@ SUPPORTED = (
+     "MessageBox", "SetErrorLevel", "DeleteRegKey",
+ )
+ _TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'|`((?:[^`\\]|\\.)*)`|(\S+)')
++_LABEL = re.compile(r"[A-Za-z_][\w.]*:")
++_BLOCK_WORDS = ("${If}", "${Else}", "${EndIf}")
+ 
+ 
+ class NsisError(Exception):
+@@ -65,7 +67,7 @@ class Machine:
+         self.run(self.functions[name])
+ 
+     def run(self, body: list[str]) -> None:
+-        labels = {line[:-1]: index for index, line in enumerate(body) if re.fullmatch(r"[A-Za-z_][\w.]*:", line)}
++        labels = {line[:-1]: index for index, line in enumerate(body) if _LABEL.fullmatch(line)}
+         blocks = _if_blocks(body)
+         pc = 0
+         steps = 0
+@@ -75,63 +77,83 @@ class Machine:
+                 raise NsisError("runaway script")
+             line = body[pc]
+             pc += 1
+-            if re.fullmatch(r"[A-Za-z_][\w.]*:", line):
++            if _LABEL.fullmatch(line):
+                 continue
+             words = _tokens(line)
+             head = words[0]
+-            if head == "${If}":
+-                if not self._condition(words[1:]):
+-                    pc = blocks[pc - 1]["else"] + 1 if blocks[pc - 1]["else"] is not None else blocks[pc - 1]["end"] + 1
+-                continue
+-            if head == "${Else}":
+-                pc = blocks[_owner(blocks, pc - 1)]["end"] + 1
+-                continue
+-            if head == "${EndIf}":
++            if head in _BLOCK_WORDS:
++                pc = self._block_target(words, blocks, pc)
+                 continue
+             if head not in SUPPORTED:
+                 raise NsisError(f"unsupported instruction: {line}")
+-            if head == "StrCpy":
+-                text = self.value(words[2])
+-                if len(words) > 3:
+-                    length = int(self.value(words[3]))
+-                    start = int(self.value(words[4])) if len(words) > 4 else 0
+-                    text = text[start:start + length] if length >= 0 else text[start:length]
+-                self.set(words[1], text)
+-            elif head == "StrLen":
+-                self.set(words[1], str(len(self.value(words[2]))))
+-            elif head == "IntOp":
+-                left, right = int(self.value(words[2])), int(self.value(words[4]))
+-                if words[3] not in ("+", "-"):
+-                    raise NsisError(f"unsupported IntOp {words[3]}")
+-                self.set(words[1], str(left + right if words[3] == "+" else left - right))
+-            elif head == "IntCmp":
+-                left, right = int(self.value(words[1])), int(self.value(words[2]))
+-                target = words[3] if left == right else words[4] if left < right else words[5]
+-                pc = self._jump(labels, target, pc)
+-            elif head in ("StrCmp", "StrCmpS"):
+-                # NSIS StrCmp ignores case, StrCmpS does not; the script uses the exact form for its closed vocabulary.
+-                left, right = self.value(words[1]), self.value(words[2])
+-                equal = left == right if head == "StrCmpS" else left.lower() == right.lower()
+-                target = words[3] if equal else (words[4] if len(words) > 4 else "0")
+-                pc = self._jump(labels, target, pc)
+-            elif head == "Goto":
+-                pc = self._jump(labels, words[1], pc)
+-            elif head == "Call":
+-                self.call(words[1])
+-            elif head == "Return":
++            if head == "Return":
+                 return
+-            elif head == "Pop":
+-                self.set(words[1], self.stack.pop())
+-            elif head == "Push":
+-                self.stack.append(self.value(words[1]))
+-            elif head == "DetailPrint":
+-                self.details.append(self.value(words[1]))
+-            elif head == "MessageBox":
+-                self.boxes.append(self.value(words[2]))
+-            elif head == "SetErrorLevel":
+-                self.error_level = int(self.value(words[1]))
+-            elif head == "DeleteRegKey":
+-                self.registry_deleted.append(self.value(words[-1]))
++            if head in _TARGETS:
++                pc = self._jump(labels, _TARGETS[head](self, words), pc)
++            else:
++                _EFFECTS[head](self, words)
++
++    def _block_target(self, words: list[str], blocks: dict[int, dict], pc: int) -> int:
++        """Where execution goes on after the ``${If}``, ``${Else}`` or ``${EndIf}`` before ``pc``."""
++        if words[0] == "${Else}":
++            return blocks[_owner(blocks, pc - 1)]["end"] + 1
++        if words[0] == "${EndIf}" or self._condition(words[1:]):
++            return pc
++        block = blocks[pc - 1]
++        return block["else"] + 1 if block["else"] is not None else block["end"] + 1
++
++    # -- jumps: the label an instruction names ------------------------------------------------
++    def _goto(self, words: list[str]) -> str:
++        return words[1]
++
++    def _int_cmp(self, words: list[str]) -> str:
++        left, right = int(self.value(words[1])), int(self.value(words[2]))
++        return words[3] if left == right else words[4] if left < right else words[5]
++
++    def _str_cmp(self, words: list[str]) -> str:
++        # NSIS StrCmp ignores case, StrCmpS does not; the script uses the exact form for its closed vocabulary.
++        left, right = self.value(words[1]), self.value(words[2])
++        equal = left == right if words[0] == "StrCmpS" else left.lower() == right.lower()
++        return words[3] if equal else (words[4] if len(words) > 4 else "0")
++
++    # -- effects ------------------------------------------------------------------------------
++    def _str_cpy(self, words: list[str]) -> None:
++        text = self.value(words[2])
++        if len(words) > 3:
++            length = int(self.value(words[3]))
++            start = int(self.value(words[4])) if len(words) > 4 else 0
++            text = text[start:start + length] if length >= 0 else text[start:length]
++        self.set(words[1], text)
++
++    def _str_len(self, words: list[str]) -> None:
++        self.set(words[1], str(len(self.value(words[2]))))
++
++    def _int_op(self, words: list[str]) -> None:
++        left, right = int(self.value(words[2])), int(self.value(words[4]))
++        if words[3] not in ("+", "-"):
++            raise NsisError(f"unsupported IntOp {words[3]}")
++        self.set(words[1], str(left + right if words[3] == "+" else left - right))
++
++    def _call_function(self, words: list[str]) -> None:
++        self.call(words[1])
++
++    def _pop(self, words: list[str]) -> None:
++        self.set(words[1], self.stack.pop())
++
++    def _push(self, words: list[str]) -> None:
++        self.stack.append(self.value(words[1]))
++
++    def _detail_print(self, words: list[str]) -> None:
++        self.details.append(self.value(words[1]))
++
++    def _message_box(self, words: list[str]) -> None:
++        self.boxes.append(self.value(words[2]))
++
++    def _set_error_level(self, words: list[str]) -> None:
++        self.error_level = int(self.value(words[1]))
++
++    def _delete_reg_key(self, words: list[str]) -> None:
++        self.registry_deleted.append(self.value(words[-1]))
+ 
+     def _jump(self, labels: dict[str, int], target: str, pc: int) -> int:
+         if target in ("0", ""):
+@@ -147,6 +169,18 @@ class Machine:
+         return equal if words[1] == "==" else not equal
+ 
+ 
++# SUPPORTED without ``Return``: an instruction either names the label to go on at, or has an effect only.
++_TARGETS = {
++    "Goto": Machine._goto, "IntCmp": Machine._int_cmp, "StrCmp": Machine._str_cmp, "StrCmpS": Machine._str_cmp,
++}
++_EFFECTS = {
++    "StrCpy": Machine._str_cpy, "StrLen": Machine._str_len, "IntOp": Machine._int_op, "Call": Machine._call_function,
++    "Pop": Machine._pop, "Push": Machine._push, "DetailPrint": Machine._detail_print,
++    "MessageBox": Machine._message_box, "SetErrorLevel": Machine._set_error_level,
++    "DeleteRegKey": Machine._delete_reg_key,
++}
++
++
+ def _owner(blocks: dict[int, dict], index: int) -> int:
+     for start, block in blocks.items():
+         if block["else"] == index:
+@@ -187,9 +221,8 @@ def _strip(line: str) -> str:
+     return line.strip()
+ 
+ 
+-def load(source: str) -> Machine:
+-    """Parse ``Function`` bodies, expanding ``!macro`` blocks, from the script text."""
+-    lines = [_strip(raw) for raw in source.splitlines()]
++def _split_macros(lines: list[str]) -> tuple[dict[str, tuple[list[str], list[str]]], list[str]]:
++    """The ``!macro`` definitions as ``name -> (parameters, body)``, and the lines outside them."""
+     macros: dict[str, tuple[list[str], list[str]]] = {}
+     plain: list[str] = []
+     index = 0
+@@ -206,23 +239,28 @@ def load(source: str) -> Machine:
+         else:
+             plain.append(line)
+         index += 1
+-    expanded: list[str] = []
+-    for line in plain:
+-        if line.startswith("!insertmacro "):
+-            words = _tokens(line)
+-            name = words[1]
+-            if name not in macros:
+-                continue  # library macros (GetParameters, MUI pages, ...) are outside the subset
+-            params, body = macros[name]
+-            for text in body:
+-                for param, argument in zip(params, words[2:]):
+-                    text = text.replace(f"${{{param}}}", argument)
+-                expanded.append(text)
+-        else:
+-            expanded.append(line)
++    return macros, plain
++
++
++def _expand_macro(line: str, macros: dict[str, tuple[list[str], list[str]]]) -> list[str]:
++    """The body an ``!insertmacro`` line stands for, with its arguments filled in."""
++    words = _tokens(line)
++    name = words[1]
++    if name not in macros:
++        return []  # library macros (GetParameters, MUI pages, ...) are outside the subset
++    params, body = macros[name]
++    expanded = []
++    for text in body:
++        for param, argument in zip(params, words[2:]):
++            text = text.replace(f"${{{param}}}", argument)
++        expanded.append(text)
++    return expanded
++
++
++def _function_bodies(lines: list[str]) -> dict[str, list[str]]:
+     functions: dict[str, list[str]] = {}
+     current: str | None = None
+-    for line in expanded:
++    for line in lines:
+         if line.startswith("Function "):
+             current = line.split()[1]
+             functions[current] = []
+@@ -230,5 +268,16 @@ def load(source: str) -> Machine:
+             current = None
+         elif current is not None and line:
+             functions[current].append(line)
++    return functions
++
++
++def load(source: str) -> Machine:
++    """Parse ``Function`` bodies, expanding ``!macro`` blocks, from the script text."""
++    lines = [_strip(raw) for raw in source.splitlines()]
++    macros, plain = _split_macros(lines)
++    expanded: list[str] = []
++    for line in plain:
++        expanded.extend(_expand_macro(line, macros) if line.startswith("!insertmacro ") else [line])
++    functions = _function_bodies(expanded)
+     variables = {name: "" for name in re.findall(r"^Var\s+/GLOBAL\s+(\w+)", "\n".join(lines), re.M)}
+     return Machine(functions=functions, variables=variables)
