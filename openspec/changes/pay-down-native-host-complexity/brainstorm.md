@@ -63,6 +63,8 @@ Re-check: holds (apply)
 - No new test: the portable functions have direct tests today, and old and new code were compared on random input. A test of the WinRT functions needs a radio.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
 - The device run uses Chrome on Windows with one phone: `winrt.rs` runs only there, and the other changed code is the same on macOS.
+- Device run on the OnePlus 6T in place of the NE2215, where adb cannot grant the sensitive-notification access.
+- The whole-branch review ran before the device run, so that a fix could not force a second run.
 
 ## Open Questions
 

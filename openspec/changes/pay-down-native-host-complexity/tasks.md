@@ -11,6 +11,6 @@
 ## 3. Prove
 
 - [x] 3.1 Run the full complexity check and the host's format, lint, test and build tasks; all pass (evidence: check --full, bridgeHost format, lint, test, toolchain check, build, msvc clippy at 600e040)
-- [ ] 3.2 Run the connector flow in Chrome on Windows with a real phone and this commit's host, and record the results for the pull request
+- [x] 3.2 Run the connector flow in Chrome on Windows with a real phone and this commit's host, and record the results for the pull request (evidence: device-run.md, host and extension of 36639de)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
