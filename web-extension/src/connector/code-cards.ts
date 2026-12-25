@@ -21,7 +21,7 @@ export interface CodeCard {
 
 /** How long the phone lets a code live (OTP2-REC-014). */
 const LIFETIME_SECONDS = 600;
-const UNKNOWN_PHONE: PhoneName = { label: 'Paired phone', fingerprint: null };
+export const UNKNOWN_PHONE: PhoneName = { label: 'Paired phone', fingerprint: null };
 const COPY_RESULTS = {
     copied: 'Copied',
     failed: 'Could not copy. Select the code and copy it yourself.',

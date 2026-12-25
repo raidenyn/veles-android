@@ -568,6 +568,21 @@ describe('the page model', () => {
     });
 });
 
+describe('automatic copy in the view model', () => {
+    const snapshot = { scans: [], devices: [], connections: [], diagnostics: [] };
+
+    it('is off without a context and titles the tab only for a failure', () => {
+        const plain = buildViewModel(snapshot, {});
+        expect(plain.automaticCopy.stateText).toBe('Automatic copy is off.');
+        expect(plain.title).toBe('Veles OTP Connector');
+
+        const failed = buildViewModel(snapshot, {
+            automaticCopy: { state: 'on', result: { peerId: 'x', outcome: 'failed', attempt: 1 } },
+        });
+        expect(failed.title).toBe('Not copied – Veles OTP Connector');
+    });
+});
+
 describe('status texts and controls by state', () => {
     const reconnect = {
         attempts: 1,

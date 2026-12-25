@@ -49,6 +49,7 @@ class Harness {
     readonly onChange = vi.fn();
     readonly onFailed = vi.fn();
     readonly onAnswered = vi.fn();
+    readonly onCopyable = vi.fn();
     readonly history = new OtpHistory({
         monotonic: () => this.now,
         wall: () => 10_000_000 + this.now,
@@ -63,6 +64,7 @@ class Harness {
         onChange: this.onChange,
         onFailed: this.onFailed,
         onAnswered: this.onAnswered,
+        onCopyable: this.onCopyable,
         setTimeout: (fn, ms) => {
             const id = this.next++;
             this.timers.set(id, { fn, ms });
@@ -232,5 +234,78 @@ describe('a pushed event', () => {
 
         expect(h.client.state('h1')).toEqual({ kind: 'pushed' });
         expect(h.onChange).toHaveBeenCalled();
+    });
+});
+
+const offered = (harness: Harness) =>
+    harness.onCopyable.mock.calls.map(([event]) => (event as { eventId: string }).eventId);
+
+const push = (handler: ApplicationHandler, n: number, lifetime = 60, reply = replies()) =>
+    handler.handle(RecordType.PUSH_EVENT, pushed(n, lifetime), reply);
+
+describe('the code a push offers for copying', () => {
+    it('is a new one, before the acknowledgement', async () => {
+        const h = new Harness();
+        const handler = await idle(h);
+        const order: string[] = [];
+        h.onCopyable.mockImplementation(() => order.push('offer'));
+        const reply = vi.fn<Reply>(async () => {
+            order.push('ack');
+        });
+
+        await push(handler, 1, 60, reply);
+
+        expect(order).toEqual(['offer', 'ack']);
+        expect(offered(h)).toEqual([EVENT_ID(1)]);
+    });
+
+    it('is offered once even when the acknowledgement fails', async () => {
+        const h = new Harness();
+        const handler = await idle(h);
+        const reply = vi.fn<Reply>(async () => {
+            throw new Error('transport');
+        });
+
+        await expect(push(handler, 1, 60, reply)).rejects.toThrow('transport');
+
+        expect(offered(h)).toEqual([EVENT_ID(1)]);
+    });
+
+    it('is nothing for an expired, a repeated or a pulled event', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), replies());
+        h.onCopyable.mockClear();
+
+        await push(handler, 1);
+        await push(handler, 2, 0);
+        await push(handler, 3);
+        await push(handler, 3);
+
+        expect(offered(h)).toEqual([EVENT_ID(3)]);
+    });
+
+    it('is nothing for a repeat or a pulled event that the history dropped', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1, 20)), replies());
+        await push(handler, 2, 30);
+        for (const n of [3, 4, 5, 6, 7]) await push(handler, n, 600);
+        h.onCopyable.mockClear();
+
+        await push(handler, 1, 20);
+        await push(handler, 2, 30);
+
+        expect(offered(h)).toEqual([]);
+    });
+
+    it('is nothing after the phone was removed', async () => {
+        const h = new Harness();
+        const handler = await idle(h);
+        h.history.removePhone(PHONE);
+
+        await push(handler, 1);
+
+        expect(offered(h)).toEqual([]);
     });
 });

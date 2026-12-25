@@ -10,13 +10,19 @@ function card(key: string, phone = 'Pixel 8', age = 'just now'): CodeCard {
 
 function model(
     codeCards: CodeCard[],
-    options: { loaded?: boolean; search?: string | null; byUser?: boolean } = {},
+    options: {
+        loaded?: boolean;
+        search?: string | null;
+        byUser?: boolean;
+        copy?: { state: string; stateText: string };
+    } = {},
 ): ConnectorViewModel {
     const phone = options.search ?? null;
     return {
         codeCards,
         codesLoaded: options.loaded ?? true,
         search: { open: phone !== null, byUser: options.byUser ?? false, phone },
+        automaticCopy: options.copy ?? { state: 'off', stateText: 'Automatic copy is off.' },
     } as unknown as ConnectorViewModel;
 }
 
@@ -59,6 +65,18 @@ describe('announcer', () => {
 
     it('says nothing about a search that the user opened', () => {
         expect(started().next(model([], { search: 'Pixel 8', byUser: true }))).toBeNull();
+    });
+
+    it('says a changed state of automatic copy, not the first one', () => {
+        const loading = { state: 'loading', stateText: 'Reading the setting…' };
+        const off = { state: 'off', stateText: 'Automatic copy is off.' };
+        const on = { state: 'on', stateText: 'Automatic copy is on.' };
+        const announcer = new Announcer();
+        expect(announcer.next(model([], { copy: loading }))).toBeNull();
+        expect(announcer.next(model([], { copy: off }))).toBeNull();
+        expect(announcer.next(model([], { copy: on }))).toBe('Automatic copy is on.');
+        expect(announcer.next(model([], { copy: on }))).toBeNull();
+        expect(announcer.next(model([], { copy: off }))).toBe('Automatic copy is off.');
     });
 
     it('never says a code, and tells two equal texts apart', () => {

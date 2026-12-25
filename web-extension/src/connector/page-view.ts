@@ -1,7 +1,7 @@
 // The connector page in the DOM. Every text is written as text; no list is rebuilt.
 
 import type { ConnectorAction, ConnectorView } from '../connector';
-import { Announcer } from './announcer';
+import { AGAIN, Announcer } from './announcer';
 import type { CodeCard } from './code-cards';
 import { Dialogs } from './dialogs';
 import { focusInList, restoreListFocus } from './focus';
@@ -30,6 +30,7 @@ const ACTIONS: ReadonlyMap<string, (arg: string) => ConnectorAction> = new Map<
     ['disconnect', (connectionHandle) => ({ type: 'disconnect', connectionHandle })],
     ['refresh_codes', (connectionHandle) => ({ type: 'refresh_codes', connectionHandle })],
     ['copy_code', (key) => ({ type: 'copy_code', key })],
+    ['set_automatic_copy', (arg) => ({ type: 'set_automatic_copy', on: arg === 'on' })],
 ]);
 
 /** The elements the page writes, by their ids. */
@@ -47,6 +48,9 @@ const IDS = {
     codesHeading: 'codes-heading',
     codeList: 'code-list',
     codesEmpty: 'codes-empty',
+    copyState: 'copy-state',
+    copyResult: 'copy-result',
+    copyButton: 'copy-button',
     phonesHeading: 'phones-heading',
     phoneList: 'phone-list',
     phonesEmpty: 'phones-empty',
@@ -85,6 +89,7 @@ type Elements = Record<keyof typeof IDS, HTMLElement>;
 /** The buttons of the page that always carry the same action. */
 const FIXED_ACTIONS: readonly (readonly [keyof typeof IDS, string])[] = [
     ['reset', 'ask_reset'],
+    ['copyButton', 'set_automatic_copy'],
     ['pair', 'open_pairing'],
     ['search', 'search'],
     ['stopScan', 'stop_scan'],
@@ -308,6 +313,7 @@ export class DocumentConnectorView implements ConnectorView {
         this.renderHeader(view);
         this.renderMessages(view);
         this.renderCodes(view);
+        this.renderAutomaticCopy(view);
         this.renderPhones(view);
         this.renderSearch(view);
         this.renderPairing(view);
@@ -352,6 +358,20 @@ export class DocumentConnectorView implements ConnectorView {
             update: updateCard,
         });
         this.elements.codesEmpty.hidden = !view.codesLoaded || view.codeCards.length > 0;
+    }
+
+    private renderAutomaticCopy(view: ConnectorViewModel): void {
+        const { copyState, copyResult, copyButton } = this.elements;
+        const panel = view.automaticCopy;
+        setText(copyState, panel.stateText);
+        // Every other result ends in a space, so that equal words are read again.
+        const again = panel.attempt !== null && panel.attempt % 2 === 0 ? AGAIN : '';
+        setText(copyResult, `${panel.resultText ?? ''}${again}`);
+        copyResult.className = panel.failed ? 'failed' : '';
+        setText(copyButton, panel.buttonLabel);
+        (copyButton as HTMLButtonElement).disabled = !panel.buttonEnabled;
+        copyButton.dataset.handle = panel.turnOn ? 'on' : 'off';
+        if (this.document.title !== view.title) this.document.title = view.title;
     }
 
     private renderPhones(view: ConnectorViewModel): void {

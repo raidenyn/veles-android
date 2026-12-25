@@ -109,6 +109,20 @@ export class OtpHistory {
         return true;
     }
 
+    /** True while the event is held, also before the next purge of an expired one. */
+    has(event: OtpEventRecord): boolean {
+        return this.stored.has(eventKey(event));
+    }
+
+    /** True while the lifetime that counts from [anchor] is not over on either clock. */
+    isLive(anchor: PullAnchor, event: OtpEventRecord): boolean {
+        const lifetime = event.remainingLifetime * 1_000;
+        return (
+            this.deps.monotonic() < anchor.monotonic + lifetime &&
+            this.deps.wall() < anchor.wall + lifetime
+        );
+    }
+
     mark(): RestoreMark {
         return {
             generation: this.generation,

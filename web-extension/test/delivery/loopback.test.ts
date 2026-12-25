@@ -64,6 +64,7 @@ class Client {
         onChange: () => undefined,
         onFailed: () => undefined,
         onAnswered: () => undefined,
+        onCopyable: () => undefined,
         setTimeout: () => 0,
         clearTimeout: () => undefined,
     });

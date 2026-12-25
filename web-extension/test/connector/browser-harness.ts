@@ -163,6 +163,54 @@ async function scriptedPhone(keys: PhoneKeys): Promise<TestPhone> {
     });
 }
 
+/** What a later push of a connected phone needs. */
+interface LinkedPhone {
+    side: PhoneSide;
+    installationId: string;
+    /** The number of the next event and the sequence of the next application record. */
+    number: number;
+    sequence: bigint;
+    /** True until the page's acknowledgement of the pull was taken. */
+    pullAckOpen: boolean;
+}
+
+const linked = new Map<string, LinkedPhone>();
+
+/** Takes the page's next record on this connection and reports it sent. */
+async function takeSend(handle: string): Promise<void> {
+    await acknowledge(handle, await nextSend(handle));
+}
+
+function fixtureEvent(installationId: string, n: number, code: string): Uint8Array {
+    return Uint8Array.from(
+        eventBytes({
+            phoneId: installationId,
+            n,
+            code,
+            merchant: 'Fixture Shop',
+            lifetimeSeconds: 600,
+        }),
+    );
+}
+
+/** Pushes one more code on a connection that `authenticate` opened. */
+async function push(handle: string, code: string): Promise<void> {
+    const phone = linked.get(handle);
+    if (phone === undefined) throw new Error('no authenticated phone on this connection');
+    if (phone.pullAckOpen) {
+        await takeSend(handle);
+        phone.pullAckOpen = false;
+    }
+    const body = fixtureEvent(phone.installationId, phone.number, code);
+    await deliver(
+        handle,
+        await phone.side.applicationFrame(RecordType.PUSH_EVENT, phone.sequence, body),
+    );
+    phone.number += 1;
+    phone.sequence += 1n;
+    await takeSend(handle);
+}
+
 /** Plays the phone half of one reconnect and answers the pull with one event. */
 async function authenticate(handle: string, keys: PhoneKeys, code: string): Promise<void> {
     const side = new PhoneSide(await scriptedPhone(keys));
@@ -178,17 +226,18 @@ async function authenticate(handle: string, keys: PhoneKeys, code: string): Prom
     await deliver(handle, await side.confirmFrame());
     const pull = await nextSend(handle);
     await acknowledge(handle, pull);
-    const event = eventBytes({
-        phoneId: keys.installationId,
-        n: 1,
-        code,
-        merchant: 'Fixture Shop',
-        lifetimeSeconds: 600,
-    });
+    const event = fixtureEvent(keys.installationId, 1, code);
     await deliver(
         handle,
         await side.applicationFrame(RecordType.PULL_EVENTS, 1n, Uint8Array.from([1, ...event])),
     );
+    linked.set(handle, {
+        side,
+        installationId: keys.installationId,
+        number: 2,
+        sequence: 2n,
+        pullAckOpen: true,
+    });
 }
 
 Object.defineProperty(globalThis, '__velesConnectorHarness', {
@@ -200,5 +249,6 @@ Object.defineProperty(globalThis, '__velesConnectorHarness', {
         emit: (value: unknown): Promise<void> => requirePort().emit(value),
         disconnect: (): Promise<void> => requirePort().disconnect(),
         authenticate,
+        push,
     },
 });

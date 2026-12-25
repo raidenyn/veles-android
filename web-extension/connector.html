@@ -104,6 +104,10 @@
                 color: var(--veles-error);
                 font-weight: 600;
             }
+            #copy-result.failed {
+                color: var(--veles-error);
+                font-weight: 600;
+            }
             #error-banner:empty {
                 display: none;
             }
@@ -314,6 +318,22 @@
                 <h2 id="codes-heading" tabindex="-1">Recent codes</h2>
                 <ul id="code-list" aria-label="Recent codes"></ul>
                 <p id="codes-empty" class="muted" hidden>No recent codes.</p>
+            </section>
+
+            <section id="copy-section" aria-labelledby="copy-heading">
+                <h2 id="copy-heading">Automatic copy</h2>
+                <p id="copy-state">Reading the setting…</p>
+                <p id="copy-help" class="muted">
+                    When this is on, each new code that a phone sends is copied to the clipboard at
+                    once, also while this tab is in the background. Each time a phone answers a
+                    request for its codes, for example after it connects, its newest code is copied
+                    again. This replaces what is on the clipboard, and other apps on this computer
+                    can read it. It applies to all phones.
+                </p>
+                <p id="copy-result" role="status" aria-live="polite"></p>
+                <div class="button-row">
+                    <button id="copy-button" type="button" disabled>Turn on automatic copy</button>
+                </div>
             </section>
 
             <section id="phones-section" aria-labelledby="phones-heading">
