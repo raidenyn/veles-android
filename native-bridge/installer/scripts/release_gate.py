@@ -2426,6 +2426,43 @@ def build_bundle(*, bundle: Path, target_reports: dict[str, Path], reports_root:
     (bundle / "evidence.json").write_bytes(canonical_json(evidence))
 
 
+def _mapping(value: Any) -> dict:
+    """The value when it is an object, else an empty one."""
+    return value if isinstance(value, dict) else {}
+
+
+def _validate_descriptors(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    """The per-target descriptor digests (none when they do not name the selected targets)."""
+    descriptors = evidence["descriptors"]
+    if not isinstance(descriptors, dict) or set(descriptors) != set(expected_targets):
+        return {}, [f"evidence descriptors must name exactly the selected targets {expected_targets}"]
+    try:
+        internal = descriptor_set_digest(descriptors)
+    except ValueError as error:
+        return descriptors, [f"evidence descriptors are invalid: {error}"]
+    if internal != evidence["descriptor_digest"]:
+        return descriptors, ["evidence descriptor digest is not the digest of its per-target descriptors"]
+    return descriptors, []
+
+
+def _validate_recipes(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    recipes = _mapping(evidence["recipes"])
+    if set(recipes) != set(expected_targets) or not all(SHA256_RE.match(str(v)) for v in recipes.values()):
+        return {}, [f"evidence recipes must be a sha256 for exactly the selected targets {expected_targets}"]
+    return recipes, []
+
+
+def _selected_reports(evidence: dict, expected_targets: list[str]) -> tuple[dict, list[str]]:
+    """The report path of every selected target the evidence names."""
+    targets = evidence["targets"]
+    if not isinstance(targets, dict):
+        return {}, [f"evidence targets must be exactly the selected targets {expected_targets}; got {targets}"]
+    if set(targets) != set(expected_targets):
+        selected = {t: p for t, p in targets.items() if t in expected_targets}
+        return selected, [f"evidence targets must be exactly the selected targets {expected_targets}; got {sorted(targets)}"]
+    return targets, []
+
+
 def validate(bundle: Path, expected_commit: str, platforms: str | Sequence[str]) -> list[str]:
     """Why this bundle may NOT be published (empty list: it is complete and independently verified).
 
@@ -2454,28 +2491,13 @@ def validate(bundle: Path, expected_commit: str, platforms: str | Sequence[str])
         errors.append("evidence schema is unsupported")
     if evidence["source_commit"] != expected_commit:
         errors.append("evidence commit differs from the expected commit")
-    descriptors = evidence["descriptors"]
-    if not isinstance(descriptors, dict) or set(descriptors) != set(expected_targets):
-        errors.append(f"evidence descriptors must name exactly the selected targets {expected_targets}")
-        descriptors = {}
-    else:
-        try:
-            internal = descriptor_set_digest(descriptors)
-        except ValueError as error:
-            errors.append(f"evidence descriptors are invalid: {error}")
-        else:
-            if internal != evidence["descriptor_digest"]:
-                errors.append("evidence descriptor digest is not the digest of its per-target descriptors")
-    recipes = evidence["recipes"] if isinstance(evidence["recipes"], dict) else {}
-    if set(recipes) != set(expected_targets) or not all(SHA256_RE.match(str(v)) for v in recipes.values()):
-        errors.append(f"evidence recipes must be a sha256 for exactly the selected targets {expected_targets}")
-        recipes = {}
+    descriptors, descriptor_errors = _validate_descriptors(evidence, expected_targets)
+    recipes, recipe_errors = _validate_recipes(evidence, expected_targets)
+    errors += descriptor_errors + recipe_errors
     errors += _validate_context(evidence["context"], expected_commit, expected_targets)
     errors += _validate_files(bundle, evidence)
-    targets = evidence["targets"]
-    if not isinstance(targets, dict) or set(targets) != set(expected_targets):
-        errors.append(f"evidence targets must be exactly the selected targets {expected_targets}; got {sorted(targets) if isinstance(targets, dict) else targets}")
-        targets = {t: p for t, p in (targets or {}).items() if t in expected_targets} if isinstance(targets, dict) else {}
+    targets, target_errors = _selected_reports(evidence, expected_targets)
+    errors += target_errors
     policies = {}
     for target, rel in sorted(targets.items()):
         report_errors, policy = _validate_target(bundle, evidence, target, rel, descriptors.get(target), recipes.get(target), expected_commit)
@@ -2540,6 +2562,38 @@ def _read_indexed(bundle: Path, evidence: dict, rel: str) -> tuple[Any, str | No
         return None, f"report {rel} is unreadable"
 
 
+def _validate_report_binding(report: dict, target: str, descriptor: str | None, recipe: str | None, commit: str) -> list[str]:
+    """The report is about this target, commit, descriptor and recipe."""
+    errors: list[str] = []
+    if report["target"] != target:
+        errors.append(f"report names target {report['target']!r}")
+    if report["source_commit"] != commit:
+        errors.append("report source_commit differs from the expected commit")
+    if report["descriptor_digest"] != descriptor:
+        errors.append("report descriptor differs from the evidence")
+    if report["recipe_digest"] != recipe:
+        errors.append("report recipe differs from the evidence")
+    return errors
+
+
+def _is_sealed(seal: Any) -> bool:
+    return (
+        isinstance(seal, dict)
+        and seal.get("status") == "sealed"
+        and SHA256_RE.match(str(seal.get("sealed_inventory_sha256"))) is not None
+        and SHA256_RE.match(str(seal.get("carrier_sha256"))) is not None
+    )
+
+
+def _validate_tools(tools: Any, names: Sequence[str]) -> list[str]:
+    errors = []
+    for name in names:
+        identity = _mapping(_mapping(tools).get(name))
+        if not (SHA256_RE.match(str(identity.get("sha256"))) and identity.get("path")):
+            errors.append(f"tool identity for {name} is missing or has no recorded sha256")
+    return errors
+
+
 def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descriptor: str | None, recipe: str | None, commit: str) -> tuple[list[str], dict]:
     report, problem = _read_indexed(bundle, evidence, rel)
     if problem or not isinstance(report, dict):
@@ -2550,12 +2604,8 @@ def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descri
         errors.append(f"report has unknown fields: {extra}")
     if absent:
         return errors + [f"report is missing fields: {absent}"], {}
-    if report["target"] != target:
-        errors.append(f"report names target {report['target']!r}")
-    for field_name, expected in (("source_commit", commit), ("descriptor_digest", descriptor), ("recipe_digest", recipe)):
-        if report[field_name] != expected:
-            errors.append(f"report {field_name.replace('_digest', '')} differs from the evidence" if field_name != "source_commit" else "report source_commit differs from the expected commit")
-    policy = report["policy"] if isinstance(report["policy"], dict) else {}
+    errors += _validate_report_binding(report, target, descriptor, recipe, commit)
+    policy = _mapping(report["policy"])
     if not policy or policy_digest(policy) != report["policy_digest"]:
         errors.append("report policy digest is not the digest of its signing policy")
     errors += _validate_unsigned_and_boundaries(bundle, evidence, report, descriptor)
@@ -2563,14 +2613,9 @@ def _validate_target(bundle: Path, evidence: dict, target: str, rel: str, descri
     errors += _validate_signing_fragments(bundle, evidence, platform)
     errors += _validate_components(bundle, evidence, report, platform, policy)
     errors += _validate_containers(bundle, evidence, report, platform, policy)
-    seal = report["seal"]
-    if not (isinstance(seal, dict) and seal.get("status") == "sealed" and SHA256_RE.match(str(seal.get("sealed_inventory_sha256"))) and SHA256_RE.match(str(seal.get("carrier_sha256")))):
+    if not _is_sealed(report["seal"]):
         errors.append("seal evidence is missing or the sealed inventory was not bound into the carrier")
-    tools = report["tools"]
-    for name in required_tools(target, policy):
-        identity = tools.get(name) if isinstance(tools, dict) else None
-        if not (isinstance(identity, dict) and SHA256_RE.match(str(identity.get("sha256"))) and identity.get("path")):
-            errors.append(f"tool identity for {name} is missing or has no recorded sha256")
+    errors += _validate_tools(report["tools"], required_tools(target, policy))
     return errors, policy
 
 
@@ -2605,11 +2650,9 @@ def _validate_signing_fragments(bundle: Path, evidence: dict, platform: str) -> 
     return errors
 
 
-def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict, descriptor: str | None) -> list[str]:
+def _validate_unsigned(bundle: Path, evidence: dict, unsigned: dict, target: str) -> list[str]:
+    """The two unsigned builds, their equality report and the tools that built them."""
     errors = []
-    unsigned = report["unsigned"]
-    if not isinstance(unsigned, dict):
-        return ["unsigned section is missing"]
     a, b = unsigned.get("a_inventory_sha256"), unsigned.get("b_inventory_sha256")
     if a != b or not SHA256_RE.match(str(a)):
         errors.append("A/B unsigned inventories are not equal")
@@ -2624,7 +2667,30 @@ def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict
     if problem:
         errors.append(f"tool observation: {problem}")
     else:
-        errors += [f"tool observation: {e}" for e in tool_observation_problems(str(report.get("target")), observation)]
+        errors += [f"tool observation: {e}" for e in tool_observation_problems(target, observation)]
+    return errors
+
+
+def _boundary_errors(boundary: dict, report: dict, descriptor: str | None) -> list[str]:
+    """One stage's record against the report it belongs to."""
+    errors = []
+    label = boundary["stage"]
+    if boundary["commit"] != report["source_commit"]:
+        errors.append(f"boundary {label} is for another commit")
+    if boundary["descriptor_digest"] != descriptor:
+        errors.append(f"boundary {label} is for another descriptor")
+    if boundary["recipe_digest"] != report["recipe_digest"]:
+        errors.append(f"boundary {label} was produced with another recipe")
+    if boundary["credentials"] is not STAGE_CREDENTIALS[label]:
+        errors.append(f"boundary {label} has the wrong credential state (credentials only in the two signing jobs)")
+    return errors
+
+
+def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict, descriptor: str | None) -> list[str]:
+    unsigned = report["unsigned"]
+    if not isinstance(unsigned, dict):
+        return ["unsigned section is missing"]
+    errors = _validate_unsigned(bundle, evidence, unsigned, str(report.get("target")))
     boundaries = report["boundaries"]
     if not isinstance(boundaries, list) or [x.get("stage") if isinstance(x, dict) else None for x in boundaries] != list(STAGES):
         return errors + ["boundary stages are not verify-inputs, sign-nested, assemble, sign-outer in order"]
@@ -2634,20 +2700,17 @@ def _validate_unsigned_and_boundaries(bundle: Path, evidence: dict, report: dict
         if set(boundary) != BOUNDARY_KEYS:
             errors.append(f"boundary {label} has unexpected fields")
             continue
-        if boundary["commit"] != report["source_commit"]:
-            errors.append(f"boundary {label} is for another commit")
-        if boundary["descriptor_digest"] != descriptor:
-            errors.append(f"boundary {label} is for another descriptor")
-        if boundary["recipe_digest"] != report["recipe_digest"]:
-            errors.append(f"boundary {label} was produced with another recipe")
-        if boundary["credentials"] is not STAGE_CREDENTIALS[label]:
-            errors.append(f"boundary {label} has the wrong credential state (credentials only in the two signing jobs)")
-        if index == 0 and boundary["input_inventory_sha256"] != a:
+        errors += _boundary_errors(boundary, report, descriptor)
+        if index == 0 and boundary["input_inventory_sha256"] != unsigned.get("a_inventory_sha256"):
             errors.append("signing consumed an input other than the chosen build A")
         if previous_output is not None and boundary["input_inventory_sha256"] != previous_output:
             errors.append(f"transfer into {label} does not match the previous job's output digest")
         previous_output = boundary["output_inventory_sha256"]
     return errors
+
+
+def _difference_codes(document: dict) -> list[str]:
+    return sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)})
 
 
 def _check_correspondence(bundle: Path, evidence: dict, entry: dict, label: str, kind: str, hashes: tuple[str, str], *, entitlements_sha: str | None = None, policy_file_sha: str | None = None) -> list[str]:
@@ -2661,100 +2724,162 @@ def _check_correspondence(bundle: Path, evidence: dict, entry: dict, label: str,
         return [f"{label}: correspondence report is not an object"]
     errors = []
     if document.get("verdict") != "PASS" or document.get("differences"):
-        codes = sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)}) or [str(document.get("error", document.get("verdict")))]
+        codes = _difference_codes(document) or [str(document.get("error", document.get("verdict")))]
         errors.append(f"{label}: correspondence report is {document.get('verdict')}: {', '.join(codes)}")
     elif ref.get("verdict") != "PASS":
         errors.append(f"{label}: correspondence verdict is not PASS")
     if document.get("kind") != kind:
         errors.append(f"{label}: correspondence report is for kind {document.get('kind')!r}, not {kind!r}")
-    got = document.get("input_hashes") if isinstance(document.get("input_hashes"), dict) else {}
+    got = _mapping(document.get("input_hashes"))
     keys = ("unsigned_sha256", "signed_sha256") if kind in ("pe", "macho") else ("unsigned_inventory_sha256", "signed_inventory_sha256")
     if (got.get(keys[0]), got.get(keys[1])) != hashes:
         errors.append(f"{label}: correspondence report is not about this component's bytes")
     if policy_file_sha is not None:
-        applied = document.get("entitlement_policy") if isinstance(document.get("entitlement_policy"), dict) else {}
+        applied = _mapping(document.get("entitlement_policy"))
         if applied.get("source") != "explicit" or applied.get("file_sha256") != policy_file_sha:
             errors.append(f"{label}: correspondence was not run under the declared entitlements policy")
     return errors
 
 
-def _validate_components(bundle: Path, evidence: dict, report: dict, platform: str, policy: dict) -> list[str]:
+def _validate_component(bundle: Path, evidence: dict, entry: dict, spec: Component, platform: str, policy: dict) -> list[str]:
     errors = []
+    label = f"component {spec.role}"
+    unsigned, signed = entry.get("unsigned_sha256"), entry.get("signed_sha256")
+    if not SHA256_RE.match(str(unsigned)) or not SHA256_RE.match(str(signed)) or unsigned == signed:
+        errors.append(f"{label}: signing did not change the unsigned bytes (or hashes are malformed)")
+    signature = _mapping(entry.get("signature"))
+    errors += _signature_errors(label, signature, platform, policy, runtime=True)
+    if platform == "macos" and spec.role == "host" and signature.get("entitlements_sha256") != policy.get("host_entitlements_sha256"):
+        errors.append(f"{label}: signed entitlements are not the declared host entitlements")
+    errors += _check_correspondence(
+        bundle, evidence, entry, label, spec.kind, (unsigned, signed),
+        policy_file_sha=policy.get("host_entitlements_file_sha256") if spec.entitled else None,
+    )  # fmt: skip
+    return errors
+
+
+def _validate_components(bundle: Path, evidence: dict, report: dict, platform: str, policy: dict) -> list[str]:
     components = report["components"]
     if not isinstance(components, list):
         return ["components are missing"]
     by_role = {c.get("role"): c for c in components if isinstance(c, dict)}
     target = report["target"]
-    for role in REQUIRED_ROLES[target]:
-        if role not in by_role:
-            errors.append(f"required role {role} was not signed")
+    errors = [f"required role {role} was not signed" for role in REQUIRED_ROLES[target] if role not in by_role]
     for role, entry in sorted(by_role.items(), key=lambda item: str(item[0])):
-        label = f"component {role}"
         spec = next((c for c in COMPONENTS[platform] if c.role == role), None)
         if spec is None:
-            errors.append(f"{label} is not part of the signing plan")
-            continue
-        unsigned, signed = entry.get("unsigned_sha256"), entry.get("signed_sha256")
-        if not SHA256_RE.match(str(unsigned)) or not SHA256_RE.match(str(signed)) or unsigned == signed:
-            errors.append(f"{label}: signing did not change the unsigned bytes (or hashes are malformed)")
-        signature = entry.get("signature") if isinstance(entry.get("signature"), dict) else {}
-        errors += _signature_errors(label, signature, platform, policy, runtime=True)
-        if platform == "macos" and spec.role == "host" and signature.get("entitlements_sha256") != policy.get("host_entitlements_sha256"):
-            errors.append(f"{label}: signed entitlements are not the declared host entitlements")
-        errors += _check_correspondence(
-            bundle, evidence, entry, label, spec.kind, (unsigned, signed),
-            policy_file_sha=policy.get("host_entitlements_file_sha256") if spec.entitled else None,
-        )  # fmt: skip
+            errors.append(f"component {role} is not part of the signing plan")
+        else:
+            errors += _validate_component(bundle, evidence, entry, spec, platform, policy)
+    return errors
+
+
+def _windows_trust_errors(label: str, signature: dict) -> list[str]:
+    errors = []
+    public_trust = signature.get("public_trust")
+    mode = signature.get("trust_mode")
+    anchor = signature.get("trust_anchor_sha256")
+    if not isinstance(public_trust, bool):
+        errors.append(f"{label}: signature trust is not recorded")
+    elif public_trust is False:
+        if mode != "self-signed":
+            errors.append(f"{label}: a self-signed signature records trust_mode {mode!r}, not 'self-signed'")
+        if not (isinstance(anchor, str) and SHA256_RE.fullmatch(anchor)):
+            errors.append(f"{label}: a self-signed signature does not record its trust anchor")
+    else:
+        if mode != "os-store":
+            errors.append(f"{label}: an OS-trusted signature records trust_mode {mode!r}, not 'os-store'")
+        if anchor is not None:
+            errors.append(f"{label}: an OS-trusted signature must not record a self-signed trust anchor")
+    return errors
+
+
+def _macos_trust_errors(label: str, signature: dict, policy: dict) -> list[str]:
+    errors = []
+    if signature.get("public_trust") is not policy.get("public_trust"):
+        errors.append(f"{label}: signature public_trust does not match the declared trust mode")
+    if signature.get("trust_mode") != policy.get("trust_mode"):
+        errors.append(f"{label}: signature trust_mode is not the declared trust mode")
+    if policy.get("trust_mode") == "self-signed":
+        # The accepted decision forbids claiming any public trust for a
+        # self-signed leaf; a consistently contradictory pair is still wrong.
+        if signature.get("public_trust") is not False:
+            errors.append(f"{label}: a self-signed signature must record public_trust false")
+        if policy.get("public_trust") is not False:
+            errors.append(f"{label}: a self-signed policy must record public_trust false")
+        if signature.get("publisher") != policy.get("publisher"):
+            errors.append(f"{label}: signature leaf certificate is not the approved publisher")
+    else:
+        if signature.get("public_trust") is not True:
+            errors.append(f"{label}: an OS-trusted signature must record public_trust true")
+        if signature.get("team_id") != policy.get("team_id"):
+            errors.append(f"{label}: signing team is not the approved team")
     return errors
 
 
 def _signature_errors(label: str, signature: dict, platform: str, policy: dict, *, runtime: bool) -> list[str]:
     errors = []
-    self_signed = policy.get("trust_mode") == "self-signed"
     if signature.get("verified") is not True:
         errors.append(f"{label}: signature was not verified")
-    if not self_signed and signature.get("timestamped") is not True:
+    if policy.get("trust_mode") != "self-signed" and signature.get("timestamped") is not True:
         errors.append(f"{label}: no trusted timestamp")
     if platform == "windows":
-        public_trust = signature.get("public_trust")
-        mode = signature.get("trust_mode")
-        anchor = signature.get("trust_anchor_sha256")
-        if not isinstance(public_trust, bool):
-            errors.append(f"{label}: signature trust is not recorded")
-        elif public_trust is False:
-            if mode != "self-signed":
-                errors.append(f"{label}: a self-signed signature records trust_mode {mode!r}, not 'self-signed'")
-            if not (isinstance(anchor, str) and SHA256_RE.fullmatch(anchor)):
-                errors.append(f"{label}: a self-signed signature does not record its trust anchor")
-        else:
-            if mode != "os-store":
-                errors.append(f"{label}: an OS-trusted signature records trust_mode {mode!r}, not 'os-store'")
-            if anchor is not None:
-                errors.append(f"{label}: an OS-trusted signature must not record a self-signed trust anchor")
+        errors += _windows_trust_errors(label, signature)
     else:
-        if signature.get("public_trust") is not policy.get("public_trust"):
-            errors.append(f"{label}: signature public_trust does not match the declared trust mode")
-        if signature.get("trust_mode") != policy.get("trust_mode"):
-            errors.append(f"{label}: signature trust_mode is not the declared trust mode")
-        if self_signed:
-            # The accepted decision forbids claiming any public trust for a
-            # self-signed leaf; a consistently contradictory pair is still wrong.
-            if signature.get("public_trust") is not False:
-                errors.append(f"{label}: a self-signed signature must record public_trust false")
-            if policy.get("public_trust") is not False:
-                errors.append(f"{label}: a self-signed policy must record public_trust false")
-            if signature.get("publisher") != policy.get("publisher"):
-                errors.append(f"{label}: signature leaf certificate is not the approved publisher")
-        else:
-            if signature.get("public_trust") is not True:
-                errors.append(f"{label}: an OS-trusted signature must record public_trust true")
-            if signature.get("team_id") != policy.get("team_id"):
-                errors.append(f"{label}: signing team is not the approved team")
+        errors += _macos_trust_errors(label, signature, policy)
     expected = policy.get("publisher") if platform == "windows" else policy.get("identity")
     if not expected or signature.get("identity") != expected:
         errors.append(f"{label}: signer is not the approved publisher identity")
     if platform == "macos" and runtime and signature.get("hardened_runtime") is not True:
         errors.append(f"{label}: hardened runtime is not enabled")
+    return errors
+
+
+GATEKEEPER_FIELDS = ("gatekeeper", "inner_app_gatekeeper")
+
+
+def _self_signed_dmg_errors(entry: dict) -> list[str]:
+    """Honest negative evidence: the completion build did not attempt what a self-signed leaf
+    cannot obtain, and says so instead of claiming it."""
+    errors = []
+    if _mapping(entry.get("notarization")).get("status") != "not-attempted":
+        errors.append("a self-signed container records a notarization verdict")
+    if _mapping(entry.get("staple")).get("validated") is not False:
+        errors.append("a self-signed container records a stapled ticket")
+    for field_name in GATEKEEPER_FIELDS:
+        assessment = _mapping(entry.get(field_name))
+        if assessment.get("claimed") is not False or assessment.get("accepted") is not False:
+            errors.append(f"a self-signed container claims a Gatekeeper acceptance ({field_name})")
+    return errors
+
+
+def _notarized_dmg_errors(entry: dict) -> list[str]:
+    errors = []
+    notarization = _mapping(entry.get("notarization"))
+    if notarization.get("status") != "Accepted" or not notarization.get("submission_id"):
+        errors.append("container dmg is not notarized (status is not Accepted)")
+    if _mapping(entry.get("staple")).get("validated") is not True:
+        errors.append("container dmg is not stapled (staple validation is missing)")
+    for field_name in GATEKEEPER_FIELDS:
+        if _mapping(entry.get(field_name)).get("accepted") is not True:
+            errors.append(f"container dmg Gatekeeper assessment ({field_name}) did not accept")
+    return errors
+
+
+def _is_pass_tree_comparison(document: Any) -> bool:
+    return isinstance(document, dict) and document.get("verdict") == "PASS" and document.get("kind") == "tree" and not document.get("differences")
+
+
+def _dmg_contents_errors(bundle: Path, evidence: dict, entry: dict) -> list[str]:
+    errors = []
+    if entry.get("contents_match") is not True:
+        errors.append("container dmg contents were not verified against the signed tree")
+    ref = entry.get("correspondence")
+    document, problem = _read_indexed(bundle, evidence, str(ref.get("report"))) if isinstance(ref, dict) else (None, "correspondence evidence is missing")
+    if problem or not _is_pass_tree_comparison(document):
+        codes = _difference_codes(document) if isinstance(document, dict) else []
+        verdict = document.get("verdict") if isinstance(document, dict) else problem
+        errors.append(f"container dmg contents correspondence is not a PASS tree comparison ({verdict}: {', '.join(codes) or 'no code'})")
     return errors
 
 
@@ -2768,44 +2893,16 @@ def _validate_containers(bundle: Path, evidence: dict, report: dict, platform: s
     pre, post = entry.get("pre_sign_sha256"), entry.get("post_sign_sha256")
     if not SHA256_RE.match(str(pre)) or not SHA256_RE.match(str(post)) or pre == post:
         errors.append("container was not changed by signing (or hashes are malformed)")
-    signature = entry.get("signature") if isinstance(entry.get("signature"), dict) else {}
-    errors += _signature_errors(f"container {kind}", signature, platform, policy, runtime=False)
+    errors += _signature_errors(f"container {kind}", _mapping(entry.get("signature")), platform, policy, runtime=False)
     if platform == "windows":
         if entry.get("nested_hashes_match") is not True:
             errors.append("container nested hashes were not verified against the signed-input inventory")
-        errors += _check_correspondence(bundle, evidence, entry, "container nsis-setup", "pe", (pre, post))
+        return errors + _check_correspondence(bundle, evidence, entry, "container nsis-setup", "pe", (pre, post))
+    if policy.get("trust_mode") == "self-signed":
+        errors += _self_signed_dmg_errors(entry)
     else:
-        notarization = entry.get("notarization") if isinstance(entry.get("notarization"), dict) else {}
-        staple = entry.get("staple") if isinstance(entry.get("staple"), dict) else {}
-        if policy.get("trust_mode") == "self-signed":
-            # Honest negative evidence: the completion build did not attempt what a
-            # self-signed leaf cannot obtain, and says so instead of claiming it.
-            if notarization.get("status") != "not-attempted":
-                errors.append("a self-signed container records a notarization verdict")
-            if staple.get("validated") is not False:
-                errors.append("a self-signed container records a stapled ticket")
-            for field_name in ("gatekeeper", "inner_app_gatekeeper"):
-                field = entry.get(field_name) if isinstance(entry.get(field_name), dict) else {}
-                if field.get("claimed") is not False or field.get("accepted") is not False:
-                    errors.append(f"a self-signed container claims a Gatekeeper acceptance ({field_name})")
-        else:
-            if notarization.get("status") != "Accepted" or not notarization.get("submission_id"):
-                errors.append("container dmg is not notarized (status is not Accepted)")
-            if staple.get("validated") is not True:
-                errors.append("container dmg is not stapled (staple validation is missing)")
-            for field_name in ("gatekeeper", "inner_app_gatekeeper"):
-                field = entry.get(field_name) if isinstance(entry.get(field_name), dict) else {}
-                if field.get("accepted") is not True:
-                    errors.append(f"container dmg Gatekeeper assessment ({field_name}) did not accept")
-        if entry.get("contents_match") is not True:
-            errors.append("container dmg contents were not verified against the signed tree")
-        ref = entry.get("correspondence")
-        document, problem = _read_indexed(bundle, evidence, str(ref.get("report"))) if isinstance(ref, dict) else (None, "correspondence evidence is missing")
-        if problem or not (isinstance(document, dict) and document.get("verdict") == "PASS" and document.get("kind") == "tree" and not document.get("differences")):
-            codes = sorted({str(d.get("code")) for d in document.get("differences", []) if isinstance(d, dict)}) if isinstance(document, dict) else []
-            verdict = document.get("verdict") if isinstance(document, dict) else problem
-            errors.append(f"container dmg contents correspondence is not a PASS tree comparison ({verdict}: {', '.join(codes) or 'no code'})")
-    return errors
+        errors += _notarized_dmg_errors(entry)
+    return errors + _dmg_contents_errors(bundle, evidence, entry)
 
 
 # ---------------------------------------------------------------------------
@@ -2872,7 +2969,7 @@ def _cmd_bundle(args: argparse.Namespace, env: dict[str, str]) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     sign = sub.add_parser("sign")
@@ -2912,42 +3009,43 @@ def main(argv: list[str] | None = None) -> int:
     dbg.add_argument("--commit", required=True)
     dbg.add_argument("--symbols", type=Path)
     dbg.add_argument("--nsis-path")
-    args = parser.parse_args(argv)
-    env = dict(os.environ)
+    return parser
 
-    if args.command == "descriptor-set-digest":
-        digests: dict[str, str] = {}
-        for entry in args.target:
-            target, separator, digest = entry.partition("=")
-            if not separator or not target or not digest:
-                print("descriptor-set-digest: every --target must be TARGET=SHA256", file=sys.stderr)
-                return 2
-            if target in digests:
-                print(f"descriptor-set-digest: duplicate target {target!r}", file=sys.stderr)
-                return 2
-            digests[target] = digest
-        if len(digests) > len(TARGETS):
-            print("descriptor-set-digest: at most two targets are known", file=sys.stderr)
+
+def _cmd_descriptor_set_digest(entries: Sequence[str]) -> int:
+    digests: dict[str, str] = {}
+    for entry in entries:
+        target, separator, digest = entry.partition("=")
+        if not separator or not target or not digest:
+            print("descriptor-set-digest: every --target must be TARGET=SHA256", file=sys.stderr)
             return 2
-        try:
-            print(descriptor_set_digest(digests))
-        except ValueError as error:
-            print(f"descriptor-set-digest: {error}", file=sys.stderr)
+        if target in digests:
+            print(f"descriptor-set-digest: duplicate target {target!r}", file=sys.stderr)
             return 2
-        return 0
-    if args.command == "recipe-digest":
-        print(recipe_digest(INSTALLER_DIR, args.platform))
-        return 0
-    if args.command == "bundle":
-        return _cmd_bundle(args, env)
-    if args.command == "validate":
-        errors = validate(args.bundle, args.commit, args.platform)
-        for error in errors:
-            print(f"BLOCKED: {error}")
-        print("ELIGIBLE" if not errors else f"NOT ELIGIBLE: {len(errors)} defect(s)")
-        return 0 if not errors else 1
+        digests[target] = digest
+    if len(digests) > len(TARGETS):
+        print("descriptor-set-digest: at most two targets are known", file=sys.stderr)
+        return 2
+    try:
+        print(descriptor_set_digest(digests))
+    except ValueError as error:
+        print(f"descriptor-set-digest: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    errors = validate(args.bundle, args.commit, args.platform)
+    for error in errors:
+        print(f"BLOCKED: {error}")
+    print("ELIGIBLE" if not errors else f"NOT ELIGIBLE: {len(errors)} defect(s)")
+    return 0 if not errors else 1
+
+
+def _run_job(args: argparse.Namespace, env: dict[str, str]) -> Outcome:
+    """The commands that end in an ``Outcome``."""
     if args.command == "package-debug":
-        outcome = package_debug(
+        return package_debug(
             platform=args.platform,
             tree=args.tree,
             config=args.config,
@@ -2958,15 +3056,29 @@ def main(argv: list[str] | None = None) -> int:
             symbols=args.symbols,
             nsis_path=args.nsis_path,
         )
-    elif args.command == "verify-inputs":
-        outcome = verify_unsigned_inputs(
+    if args.command == "verify-inputs":
+        return verify_unsigned_inputs(
             platform=args.platform, tree=args.tree, provenance=args.provenance, ab_report=args.ab_report, descriptor_path=args.descriptor,
             env=env, expected_commit=args.commit, recipe=args.recipe_digest, output=args.output, reports=args.reports,
         )  # fmt: skip
-    elif args.command == "assemble":
-        outcome = assemble(_request(args, args.platform, "outer"), env, SubprocessRunner(env))
-    else:
-        outcome = run_stage(_request(args, args.platform, args.stage), env, SubprocessRunner(env))
+    if args.command == "assemble":
+        return assemble(_request(args, args.platform, "outer"), env, SubprocessRunner(env))
+    return run_stage(_request(args, args.platform, args.stage), env, SubprocessRunner(env))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    env = dict(os.environ)
+    if args.command == "descriptor-set-digest":
+        return _cmd_descriptor_set_digest(args.target)
+    if args.command == "recipe-digest":
+        print(recipe_digest(INSTALLER_DIR, args.platform))
+        return 0
+    if args.command == "bundle":
+        return _cmd_bundle(args, env)
+    if args.command == "validate":
+        return _cmd_validate(args)
+    outcome = _run_job(args, env)
     if outcome.ok:
         print(f"{args.command}: ok")
         return 0

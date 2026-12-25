@@ -40,14 +40,6 @@ native-bridge/installer/scripts/release_config.py	_validate_archives	28
 native-bridge/installer/scripts/release_config.py	_validate_observation	37
 native-bridge/installer/scripts/release_config.py	_validate_targets	23
 native-bridge/installer/scripts/release_config.py	_validate_tools	31
-native-bridge/installer/scripts/release_gate.py	_check_correspondence	17
-native-bridge/installer/scripts/release_gate.py	_signature_errors	49
-native-bridge/installer/scripts/release_gate.py	_validate_components	17
-native-bridge/installer/scripts/release_gate.py	_validate_containers	68
-native-bridge/installer/scripts/release_gate.py	_validate_target	24
-native-bridge/installer/scripts/release_gate.py	_validate_unsigned_and_boundaries	29
-native-bridge/installer/scripts/release_gate.py	main	31
-native-bridge/installer/scripts/release_gate.py	validate	30
 native-bridge/installer/scripts/test_build_contract.py	check_gate_boundary	74
 native-bridge/installer/scripts/test_build_contract.py	check_gradle	247
 native-bridge/installer/scripts/test_build_contract.py	check_producer_workflow	135
