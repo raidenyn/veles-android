@@ -6,7 +6,7 @@
 
 ## 2. Split the tests
 
-- [ ] 2.1 Split the eight test functions; each function scores 15 or less, the same tests pass with every assertion kept and the eight baseline entries are gone
+- [x] 2.1 Split the eight test functions; each function scores 15 or less, the same tests pass with every assertion kept and the eight baseline entries are gone (evidence: bridgeInstaller format, lint, test, Windows and macOS clippy, complexity check --full at 9254d3b)
 
 ## 3. Prove
 
