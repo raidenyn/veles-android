@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { RecordType } from '../../src/session/wire';
 import {
     HANDLE_CONNECTION,
@@ -43,7 +44,7 @@ async function tick(fixture: AppFixture, ms = 0): Promise<void> {
 /** The first timer only schedules the second: two rounds post the connects. */
 async function settle(fixture: AppFixture): Promise<void> {
     await tick(fixture);
-    await tick(fixture);
+    await tick(fixture, RELEASE_DELAY_MS);
 }
 
 async function opened(options: AppFixtureOptions = {}): Promise<AppFixture> {
@@ -137,6 +138,17 @@ function facts(fixture: AppFixture, peerId = fixture.peerId) {
 }
 
 describe('remembered phones', () => {
+    it('waits for the links of the page before it to go down', async () => {
+        const fixture = await createAppFixture({ automatic: true, hint: HINT_A });
+        await startApp(fixture);
+        await tick(fixture);
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(0);
+        await tick(fixture, 1);
+        await tick(fixture);
+        expect(posted(fixture, 'connect')).toHaveLength(1);
+    });
+
     it('connects every remembered phone without an action', async () => {
         const fixture = await opened();
 
@@ -388,7 +400,8 @@ describe('remembered phones', () => {
         [60_000, true],
     ])('renews the allowance after %i ms of an open port: %s', async (ms, renewed) => {
         const fixture = await revived();
-        await tick(fixture, ms);
+        // Settling the revived host took the release delay of the time it was open.
+        await tick(fixture, ms - RELEASE_DELAY_MS);
 
         expect(await startsAfresh(fixture)).toBe(renewed);
     });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { decodeFrame } from '../../src/session/frames';
 import { concat, hmacSha256 } from '../../src/session/schedule';
 import { RecordType } from '../../src/session/wire';
@@ -52,7 +53,7 @@ async function tick(fixture: AppFixture, ms = 0): Promise<void> {
 
 async function settle(fixture: AppFixture): Promise<void> {
     await tick(fixture);
-    await tick(fixture);
+    await tick(fixture, RELEASE_DELAY_MS);
 }
 
 function posted(fixture: AppFixture, type: string): Posted[] {

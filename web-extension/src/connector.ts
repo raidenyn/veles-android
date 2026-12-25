@@ -873,7 +873,8 @@ export class ConnectorApp {
         if (!this.isFreeToConnect(peerId)) return;
         const key = `peer:${peerId}`;
         const target: ReconnectTarget = { kind: 'hint', peerId, hint };
-        if (this.reconnect.schedule(key, target, { firstDelayMs: 0 })) {
+        // A reload or a host restart leaves the old links up for a few seconds.
+        if (this.reconnect.schedule(key, target, { firstDelayMs: RELEASE_DELAY_MS })) {
             this.recoveryEpochs.set(key, epoch);
             this.phoneStates.endCycle(peerId);
         }

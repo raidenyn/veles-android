@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { initPairingCore } from '../../src/pairing/core';
@@ -216,7 +217,7 @@ describe('removing a phone', () => {
     it('ends the attempts between two of a cycle', async () => {
         const fixture = await started({ hint: HINT_A, automatic: true });
         await tick(fixture, 0);
-        await tick(fixture, 0);
+        await tick(fixture, RELEASE_DELAY_MS);
         const connects = posted(fixture, 'connect');
         expect(connects).toHaveLength(1);
         await port(fixture).emit(

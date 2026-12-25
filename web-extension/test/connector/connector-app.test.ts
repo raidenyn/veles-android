@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { ConnectorApp, type ConnectorAction, type ConnectorView } from '../../src/connector';
 import type { PeerHint } from '../../src/connector/hints';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
@@ -134,8 +135,8 @@ async function startReady(
 
 /** The first timer only schedules the connect of the remembered phones: two rounds post it. */
 async function settleRemembered(context: AppContext): Promise<void> {
-    for (let round = 0; round < 2; round += 1) {
-        context.clock.advance(0);
+    for (const delay of [0, RELEASE_DELAY_MS]) {
+        context.clock.advance(delay);
         await flush();
     }
 }
