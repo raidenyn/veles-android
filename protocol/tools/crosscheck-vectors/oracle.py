@@ -706,6 +706,168 @@ def expected_stage_of(fid: str, derived: str, declared) -> str:
 DEV_TO_BLINDING = {"swap_roles": "swap_roles", "role_mismatch": "role_mismatch"}
 
 
+def require_declared_stage(fixture: dict, derived: str) -> None:
+    expected_stage_of(fixture["id"], derived, fixture["expected"].get("stage"))
+
+
+def distinction_errors(base_outputs: dict, deviated: dict, distinctions) -> list:
+    errors = []
+    for name in set(base_outputs) | set(deviated):
+        pos = base_outputs.get(name)
+        dev = deviated.get(name)
+        if pos is None or dev is None:
+            continue
+        differs = pos != dev
+        if name in distinctions and not differs:
+            errors.append(f"expected to differ but matched: {name}")
+        if name not in distinctions and differs:
+            errors.append(f"unexpectedly differs: {name}")
+    return errors
+
+
+def check_confirmation_mismatch(fixture: dict, base: dict) -> list:
+    deviation = fixture["input"]["deviation"]
+    kind = deviation["type"]
+    mutated = {k: v for k, v in fixture["input"].items() if k != "deviation"}
+    if kind == "wrong_code":
+        mutated["code"] = deviation.get("value", "654321")
+    if kind == "context_mismatch":
+        mutated["client_nonce"] = deviation["value"]
+    base_outputs = derive_pairing(base["input"])
+    deviated = derive_pairing(mutated, DEV_TO_BLINDING.get(kind, "fixed"))
+    distinctions = fixture["expected"]["distinguishes"]
+    if not distinctions or "c_a" not in distinctions or "c_b" not in distinctions:
+        raise ValueError("distinguishing set must include BOTH peer confirmations c_a and c_b")
+    errors = distinction_errors(base_outputs, deviated, distinctions)
+    if errors:
+        raise ValueError("; ".join(errors))
+    # Peer-confirmation actual-equality check beyond the distinguishing
+    # list: BOTH confirmations must differ from the positive execution.
+    if deviated["c_a"] == base_outputs["c_a"]:
+        raise ValueError("phone confirmation c_a unexpectedly equals the positive execution")
+    if deviated["c_b"] == base_outputs["c_b"]:
+        raise ValueError("client confirmation c_b unexpectedly equals the positive execution")
+    require_declared_stage(fixture, DEVIATION_STAGE[kind])
+    return sorted(set(base_outputs) | set(deviated))
+
+
+def check_point_rejection(fixture: dict, base: dict) -> list:
+    try:
+        validate_point_uncompressed(fixture["input"]["deviation"]["value"])
+    except ValueError as exc:
+        require_declared_stage(fixture, assertion_stage(exc))
+        return ["point_validation"]
+    raise ValueError("expected point rejection but the point validated")
+
+
+def decode_forced_points(deviation: dict) -> tuple:
+    try:
+        forced_b = decode_point_any(bytes.fromhex(hexof(deviation["value"])))
+        forced_a = decode_point_any(bytes.fromhex(hexof(deviation["value2"])))
+    except Exception:
+        forced_b = forced_a = None
+    if forced_b is None or forced_a is None:
+        raise ValueError("shared_secret: committed forced peer points must decode as on-curve P-256 points")
+    validate_point_uncompressed(deviation["value"])
+    validate_point_uncompressed(deviation["value2"])
+    return forced_b, forced_a
+
+
+def check_shared_secret_identity(fixture: dict, base: dict) -> list:
+    # OTP2-CRY-003a, honestly bound to the committed bytes (re-review I3):
+    # the fixture commits the EXACT forced peer points (value = pB phone
+    # view, value2 = pA client view). This oracle parses BOTH, validates
+    # them as real on-curve P-256 points, checks the premise against its
+    # own w derivation, and computes the shared element from the COMMITTED
+    # bytes (never pB := w·N substituted behind the subtraction).
+    deviation = fixture["input"]["deviation"]
+    forced_b, forced_a = decode_forced_points(deviation)
+    base_outputs = derive_pairing(base["input"])
+    w = int(hexof(base_outputs["w"]), 16)
+    x = int(hexof(base["input"]["x"]), 16)
+    y = int(hexof(base["input"]["y"]), 16)
+    if not point_equal(forced_b, point_mul(w, N_POINT)):
+        raise ValueError("shared_secret: committed value is not pB = w·N (premise broken)")
+    if not point_equal(forced_a, point_mul(w, M_POINT)):
+        raise ValueError("shared_secret: committed value2 is not pA = w·M (premise broken)")
+    # The deviation must be a REAL deviation: it differs from the honest peer points.
+    if hexof(base_outputs["p_b"]) == hexof(deviation["value"]) or hexof(base_outputs["p_a"]) == hexof(deviation["value2"]):
+        raise ValueError("shared_secret: the forced peer points must differ from the positive base")
+    # Compute the shared element FROM THE COMMITTED peer point bytes.
+    k_phone_view = point_mul(x, point_sub(forced_b, point_mul(w, N_POINT)))
+    k_client_view = point_mul(y, point_sub(forced_a, point_mul(w, M_POINT)))
+    if k_phone_view is not None or k_client_view is not None:
+        raise ValueError("shared_secret: committed forced peer points did not collapse K to the identity")
+    require_declared_stage(fixture, DEVIATION_STAGE["shared_secret_identity"])
+    return ["shared_secret_abort"]
+
+
+def require_high_s_variant(raw: bytes, digest: bytes, pub: bytes) -> None:
+    r, s = int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")
+    if not ecdsa_verify(digest, pub, r, s):
+        raise ValueError("high-S variant does not verify mathematically; fixture premise broken")
+    if s <= N // 2:
+        raise ValueError("variant is already low-S; fixture premise broken")
+
+
+def require_der_variant(raw: bytes, digest: bytes, pub: bytes) -> None:
+    # DER parse: SEQUENCE { INTEGER r, INTEGER s }
+    if raw[0] != 0x30:
+        raise ValueError("der_encoding variant is not a DER sequence")
+    body = raw[2:2 + raw[1]]
+    parsed = []
+    pos = 0
+    while pos < len(body):
+        if body[pos] != 0x02:
+            raise ValueError("der_encoding variant is not INTEGER-paired")
+        ln = body[pos + 1]
+        parsed.append(int.from_bytes(body[pos + 2:pos + 2 + ln], "big"))
+        pos += 2 + ln
+    if len(parsed) != 2 or not ecdsa_verify(digest, pub, parsed[0], parsed[1]):
+        raise ValueError("DER variant does not verify mathematically; fixture premise broken")
+
+
+def check_signature_rejection(fixture: dict, base: dict) -> list:
+    try:
+        validate_p1363_low_s(fixture["input"]["deviation"]["value"])
+    except ValueError as exc:
+        require_declared_stage(fixture, assertion_stage(exc))
+        return ["signature_validation"]
+    raise ValueError("expected signature rejection but the encoding validated")
+
+
+def check_noncanonical_signature(fixture: dict, base: dict) -> list:
+    # The stored variant is mathematically valid ECDSA for the same digest,
+    # so the oracle proves rejection is EXCLUSIVELY the canonical-encoding
+    # policy: affine ECDSA verify accepts it, the strict P1363 rule does not.
+    deviation = fixture["input"]["deviation"]
+    base_outputs = derive_reconnect(base["input"])
+    digest = bytes.fromhex(hexof(base_outputs["rbase_digest"]))
+    pub = bytes.fromhex(hexof(base_outputs["phone_identity_pub"]))
+    raw = bytes.fromhex(hexof(deviation["value"]))
+    if deviation["type"] == "high_s":
+        require_high_s_variant(raw, digest, pub)
+    else:
+        require_der_variant(raw, digest, pub)
+    return check_signature_rejection(fixture, base)
+
+
+NEGATIVE_CHECKS = {
+    "wrong_code": check_confirmation_mismatch,
+    "context_mismatch": check_confirmation_mismatch,
+    "swap_roles": check_confirmation_mismatch,
+    "role_mismatch": check_confirmation_mismatch,
+    "off_curve_point": check_point_rejection,
+    "identity_point": check_point_rejection,
+    "zero_point": check_point_rejection,
+    "compressed_point": check_point_rejection,
+    "shared_secret_identity": check_shared_secret_identity,
+    "high_s": check_noncanonical_signature,
+    "der_encoding": check_noncanonical_signature,
+    "truncated_sig": check_signature_rejection,
+}
+
+
 def check_negative(fixture: dict, fixtures_by_id: dict) -> list:
     """Return list of intermediate names the oracle independently confirmed."""
     deviation = fixture["input"]["deviation"]
@@ -713,124 +875,7 @@ def check_negative(fixture: dict, fixtures_by_id: dict) -> list:
     kind = deviation["type"]
     if kind not in ORACLE_COVERED_NEGATIVES:
         return []
-    if kind in ("wrong_code", "context_mismatch", "swap_roles", "role_mismatch"):
-        mutated = {k: v for k, v in fixture["input"].items() if k != "deviation"}
-        if kind == "wrong_code":
-            mutated["code"] = deviation.get("value", "654321")
-        if kind == "context_mismatch":
-            mutated["client_nonce"] = deviation["value"]
-        base_outputs = derive_pairing(base["input"])
-        deviated = derive_pairing(mutated, DEV_TO_BLINDING.get(kind, "fixed"))
-        distinctions = fixture["expected"]["distinguishes"]
-        if not distinctions or "c_a" not in distinctions or "c_b" not in distinctions:
-            raise ValueError("distinguishing set must include BOTH peer confirmations c_a and c_b")
-        errors = []
-        all_names = set(base_outputs) | set(deviated)
-        for name in all_names:
-            pos = base_outputs.get(name)
-            dev = deviated.get(name)
-            if pos is None or dev is None:
-                continue
-            differs = pos != dev
-            if name in distinctions and not differs:
-                errors.append(f"expected to differ but matched: {name}")
-            if name not in distinctions and differs:
-                errors.append(f"unexpectedly differs: {name}")
-        if errors:
-            raise ValueError("; ".join(errors))
-        # Peer-confirmation actual-equality check beyond the distinguishing
-        # list: BOTH confirmations must differ from the positive execution.
-        if deviated["c_a"] == base_outputs["c_a"]:
-            raise ValueError("phone confirmation c_a unexpectedly equals the positive execution")
-        if deviated["c_b"] == base_outputs["c_b"]:
-            raise ValueError("client confirmation c_b unexpectedly equals the positive execution")
-        expected_stage_of(fixture["id"], DEVIATION_STAGE[kind], fixture["expected"].get("stage"))
-        return sorted(set(base_outputs) | set(deviated))
-    if kind in ("off_curve_point", "identity_point", "zero_point", "compressed_point"):
-        try:
-            validate_point_uncompressed(deviation["value"])
-        except ValueError as exc:
-            expected_stage_of(fixture["id"], assertion_stage(exc), fixture["expected"].get("stage"))
-            return ["point_validation"]
-        raise ValueError("expected point rejection but the point validated")
-    if kind == "shared_secret_identity":
-        # OTP2-CRY-003a, honestly bound to the committed bytes (re-review I3):
-        # the fixture commits the EXACT forced peer points (value = pB phone
-        # view, value2 = pA client view). This oracle parses BOTH, validates
-        # them as real on-curve P-256 points, checks the premise against its
-        # own w derivation, and computes the shared element from the COMMITTED
-        # bytes (never pB := w·N substituted behind the subtraction).
-        try:
-            forced_b = decode_point_any(bytes.fromhex(hexof(deviation["value"])))
-            forced_a = decode_point_any(bytes.fromhex(hexof(deviation["value2"])))
-        except Exception:
-            forced_b = forced_a = None
-        if forced_b is None or forced_a is None:
-            raise ValueError("shared_secret: committed forced peer points must decode as on-curve P-256 points")
-        validate_point_uncompressed(deviation["value"])
-        validate_point_uncompressed(deviation["value2"])
-        base_outputs = derive_pairing(base["input"])
-        w = int(hexof(base_outputs["w"]), 16)
-        x = int(hexof(base["input"]["x"]), 16)
-        y = int(hexof(base["input"]["y"]), 16)
-        if not point_equal(forced_b, point_mul(w, N_POINT)):
-            raise ValueError("shared_secret: committed value is not pB = w·N (premise broken)")
-        if not point_equal(forced_a, point_mul(w, M_POINT)):
-            raise ValueError("shared_secret: committed value2 is not pA = w·M (premise broken)")
-        # The deviation must be a REAL deviation: it differs from the honest peer points.
-        if hexof(base_outputs["p_b"]) == hexof(deviation["value"]) or hexof(base_outputs["p_a"]) == hexof(deviation["value2"]):
-            raise ValueError("shared_secret: the forced peer points must differ from the positive base")
-        # Compute the shared element FROM THE COMMITTED peer point bytes.
-        k_phone_view = point_mul(x, point_sub(forced_b, point_mul(w, N_POINT)))
-        k_client_view = point_mul(y, point_sub(forced_a, point_mul(w, M_POINT)))
-        if k_phone_view is not None or k_client_view is not None:
-            raise ValueError("shared_secret: committed forced peer points did not collapse K to the identity")
-        expected_stage_of(fixture["id"], DEVIATION_STAGE[kind], fixture["expected"].get("stage"))
-        return ["shared_secret_abort"]
-    if kind in ("high_s", "der_encoding"):
-        # The stored variant is mathematically valid ECDSA for the same digest,
-        # so the oracle proves rejection is EXCLUSIVELY the canonical-encoding
-        # policy: affine ECDSA verify accepts it, the strict P1363 rule does not.
-        base_outputs = derive_reconnect(base["input"])
-        rbase_digest = bytes.fromhex(hexof(base_outputs["rbase_digest"]))
-        pub = bytes.fromhex(hexof(base_outputs["phone_identity_pub"]))
-        raw = bytes.fromhex(hexof(deviation["value"]))
-        if kind == "high_s":
-            r, s = int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")
-            if not ecdsa_verify(rbase_digest, pub, r, s):
-                raise ValueError("high-S variant does not verify mathematically; fixture premise broken")
-            if int.from_bytes(raw[32:], "big") <= N // 2:
-                raise ValueError("variant is already low-S; fixture premise broken")
-        else:
-            # DER parse: SEQUENCE { INTEGER r, INTEGER s }
-            if raw[0] != 0x30:
-                raise ValueError("der_encoding variant is not a DER sequence")
-            idx, body_len = 2, raw[1]
-            body = raw[2:2 + body_len]
-            parsed = []
-            pos = 0
-            while pos < len(body):
-                if body[pos] != 0x02:
-                    raise ValueError("der_encoding variant is not INTEGER-paired")
-                ln = body[pos + 1]
-                parsed.append(int.from_bytes(body[pos + 2:pos + 2 + ln], "big"))
-                pos += 2 + ln
-            if len(parsed) != 2 or not ecdsa_verify(rbase_digest, pub, parsed[0], parsed[1]):
-                raise ValueError("DER variant does not verify mathematically; fixture premise broken")
-        try:
-            validate_p1363_low_s(deviation["value"])
-        except ValueError as exc:
-            expected_stage_of(fixture["id"], assertion_stage(exc), fixture["expected"].get("stage"))
-            return ["signature_validation"]
-        raise ValueError("expected signature rejection but the encoding validated")
-    if kind == "truncated_sig":
-        try:
-            validate_p1363_low_s(deviation["value"])
-        except ValueError as exc:
-            expected_stage_of(fixture["id"], assertion_stage(exc), fixture["expected"].get("stage"))
-            return ["signature_validation"]
-        raise ValueError("expected signature rejection but the encoding validated")
-    raise ValueError(f"oracle does not cover deviation {kind}")
+    return NEGATIVE_CHECKS[kind](fixture, base)
 
 
 def oracle_derive(fixture: dict) -> dict:
@@ -862,17 +907,102 @@ def default_report_path(input_path: str) -> str:
     return os.path.join(os.path.dirname(apath), base.replace(".json", "-oracle-report.json"))
 
 
-def main() -> int:
-    args = sys.argv[1:]
+def parse_arguments(args: list):
+    """Return (input path, report path or None), or None on a usage error."""
     out_path = None
     if "-o" in args:
         idx = args.index("-o")
         out_path = args[idx + 1]
         args = args[:idx] + args[idx + 2:]
     if len(args) != 1:
+        return None
+    return args[0], out_path
+
+
+def anchor_selfcheck_failures() -> list:
+    # Step 0: anchors — the oracle must REPRODUCE the published vectors from its
+    # own verbatim constants before comparing anything with the JS side.
+    failures = []
+    for anchor_id, anchor in RFC_ANCHORS.items():
+        got = spake2_outputs(
+            utf8(anchor["id_a"]), utf8(anchor["id_b"]), anchor["w"], anchor["x"], anchor["y"], b"",
+        )
+        for name, expected in anchor["published"].items():
+            if h(got[name].hex()) != expected:
+                failures.append(f"{anchor_id}/{name}")
+    return failures
+
+
+def skipped_entry(reason: str) -> dict:
+    return {"status": "skipped", "errors": [reason]}
+
+
+def verified_entry(fixture: dict, names: list) -> dict:
+    return {
+        "status": "ok",
+        "intermediates": len(names),
+        "outputs": names,
+        "fixture_sha256": fixture_content_sha256(fixture),
+    }
+
+
+def verify_negative_fixture(fixture: dict, fixtures_by_id: dict) -> dict:
+    deviation = fixture["input"].get("deviation", {})
+    if deviation.get("type") not in ORACLE_COVERED_NEGATIVES:
+        return skipped_entry("covered by openssl-check.mjs")
+    return verified_entry(fixture, check_negative(fixture, fixtures_by_id))
+
+
+def output_mismatches(fixture: dict, got: dict, expected: dict) -> list:
+    mismatches = [
+        name for name, want in sorted(expected.items())
+        if name in got and got[name] != want
+    ]
+    # anchors: compare against THIS file's published copies too
+    if fixture["input"]["kind"] == "rfc9382_anchor":
+        published = RFC_ANCHORS[fixture["id"]]["published"]
+        mismatches += [
+            f"published/{name}" for name, want in sorted(published.items())
+            if got.get(name) != want
+        ]
+    return mismatches
+
+
+def verify_positive_fixture(fixture: dict) -> dict:
+    if fixture["input"]["kind"] == "record_gcm":
+        return skipped_entry("covered by openssl-check.mjs (stdlib has no AES-GCM)")
+    got = oracle_derive(fixture)
+    expected = fixture["expected"]["outputs"]
+    mismatches = output_mismatches(fixture, got, expected)
+    if mismatches:
+        raise ValueError("intermediate mismatches: " + ", ".join(mismatches))
+    # The oracle must have derived the FULL committed output
+    # set (no dropped keys) with exactly matching bytes.
+    missing = [name for name in sorted(expected) if name not in got]
+    if missing:
+        raise ValueError("oracle did not derive committed outputs: " + ", ".join(missing))
+    return verified_entry(fixture, sorted(expected.keys()))
+
+
+def verify_fixture(fixture: dict, fixtures_by_id: dict) -> dict:
+    try:
+        if fixture["expected"].get("rejected"):
+            return verify_negative_fixture(fixture, fixtures_by_id)
+        return verify_positive_fixture(fixture)
+    except (KeyError, ValueError) as exc:
+        return {"status": "fail", "errors": [str(exc)]}
+
+
+def count_status(report: dict, status: str) -> int:
+    return sum(1 for v in report["fixtures"].values() if v["status"] == status)
+
+
+def main() -> int:
+    paths = parse_arguments(sys.argv[1:])
+    if paths is None:
         print("usage: oracle.py <fixtures.json> [-o <report.json>]", file=sys.stderr)
         return 2
-    input_path = args[0]
+    input_path, out_path = paths
     out_path = out_path or default_report_path(input_path)
     with open(input_path, "r", encoding="utf-8") as fh:
         candidate = json.load(fh)
@@ -900,16 +1030,7 @@ def main() -> int:
         "oracle_label_selfcheck": "ok",
     }
 
-    # Step 0: anchors — the oracle must REPRODUCE the published vectors from its
-    # own verbatim constants before comparing anything with the JS side.
-    anchor_failures = []
-    for anchor_id, anchor in RFC_ANCHORS.items():
-        got = spake2_outputs(
-            utf8(anchor["id_a"]), utf8(anchor["id_b"]), anchor["w"], anchor["x"], anchor["y"], b"",
-        )
-        for name, expected in anchor["published"].items():
-            if h(got[name].hex()) != expected:
-                anchor_failures.append(f"{anchor_id}/{name}")
+    anchor_failures = anchor_selfcheck_failures()
     # Content binding: the report only approves fixtures whose canonical
     # {id, input, expected} digest matches what this run actually verified.
     report["fixtures_sha256"] = fixtures_canonical_sha256(candidate["fixtures"])
@@ -918,69 +1039,16 @@ def main() -> int:
     if anchor_failures:
         print("oracle: anchor self-check FAILED:", anchor_failures, file=sys.stderr)
 
-    failures = 0
     for fixture in candidate["fixtures"]:
-        fid = fixture["id"]
-        entry = {"status": "skipped", "errors": []}
-        try:
-            if fixture["expected"].get("rejected"):
-                deviation = fixture["input"].get("deviation", {})
-                if deviation.get("type") not in ORACLE_COVERED_NEGATIVES:
-                    entry["status"] = "skipped"
-                    entry["errors"].append("covered by openssl-check.mjs")
-                else:
-                    names = check_negative(fixture, fixtures_by_id)
-                    entry = {
-                        "status": "ok",
-                        "intermediates": len(names),
-                        "outputs": names,
-                        "fixture_sha256": fixture_content_sha256(fixture),
-                    }
-            else:
-                if fixture["input"]["kind"] == "record_gcm":
-                    entry["status"] = "skipped"
-                    entry["errors"].append("covered by openssl-check.mjs (stdlib has no AES-GCM)")
-                else:
-                    got = oracle_derive(fixture)
-                    expected = fixture["expected"]["outputs"]
-                    mismatches = [
-                        name for name, want in sorted(expected.items())
-                        if name in got and got[name] != want
-                    ]
-                    # anchors: compare against THIS file's published copies too
-                    if fixture["input"]["kind"] == "rfc9382_anchor":
-                        published = RFC_ANCHORS[fid]["published"]
-                        mismatches += [
-                            f"published/{name}" for name, want in sorted(published.items())
-                            if got.get(name) != want
-                        ]
-                    if mismatches:
-                        raise ValueError("intermediate mismatches: " + ", ".join(mismatches))
-                    # The oracle must have derived the FULL committed output
-                    # set (no dropped keys) with exactly matching bytes.
-                    missing = [name for name in sorted(expected) if name not in got]
-                    if missing:
-                        raise ValueError("oracle did not derive committed outputs: " + ", ".join(missing))
-                    entry = {
-                        "status": "ok",
-                        "intermediates": len(expected),
-                        "outputs": sorted(expected.keys()),
-                        "fixture_sha256": fixture_content_sha256(fixture),
-                    }
-        except (KeyError, ValueError) as exc:
-            entry = {"status": "fail", "errors": [str(exc)]}
-        report["fixtures"][fid] = entry
-        if entry["status"] == "fail":
-            failures += 1
+        report["fixtures"][fixture["id"]] = verify_fixture(fixture, fixtures_by_id)
 
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2, sort_keys=True)
         fh.write("\n")
 
-    ok = sum(1 for v in report["fixtures"].values() if v["status"] == "ok")
-    skipped = sum(1 for v in report["fixtures"].values() if v["status"] == "skipped")
-    print(f"oracle: {ok} verified, {skipped} delegated to openssl-check, {failures} failed"
-          f" (anchor self-check: {report['anchor_selfcheck']})")
+    failures = count_status(report, "fail")
+    print(f"oracle: {count_status(report, 'ok')} verified, {count_status(report, 'skipped')} delegated to openssl-check, "
+          f"{failures} failed (anchor self-check: {report['anchor_selfcheck']})")
     return 1 if failures else 0
 
 
