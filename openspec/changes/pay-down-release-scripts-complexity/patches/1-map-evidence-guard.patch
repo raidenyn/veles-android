@@ -1,0 +1,622 @@
+diff --git a/scripts/check-mac-comparisons.mjs b/scripts/check-mac-comparisons.mjs
+index dab2c57..58a09a0 100644
+--- a/scripts/check-mac-comparisons.mjs
++++ b/scripts/check-mac-comparisons.mjs
+@@ -146,74 +146,68 @@ function display(path) {
+     return local.startsWith('..') ? path : local;
+ }
+ 
+-function main() {
+-    const args = process.argv.slice(2);
+-    let root = process.cwd();
+-    const explicit = [];
+-    const scans = [];
+-    for (let index = 0; index < args.length; index += 1) {
++/** Reports an environment error: the scan could not run, which is never a pass. */
++function stop(message) {
++    console.error(`check-mac-comparisons: ${message}`);
++    process.exit(2);
++}
++
++function parseArguments(args) {
++    const options = { root: process.cwd(), explicit: [], scans: [] };
++    for (let index = 0; index < args.length; index += 2) {
++        const operand = args[index + 1];
+         if (args[index] === '--root') {
+-            root = resolve(args[index + 1] ?? '.');
+-            index += 1;
++            options.root = resolve(operand ?? '.');
+         } else if (args[index] === '--scan') {
+-            const operand = args[index + 1];
+             if (operand === undefined || operand === '') {
+                 // A bare `--scan` must not fall back to the current directory: that
+                 // would silently scan an unrelated tree (and pass in an empty one).
+-                console.error('check-mac-comparisons: --scan requires a directory operand');
+-                process.exit(2);
++                stop('--scan requires a directory operand');
+             }
+-            scans.push(resolve(operand));
+-            index += 1;
++            options.scans.push(resolve(operand));
+         } else if (args[index] === '--file') {
+-            explicit.push(resolve(args[index + 1] ?? '.'));
+-            index += 1;
++            options.explicit.push(resolve(operand ?? '.'));
+         } else {
+-            console.error(`check-mac-comparisons: unknown argument ${args[index]}`);
+-            process.exit(2);
++            stop(`unknown argument ${args[index]}`);
+         }
+     }
++    return options;
++}
++
++function isDirectory(path) {
++    try {
++        return statSync(path).isDirectory();
++    } catch {
++        return false;
++    }
++}
++
++function defaultPaths(root) {
++    const paths = DEFAULT_ROOTS.map((path) => join(root, path)).filter((path) => existsSync(path));
++    if (paths.length === 0) stop(`no directories to scan under ${root}`);
++    return paths;
++}
+ 
++/** The files and directories to scan, or an environment error. */
++function requestedPaths({ root, explicit, scans }) {
+     // Validate every explicitly requested scan directory first: a caller that
+     // named a directory must hear about a rename or typo even when the request
+     // is also invalid in another way (such as mixing --file).
+-    for (const path of scans) {
+-        let isDirectory = false;
+-        try {
+-            isDirectory = statSync(path).isDirectory();
+-        } catch {
+-            isDirectory = false;
+-        }
+-        if (!isDirectory) {
+-            console.error(`check-mac-comparisons: no such directory ${path}`);
+-            process.exit(2);
+-        }
+-    }
++    const badScan = scans.find((path) => !isDirectory(path));
++    if (badScan !== undefined) stop(`no such directory ${badScan}`);
+     if (explicit.length > 0 && scans.length > 0) {
+         // Refuse the mixed mode instead of silently ignoring one side: dropping
+         // the scans would leave requested source trees unchecked.
+-        console.error('check-mac-comparisons: --file and --scan cannot be combined');
+-        process.exit(2);
++        stop('--file and --scan cannot be combined');
+     }
++    const badFile = explicit.find((path) => !existsSync(path));
++    if (badFile !== undefined) stop(`no such file or directory ${badFile}`);
++    if (explicit.length > 0) return explicit;
++    return scans.length > 0 ? scans : defaultPaths(root);
++}
+ 
+-    let paths;
+-    if (explicit.length > 0) {
+-        for (const path of explicit) {
+-            if (!existsSync(path)) {
+-                console.error(`check-mac-comparisons: no such file or directory ${path}`);
+-                process.exit(2);
+-            }
+-        }
+-        paths = explicit;
+-    } else if (scans.length > 0) {
+-        paths = scans;
+-    } else {
+-        paths = DEFAULT_ROOTS.map((path) => join(root, path)).filter((path) => existsSync(path));
+-        if (paths.length === 0) {
+-            console.error(`check-mac-comparisons: no directories to scan under ${root}`);
+-            process.exit(2);
+-        }
+-    }
++function main() {
++    const paths = requestedPaths(parseArguments(process.argv.slice(2)));
+     const violations = fileSet(paths).flatMap((path) =>
+         scanSource(path, readFileSync(path, 'utf8')),
+     );
+diff --git a/scripts/components.py b/scripts/components.py
+index 44fce72..f4759e8 100755
+--- a/scripts/components.py
++++ b/scripts/components.py
+@@ -37,6 +37,74 @@ def _check_node_names(owner, names, nodes):
+             raise ValueError("%s: unknown node %r" % (owner, name))
+ 
+ 
++def _check_jobs(name, jobs):
++    if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
++        raise ValueError("%s: jobs must be a list of job names" % name)
++
++
++def _check_legacy_release(name, legacy):
++    if not isinstance(legacy, dict):
++        raise ValueError("%s: legacy-release must be an object" % name)
++    _check_paths(name + " legacy-release", legacy.get("paths"))
++    epoch = legacy.get("epoch-path")
++    if not isinstance(epoch, str) or not epoch:
++        raise ValueError("%s: legacy-release epoch-path must be a path" % name)
++    _check_paths(name + " legacy-release epoch-path", [epoch])
++
++
++def _check_release(name, node):
++    if not isinstance(node.get("release"), bool):
++        raise ValueError("%s: 'release' must be true or false" % name)
++    if not node["release"]:
++        return
++    for field in ("tag-prefix", "initial-version"):
++        if not node.get(field):
++            raise ValueError("%s: release node is missing %s" % (name, field))
++    if not SEMVER_RE.match(node["initial-version"]):
++        raise ValueError("%s: initial-version %r is not semver" % (name, node["initial-version"]))
++
++
++def _check_node(name, node):
++    if not isinstance(node, dict):
++        raise ValueError("%s: node must be an object" % name)
++    _check_paths(name, node.get("paths"))
++    for key in ("ci-paths", "release-paths"):
++        if key in node:
++            _check_paths("%s %s" % (name, key), node[key])
++    if "jobs" in node:
++        _check_jobs(name, node["jobs"])
++    if "legacy-release" in node:
++        _check_legacy_release(name, node["legacy-release"])
++    _check_release(name, node)
++
++
++def _check_file_name(name):
++    if (
++        not isinstance(name, str)
++        or not name
++        or "/" in name
++        or "\\" in name
++        or any(c in name for c in "*?[]{}")
++        or ".." in name
++    ):
++        raise ValueError("basename-owners: key %r must be a plain file name" % (name,))
++
++
++def _check_owner_sections(cmap, nodes):
++    """The three sections that map a path or a file name to its nodes."""
++    for path, names in cmap["global-overrides"].items():
++        _check_paths("global-overrides", [path])
++        if path.endswith("/"):
++            raise ValueError("global-overrides: key %r must be an exact file name" % path)
++        _check_node_names("global-overrides " + path, names, nodes)
++    for prefix, names in cmap["retired-paths"].items():
++        _check_paths("retired-paths", [prefix])
++        _check_node_names("retired-paths " + prefix, names, nodes)
++    for name, names in cmap["basename-owners"].items():
++        _check_file_name(name)
++        _check_node_names("basename-owners " + name, names, nodes)
++
++
+ def parse_map(text):
+     cmap = json.loads(text)
+     if not SHA_RE.match(str(cmap.get("since", ""))):
+@@ -48,58 +116,13 @@ def parse_map(text):
+     if not isinstance(nodes, dict) or not nodes:
+         raise ValueError("nodes: must be a non-empty object")
+     for name, node in nodes.items():
+-        if not isinstance(node, dict):
+-            raise ValueError("%s: node must be an object" % name)
+-        _check_paths(name, node.get("paths"))
+-        if "ci-paths" in node:
+-            _check_paths(name + " ci-paths", node["ci-paths"])
+-        if "release-paths" in node:
+-            _check_paths(name + " release-paths", node["release-paths"])
+-        if "jobs" in node:
+-            jobs = node["jobs"]
+-            if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
+-                raise ValueError("%s: jobs must be a list of job names" % name)
+-        if "legacy-release" in node:
+-            legacy = node["legacy-release"]
+-            if not isinstance(legacy, dict):
+-                raise ValueError("%s: legacy-release must be an object" % name)
+-            _check_paths(name + " legacy-release", legacy.get("paths"))
+-            epoch = legacy.get("epoch-path")
+-            if not isinstance(epoch, str) or not epoch:
+-                raise ValueError("%s: legacy-release epoch-path must be a path" % name)
+-            _check_paths(name + " legacy-release epoch-path", [epoch])
+-        if not isinstance(node.get("release"), bool):
+-            raise ValueError("%s: 'release' must be true or false" % name)
+-        if node["release"]:
+-            for field in ("tag-prefix", "initial-version"):
+-                if not node.get(field):
+-                    raise ValueError("%s: release node is missing %s" % (name, field))
+-            if not SEMVER_RE.match(node["initial-version"]):
+-                raise ValueError("%s: initial-version %r is not semver" % (name, node["initial-version"]))
++        _check_node(name, node)
+     for key in ("global-overrides", "retired-paths", "basename-owners"):
+         section = cmap.get(key, {})
+         if not isinstance(section, dict):
+             raise ValueError("%s: must be an object" % key)
+         cmap[key] = section
+-    for path, names in cmap["global-overrides"].items():
+-        _check_paths("global-overrides", [path])
+-        if path.endswith("/"):
+-            raise ValueError("global-overrides: key %r must be an exact file name" % path)
+-        _check_node_names("global-overrides " + path, names, nodes)
+-    for prefix, names in cmap["retired-paths"].items():
+-        _check_paths("retired-paths", [prefix])
+-        _check_node_names("retired-paths " + prefix, names, nodes)
+-    for name, names in cmap["basename-owners"].items():
+-        if (
+-            not isinstance(name, str)
+-            or not name
+-            or "/" in name
+-            or "\\" in name
+-            or any(c in name for c in "*?[]{}")
+-            or ".." in name
+-        ):
+-            raise ValueError("basename-owners: key %r must be a plain file name" % (name,))
+-        _check_node_names("basename-owners " + name, names, nodes)
++    _check_owner_sections(cmap, nodes)
+     return cmap
+ 
+ 
+@@ -303,6 +326,48 @@ def _select_nodes(cmap, files, node_head, bases, notes, cwd):
+     return result, reasons
+ 
+ 
++def _load_inputs(args):
++    """The component map, the `--node-bases` object or None, and the `--evidence-notes` object."""
++    cmap = load_map(args.map)
++    bases = _load_json_object(args.node_bases, "--node-bases") if getattr(args, "node_bases", None) else None
++    notes = (
++        _load_json_object(args.evidence_notes, "--evidence-notes")
++        if getattr(args, "evidence_notes", None) else {}
++    )
++    if bases is not None:
++        _check_node_bases(bases, cmap["nodes"])
++    _check_evidence_notes(notes, cmap["nodes"])
++    return cmap, bases, notes
++
++
++def _report_unaccounted(files):
++    for f in files:
++        print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
++    return 1 if files else 0
++
++
++def _check_command(cmap, cwd):
++    listing = _git(["ls-files", "-z"], cwd)
++    if listing.returncode != 0:
++        print("components: git ls-files failed: %s" % listing.stderr.strip(), file=sys.stderr)
++        return 1
++    tracked = [f for f in listing.stdout.split("\0") if f]
++    return _report_unaccounted(unaccounted(tracked, cmap))
++
++
++def _changed_command(args, cmap, bases, notes, cwd):
++    files = changed_files(args.base, args.head, cwd)
++    bad = [] if files is None else unaccounted(files, cmap)
++    if files is None or bad or args.all_nodes:
++        result = {n: True for n in cmap["nodes"]}
++        reasons = {n: ("none", "fallback") for n in result}
++    else:
++        result, reasons = _select_nodes(cmap, files, args.node_head or args.head, bases, notes, cwd)
++    _write_outputs(result, args.github_output)
++    _write_summary(result, reasons, args.summary_out)
++    return _report_unaccounted(bad)
++
++
+ def main(argv=None, cwd=None):
+     parser = argparse.ArgumentParser(prog="components.py")
+     parser.add_argument("--map", default=MAP_PATH)
+@@ -320,49 +385,13 @@ def main(argv=None, cwd=None):
+     args = parser.parse_args(argv)
+     cwd = cwd or REPO
+     try:
+-        cmap = load_map(args.map)
+-        bases = _load_json_object(args.node_bases, "--node-bases") if getattr(args, "node_bases", None) else None
+-        notes = (
+-            _load_json_object(args.evidence_notes, "--evidence-notes")
+-            if getattr(args, "evidence_notes", None) else {}
+-        )
+-        if bases is not None:
+-            _check_node_bases(bases, cmap["nodes"])
+-        _check_evidence_notes(notes, cmap["nodes"])
++        cmap, bases, notes = _load_inputs(args)
+     except (ValueError, OSError) as error:
+         print("components: invalid input: %s" % error, file=sys.stderr)
+         return 1
+     if args.command == "check":
+-        listing = _git(["ls-files", "-z"], cwd)
+-        if listing.returncode != 0:
+-            print("components: git ls-files failed: %s" % listing.stderr.strip(), file=sys.stderr)
+-            return 1
+-        tracked = [f for f in listing.stdout.split("\0") if f]
+-        bad = unaccounted(tracked, cmap)
+-        for f in bad:
+-            print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
+-        return 1 if bad else 0
+-    files = changed_files(args.base, args.head, cwd)
+-    if files is None:
+-        result = {n: True for n in cmap["nodes"]}
+-        _write_outputs(result, args.github_output)
+-        _write_summary(result, {n: ("none", "fallback") for n in result}, args.summary_out)
+-        return 0
+-    bad = unaccounted(files, cmap)
+-    if bad or args.all_nodes:
+-        result = {n: True for n in cmap["nodes"]}
+-        _write_outputs(result, args.github_output)
+-        _write_summary(result, {n: ("none", "fallback") for n in result}, args.summary_out)
+-        if bad:
+-            for f in bad:
+-                print("components: not owned, global or unowned: %s" % f, file=sys.stderr)
+-            return 1
+-        return 0
+-    node_head = args.node_head or args.head
+-    result, reasons = _select_nodes(cmap, files, node_head, bases, notes, cwd)
+-    _write_outputs(result, args.github_output)
+-    _write_summary(result, reasons, args.summary_out)
+-    return 0
++        return _check_command(cmap, cwd)
++    return _changed_command(args, cmap, bases, notes, cwd)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/scripts/last_green.py b/scripts/last_green.py
+index 36481d1..66adb9a 100644
+--- a/scripts/last_green.py
++++ b/scripts/last_green.py
+@@ -107,6 +107,17 @@ class Api(object):
+             raise LastGreenError("GET %s returned an unexpected structure" % path)
+         return data
+ 
++    @staticmethod
++    def _items(path: str, data: object, key: Optional[str]) -> list:
++        """The list one page holds, under `key` when the response is an object."""
++        if key:
++            if not isinstance(data, dict):
++                raise LastGreenError("GET %s returned an unexpected structure" % path)
++            data = data.get(key)
++        if not isinstance(data, list):
++            raise LastGreenError("GET %s returned an unexpected structure" % path)
++        return data
++
+     def pages(
+         self, path: str, params: Optional[dict] = None, key: Optional[str] = None
+     ) -> Iterator[dict]:
+@@ -115,16 +126,7 @@ class Api(object):
+             query = dict(params or {})
+             query["per_page"] = PAGE_SIZE
+             query["page"] = page
+-            data = self.get(path, query)
+-            if key:
+-                if not isinstance(data, dict):
+-                    raise LastGreenError("GET %s returned an unexpected structure" % path)
+-                items = data.get(key)
+-            else:
+-                items = data
+-            if not isinstance(items, list):
+-                raise LastGreenError("GET %s returned an unexpected structure" % path)
+-            for item in items:
++            for item in self._items(path, self.get(path, query), key):
+                 yield item
+             if not LINK_NEXT_RE.search(self.last_headers.get("link", "")):
+                 return
+@@ -185,13 +187,8 @@ def node_is_green(node: str, expected: List[str], jobs: List[dict]) -> bool:
+     return all(actual[name] == ("completed", "success") for name in expected)
+ 
+ 
+-def _validate_run(run):
+-    if not isinstance(run, dict):
+-        raise LastGreenError("workflow run is not an object")
+-    if not isinstance(run.get("id"), int) or not isinstance(run.get("run_attempt"), int):
+-        raise LastGreenError("workflow run lacks id or run_attempt")
+-    if not isinstance(run.get("status"), str) or not isinstance(run.get("event"), str):
+-        raise LastGreenError("workflow run lacks status or event")
++def _validate_head(run):
++    """The commit, branch and repository a run reports for its head."""
+     if not isinstance(run.get("head_sha"), str) or not run["head_sha"]:
+         raise LastGreenError("workflow run lacks head_sha")
+     if "head_branch" not in run:
+@@ -204,13 +201,22 @@ def _validate_run(run):
+     repository = run["head_repository"]
+     # A deleted or inaccessible fork legitimately reports null here; such a run
+     # can still belong to the PR through a non-empty pull_requests list.
+-    if repository is not None:
+-        if (
+-            not isinstance(repository, dict)
+-            or not isinstance(repository.get("full_name"), str)
+-            or not repository["full_name"]
+-        ):
+-            raise LastGreenError("workflow run has a malformed head_repository")
++    if repository is not None and (
++        not isinstance(repository, dict)
++        or not isinstance(repository.get("full_name"), str)
++        or not repository["full_name"]
++    ):
++        raise LastGreenError("workflow run has a malformed head_repository")
++
++
++def _validate_run(run):
++    if not isinstance(run, dict):
++        raise LastGreenError("workflow run is not an object")
++    if not isinstance(run.get("id"), int) or not isinstance(run.get("run_attempt"), int):
++        raise LastGreenError("workflow run lacks id or run_attempt")
++    if not isinstance(run.get("status"), str) or not isinstance(run.get("event"), str):
++        raise LastGreenError("workflow run lacks status or event")
++    _validate_head(run)
+     pulls = run.get("pull_requests")
+     if not isinstance(pulls, list):
+         raise LastGreenError("workflow run lacks pull_requests")
+@@ -262,6 +268,87 @@ def _jobs_path(repo: str, run_id: int, attempt: int) -> str:
+     return "/repos/%s/actions/runs/%d/attempts/%d/jobs" % (repo, run_id, attempt)
+ 
+ 
++def _commit_shas(api: Api, number: int) -> List[str]:
++    commits = []
++    for item in api.pages("/repos/%s/pulls/%d/commits" % (api.repo, number)):
++        if not isinstance(item, dict) or not isinstance(item.get("sha"), str):
++            raise LastGreenError("pull request %d has a malformed commit" % number)
++        commits.append(item["sha"])
++    return commits
++
++
++def _accepted_runs(api: Api, sha: str, number: int, head_repo: str, head_ref: str) -> List[dict]:
++    """The completed `pull_request` runs of this PR at one candidate head."""
++    runs = list(api.pages(
++        "/repos/%s/actions/workflows/ci.yml/runs" % api.repo,
++        {"event": "pull_request", "head_sha": sha},
++        key="workflow_runs",
++    ))
++    accepted = []
++    for run in runs:
++        _validate_run(run)
++        if run["head_sha"] != sha:
++            # The head_sha filter must never leak evidence from another
++            # commit into this candidate; an inconsistent response is an
++            # API problem, so fail closed instead of skipping it.
++            raise LastGreenError(
++                "workflow run %d reports head_sha %r for candidate %r"
++                % (run["id"], run["head_sha"], sha)
++            )
++        if run["status"] != "completed" or run.get("event") != "pull_request":
++            continue
++        if run_belongs_to_pr(run, number, head_repo, head_ref):
++            accepted.append(run)
++    return accepted
++
++
++def _attempt_jobs(api: Api, run: dict) -> Optional[List[dict]]:
++    """The jobs of the run's reported attempt, or None when another attempt's job is among them."""
++    jobs = list(api.pages(_jobs_path(api.repo, run["id"], run["run_attempt"]), key="jobs"))
++    for job in jobs:
++        _validate_job(job)
++    if any(job.get("run_attempt") != run["run_attempt"] for job in jobs):
++        return None
++    return jobs
++
++
++class _EvidenceSearch(object):
++    """What the candidate heads proved so far; it stays usable when the API budget runs out."""
++
++    def __init__(self, cmap: dict):
++        self.nodes = list(cmap["nodes"])
++        self.expected = {node: cmap["nodes"][node].get("jobs", []) for node in self.nodes}
++        self.current = {node: components.selection_spec(cmap, node) for node in self.nodes}
++        self.evidence = {}
++        self.incompatible = set()
++
++    def complete(self) -> bool:
++        return len(self.evidence) == len(self.nodes)
++
++    def add_attempt(self, sha: str, jobs: List[dict], specs: Optional[dict]) -> None:
++        """Take one complete attempt: a green node is evidence only under an equal map."""
++        for node in self.nodes:
++            if node in self.evidence or not node_is_green(node, self.expected[node], jobs):
++                continue
++            if specs is not None and specs.get(node) == self.current[node]:
++                self.evidence[node] = NodeEvidence(sha, None)
++            else:
++                self.incompatible.add(node)
++
++    def result(self, exhausted: bool) -> Dict[str, NodeEvidence]:
++        result = {}
++        for node in self.nodes:
++            if node in self.evidence:
++                result[node] = self.evidence[node]
++            elif not exhausted and node in self.incompatible:
++                result[node] = NodeEvidence(None, "incompatible map")
++            else:
++                # Budget exhaustion makes every node without evidence never passed,
++                # whatever an earlier candidate suggested.
++                result[node] = NodeEvidence(None, "never passed")
++        return result
++
++
+ def find_bases(
+     api: Api,
+     cmap: dict,
+@@ -273,74 +360,23 @@ def find_bases(
+     is_ancestor: Callable[[str, str], bool],
+ ) -> Dict[str, NodeEvidence]:
+     """Last usable green head per node; never combines runs or attempts."""
+-    nodes = list(cmap["nodes"])
+-    current = {node: components.selection_spec(cmap, node) for node in nodes}
+-    evidence = {}
+-    incompatible = set()
++    search = _EvidenceSearch(cmap)
+     exhausted = False
+     try:
+-        commits = []
+-        for item in api.pages("/repos/%s/pulls/%d/commits" % (api.repo, number)):
+-            if not isinstance(item, dict) or not isinstance(item.get("sha"), str):
+-                raise LastGreenError("pull request %d has a malformed commit" % number)
+-            commits.append(item["sha"])
+-        for sha in candidate_heads(commits, head, is_ancestor):
+-            if len(evidence) == len(nodes):
++        for sha in candidate_heads(_commit_shas(api, number), head, is_ancestor):
++            if search.complete():
+                 break
+-            runs = list(api.pages(
+-                "/repos/%s/actions/workflows/ci.yml/runs" % api.repo,
+-                {"event": "pull_request", "head_sha": sha},
+-                key="workflow_runs",
+-            ))
+-            accepted = []
+-            for run in runs:
+-                _validate_run(run)
+-                if run["head_sha"] != sha:
+-                    # The head_sha filter must never leak evidence from another
+-                    # commit into this candidate; an inconsistent response is an
+-                    # API problem, so fail closed instead of skipping it.
+-                    raise LastGreenError(
+-                        "workflow run %d reports head_sha %r for candidate %r"
+-                        % (run["id"], run["head_sha"], sha)
+-                    )
+-                if run["status"] != "completed" or run.get("event") != "pull_request":
+-                    continue
+-                if not run_belongs_to_pr(run, number, head_repo, head_ref):
+-                    continue
+-                accepted.append(run)
++            accepted = _accepted_runs(api, sha, number, head_repo, head_ref)
+             if not accepted:
+                 continue
+-            specs = _map_specs(show_map(sha), nodes)
++            specs = _map_specs(show_map(sha), search.nodes)
+             for run in accepted:
+-                jobs = list(
+-                    api.pages(_jobs_path(api.repo, run["id"], run["run_attempt"]), key="jobs")
+-                )
+-                for job in jobs:
+-                    _validate_job(job)
+-                if any(job.get("run_attempt") != run["run_attempt"] for job in jobs):
+-                    continue
+-                for node in nodes:
+-                    if node in evidence:
+-                        continue
+-                    if not node_is_green(node, cmap["nodes"][node].get("jobs", []), jobs):
+-                        continue
+-                    if specs is not None and specs.get(node) == current[node]:
+-                        evidence[node] = NodeEvidence(sha, None)
+-                    else:
+-                        incompatible.add(node)
++                jobs = _attempt_jobs(api, run)
++                if jobs is not None:
++                    search.add_attempt(sha, jobs, specs)
+     except BudgetExhausted:
+         exhausted = True
+-    result = {}
+-    for node in nodes:
+-        if node in evidence:
+-            result[node] = evidence[node]
+-        elif not exhausted and node in incompatible:
+-            result[node] = NodeEvidence(None, "incompatible map")
+-        else:
+-            # Budget exhaustion makes every node without evidence never passed,
+-            # whatever an earlier candidate suggested.
+-            result[node] = NodeEvidence(None, "never passed")
+-    return result
++    return search.result(exhausted)
+ 
+ 
+ def _git(args):
