@@ -2,9 +2,6 @@
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
 build.gradle.kts	registerInstallerProducer	77
-protocol/checks/binary.mjs	readField	58
-protocol/checks/binary.mjs	reassembleTransaction	58
-protocol/checks/binary.mjs	validateBinary	29
 protocol/checks/bridge.test.mjs	driveAndAssertTrace	19
 protocol/checks/check.mjs	validateManifestEvidence	21
 protocol/checks/contract.test.mjs	test("OTP2-GAT-010 canonical sender and strict receiver agree byte-exactly at every boundary of every MTU")	24
