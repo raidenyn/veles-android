@@ -1046,26 +1046,58 @@ private class PhoneScenario(
         val storeBefore: String?,
     )
 
-    @Suppress("CyclomaticComplexMethod") // One explicit observation per mapped step key.
     private suspend fun record(start: StepStart, peer: PhoneSession, effects: List<SessionEffect>) {
-        val index = start.index
         val step = start.step
-        val inboundBefore = start.inboundBefore
-        val outboundBefore = start.outboundBefore
-        val expectedRxBefore = start.expectedRxBefore
-        val authenticatedBefore = start.authenticatedBefore
         val storeAfter = refreshStore(peer)
-        if (start.storeBefore != null && start.storeBefore != storeAfter) {
-            run.transitions += start.storeBefore to storeAfter
-        }
         val terminated = effects.filterIsInstance<SessionEffect.Terminated>().firstOrNull()?.reason
         val close = effects.any { it is SessionEffect.Close }
         val sent = effects.filterIsInstance<SessionEffect.Send>().mapNotNull { wireType(it.bytes) }
-        sent.filter { it in ACTIVATION_TYPES }.forEach {
-            peer.activationSends += it
-            peer.activationSendSteps.putIfAbsent(it, index)
+        noteStore(start, peer, terminated, storeAfter)
+        noteSends(start.index, peer, sent)
+        if (close) peer.closed = true
+        if (peer.engine?.keysErasedForTest == true) peer.keysErased = true
+        val type = step.simulate["record_type"]?.let { parseWire(it) }
+        val opened = step.event == "protected_record" && terminated !in OPEN_FAILURES
+        advanceExpectedRx(start, peer, type, opened, terminated)
+        run.steps += StepOutcome(
+            index = start.index,
+            event = step.event,
+            peer = step.peer,
+            simulate = step.simulate,
+            recordType = type,
+            terminated = terminated,
+            closed = close,
+            sentTypes = sent,
+            deliveredTypes = effects.filterIsInstance<SessionEffect.Deliver>().map { it.type },
+            preAuthReject = effects.filterIsInstance<SessionEffect.Send>()
+                .any { it.bytes.firstOrNull() == FrameType.PREAUTH_REJECT.wire.toByte() },
+            unauthorized = step.event == "protected_record" && type != null && !authorizedFromClient(type, peer.sessionClass),
+            unknownType = type != null && RecordType.fromWire(type) == null,
+            oversize = oversizeBuilt,
+            sequenceMismatch = step.event == "protected_record" && sequenceOf(step).let { it != null && it != start.expectedRxBefore },
+            recordOpened = opened,
+            heartbeatCrossed = type == ScenarioHandler.TYPE_APP_HEARTBEAT && terminated == null,
+            eventCount = step.simulate["event_count"]?.toIntOrNull()
+                ?: peer.buffer.lastEventCount.takeIf { type == ScenarioHandler.TYPE_PULL_EVENTS },
+            authenticatedBefore = start.authenticatedBefore,
+            sessionClassAfter = peer.sessionClass,
+            expectedRxBefore = start.expectedRxBefore,
+            inboundBefore = start.inboundBefore,
+            inboundAfter = peer.engine?.inboundSequenceForTest ?: 0uL,
+            outboundBefore = start.outboundBefore,
+            inboundAtTeardown = peer.engine?.inboundSequenceAtTeardownForTest ?: 0uL,
+            outboundAtTeardown = peer.engine?.outboundSequenceAtTeardownForTest ?: 0uL,
+            stateSnapshot = mapOf(
+                "session:${peer.name}" to peer.state,
+                "durable_phone_record:${peer.name}" to storeAfter,
+            ),
+        )
+    }
+
+    private fun noteStore(start: StepStart, peer: PhoneSession, terminated: String?, storeAfter: String) {
+        if (start.storeBefore != null && start.storeBefore != storeAfter) {
+            run.transitions += start.storeBefore to storeAfter
         }
-        val delivered = effects.filterIsInstance<SessionEffect.Deliver>().map { it.type }
         if (terminated == STAGE_REMOVAL) {
             // OTP2-REC-013/design D4: the production removal handler deleted the record and
             // asked for the reply-then-close outcome, which the engine reports as its own
@@ -1077,73 +1109,36 @@ private class PhoneScenario(
         } else if (terminated != null) {
             peer.terminations += terminated
         }
+    }
+
+    private fun noteSends(index: Int, peer: PhoneSession, sent: List<Int>) {
+        sent.filter { it in ACTIVATION_TYPES }.forEach {
+            peer.activationSends += it
+            peer.activationSendSteps.putIfAbsent(it, index)
+        }
         if (sent.contains(RecordType.REMOVAL_RESPONSE.wire)) peer.removalResponseSent = true
-        if (close) peer.closed = true
-        if (peer.engine?.keysErasedForTest == true) peer.keysErased = true
-        val type = step.simulate["record_type"]?.let { parseWire(it) }
+    }
+
+    private fun advanceExpectedRx(start: StepStart, peer: PhoneSession, type: Int?, opened: Boolean, terminated: String?) {
+        val step = start.step
         val sequence = sequenceOf(step)
-        val unauthorized = type != null &&
-            step.event == "protected_record" &&
-            (
-                RecordType.fromWire(type)?.allows(Direction.CLIENT_TO_PHONE) != true ||
-                    (peer.sessionClass != null && !RecordPolicy.authorized(type, Direction.CLIENT_TO_PHONE, peer.sessionClass!!))
-                )
-        val unknownType = type != null && RecordType.fromWire(type) == null
-        val sequenceMismatch = step.event == "protected_record" &&
-            step.simulate.containsKey("sequence") &&
-            sequence != null &&
-            sequence != expectedRxBefore
-        val opened = step.event == "protected_record" &&
-            (terminated == null || terminated !in setOf("record_invalid", "unexpected_frame", "sequence"))
         val heartbeatStepAdvanced = step.event == "send_protected_record" &&
             type == ScenarioHandler.TYPE_APP_HEARTBEAT &&
             terminated == null
         if (opened && type != null && sequence != null) {
             peer.expectedRx = if (sequence == ULong.MAX_VALUE) sequence else sequence + 1uL
         } else if (heartbeatStepAdvanced) {
-            peer.expectedRx = expectedRxBefore + 1uL
+            peer.expectedRx = start.expectedRxBefore + 1uL
         }
         if (step.event == "reconnect_confirm") {
             peer.expectedRx = 1uL
         }
-        val heartbeat = type == ScenarioHandler.TYPE_APP_HEARTBEAT && terminated == null
-        val snapshot = mutableMapOf(
-            "session:${peer.name}" to peer.state,
-            "durable_phone_record:${peer.name}" to storeAfter,
-        )
-        run.steps += StepOutcome(
-            index = index,
-            event = step.event,
-            peer = step.peer,
-            simulate = step.simulate,
-            recordType = type,
-            terminated = terminated,
-            closed = close,
-            sentTypes = sent,
-            deliveredTypes = delivered,
-            preAuthReject = effects.filterIsInstance<SessionEffect.Send>()
-                .any { it.bytes.firstOrNull() == FrameType.PREAUTH_REJECT.wire.toByte() },
-            unauthorized = unauthorized,
-            unknownType = unknownType,
-            oversize = oversizeBuilt,
-            sequenceMismatch = sequenceMismatch,
-            recordOpened = opened,
-            heartbeatCrossed = heartbeat,
-            eventCount = if (type == ScenarioHandler.TYPE_PULL_EVENTS) {
-                step.simulate["event_count"]?.toIntOrNull() ?: peer.buffer.lastEventCount
-            } else {
-                step.simulate["event_count"]?.toIntOrNull()
-            },
-            authenticatedBefore = authenticatedBefore,
-            sessionClassAfter = peer.sessionClass,
-            expectedRxBefore = expectedRxBefore,
-            inboundBefore = inboundBefore,
-            inboundAfter = peer.engine?.inboundSequenceForTest ?: 0uL,
-            outboundBefore = outboundBefore,
-            inboundAtTeardown = peer.engine?.inboundSequenceAtTeardownForTest ?: 0uL,
-            outboundAtTeardown = peer.engine?.outboundSequenceAtTeardownForTest ?: 0uL,
-            stateSnapshot = snapshot,
-        )
+    }
+
+    /** While no class is fixed, only the direction decides. */
+    private fun authorizedFromClient(type: Int, sessionClass: SessionClass?): Boolean {
+        if (RecordType.fromWire(type)?.allows(Direction.CLIENT_TO_PHONE) != true) return false
+        return sessionClass == null || RecordPolicy.authorized(type, Direction.CLIENT_TO_PHONE, sessionClass)
     }
 
     private suspend fun hello(peer: PhoneSession, step: ScenarioStep): List<SessionEffect> {
@@ -1548,6 +1543,9 @@ private class PhoneScenario(
             RecordType.ACTIVATION_COMPLETE.wire,
             RecordType.ACTIVATION_ACK.wire,
         )
+
+        /** The terminal stages at which a record was refused before it opened. */
+        val OPEN_FAILURES = setOf("record_invalid", "unexpected_frame", "sequence")
         const val POLICY_UNLOCKED_ONLY = 0
         const val RESPONSE_TO_PULL_FLAG = 0x08
         const val MAX_EVENTS = 5
@@ -1647,11 +1645,23 @@ private object Effects {
         "reset_session_slot",
     )
 
+    /** The groups of the mapping table. Every name belongs to one group; the others answer null. */
+    private val OBSERVATIONS: List<(String, ScenarioRun) -> Boolean?> = listOf(
+        ::removalObservation,
+        ::sessionObservation,
+        ::rejectionObservation,
+        ::transferObservation,
+        ::activationObservation,
+    )
+
     fun isMapped(name: String): Boolean = name in known
 
+    fun observe(name: String, run: ScenarioRun): Boolean = OBSERVATIONS.firstNotNullOfOrNull { it(name, run) }
+        ?: throw AssertionError("effect '$name' has no engine observation mapping")
+
+    /** The handshake, the session class, the counters and the end of a session. Null means another group owns the name. */
     @Suppress("CyclomaticComplexMethod") // The mapping table is one branch per effect name.
-    fun observe(name: String, run: ScenarioRun): Boolean {
-        removalObservation(name, run)?.let { return it }
+    private fun sessionObservation(name: String, run: ScenarioRun): Boolean? {
         val steps = run.steps
         val sessions = run.sessions.values
         val terminations = sessions.flatMap { it.terminations }
@@ -1673,6 +1683,27 @@ private object Effects {
             "erase_session_keys" -> sessions.any { it.keysErased }
             "counter_not_advanced" -> counterNotAdvanced(steps)
             "advance_rx_sequence" -> steps.any { it.event == "protected_record" && it.accepted && it.inboundAdvanced }
+            "test_probe_counter_seek" -> sessions.any { it.seekCount > 0 }
+            "record_accepted" -> steps.any { it.recordOpened }
+            "reply_phone_hello" -> steps.any { it.sentTypes.contains(FrameType.RECONNECT_HELLO.wire) }
+            "compute_rbase" -> sessions.any { it.rbaseComputed }
+            "send_reconnect_confirm" -> steps.any { it.sentTypes.contains(RecordType.RECONNECT_CONFIRM.wire) }
+            "verify_client_signature" -> sessions.any { it.signatureVerified }
+            "reconnect_confirm_sent_peer_state_active" -> sessions.any { it.phonePeerStates.contains(1) }
+            "reconnect_confirm_sent_peer_state_below_active" ->
+                sessions.any { it.phonePeerStates.contains(0x02) }
+            "reset_session_slot" -> sessions.any { it.generations > 1 }
+            else -> null
+        }
+    }
+
+    /** The refusals. Null means another group owns the name. */
+    @Suppress("CyclomaticComplexMethod") // The mapping table is one branch per effect name.
+    private fun rejectionObservation(name: String, run: ScenarioRun): Boolean? {
+        val steps = run.steps
+        val sessions = run.sessions.values
+        val terminations = sessions.flatMap { it.terminations }
+        return when (name) {
             // The bounded engine reasons are the observation: rejections at the record-open
             // stage are `record_invalid`, counter exhaustion is `sequence`, class refusals are
             // `authorization`, and an invalid reconnect-context frame is `record_invalid`.
@@ -1702,7 +1733,17 @@ private object Effects {
             "preauth_reject" -> steps.any { it.preAuthReject }
             "reject_unknown_installation" ->
                 steps.any { it.event == "reconnect_hello" && it.simulate["record_exists"] == "false" && it.preAuthReject }
-            "test_probe_counter_seek" -> sessions.any { it.seekCount > 0 }
+            else -> null
+        }
+    }
+
+    /** Heartbeats, pulls, pushes and acknowledgements. Null means another group owns the name. */
+    @Suppress("CyclomaticComplexMethod") // The mapping table is one branch per effect name.
+    private fun transferObservation(name: String, run: ScenarioRun): Boolean? {
+        val steps = run.steps
+        val sessions = run.sessions.values
+        val terminations = sessions.flatMap { it.terminations }
+        return when (name) {
             "heartbeat_processed" ->
                 steps.any { it.event == "protected_record" && it.accepted && it.heartbeatCrossed }
             "heartbeat_sent" -> steps.any { it.sentTypes.contains(TYPE_APP_HEARTBEAT) }
@@ -1723,12 +1764,20 @@ private object Effects {
                 it.accepted && (it.sentTypes.contains(TYPE_PUSH_EVENT) || it.deliveredTypes.contains(TYPE_PUSH_EVENT))
             }
             "push_settled" -> sessions.any { it.buffer.settled }
-            "record_accepted" -> steps.any { it.recordOpened }
-            "reply_phone_hello" -> steps.any { it.sentTypes.contains(FrameType.RECONNECT_HELLO.wire) }
-            "compute_rbase" -> sessions.any { it.rbaseComputed }
-            "send_reconnect_confirm" -> steps.any { it.sentTypes.contains(RecordType.RECONNECT_CONFIRM.wire) }
-            "verify_client_signature" -> sessions.any { it.signatureVerified }
-            "reconnect_confirm_sent_peer_state_active" -> sessions.any { it.phonePeerStates.contains(1) }
+            "pull_blocked_reported" -> steps.any {
+                it.sentTypes.contains(RecordType.PHONE_POLICY_STATE.wire) ||
+                    it.deliveredTypes.contains(RecordType.PULL_EVENTS.wire)
+            }
+            else -> null
+        }
+    }
+
+    /** Enrollment and activation, and the durable record they change. Null means another group owns the name. */
+    @Suppress("CyclomaticComplexMethod") // The mapping table is one branch per effect name.
+    private fun activationObservation(name: String, run: ScenarioRun): Boolean? {
+        val steps = run.steps
+        val sessions = run.sessions.values
+        return when (name) {
             "delete_incomplete_materials" -> sessions.any { it.deletedIncomplete }
             // OTP2-CRY-019g: only an activation MAC failure erases incomplete materials; a
             // runner-driven cancel/revoke must not satisfy this claim.
@@ -1745,8 +1794,6 @@ private object Effects {
             "enrollment_prepare_processed" -> false
             "prepare_peer_reported_below_active" ->
                 steps.any { it.sentTypes.contains(RecordType.ENROLLMENT_PREPARE.wire) }
-            "reconnect_confirm_sent_peer_state_below_active" ->
-                sessions.any { it.phonePeerStates.contains(0x02) }
             "activation_complete_sent" -> steps.any { it.sentTypes.contains(RecordType.ACTIVATION_COMPLETE.wire) }
             "activation_commit_processed" -> steps.any { it.deliveredTypes.contains(RecordType.ACTIVATION_COMMIT.wire) }
             "activation_ack_processed" -> steps.any { it.deliveredTypes.contains(RecordType.ACTIVATION_ACK.wire) }
@@ -1762,13 +1809,8 @@ private object Effects {
                 steps.any { it.accepted && it.deliveredTypes.contains(RecordType.ACTIVATION_COMMIT.wire) } &&
                     run.transitions.none { it.second == "committed_waiting_ack" }
             "erase_enrollment_remnants" -> activatedByAck(run)
-            "reset_session_slot" -> sessions.any { it.generations > 1 }
             "record_active_by_ack" -> activatedByAck(run)
-            "pull_blocked_reported" -> steps.any {
-                it.sentTypes.contains(RecordType.PHONE_POLICY_STATE.wire) ||
-                    it.deliveredTypes.contains(RecordType.PULL_EVENTS.wire)
-            }
-            else -> throw AssertionError("effect '$name' has no engine observation mapping")
+            else -> null
         }
     }
 

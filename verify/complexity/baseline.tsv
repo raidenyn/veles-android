@@ -4,8 +4,6 @@
 android/app/src/androidTest/java/me/nagaev/veles/crypto/PairingInstrumentedTest.kt	PairingInstrumentedTest.separateConformanceLibraryMatchesEveryFrozenPairingVector	17
 android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingFeasibilityTest.kt	SharingFeasibilityTest.holdSyntheticPeripheralForWindowsCentral	17
 android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingInteropPhysicalTest.kt	SharingInteropPhysicalTest.holdObservedPeripheral	24
-android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
-android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
 native-bridge/installer/scripts/assemble_unsigned.py	_tar_tree	21
 native-bridge/installer/scripts/assemble_unsigned.py	check_config	39
