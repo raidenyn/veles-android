@@ -552,6 +552,27 @@ def _debug_packaging_errors(code, debug_kind):
     return errors
 
 
+# The functions that the symbol task runs, each in its own block.
+PDB_SYMBOLS = "stagePdbSymbols"
+DSYM_SYMBOLS = "generateDsymSymbols"
+
+
+def _symbol_step_errors(code, symbols):
+    """9. The PDB step and the dSYM step: each is run by the symbol task and does its work."""
+    pdb = object_block(code, "fun %s(" % PDB_SYMBOLS) or ""
+    dsym = object_block(code, "fun Task.%s(" % DSYM_SYMBOLS) or ""
+    errors = missing(symbols, (
+        ("%s(destination)" % PDB_SYMBOLS, "the debug symbol task does not run the PDB step"),
+        ('if (installerPlatform == "macos") %s(destination)' % DSYM_SYMBOLS,
+         "the debug symbol task does not run the dSYM step on macOS"),
+    ))
+    if '.endsWith(".pdb")' not in pdb:
+        errors.append("the debug symbol task does not collect the available PDBs")
+    if '"xcrun", "dsymutil"' not in dsym or "exitValue == 0" not in dsym:
+        errors.append("dSYM generation is missing or its failure is ignored")
+    return errors
+
+
 def _symbol_errors(code):
     """9. Symbols: a plain, always-run task (a Sync would be NO-SOURCE on macOS and never generate
     dSYMs), real binary inputs, the Swift frontend included on macOS, and a failing dsymutil."""
@@ -569,10 +590,7 @@ def _symbol_errors(code):
         errors.append("the debug symbol task does not declare its debug image inputs")
     if "lastFrontendScratchDir!!" not in symbols:
         errors.append("the debug symbol task does not include the Swift frontend")
-    if '.endsWith(".pdb")' not in symbols:
-        errors.append("the debug symbol task does not collect the available PDBs")
-    if '"xcrun", "dsymutil"' not in symbols or "exitValue == 0" not in symbols:
-        errors.append("dSYM generation is missing or its failure is ignored")
+    errors += _symbol_step_errors(code, symbols)
     if "walkTopDown().any { it.isFile }" not in symbols:
         errors.append("the debug symbol task does not require at least one symbol")
     return errors
@@ -1406,11 +1424,15 @@ class GradleGraph(unittest.TestCase):
         self.assertTrue(any("run id" in e for e in found), found)
         found = self.violations(self.mutate('.endsWith(".pdb")', '.endsWith(".txt")', 1))
         self.assertTrue(any("PDB" in e or "symbols" in e for e in found), found)
+        found = self.violations(self.mutate("            stagePdbSymbols(destination)\n", ""))
+        self.assertTrue(any("PDB step" in e for e in found), found)
+        found = self.violations(self.mutate('            if (installerPlatform == "macos") generateDsymSymbols(destination)\n', ""))
+        self.assertTrue(any("dSYM step" in e for e in found), found)
         found = self.violations(self.mutate('"xcrun", "dsymutil"', '"xcrun", "not-dsymutil"', 1))
         self.assertTrue(any("dSYM" in e or "symbols" in e for e in found), found)
         found = self.violations(self.mutate(
-            "outputs.dir(lastSymbolsDir!!)\n            outputs.upToDateWhen { false }",
-            "outputs.dir(lastSymbolsDir!!)\n            outputs.upToDateWhen { true }",
+            "outputs.dir(lastSymbolsDir!!)\n        outputs.upToDateWhen { false }",
+            "outputs.dir(lastSymbolsDir!!)\n        outputs.upToDateWhen { true }",
         ))
         self.assertTrue(any("skipped" in e for e in found), found)
         found = self.violations(self.mutate('inputs.dir(lastSymbolsDir!!)', "", 1))

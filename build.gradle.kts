@@ -1341,20 +1341,19 @@ fun registerInstallerProducer(
     config: Provider<RegularFile>,
     summary: String,
     kind: InstallerBuildKind,
-): TaskProvider<Exec> {
+): TaskProvider<Exec> = InstallerProducer(taskName, channel, config, summary, kind).register()
+
+// The state and the task registrations of one producer. The shared values are fields, so that every
+// registration is a function of its own; `register` runs them in graph order.
+class InstallerProducer(
+    val taskName: String,
+    val channel: String,
+    val config: Provider<RegularFile>,
+    val summary: String,
+    val kind: InstallerBuildKind,
+) {
     val buildName = kind.name
-    val configCheck = tasks.register<Exec>("${taskName}Config") {
-        group = "native-bridge"
-        description = "Refuses a release config that is not tracked, unmodified and of the $channel channel."
-        // A production build starts only on the locked toolchain; the fixture records what it was built with.
-        dependsOn(if (channel == "production") bridgeInstallerToolCheck else bridgeInstallerToolObservation)
-        inputs.files(config)
-        doFirst { requireInstallerHost() }
-        commandLine(
-            installerPython, "-I", installerAssembler.asFile, "check-config", "--config", config.get().asFile,
-            "--channel", channel, "--platform", installerPlatform, "--require-tracked",
-        )
-    }
+    val configCheck = registerConfigCheck()
     // The single literal origin of the config's extension ID: compiled into the host, so a changed ID
     // must rebuild it. Evaluated lazily, only for a graph that actually builds the host.
     val allowedOrigin = providers.exec {
@@ -1381,6 +1380,26 @@ fun registerInstallerProducer(
         version
     }
     val slotFinishers = mutableListOf<TaskProvider<*>>()
+    val slotOutputs = mutableMapOf<String, Provider<Directory>>()
+    var previousFinisher: TaskProvider<*>? = null
+    var lastEmbeddedTargetDir: Provider<Directory>? = null
+    var lastHostTargetDir: Provider<Directory>? = null
+    var lastFrontendScratchDir: Provider<Directory>? = null
+    var lastSymbolsDir: Provider<Directory>? = null
+
+    fun registerConfigCheck() = tasks.register<Exec>("${taskName}Config") {
+        group = "native-bridge"
+        description = "Refuses a release config that is not tracked, unmodified and of the $channel channel."
+        // A production build starts only on the locked toolchain; the fixture records what it was built with.
+        dependsOn(if (channel == "production") bridgeInstallerToolCheck else bridgeInstallerToolObservation)
+        inputs.files(config)
+        doFirst { requireInstallerHost() }
+        commandLine(
+            installerPython, "-I", installerAssembler.asFile, "check-config", "--config", config.get().asFile,
+            "--channel", channel, "--platform", installerPlatform, "--require-tracked",
+        )
+    }
+
     // One Swift argument list for the frontend build and the bin-path query, so the second can
     // never rebuild a different executable. SwiftPM's release link records the per-slot scratch
     // path (the object files' debug map) in the linked frontend, and `-file-prefix-map` only
@@ -1401,13 +1420,9 @@ fun registerInstallerProducer(
         }
         return arguments
     }
-    val slotOutputs = mutableMapOf<String, Provider<Directory>>()
-    var previousFinisher: TaskProvider<*>? = null
-    var lastEmbeddedTargetDir: Provider<Directory>? = null
-    var lastHostTargetDir: Provider<Directory>? = null
-    var lastFrontendScratchDir: Provider<Directory>? = null
-    var lastSymbolsDir: Provider<Directory>? = null
-    kind.slots.forEach { slot ->
+
+    // One slot: its directories and its registrations.
+    inner class InstallerSlot(val slot: String) {
         val suffix = slot.uppercase()
         val installerTargetDir = installerBuildRoot.map { it.dir("target/$buildName-$channel-$slot/installer") }
         val embeddedTargetDir = installerBuildRoot.map { it.dir("target/$buildName-$channel-$slot/installer-embedded") }
@@ -1420,13 +1435,6 @@ fun registerInstallerProducer(
         val assembledFinalDir = slotRoot.map { it.dir("assembled-final") }
         val uninstallerDir = slotRoot.map { it.dir("uninstall") }
         val symbolsDir = installerBuildRoot.map { it.dir("target/$buildName-$channel-$slot/symbols") }
-        lastEmbeddedTargetDir = embeddedTargetDir
-        lastHostTargetDir = hostTargetDir
-        lastFrontendScratchDir = frontendScratchDir
-        lastSymbolsDir = symbolsDir
-        // The published tree is the one re-assembled from the carrier-bearing engine; the bootstrap
-        // tree only exists to let the assembler compute the carrier it then hands to that build.
-        slotOutputs[slot] = assembledFinalDir
 
         // The assembler arguments are identical for both passes; only the staged binaries and the
         // output directory differ.
@@ -1452,7 +1460,7 @@ fun registerInstallerProducer(
 
         // Pass 1: a bootstrap engine with no release identity. It is only a member of the assembler's
         // closed binary set (the engine is not part of the payload inventory), never published.
-        val engine = tasks.register<Exec>("${taskName}Engine$suffix") {
+        fun registerEngine() = tasks.register<Exec>("${taskName}Engine$suffix") {
             group = "native-bridge"
             description = "Builds the bootstrap installer engine and cleanup helper (slot $slot, $channel) the assembler consumes."
             dependsOn(configCheck, bridgeInstallerToolchainCheck)
@@ -1478,7 +1486,8 @@ fun registerInstallerProducer(
             cargoArguments.addAll(listOf("--target", installerRustTriple, "--bin", "veles-bridge-maintenance", "--bin", "veles-bridge-cleanup"))
             commandLine(cargoArguments)
         }
-        val host = tasks.register<Exec>("${taskName}Host$suffix") {
+
+        fun registerHost() = tasks.register<Exec>("${taskName}Host$suffix") {
             group = "native-bridge"
             description = "Builds the production Native Messaging host (slot $slot, $channel) with the config's exact origin."
             dependsOn(configCheck, bridgeHostToolchainCheck)
@@ -1503,7 +1512,8 @@ fun registerInstallerProducer(
                     listOf("--target", installerRustTriple, "--bin", "veles-native-host"),
             )
         }
-        val frontend = tasks.register<Exec>("${taskName}Frontend$suffix") {
+
+        fun registerFrontend() = tasks.register<Exec>("${taskName}Frontend$suffix") {
             group = "native-bridge"
             description = "Builds the SwiftUI installer frontend (macOS only, slot $slot, $channel) with a private scratch path."
             enabled = installerPlatform == "macos"
@@ -1517,7 +1527,8 @@ fun registerInstallerProducer(
                 commandLine(installerSwiftArguments(frontendScratchDir.get().asFile, kind.swiftConfiguration, false))
             }
         }
-        val uninstaller = tasks.register<Exec>("${taskName}Uninstaller$suffix") {
+
+        fun registerUninstaller() = tasks.register<Exec>("${taskName}Uninstaller$suffix") {
             group = "native-bridge"
             description = "Generates the unsigned NSIS uninstaller (Windows only, slot $slot, $channel)."
             enabled = installerPlatform == "windows"
@@ -1536,7 +1547,8 @@ fun registerInstallerProducer(
                 )
             }
         }
-        val stage = tasks.register<Sync>("${taskName}Stage$suffix") {
+
+        fun registerStage(engine: TaskProvider<*>, host: TaskProvider<*>, uninstaller: TaskProvider<*>) = tasks.register<Sync>("${taskName}Stage$suffix") {
             group = "native-bridge"
             description = "Stages exactly the bootstrap executables the assembler accepts (slot $slot, $channel)."
             dependsOn(engine, host, uninstaller)
@@ -1550,7 +1562,8 @@ fun registerInstallerProducer(
             }
             from(uninstallerDir) { include("uninstall.exe") }
         }
-        val assemble = tasks.register<Exec>("${taskName}Assemble$suffix") {
+
+        fun registerAssemble(stage: TaskProvider<*>, frontend: TaskProvider<*>) = tasks.register<Exec>("${taskName}Assemble$suffix") {
             group = "native-bridge"
             description = "Assembles the bootstrap unsigned input tree and publishes the carrier (slot $slot, $channel)."
             dependsOn(stage, frontend)
@@ -1563,9 +1576,10 @@ fun registerInstallerProducer(
                 commandLine(assemblerArguments(binDir.get(), assembledDir.get()))
             }
         }
+
         // The engine build consumes an already-verified artifact: the carrier the assembler just wrote
         // is checked against this tree's exact descriptor and the registered channel before compiling.
-        val carrierCheck = tasks.register<Exec>("${taskName}CarrierCheck$suffix") {
+        fun registerCarrierCheck(assemble: TaskProvider<*>) = tasks.register<Exec>("${taskName}CarrierCheck$suffix") {
             group = "native-bridge"
             description = "Verifies the assembled carrier against the exact descriptor and channel (slot $slot, $channel)."
             dependsOn(assemble)
@@ -1585,9 +1599,10 @@ fun registerInstallerProducer(
                 )
             }
         }
+
         // Pass 2: the engine that is published. It compiles the exact verified carrier bytes in;
         // `build.rs` refuses a production build that reaches this point without one.
-        val engineEmbedded = tasks.register<Exec>("${taskName}EngineEmbedded$suffix") {
+        fun registerEngineEmbedded(carrierCheck: TaskProvider<*>) = tasks.register<Exec>("${taskName}EngineEmbedded$suffix") {
             group = "native-bridge"
             description = "Rebuilds the engine with the verified carrier compiled in (slot $slot, $channel)."
             dependsOn(carrierCheck, bridgeInstallerToolchainCheck)
@@ -1614,7 +1629,8 @@ fun registerInstallerProducer(
             cargoArguments.addAll(listOf("--target", installerRustTriple, "--bin", "veles-bridge-maintenance", "--bin", "veles-bridge-cleanup"))
             commandLine(cargoArguments)
         }
-        val stageEmbedded = tasks.register<Sync>("${taskName}StageEmbedded$suffix") {
+
+        fun registerStageEmbedded(engineEmbedded: TaskProvider<*>, host: TaskProvider<*>, uninstaller: TaskProvider<*>) = tasks.register<Sync>("${taskName}StageEmbedded$suffix") {
             group = "native-bridge"
             description = "Stages the carrier-bearing executables for the published tree (slot $slot, $channel)."
             dependsOn(engineEmbedded, host, uninstaller)
@@ -1628,7 +1644,8 @@ fun registerInstallerProducer(
             }
             from(uninstallerDir) { include("uninstall.exe") }
         }
-        val assembleFinal = tasks.register<Exec>("${taskName}AssembleFinal$suffix") {
+
+        fun registerAssembleFinal(stageEmbedded: TaskProvider<*>, frontend: TaskProvider<*>) = tasks.register<Exec>("${taskName}AssembleFinal$suffix") {
             group = "native-bridge"
             description = "Assembles the published unsigned input tree from the carrier-bearing engine (slot $slot, $channel)."
             dependsOn(stageEmbedded, frontend)
@@ -1641,7 +1658,8 @@ fun registerInstallerProducer(
                 commandLine(assemblerArguments(embeddedBinDir.get(), assembledFinalDir.get()))
             }
         }
-        val embedCarrier = tasks.register<Exec>("${taskName}EmbedCarrier$suffix") {
+
+        fun registerEmbedCarrier(assembleFinal: TaskProvider<*>) = tasks.register<Exec>("${taskName}EmbedCarrier$suffix") {
             group = "native-bridge"
             description = "Embeds the policy carrier resource into the published engine image (Windows only, slot $slot, $channel)."
             enabled = installerPlatform == "windows"
@@ -1654,7 +1672,8 @@ fun registerInstallerProducer(
                 )
             }
         }
-        val verifyCarrier = tasks.register<Exec>("${taskName}VerifyCarrier$suffix") {
+
+        fun registerVerifyCarrier(embedCarrier: TaskProvider<*>, assembleFinal: TaskProvider<*>) = tasks.register<Exec>("${taskName}VerifyCarrier$suffix") {
             group = "native-bridge"
             description = "Requires the built engine image to contain exactly the assembler's carrier bytes (slot $slot, $channel)."
             dependsOn(if (installerPlatform == "windows") embedCarrier else assembleFinal)
@@ -1680,74 +1699,141 @@ fun registerInstallerProducer(
                 )
             }
         }
-        previousFinisher?.let { earlier ->
-            engine.configure { mustRunAfter(earlier) }
-            engineEmbedded.configure { mustRunAfter(earlier) }
-            host.configure { mustRunAfter(earlier) }
+
+        fun register() {
+            lastEmbeddedTargetDir = embeddedTargetDir
+            lastHostTargetDir = hostTargetDir
+            lastFrontendScratchDir = frontendScratchDir
+            lastSymbolsDir = symbolsDir
+            // The published tree is the one re-assembled from the carrier-bearing engine; the bootstrap
+            // tree only exists to let the assembler compute the carrier it then hands to that build.
+            slotOutputs[slot] = assembledFinalDir
+            val engine = registerEngine()
+            val host = registerHost()
+            val frontend = registerFrontend()
+            val uninstaller = registerUninstaller()
+            val stage = registerStage(engine, host, uninstaller)
+            val assemble = registerAssemble(stage, frontend)
+            val carrierCheck = registerCarrierCheck(assemble)
+            val engineEmbedded = registerEngineEmbedded(carrierCheck)
+            val stageEmbedded = registerStageEmbedded(engineEmbedded, host, uninstaller)
+            val assembleFinal = registerAssembleFinal(stageEmbedded, frontend)
+            val embedCarrier = registerEmbedCarrier(assembleFinal)
+            val verifyCarrier = registerVerifyCarrier(embedCarrier, assembleFinal)
+            previousFinisher?.let { earlier ->
+                engine.configure { mustRunAfter(earlier) }
+                engineEmbedded.configure { mustRunAfter(earlier) }
+                host.configure { mustRunAfter(earlier) }
+            }
+            previousFinisher = verifyCarrier
+            slotFinishers += verifyCarrier
         }
-        previousFinisher = verifyCarrier
-        slotFinishers += verifyCarrier
     }
-    val outDir = installerBuildRoot.map {
-        it.dir(if (kind.outputDirectory.isEmpty()) "out/$channel" else "out/${kind.outputDirectory}")
+
+    // Symbols travel beside the finished installer; both are uploaded, never mixed into a tree.
+    // A plain task (not Sync): on macOS there are no PDB sources, and a Sync would be skipped as
+    // NO-SOURCE, which would skip the dSYM generation too.
+    fun registerSymbols() = tasks.register("${taskName}Symbols") {
+        group = "native-bridge"
+        description = "Generates and stages the debug symbols (PDBs on Windows, dSYMs on macOS)."
+        dependsOn(slotFinishers)
+        inputs.files(lastEmbeddedTargetDir!!.map { it.dir("$installerRustTriple/${kind.cargoBinaryDirectory}") })
+        inputs.files(lastHostTargetDir!!.map { it.dir("$installerRustTriple/${kind.cargoBinaryDirectory}") })
+        if (installerPlatform == "macos") {
+            inputs.files(lastFrontendScratchDir!!)
+        }
+        outputs.dir(lastSymbolsDir!!)
+        outputs.upToDateWhen { false }
+        doFirst {
+            val destination = lastSymbolsDir!!.get().asFile
+            delete(destination)
+            destination.mkdirs()
+        }
+        doLast {
+            val destination = lastSymbolsDir!!.get().asFile
+            stagePdbSymbols(destination)
+            if (installerPlatform == "macos") generateDsymSymbols(destination)
+            check(destination.walkTopDown().any { it.isFile }) {
+                "the debug build produced no PDB/dSYM symbols for the debug installer"
+            }
+        }
     }
-    if (kind.name == "debug") {
-        // Symbols travel beside the finished installer; both are uploaded, never mixed into a tree.
-        // A plain task (not Sync): on macOS there are no PDB sources, and a Sync would be skipped as
-        // NO-SOURCE, which would skip the dSYM generation too.
-        val symbols = tasks.register("${taskName}Symbols") {
-            group = "native-bridge"
-            description = "Generates and stages the debug symbols (PDBs on Windows, dSYMs on macOS)."
-            dependsOn(slotFinishers)
-            inputs.files(lastEmbeddedTargetDir!!.map { it.dir("$installerRustTriple/${kind.cargoBinaryDirectory}") })
-            inputs.files(lastHostTargetDir!!.map { it.dir("$installerRustTriple/${kind.cargoBinaryDirectory}") })
-            if (installerPlatform == "macos") {
-                inputs.files(lastFrontendScratchDir!!)
+
+    // Windows: PDBs written beside both debug target images.
+    fun stagePdbSymbols(destination: File) {
+        for (directory in listOf(
+            lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}"),
+            lastHostTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}"),
+        )) {
+            if (!directory.isDirectory) continue
+            directory.listFiles { file -> file.isFile && file.name.endsWith(".pdb") }?.forEach { source ->
+                source.copyTo(destination.resolve(source.name), overwrite = true)
             }
-            outputs.dir(lastSymbolsDir!!)
-            outputs.upToDateWhen { false }
-            doFirst {
-                val destination = lastSymbolsDir!!.get().asFile
-                delete(destination)
-                destination.mkdirs()
+        }
+    }
+
+    // macOS: one dSYM for each debug image that exists; an extension of the task, for its logger.
+    fun Task.generateDsymSymbols(destination: File) {
+        val frontend = lastFrontendScratchDir!!.get().asFile.walkTopDown()
+            .firstOrNull { it.isFile && it.name == "VelesBridgeInstaller" }
+        val images = listOfNotNull(
+            lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-bridge-maintenance"),
+            lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-bridge-cleanup"),
+            lastHostTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-native-host"),
+            frontend,
+        )
+        for (binary in images) {
+            if (!binary.isFile) {
+                logger.warn("${taskName}Symbols: no debug image at $binary")
+                continue
             }
-            doLast {
-                val destination = lastSymbolsDir!!.get().asFile
-                // Windows: PDBs written beside both debug target images.
-                for (directory in listOf(
-                    lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}"),
-                    lastHostTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}"),
-                )) {
-                    if (!directory.isDirectory) continue
-                    directory.listFiles { file -> file.isFile && file.name.endsWith(".pdb") }?.forEach { source ->
-                        source.copyTo(destination.resolve(source.name), overwrite = true)
-                    }
-                }
-                if (installerPlatform == "macos") {
-                    val frontend = lastFrontendScratchDir!!.get().asFile.walkTopDown()
-                        .firstOrNull { it.isFile && it.name == "VelesBridgeInstaller" }
-                    val images = listOfNotNull(
-                        lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-bridge-maintenance"),
-                        lastEmbeddedTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-bridge-cleanup"),
-                        lastHostTargetDir!!.get().asFile.resolve("$installerRustTriple/${kind.cargoBinaryDirectory}/veles-native-host"),
-                        frontend,
+            val dSYM = destination.resolve("${binary.name}.dSYM")
+            val result = providers.exec {
+                commandLine("xcrun", "dsymutil", binary.absolutePath, "-o", dSYM.absolutePath)
+            }.result.get()
+            check(result.exitValue == 0) {
+                "dsymutil failed for ${binary.name} with exit code ${result.exitValue}"
+            }
+        }
+    }
+
+    fun register(): TaskProvider<Exec> {
+        kind.slots.forEach { InstallerSlot(it).register() }
+        val outDir = installerBuildRoot.map {
+            it.dir(if (kind.outputDirectory.isEmpty()) "out/$channel" else "out/${kind.outputDirectory}")
+        }
+        if (kind.name == "debug") {
+            val symbols = registerSymbols()
+            return tasks.register<Exec>(taskName) {
+                group = "native-bridge"
+                description = summary
+                dependsOn(slotFinishers)
+                dependsOn(symbols)
+                inputs.files(config, installerReleaseGate, installerDir.file("windows/installer.nsi"),
+                    installerDir.file("scripts/generate-uninstaller.ps1"))
+                inputs.files(slotOutputs.getValue("a"))
+                inputs.dir(lastSymbolsDir!!)
+                val runId = providers.environmentVariable("VELES_WORKFLOW_RUN_ID").orElse("local")
+                inputs.property("VELES_WORKFLOW_RUN_ID", runId)
+                outputs.dir(outDir)
+                doFirst {
+                    requireInstallerHost()
+                    delete(outDir)
+                    outDir.get().asFile.parentFile.mkdirs()
+                    environment("VELES_WORKFLOW_RUN_ID", runId.get())
+                    val arguments = mutableListOf(
+                        installerPython, "-I", installerReleaseGate.asFile.absolutePath, "package-debug",
+                        "--platform", installerPlatform,
+                        "--tree", slotOutputs.getValue("a").get().file("tree").asFile.absolutePath,
+                        "--config", config.get().asFile.absolutePath,
+                        "--output", outDir.get().asFile.absolutePath,
+                        "--commit", installerSourceCommit(),
+                        "--symbols", lastSymbolsDir!!.get().asFile.absolutePath,
                     )
-                    for (binary in images) {
-                        if (!binary.isFile) {
-                            logger.warn("${taskName}Symbols: no debug image at $binary")
-                            continue
-                        }
-                        val dSYM = destination.resolve("${binary.name}.dSYM")
-                        val result = providers.exec {
-                            commandLine("xcrun", "dsymutil", binary.absolutePath, "-o", dSYM.absolutePath)
-                        }.result.get()
-                        check(result.exitValue == 0) {
-                            "dsymutil failed for ${binary.name} with exit code ${result.exitValue}"
-                        }
+                    if (installerPlatform == "windows") {
+                        arguments += listOf("--nsis-path", installerMakensis.get())
                     }
-                }
-                check(destination.walkTopDown().any { it.isFile }) {
-                    "the debug build produced no PDB/dSYM symbols for the debug installer"
+                    commandLine(arguments)
                 }
             }
         }
@@ -1755,57 +1841,25 @@ fun registerInstallerProducer(
             group = "native-bridge"
             description = summary
             dependsOn(slotFinishers)
-            dependsOn(symbols)
-            inputs.files(config, installerReleaseGate, installerDir.file("windows/installer.nsi"),
-                installerDir.file("scripts/generate-uninstaller.ps1"))
-            inputs.files(slotOutputs.getValue("a"))
-            inputs.dir(lastSymbolsDir!!)
-            val runId = providers.environmentVariable("VELES_WORKFLOW_RUN_ID").orElse("local")
-            inputs.property("VELES_WORKFLOW_RUN_ID", runId)
+            inputs.files(config)
+            // The published tree.tar/provenance.json are made from both slots' final assemblies and carry
+            // the installer version: a changed version or slot tree must re-run the finalizer.
+            inputs.property("installerVersion", installerVersion)
+            inputs.files(slotOutputs.values)
             outputs.dir(outDir)
             doFirst {
                 requireInstallerHost()
                 delete(outDir)
                 outDir.get().asFile.parentFile.mkdirs()
-                environment("VELES_WORKFLOW_RUN_ID", runId.get())
-                val arguments = mutableListOf(
-                    installerPython, "-I", installerReleaseGate.asFile.absolutePath, "package-debug",
+                commandLine(
+                    installerPython, "-I", installerAssembler.asFile.absolutePath, "finalize",
                     "--platform", installerPlatform,
-                    "--tree", slotOutputs.getValue("a").get().file("tree").asFile.absolutePath,
-                    "--config", config.get().asFile.absolutePath,
-                    "--output", outDir.get().asFile.absolutePath,
-                    "--commit", installerSourceCommit(),
-                    "--symbols", lastSymbolsDir!!.get().asFile.absolutePath,
+                    "--slot-a", slotOutputs.getValue("a").get().asFile.absolutePath,
+                    "--slot-b", slotOutputs.getValue("b").get().asFile.absolutePath,
+                    "--output", outDir.get().asFile.absolutePath, "--commit", installerSourceCommit(),
+                    "--tool-observation", installerToolObservation.get().asFile.absolutePath,
                 )
-                if (installerPlatform == "windows") {
-                    arguments += listOf("--nsis-path", installerMakensis.get())
-                }
-                commandLine(arguments)
             }
-        }
-    }
-    return tasks.register<Exec>(taskName) {
-        group = "native-bridge"
-        description = summary
-        dependsOn(slotFinishers)
-        inputs.files(config)
-        // The published tree.tar/provenance.json are made from both slots' final assemblies and carry
-        // the installer version: a changed version or slot tree must re-run the finalizer.
-        inputs.property("installerVersion", installerVersion)
-        inputs.files(slotOutputs.values)
-        outputs.dir(outDir)
-        doFirst {
-            requireInstallerHost()
-            delete(outDir)
-            outDir.get().asFile.parentFile.mkdirs()
-            commandLine(
-                installerPython, "-I", installerAssembler.asFile.absolutePath, "finalize",
-                "--platform", installerPlatform,
-                "--slot-a", slotOutputs.getValue("a").get().asFile.absolutePath,
-                "--slot-b", slotOutputs.getValue("b").get().asFile.absolutePath,
-                "--output", outDir.get().asFile.absolutePath, "--commit", installerSourceCommit(),
-                "--tool-observation", installerToolObservation.get().asFile.absolutePath,
-            )
         }
     }
 }
