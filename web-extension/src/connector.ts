@@ -740,6 +740,7 @@ export class ConnectorApp {
             onChange: () => this.render(),
             onFailed: (handle) => this.onPullFailed(handle),
             onAnswered: (handle) => this.onPullAnswered(handle),
+            onCopyable: () => undefined,
             ...timers,
         });
     }

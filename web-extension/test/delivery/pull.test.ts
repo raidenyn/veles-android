@@ -40,6 +40,8 @@ const BLOCKED = policy(0, 0x08);
 const EVENT_ID = (n: number) => `${'00'.repeat(15)}0${n}`;
 
 class Harness {
+    monotonic = 0;
+    wall = 10_000_000;
     readonly timers = new Map<number, { fn: () => void; ms: number }>();
     private next = 1;
     readonly send = vi.fn(async () => undefined);
@@ -47,9 +49,10 @@ class Harness {
     readonly onChange = vi.fn();
     readonly onFailed = vi.fn();
     readonly onAnswered = vi.fn();
+    readonly onCopyable = vi.fn();
     readonly history = new OtpHistory({
-        monotonic: () => 0,
-        wall: () => 10_000_000,
+        monotonic: () => this.monotonic,
+        wall: () => this.wall,
         setTimeout: () => 0,
         clearTimeout: () => undefined,
         onChange: () => undefined,
@@ -61,6 +64,7 @@ class Harness {
         onChange: this.onChange,
         onFailed: this.onFailed,
         onAnswered: this.onAnswered,
+        onCopyable: this.onCopyable,
         setTimeout: (fn, ms) => {
             const id = this.next++;
             this.timers.set(id, { fn, ms });
@@ -499,5 +503,126 @@ describe('PullClient', () => {
         await expect(outcome).rejects.toThrow('pull: interrupted');
         expect(h.timers.size).toBe(0);
         expect(h.onFailed).not.toHaveBeenCalled();
+    });
+});
+
+const offered = (harness: Harness) =>
+    harness.onCopyable.mock.calls.map(([event]) => (event as { eventId: string }).eventId);
+
+async function answered(...events: number[][]) {
+    const h = new Harness();
+    const handler = await h.open();
+    await handler.handle(RecordType.PULL_EVENTS, pullEvents(...events), replies());
+    return h;
+}
+
+describe('the code a pull offers for copying', () => {
+    it('is the event with the longest remaining lifetime', async () => {
+        const h = await answered(eventBytes(1, 100), eventBytes(2, 400), eventBytes(3, 250));
+
+        expect(offered(h)).toEqual([EVENT_ID(2)]);
+    });
+
+    it('is the later one of two equal lifetimes', async () => {
+        const h = await answered(eventBytes(1, 300), eventBytes(2, 300));
+
+        expect(offered(h)).toEqual([EVENT_ID(2)]);
+    });
+
+    it('is offered again by a second pull with the same answer', async () => {
+        const h = await answered(eventBytes(1));
+        const handler = h.session('h2');
+        await handler.unprompted?.();
+
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), replies());
+
+        expect(offered(h)).toEqual([EVENT_ID(1), EVENT_ID(1)]);
+    });
+
+    it('is offered before the first acknowledgement', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        const order: string[] = [];
+        h.onCopyable.mockImplementation(() => order.push('offer'));
+        const reply = vi.fn<Reply>(async () => {
+            order.push('ack');
+        });
+
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), reply);
+
+        expect(order).toEqual(['offer', 'ack']);
+    });
+
+    it.each([
+        ['empty', pullEvents()],
+        ['without a live event', pullEvents(eventBytes(1, 0))],
+    ])('is nothing when the answer is %s', async (_name, body) => {
+        const h = new Harness();
+        const handler = await h.open();
+
+        await handler.handle(RecordType.PULL_EVENTS, body, replies());
+
+        expect(offered(h)).toEqual([]);
+    });
+
+    it('is nothing when the phone blocks delivery or sends nonsense', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        await handler.handle(RecordType.PHONE_POLICY_STATE, BLOCKED, replies());
+        await expect(
+            handler.handle(RecordType.PULL_EVENTS, Uint8Array.of(9), replies()),
+        ).rejects.toThrow(SessionReject);
+
+        expect(offered(h)).toEqual([]);
+    });
+
+    it('is nothing when the history was cleared since the request', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        h.history.clear();
+
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), replies());
+
+        expect(offered(h)).toEqual([]);
+    });
+
+    it.each(['monotonic', 'wall'] as const)(
+        'is nothing when the answer took longer than the lifetime on the %s clock',
+        async (clock) => {
+            const h = new Harness();
+            const handler = await h.open();
+            h[clock] += 6_000;
+
+            await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1, 5)), replies());
+
+            expect(offered(h)).toEqual([]);
+        },
+    );
+
+    it('is offered although five later codes of another phone leave no room for it', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        const other = 'ff'.repeat(16);
+        h.history.merge(
+            h.history.begin(other),
+            [1, 2, 3, 4, 5].map((n) => ({
+                phoneInstallationId: other,
+                eventId: EVENT_ID(n),
+                receiptEpochSeconds: 0n,
+                remainingLifetime: 600,
+                code: '1',
+                merchant: '',
+                amountMagnitude: 0n,
+                amountScale: 0,
+                currency: 'THB',
+            })),
+        );
+
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), replies());
+
+        expect(h.history.entries().every((event) => event.phoneInstallationId === other)).toBe(
+            true,
+        );
+        expect(offered(h)).toEqual([EVENT_ID(1)]);
     });
 });
