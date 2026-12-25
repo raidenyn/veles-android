@@ -212,6 +212,31 @@ fn fragment_seeds(rng: &mut Rng) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+/// Whether the time or the execution budget is used up.
+fn budget_spent(deadline: Option<Instant>, execs: u64, n: u64) -> bool {
+    deadline.is_some_and(|d| Instant::now() >= d) || (execs > 0 && n >= execs)
+}
+
+/// One input after the seeds: a mutated corpus entry, or now and then random bytes.
+fn next_input(rng: &mut Rng, corpus: &[Vec<u8>], max: usize) -> Vec<u8> {
+    let a = &corpus[rng.below(corpus.len())];
+    let b = &corpus[rng.below(corpus.len())];
+    if rng.below(16) == 0 {
+        let len = rng.below(max.min(4096) + 1);
+        rng.bytes(len)
+    } else {
+        mutate(rng, a, b, max)
+    }
+}
+
+/// Writes a crashing input and returns its path.
+fn save_crasher(crashers: &Path, input: &[u8]) -> String {
+    fs::create_dir_all(crashers).unwrap();
+    let path = crashers.join(format!("crash-{:016x}.bin", fnv(input)));
+    fs::write(&path, input).unwrap();
+    path.display().to_string()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(dir) = arg(&args, "--write-seeds") {
@@ -266,17 +291,10 @@ fn main() {
         let input = if let Some(next) = queue.pop() {
             next
         } else {
-            if deadline.is_some_and(|d| Instant::now() >= d) || (execs > 0 && n >= execs) {
+            if budget_spent(deadline, execs, n) {
                 break;
             }
-            let a = &corpus[rng.below(corpus.len())];
-            let b = &corpus[rng.below(corpus.len())];
-            if rng.below(16) == 0 {
-                let len = rng.below(max.min(4096) + 1);
-                rng.bytes(len)
-            } else {
-                mutate(&mut rng, a, b, max)
-            }
+            next_input(&mut rng, &corpus, max)
         };
         n += 1;
         match catch_unwind(AssertUnwindSafe(|| run(&target, &input))) {
@@ -286,10 +304,7 @@ fn main() {
                 }
             }
             Err(_) => {
-                fs::create_dir_all(&crashers).unwrap();
-                let path = crashers.join(format!("crash-{:016x}.bin", fnv(&input)));
-                fs::write(&path, &input).unwrap();
-                findings.push(path.display().to_string());
+                findings.push(save_crasher(&crashers, &input));
                 if findings.len() >= 10 {
                     break;
                 }

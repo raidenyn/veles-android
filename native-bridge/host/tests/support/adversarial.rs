@@ -282,6 +282,54 @@ impl RefModel {
         self.peers[peer].partials.clear();
     }
 
+    /// A repeated start of a live id: erases that partial; the second one in the window disconnects.
+    fn conflict(&mut self, peer: usize, id: u8, now: Instant) -> MOut {
+        self.peers[peer].partials.retain(|p| p.id != id);
+        self.conflict_erased += 1;
+        let window = &mut self.peers[peer].conflicts;
+        while window
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= CONFLICT_WINDOW)
+        {
+            window.pop_front();
+        }
+        window.push_back(now);
+        if window.len() >= 2 {
+            self.clear(peer);
+            return MOut::Disconnect;
+        }
+        MOut::Ignored
+    }
+
+    /// Opens a transaction, or returns the outcome that refuses its start.
+    fn start(&mut self, peer: usize, id: u8, declared: usize, now: Instant) -> Option<MOut> {
+        if self.peers[peer].partials.iter().any(|p| p.id == id) {
+            return Some(self.conflict(peer, id, now));
+        }
+        if !(1..=GATT_SEND_RECORD_MAX_BYTES).contains(&declared) {
+            self.clear(peer);
+            return Some(MOut::Discarded(DiscardReason::TotalLength));
+        }
+        let (n, bytes) = self.global();
+        let fits = self.peers[peer].partials.len() < PEER_INCOMPLETE
+            && self.peer_bytes(peer) + declared <= PEER_BYTES
+            && n < GLOBAL_INCOMPLETE
+            && bytes + declared <= GLOBAL_BYTES;
+        if !fits {
+            self.cap_refused += 1;
+            return Some(MOut::Ignored);
+        }
+        self.peers[peer].partials.push(MPartial {
+            id,
+            total: declared,
+            bytes: Vec::new(),
+            next: 0,
+            touched: now,
+            tags: BTreeSet::new(),
+        });
+        None
+    }
+
     /// Returns the expected outcome and, for a completion, the provenance tags of its fragments.
     fn push(&mut self, peer: usize, frame: &[u8], now: Instant, tag: u16) -> (MOut, BTreeSet<u16>) {
         let none = BTreeSet::new();
@@ -299,46 +347,10 @@ impl RefModel {
             return (MOut::Discarded(DiscardReason::ZeroTransaction), none);
         }
         self.expire(peer, now);
-        let live = self.peers[peer].partials.iter().any(|p| p.id == id);
-        if index == 0 && live {
-            self.peers[peer].partials.retain(|p| p.id != id);
-            self.conflict_erased += 1;
-            let window = &mut self.peers[peer].conflicts;
-            while window
-                .front()
-                .is_some_and(|at| now.duration_since(*at) >= CONFLICT_WINDOW)
-            {
-                window.pop_front();
-            }
-            window.push_back(now);
-            if window.len() >= 2 {
-                self.clear(peer);
-                return (MOut::Disconnect, none);
-            }
-            return (MOut::Ignored, none);
-        }
-        if index == 0 {
-            if !(1..=GATT_SEND_RECORD_MAX_BYTES).contains(&declared) {
-                self.clear(peer);
-                return (MOut::Discarded(DiscardReason::TotalLength), none);
-            }
-            let (n, bytes) = self.global();
-            let fits = self.peers[peer].partials.len() < PEER_INCOMPLETE
-                && self.peer_bytes(peer) + declared <= PEER_BYTES
-                && n < GLOBAL_INCOMPLETE
-                && bytes + declared <= GLOBAL_BYTES;
-            if !fits {
-                self.cap_refused += 1;
-                return (MOut::Ignored, none);
-            }
-            self.peers[peer].partials.push(MPartial {
-                id,
-                total: declared,
-                bytes: Vec::new(),
-                next: 0,
-                touched: now,
-                tags: BTreeSet::new(),
-            });
+        if index == 0
+            && let Some(refused) = self.start(peer, id, declared, now)
+        {
+            return (refused, none);
         }
         let Some(pos) = self.peers[peer].partials.iter().position(|p| p.id == id) else {
             return (MOut::Ignored, none);
@@ -463,175 +475,255 @@ fn make_pool(r: &mut Reader<'_>, budgets: &[LinkBudget], next_tag: &mut u16) -> 
 /// the global reserved count/bytes must equal the model after every operation; per-peer reserved
 /// bytes are bounded by the model's independent sums.
 pub fn fragment_stream(data: &[u8]) -> FragCensus {
-    let mut r = Reader::new(data);
-    // Nine peers sharing one budget so the 16-transaction global cap (8 peers x 2) is reachable.
-    let budgets: Vec<LinkBudget> = (0..NPEERS).map(|_| pick_budget(&mut r)).collect();
-    let global: Arc<GlobalBudget> = GlobalBudget::new();
-    let mut peers: Vec<Reassembler> = budgets
-        .iter()
-        .map(|b| Reassembler::new(*b, global.clone()))
-        .collect();
-    let mut model = RefModel::new(&budgets);
-    let mut next_tag = 0u16;
-    let mut pool: Vec<Pool> = (0..4)
-        .map(|_| make_pool(&mut r, &budgets, &mut next_tag))
-        .collect();
-    // Provenance tag -> the exact record that generation of the pool slot fragmented.
-    let mut records: HashMap<u16, Vec<u8>> =
-        pool.iter().map(|p| (p.tag, p.record.clone())).collect();
-    let mut now = Instant::now();
-    let mut census = FragCensus::default();
+    let mut run = FragRun::new(data);
     let mut steps = 0;
-    while !r.exhausted() && steps < 4096 {
+    while !run.r.exhausted() && steps < 4096 {
         steps += 1;
-        let peer = usize::from(r.u8()) % NPEERS;
-        // Frames to push this step: (bytes, provenance tag).
-        let mut frames: Vec<(usize, Vec<u8>, u16)> = Vec::new();
-        match r.u8() % 20 {
+        run.step();
+    }
+    run.finish()
+}
+
+/// One frame to push: the peer, the bytes and the provenance tag (0 for a hostile frame).
+type TaggedFrame = (usize, Vec<u8>, u16);
+
+/// The state of one [`fragment_stream`] program.
+struct FragRun<'a> {
+    r: Reader<'a>,
+    budgets: Vec<LinkBudget>,
+    global: Arc<GlobalBudget>,
+    peers: Vec<Reassembler>,
+    model: RefModel,
+    next_tag: u16,
+    pool: Vec<Pool>,
+    /// Provenance tag -> the exact record that generation of the pool slot fragmented.
+    records: HashMap<u16, Vec<u8>>,
+    now: Instant,
+    census: FragCensus,
+}
+
+impl<'a> FragRun<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        let mut r = Reader::new(data);
+        // Nine peers sharing one budget so the 16-transaction global cap (8 peers x 2) is reachable.
+        let budgets: Vec<LinkBudget> = (0..NPEERS).map(|_| pick_budget(&mut r)).collect();
+        let global: Arc<GlobalBudget> = GlobalBudget::new();
+        let peers: Vec<Reassembler> = budgets
+            .iter()
+            .map(|b| Reassembler::new(*b, global.clone()))
+            .collect();
+        let model = RefModel::new(&budgets);
+        let mut next_tag = 0u16;
+        let pool: Vec<Pool> = (0..4)
+            .map(|_| make_pool(&mut r, &budgets, &mut next_tag))
+            .collect();
+        let records: HashMap<u16, Vec<u8>> =
+            pool.iter().map(|p| (p.tag, p.record.clone())).collect();
+        Self {
+            r,
+            budgets,
+            global,
+            peers,
+            model,
+            next_tag,
+            pool,
+            records,
+            now: Instant::now(),
+            census: FragCensus::default(),
+        }
+    }
+
+    fn step(&mut self) {
+        let peer = usize::from(self.r.u8()) % NPEERS;
+        for (peer, frame, tag) in self.next_frames(peer) {
+            self.deliver(peer, &frame, tag);
+        }
+        let expiry_got = self.peers[peer].next_expiry();
+        assert_eq!(
+            expiry_got,
+            self.model.next_expiry(peer),
+            "next_expiry differs"
+        );
+        self.check_state();
+    }
+
+    /// Runs one operation of the program and returns the frames to push for it.
+    fn next_frames(&mut self, peer: usize) -> Vec<TaggedFrame> {
+        let mut frames: Vec<TaggedFrame> = Vec::new();
+        match self.r.u8() % 20 {
             // A raw hostile frame of an arbitrary shape.
             0 => {
-                let len = usize::from(r.u16()) % 600;
-                frames.push((peer, r.take(len).to_vec(), 0));
+                let len = usize::from(self.r.u16()) % 600;
+                frames.push((peer, self.r.take(len).to_vec(), 0));
             }
             // A header-shaped frame (index/last/id/total) with arbitrary body.
             1 => {
-                let (index, id) = (r.u8(), r.u8() % 4);
-                let total = r.u16() % 5200;
-                let body_len = usize::from(r.u8()) * 2 % 520;
+                let (index, id) = (self.r.u8(), self.r.u8() % 4);
+                let total = self.r.u16() % 5200;
+                let body_len = usize::from(self.r.u8()) * 2 % 520;
                 let mut frame = vec![index, id];
                 frame.extend_from_slice(&total.to_be_bytes());
-                frame.extend_from_slice(r.take(body_len));
+                frame.extend_from_slice(self.r.take(body_len));
                 frames.push((peer, frame, 0));
             }
             // One genuine fragment of a pooled record, at any position (reorder/duplicate/skip).
             2..=3 => {
-                let j = usize::from(r.u8()) % pool.len();
-                let list = &pool[j].frames[peer];
-                let k = usize::from(r.u8()) % list.len();
-                frames.push((peer, list[k].as_slice().to_vec(), pool[j].tag));
+                let j = usize::from(self.r.u8()) % self.pool.len();
+                let list = &self.pool[j].frames[peer];
+                let k = usize::from(self.r.u8()) % list.len();
+                frames.push((peer, list[k].as_slice().to_vec(), self.pool[j].tag));
             }
             // A run of genuine fragments of one pooled record, in order, possibly truncated.
             4..=7 => {
-                let j = usize::from(r.u8()) % pool.len();
-                let list = &pool[j].frames[peer];
-                let from = usize::from(r.u8()) % list.len();
-                let cut = usize::from(r.u8() % 3).min(list.len() - from - 1);
+                let j = usize::from(self.r.u8()) % self.pool.len();
+                let list = &self.pool[j].frames[peer];
+                let from = usize::from(self.r.u8()) % list.len();
+                let cut = usize::from(self.r.u8() % 3).min(list.len() - from - 1);
                 for frame in &list[from..list.len() - cut] {
-                    frames.push((peer, frame.as_slice().to_vec(), pool[j].tag));
+                    frames.push((peer, frame.as_slice().to_vec(), self.pool[j].tag));
                 }
             }
             // Only the opening fragment of a pooled record: builds up live transactions so the
             // per-peer and global caps and same-id conflicts are reached.
             8..=12 | 17 => {
-                let j = usize::from(r.u8()) % pool.len();
+                let j = usize::from(self.r.u8()) % self.pool.len();
                 frames.push((
                     peer,
-                    pool[j].frames[peer][0].as_slice().to_vec(),
-                    pool[j].tag,
+                    self.pool[j].frames[peer][0].as_slice().to_vec(),
+                    self.pool[j].tag,
                 ));
             }
             // Explicit clock advancement around the 5 s inactivity and 60 s conflict windows.
             13 | 14 => {
-                now += [
-                    Duration::ZERO,
-                    Duration::from_millis(1),
-                    Duration::from_millis(4_999),
-                    Duration::from_secs(5),
-                    Duration::from_secs(45),
-                    Duration::from_secs(60),
-                    Duration::from_secs(61),
-                ][usize::from(r.u8() % 7)];
-                let dropped = peers[peer].expire(now);
-                assert_eq!(dropped, model.expire(peer, now), "expired count differs");
-                census.expired += dropped;
+                self.advance_clock(peer);
             }
             15 => {
-                if r.u8() & 3 == 0 {
-                    peers[peer].clear();
-                    model.clear(peer);
-                } else {
-                    let j = usize::from(r.u8()) % pool.len();
-                    pool[j] = make_pool(&mut r, &budgets, &mut next_tag);
-                    records.insert(pool[j].tag, pool[j].record.clone());
-                }
+                self.clear_or_replace(peer);
             }
             // Same-id conflict then continuation: open record j, open record j2 (a conflicting
             // start when ids match, which erases j's partial), then deliver j2's remaining
             // fragments in order (ignored when j2's start was a conflict; no splice can result).
             18 | 19 => {
-                let j = usize::from(r.u8()) % pool.len();
-                let j2 = usize::from(r.u8()) % pool.len();
+                let j = usize::from(self.r.u8()) % self.pool.len();
+                let j2 = usize::from(self.r.u8()) % self.pool.len();
                 frames.push((
                     peer,
-                    pool[j].frames[peer][0].as_slice().to_vec(),
-                    pool[j].tag,
+                    self.pool[j].frames[peer][0].as_slice().to_vec(),
+                    self.pool[j].tag,
                 ));
-                for frame in &pool[j2].frames[peer] {
-                    frames.push((peer, frame.as_slice().to_vec(), pool[j2].tag));
+                for frame in &self.pool[j2].frames[peer] {
+                    frames.push((peer, frame.as_slice().to_vec(), self.pool[j2].tag));
                 }
             }
             // Fill burst: open one transaction of each distinct id on EVERY peer (drives the
             // 16-transaction global cap).
             _ => {
-                for p in 0..NPEERS {
-                    let mut seen = BTreeSet::new();
-                    for (j, entry) in pool.iter().enumerate() {
-                        if seen.insert(entry.frames[p][0].as_slice()[1]) {
-                            frames.push((p, entry.frames[p][0].as_slice().to_vec(), pool[j].tag));
-                        }
-                    }
+                self.fill_burst(&mut frames);
+            }
+        }
+        frames
+    }
+
+    fn advance_clock(&mut self, peer: usize) {
+        self.now += [
+            Duration::ZERO,
+            Duration::from_millis(1),
+            Duration::from_millis(4_999),
+            Duration::from_secs(5),
+            Duration::from_secs(45),
+            Duration::from_secs(60),
+            Duration::from_secs(61),
+        ][usize::from(self.r.u8() % 7)];
+        let dropped = self.peers[peer].expire(self.now);
+        assert_eq!(
+            dropped,
+            self.model.expire(peer, self.now),
+            "expired count differs"
+        );
+        self.census.expired += dropped;
+    }
+
+    /// Clears the peer, or replaces one pooled record with a new generation.
+    fn clear_or_replace(&mut self, peer: usize) {
+        if self.r.u8() & 3 == 0 {
+            self.peers[peer].clear();
+            self.model.clear(peer);
+        } else {
+            let j = usize::from(self.r.u8()) % self.pool.len();
+            self.pool[j] = make_pool(&mut self.r, &self.budgets, &mut self.next_tag);
+            self.records
+                .insert(self.pool[j].tag, self.pool[j].record.clone());
+        }
+    }
+
+    fn fill_burst(&self, frames: &mut Vec<TaggedFrame>) {
+        for p in 0..NPEERS {
+            let mut seen = BTreeSet::new();
+            for (j, entry) in self.pool.iter().enumerate() {
+                if seen.insert(entry.frames[p][0].as_slice()[1]) {
+                    frames.push((p, entry.frames[p][0].as_slice().to_vec(), self.pool[j].tag));
                 }
             }
         }
-        for (peer, frame, tag) in frames {
-            census.pushes += 1;
-            let (expected, tags) = model.push(peer, &frame, now, tag);
-            let got = observe(peers[peer].push(&frame, now));
-            assert_eq!(got, expected, "outcome/bytes differ for frame {frame:02x?}");
-            match &got {
-                MOut::Incomplete => census.incomplete += 1,
-                MOut::Complete(bytes) => {
-                    assert!((1..=GATT_SEND_RECORD_MAX_BYTES).contains(&bytes.len()));
-                    census.complete += 1;
-                    let sources: BTreeSet<u16> = tags.iter().copied().filter(|t| *t != 0).collect();
-                    if sources.len() > 1 || tags.contains(&0) {
-                        census.spliced += 1;
-                    }
-                    // Genuine single-source completions are exactly their pooled record.
-                    if tags.len() == 1
-                        && let Some(&t) = tags.iter().next()
-                        && t != 0
-                    {
-                        assert_eq!(
-                            bytes, &records[&t],
-                            "single-source completion differs from its record"
-                        );
-                    }
-                }
-                MOut::Ignored => census.ignored += 1,
-                MOut::Discarded(reason) => census.discarded[reason_slot(*reason)] += 1,
-                MOut::Disconnect => census.disconnect += 1,
+    }
+
+    /// Pushes one frame to the reassembler and the model and compares them.
+    fn deliver(&mut self, peer: usize, frame: &[u8], tag: u16) {
+        self.census.pushes += 1;
+        let (expected, tags) = self.model.push(peer, frame, self.now, tag);
+        let got = observe(self.peers[peer].push(frame, self.now));
+        assert_eq!(got, expected, "outcome/bytes differ for frame {frame:02x?}");
+        match &got {
+            MOut::Incomplete => self.census.incomplete += 1,
+            MOut::Complete(bytes) => {
+                self.check_completion(bytes, &tags);
             }
-            check_state(&peers, &model, &global, &mut census);
+            MOut::Ignored => self.census.ignored += 1,
+            MOut::Discarded(reason) => self.census.discarded[reason_slot(*reason)] += 1,
+            MOut::Disconnect => self.census.disconnect += 1,
         }
-        let expiry_got = peers[peer].next_expiry();
-        assert_eq!(expiry_got, model.next_expiry(peer), "next_expiry differs");
-        check_state(&peers, &model, &global, &mut census);
+        self.check_state();
     }
-    census.cap_refused = model.cap_refused;
-    census.conflict_erased = model.conflict_erased;
-    for (i, p) in peers.iter_mut().enumerate() {
-        p.clear();
-        model.clear(i);
+
+    fn check_completion(&mut self, bytes: &[u8], tags: &BTreeSet<u16>) {
+        assert!((1..=GATT_SEND_RECORD_MAX_BYTES).contains(&bytes.len()));
+        self.census.complete += 1;
+        let sources: BTreeSet<u16> = tags.iter().copied().filter(|t| *t != 0).collect();
+        if sources.len() > 1 || tags.contains(&0) {
+            self.census.spliced += 1;
+        }
+        // Genuine single-source completions are exactly their pooled record.
+        if tags.len() == 1
+            && let Some(&t) = tags.iter().next()
+            && t != 0
+        {
+            assert_eq!(
+                bytes, &self.records[&t],
+                "single-source completion differs from its record"
+            );
+        }
     }
-    assert_eq!(
-        global.usage(),
-        (0, 0),
-        "budget not returned after clearing every peer"
-    );
-    drop(peers);
-    assert_eq!(global.usage(), (0, 0));
-    census
+
+    fn check_state(&mut self) {
+        check_state(&self.peers, &self.model, &self.global, &mut self.census);
+    }
+
+    fn finish(mut self) -> FragCensus {
+        self.census.cap_refused = self.model.cap_refused;
+        self.census.conflict_erased = self.model.conflict_erased;
+        for (i, p) in self.peers.iter_mut().enumerate() {
+            p.clear();
+            self.model.clear(i);
+        }
+        assert_eq!(
+            self.global.usage(),
+            (0, 0),
+            "budget not returned after clearing every peer"
+        );
+        drop(self.peers);
+        assert_eq!(self.global.usage(), (0, 0));
+        self.census
+    }
 }
 
 fn check_state(peers: &[Reassembler], model: &RefModel, global: &GlobalBudget, c: &mut FragCensus) {
@@ -1325,20 +1417,27 @@ impl Model {
         self.summary.bump(format!("inject:{status:?}"));
         if status == veles_ble_host::ingress::EmitStatus::Accepted
             && let Some((conn, effect)) = effect
-            && let Some(link) = self.links.get_mut(&conn)
         {
-            match effect {
-                Effect::BrokenCapacity => {
-                    link.broken_capacity = true;
-                    self.summary.bump("capacity_break_accepted");
-                }
-                Effect::Closing => link.closing = true,
-                Effect::Released => link.released = true,
-            }
+            self.apply_effect(conn, effect);
         }
         self.rig.pump_ingress();
         // Deliver, then run the model checks with the injected link as the attribution subject.
         self.drain_and_check(target_conn);
+    }
+
+    /// Updates the model for an accepted backend event of a known link.
+    fn apply_effect(&mut self, conn: u64, effect: Effect) {
+        let Some(link) = self.links.get_mut(&conn) else {
+            return;
+        };
+        match effect {
+            Effect::BrokenCapacity => {
+                link.broken_capacity = true;
+                self.summary.bump("capacity_break_accepted");
+            }
+            Effect::Closing => link.closing = true,
+            Effect::Released => link.released = true,
+        }
     }
 
     /// Drains the output queue and validates each event. `subject` is the link a just-injected

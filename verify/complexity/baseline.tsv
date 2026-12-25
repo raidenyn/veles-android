@@ -15,7 +15,6 @@ android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSes
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	PhoneScenario.record	28
 build.gradle.kts	registerInstallerProducer	77
-native-bridge/host/fuzz/src/bin/smoke.rs	main	20
 native-bridge/host/scripts/accdrv/anchor.py	_check_document	19
 native-bridge/host/scripts/accdrv/anchor.py	emit_anchor	18
 native-bridge/host/scripts/accdrv/anchor.py	verify_anchor	24
@@ -49,14 +48,6 @@ native-bridge/host/scripts/validate-evidence.py	Checker.check_transfers	42
 native-bridge/host/scripts/validate-evidence.py	Checker.check_wrapper	17
 native-bridge/host/scripts/validate-evidence.py	list_regular	16
 native-bridge/host/scripts/validate-evidence.py	validate_run	23
-native-bridge/host/tests/admission.rs	concurrent_callbacks_on_one_gate_lose_nothing_and_never_fail_the_link	16
-native-bridge/host/tests/admission.rs	concurrent_callbacks_racing_open_are_ordered_and_either_complete_or_fail_closed	16
-native-bridge/host/tests/fragmentation.rs	committed_fragmentation_fixtures_behave_as_specified	24
-native-bridge/host/tests/ingress_contention.rs	multi_producer_contention_loses_nothing_and_never_latches_a_host_failure	27
-native-bridge/host/tests/ingress_contention.rs	overflowing_links_deliver_a_gap_free_prefix_then_exactly_one_link_lost	16
-native-bridge/host/tests/support/adversarial.rs	Model.backend	16
-native-bridge/host/tests/support/adversarial.rs	RefModel.push	26
-native-bridge/host/tests/support/adversarial.rs	fragment_stream	41
 native-bridge/installer/scripts/assemble_unsigned.py	_tar_tree	21
 native-bridge/installer/scripts/assemble_unsigned.py	check_config	39
 native-bridge/installer/scripts/assemble_unsigned.py	main	17
