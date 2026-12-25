@@ -151,8 +151,9 @@ action on its row, a successful connect that the user started and a completed pa
 ends the phone's cycle, whoever started the connect.
 
 **Old links.** A reload, a host restart and a finished pairing leave a link up for a few seconds, and a `hello` on it
-is rejected. The remembered connects and the first connect after a pairing wait `RELEASE_DELAY_MS`, and so does a
-Connect of the user while that wait of a new host runs.
+is rejected. The remembered connects and the first connect after a pairing wait `RELEASE_DELAY_MS`. A Connect of
+the user during that wait of a new host leaves the waiting cycle to run: it retries, and the first connect of a new
+macOS host can fail at once.
 
 **The `host` cycle** now only reopens the host; it no longer connects or scans itself, so one path connects
 remembered phones. `hello` alone does not renew its allowance of three attempts: a host that dies while it connects
