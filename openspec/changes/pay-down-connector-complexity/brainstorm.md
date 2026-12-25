@@ -49,6 +49,7 @@ Source: criteria
 - Reversible: holds — source, tests and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
 Re-check: holds
+Re-check: holds (apply)
 Batched review: 1 rounds, clean
 
 ## Decided without you
@@ -63,6 +64,8 @@ Batched review: 1 rounds, clean
 - New tests are added, although the issue asks only for the split.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
 - The device run uses one phone and Chrome on Windows: the changed code is the same on macOS.
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 
 ## Open Questions
 
