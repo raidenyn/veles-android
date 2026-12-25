@@ -44,6 +44,7 @@
 | Check | Required by | Result | Source |
 |---|---|---|---|
 | Verify gate `turn-end` | `repo-ship-flow.md` | passed | `node .agents/harness/verify-gate/cli.mjs run turn-end`, run after the record |
+| Browser scripts | `plan.md` Task 6 (not required by repository rules) | `test-browser`, `test-history-browser` passed; `test-connector-browser` fails after its `BLOCKED` line, as before this change | run at 3dfaef2, same extension code |
 | Chrome device run | `repo-real-device-testing.md` | passed | `device-run.md`; built from 071b17d, whose code is the code of the checked tree (later commits change only this change folder) |
 
 ## Overall Decision
