@@ -104,7 +104,7 @@ async function createProbeFixture(phoneOverride?: TestPhone): Promise<ProbeFixtu
         }),
     });
     if (app.sessions === null) throw new Error('session manager unavailable');
-    probe.install(app, app.sessions);
+    probe.install(app, app.sessions, context.controller);
     const started = app.start();
     const posted = await context.currentPort().nextPosted();
     await context.currentPort().emit(readyEvent({ request_id: posted.request_id as string }));
@@ -468,7 +468,25 @@ describe('development probe', () => {
             'injectPeer',
             'pull',
             'pullAll',
+            'startTrace',
+            'trace',
         ]);
+    });
+
+    it('traces the records of a session under the name of its phone', async () => {
+        const fixture = await createProbeFixture();
+        debugHook().startTrace();
+        const { port } = await openProbedFullSession(fixture);
+        const pulled = debugHook().pull();
+        await acknowledgePullRequest(port);
+
+        const trace = await debugHook().trace();
+
+        expect(trace.phones).toEqual({ [HANDLE_CONNECTION]: 'Veles debug peer' });
+        expect(new Set(trace.entries.map((entry) => entry.direction))).toEqual(
+            new Set(['in', 'out']),
+        );
+        void pulled.catch(() => undefined);
     });
 
     it('pull round trip shows matching marker in readout', async () => {

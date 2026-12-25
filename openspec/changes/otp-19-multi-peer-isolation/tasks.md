@@ -13,7 +13,7 @@
 
 ## 3. Evidence tools
 
-- [ ] 3.1 Debug builds of the app record, save and end a trace on the running service, and occupy slots; the release guard passes.
+- [x] 3.1 Debug builds of the app record, save and end a trace on the running service, and occupy slots; the release guard passes. (evidence: unit tests and releaseHookGuard at 1d4d488)
 - [ ] 3.2 Development builds of the extension record a bounded trace of record hashes for each handle; the bundle guard passes.
 - [ ] 3.3 `docs/checks/multi_peer_evidence.py` accepts a good pair of traces and rejects each fault of design D5, shown by unit tests.
 

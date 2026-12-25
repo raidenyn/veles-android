@@ -2869,7 +2869,7 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
         session: probe === null ? sessionOptions : probe.sessionOptions(sessionOptions),
     });
     if (probe !== null && app.sessions !== null) {
-        probe.install(app, app.sessions);
+        probe.install(app, app.sessions, controller);
     }
     if (__VELES_CHANNEL__ === 'development') {
         // The second compile-time-guarded dynamic import keeps the pairing panel in its own
