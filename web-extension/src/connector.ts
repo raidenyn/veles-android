@@ -590,6 +590,8 @@ export class ConnectorApp {
     private readonly pairingFlow = new PairingFlow();
     /** Phones the user removed: whatever ends late for one of them does nothing. */
     private readonly removedPeers = new Set<string>();
+    /** Removals per phone: a connect that began before one stays stale after the mark is lifted. */
+    private readonly removalCounts = new Map<string, number>();
     /** Removals that ended: a new pairing may store these phones again. */
     private readonly settledRemovals = new Set<string>();
     /** One per code the user submits in the page's pairing; a late end of an older one is ignored. */
@@ -1812,6 +1814,8 @@ export class ConnectorApp {
     /** Ends everything that could still connect to this phone or speak about it. */
     private forsake(peerId: string): void {
         this.removedPeers.add(peerId);
+        this.removalCounts.set(peerId, (this.removalCounts.get(peerId) ?? 0) + 1);
+        this.connects.end(peerId);
         this.takeOver(peerId);
         this.phoneStates.heldBack.add(peerId);
         this.phoneStates.succeeded(peerId);
@@ -1979,10 +1983,12 @@ export class ConnectorApp {
     ): ReturnType<ConnectAttempt> {
         const epoch = this.portGeneration;
         const token = this.session;
+        const removals = this.removalCounts.get(peerId);
         const stale = (): boolean =>
             this.disposed ||
             epoch !== this.portGeneration ||
             token !== this.session ||
+            removals !== this.removalCounts.get(peerId) ||
             this.removedPeers.has(peerId);
         await this.loadInstallationIdentity();
         // Cancellation or port replacement during the identity read must be

@@ -151,6 +151,9 @@ Reviewed: plan, 2 rounds, clean
   again could not be removed; a cancelled pairing that ended late failed the next one; a Disconnect's hold-back
   outlived a later Connect; two texts named a Retry button the page does not show; the outdated-bridge text named no
   package; the diagnostics list was rebuilt at every render.
+- Head review round 2 (claude-opus-5-6), no critical or high finding; its 2 low findings fixed: on macOS the error
+  banner named a button that the page does not show; a connect still running for a removed phone could be joined by
+  the next pairing of that phone.
 
 ## Open Questions
 

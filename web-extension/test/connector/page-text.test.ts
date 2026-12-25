@@ -79,7 +79,7 @@ describe('bridge guidance', () => {
                 'disabled_by_policy',
                 'permission_pending',
             ],
-            'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Reconnect.',
+            'Allow Bluetooth access for the Veles Native Bridge in the system settings, then try again.',
         ],
     ])('says what Bluetooth needs at %j', (stages, text) => {
         for (const stage of stages) {

@@ -71,6 +71,13 @@ export class PhoneConnects {
         return this.runs.has(peerId);
     }
 
+    /** The phone is removed: its run ends as `stale`, and a new pairing does not join it. */
+    end(peerId: string): void {
+        const run = this.runs.get(peerId);
+        this.runs.delete(peerId);
+        run?.end();
+    }
+
     /** Port loss or page end: every run ends as `stale` and is forgotten at once. */
     stop(): void {
         const runs = [...this.runs.values()];

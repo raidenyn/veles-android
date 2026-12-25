@@ -111,6 +111,18 @@ describe('PhoneConnects', () => {
         expect(attempt).toHaveBeenCalledTimes(1);
     });
 
+    it('ends the run of one phone and leaves the others', async () => {
+        const r = setup();
+        const first = r.connects.run('a', held().attempt);
+        void r.connects.run('b', held().attempt);
+
+        r.connects.end('a');
+
+        expect(await first).toEqual({ kind: 'stale' });
+        expect(r.connects.inFlight('a')).toBe(false);
+        expect(r.connects.inFlight('b')).toBe(true);
+    });
+
     it('ends a held attempt and starts afresh afterwards', async () => {
         const r = setup();
         const old = held();

@@ -36,7 +36,7 @@ const NO_ADAPTER = 'This computer has no Bluetooth adapter that Chrome can use.'
 const NO_LOW_ENERGY =
     'The Bluetooth adapter of this computer does not support Bluetooth Low Energy.';
 const ACCESS_DENIED =
-    'Allow Bluetooth access for the Veles Native Bridge in the system settings, then choose Reconnect.';
+    'Allow Bluetooth access for the Veles Native Bridge in the system settings, then try again.';
 const MAC_ACCESS_DENIED =
     'macOS blocked Bluetooth access for the Veles Native Bridge. In System Settings > Privacy & Security > Bluetooth, allow Bluetooth access for the Veles Native Bridge on this Mac, then choose Retry.';
 
