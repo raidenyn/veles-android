@@ -1,0 +1,222 @@
+diff --git a/rust/veles-crypto/src/spake2_tests.rs b/rust/veles-crypto/src/spake2_tests.rs
+index a92a8e5..7e9332e 100644
+--- a/rust/veles-crypto/src/spake2_tests.rs
++++ b/rust/veles-crypto/src/spake2_tests.rs
+@@ -12,6 +12,61 @@ fn bytes(value: &Value) -> Vec<u8> {
+         .collect()
+ }
+ 
++struct Vector<'a> {
++    w: Vec<u8>,
++    ctx: Vec<u8>,
++    ids: (&'a [u8], &'a [u8]),
++}
++
++fn anchor_vector(input: &Value) -> Vector<'_> {
++    Vector {
++        w: bytes(&input["w"]),
++        ctx: vec![],
++        ids: (
++            input["id_a"].as_str().unwrap().as_bytes(),
++            input["id_b"].as_str().unwrap().as_bytes(),
++        ),
++    }
++}
++
++fn pairing_vector(input: &Value, out: &Value) -> Vector<'static> {
++    let w = bytes(&out["w"]);
++    assert_eq!(
++        crate::spake2::password_scalar(
++            input["code"].as_str().unwrap().as_bytes(),
++            &bytes(&input["pairing_id"])
++        )
++        .unwrap()
++        .as_slice(),
++        w
++    );
++    Vector {
++        w,
++        ctx: bytes(&out["ctx"]),
++        ids: (
++            b"Veles Android SPAKE2 party A v1",
++            b"Veles client SPAKE2 party B v1",
++        ),
++    }
++}
++
++fn assert_exchange_matches(vector: &Vector, input: &Value, out: &Value) {
++    let Vector { w, ctx, ids } = vector;
++    let mut a = Pairing::deterministic(Role::A, w, &bytes(&input["x"]), ctx, *ids).unwrap();
++    let mut b = Pairing::deterministic(Role::B, w, &bytes(&input["y"]), ctx, *ids).unwrap();
++    assert_eq!(a.public_point(), bytes(&out["p_a"]));
++    assert_eq!(b.public_point(), bytes(&out["p_b"]));
++    let ca = a.exchange(&b.public_point()).unwrap();
++    assert_eq!(ca, bytes(&out["c_a"]));
++    assert!(b.exchange(&a.public_point()).unwrap().is_empty());
++    let cb = b.confirm(&ca).unwrap();
++    assert_eq!(cb, bytes(&out["c_b"]));
++    assert!(a.confirm(&cb).unwrap().is_empty());
++    assert_eq!(a.finish().unwrap().as_slice(), bytes(&out["ke"]));
++    assert_eq!(b.finish().unwrap().as_slice(), bytes(&out["ke"]));
++    assert!(a.finish().is_err());
++}
++
+ #[test]
+ fn frozen_rfc_and_veles_vectors_match_real_core() {
+     let root: Value =
+@@ -19,59 +74,16 @@ fn frozen_rfc_and_veles_vectors_match_real_core() {
+     let mut tested = 0;
+     for f in root["fixtures"].as_array().unwrap() {
+         let input = &f["input"];
+-        let kind = input["kind"].as_str().unwrap_or("");
+-        if kind != "rfc9382_anchor" && kind != "spake2_pairing" {
+-            continue;
+-        }
+         let out = &f["expected"]["outputs"];
+         if out.is_null() {
+             continue;
+         }
+-        let ctx = if kind == "spake2_pairing" {
+-            bytes(&out["ctx"])
+-        } else {
+-            vec![]
++        let vector = match input["kind"].as_str() {
++            Some("rfc9382_anchor") => anchor_vector(input),
++            Some("spake2_pairing") => pairing_vector(input, out),
++            _ => continue,
+         };
+-        let w = bytes(if kind == "spake2_pairing" {
+-            &out["w"]
+-        } else {
+-            &input["w"]
+-        });
+-        let ids = if kind == "spake2_pairing" {
+-            (
+-                b"Veles Android SPAKE2 party A v1".as_slice(),
+-                b"Veles client SPAKE2 party B v1".as_slice(),
+-            )
+-        } else {
+-            (
+-                input["id_a"].as_str().unwrap().as_bytes(),
+-                input["id_b"].as_str().unwrap().as_bytes(),
+-            )
+-        };
+-        if kind == "spake2_pairing" {
+-            assert_eq!(
+-                crate::spake2::password_scalar(
+-                    input["code"].as_str().unwrap().as_bytes(),
+-                    &bytes(&input["pairing_id"])
+-                )
+-                .unwrap()
+-                .as_slice(),
+-                w
+-            );
+-        }
+-        let mut a = Pairing::deterministic(Role::A, &w, &bytes(&input["x"]), &ctx, ids).unwrap();
+-        let mut b = Pairing::deterministic(Role::B, &w, &bytes(&input["y"]), &ctx, ids).unwrap();
+-        assert_eq!(a.public_point(), bytes(&out["p_a"]));
+-        assert_eq!(b.public_point(), bytes(&out["p_b"]));
+-        let ca = a.exchange(&b.public_point()).unwrap();
+-        assert_eq!(ca, bytes(&out["c_a"]));
+-        assert!(b.exchange(&a.public_point()).unwrap().is_empty());
+-        let cb = b.confirm(&ca).unwrap();
+-        assert_eq!(cb, bytes(&out["c_b"]));
+-        assert!(a.confirm(&cb).unwrap().is_empty());
+-        assert_eq!(a.finish().unwrap().as_slice(), bytes(&out["ke"]));
+-        assert_eq!(b.finish().unwrap().as_slice(), bytes(&out["ke"]));
+-        assert!(a.finish().is_err());
++        assert_exchange_matches(&vector, input, out);
+         tested += 1;
+     }
+     assert!(tested >= 4);
+diff --git a/rust/veles-crypto/tests/protocol_fixtures.rs b/rust/veles-crypto/tests/protocol_fixtures.rs
+index c7bbd2f..cefb97c 100644
+--- a/rust/veles-crypto/tests/protocol_fixtures.rs
++++ b/rust/veles-crypto/tests/protocol_fixtures.rs
+@@ -131,51 +131,59 @@ fn encode_hex(bytes: &[u8]) -> String {
+ 
+ const BASE64_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+ 
+-// Canonical RFC 4648 decoding only (mirrors the envelope validator's policy):
+-// multiples of 4, standard alphabet, trailing padding, and zero pad bits.
+-fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
+-    let bytes = text.as_bytes();
+-    let malformed = |reason: String| format!("malformed base64 record: {} (\"{}\")", reason, text);
++// Checks length, padding position and alphabet; returns the number of pad characters.
++fn base64_pad_count(bytes: &[u8]) -> Result<usize, &'static str> {
+     if !bytes.len().is_multiple_of(4) {
+-        return Err(malformed("length is not a multiple of 4".to_string()));
++        return Err("length is not a multiple of 4");
+     }
+     let pad_count = bytes.iter().rev().take_while(|&&byte| byte == b'=').count();
+     if pad_count < bytes.iter().filter(|&&byte| byte == b'=').count() {
+-        return Err(malformed("padding must only be at the end".to_string()));
++        return Err("padding must only be at the end");
+     }
+     if pad_count > 2 {
+-        return Err(malformed("more than two pad characters".to_string()));
++        return Err("more than two pad characters");
+     }
+     if !bytes
+         .iter()
+         .all(|&byte| byte == b'=' || BASE64_ALPHABET.contains(&byte))
+     {
+-        return Err(malformed("non-canonical alphabet".to_string()));
++        return Err("non-canonical alphabet");
+     }
++    Ok(pad_count)
++}
++
++fn base64_index(byte: u8) -> Result<u32, &'static str> {
++    if byte == b'=' {
++        return Ok(0);
++    }
++    BASE64_ALPHABET
++        .iter()
++        .position(|&entry| entry == byte)
++        .map(|position| position as u32)
++        .ok_or("non-canonical alphabet")
++}
++
++fn base64_bytes(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
++    let pad_count = base64_pad_count(bytes)?;
+     let mut out = Vec::with_capacity(bytes.len() / 4 * 3 - pad_count);
+     for group in bytes.chunks(4) {
+-        let mut indexes = [0usize; 4];
+-        for (index, &byte) in group.iter().enumerate() {
+-            indexes[index] = if byte == b'=' {
+-                0
+-            } else {
+-                match BASE64_ALPHABET.iter().position(|&entry| entry == byte) {
+-                    Some(position) => position,
+-                    None => return Err(malformed("non-canonical alphabet".to_string())),
+-                }
+-            };
++        let mut grouped = 0u32;
++        for &byte in group {
++            grouped = (grouped << 6) | base64_index(byte)?;
+         }
+-        let grouped = ((indexes[0] as u32) << 18)
+-            | ((indexes[1] as u32) << 12)
+-            | ((indexes[2] as u32) << 6)
+-            | (indexes[3] as u32);
+         let group_pads = group.iter().filter(|&&byte| byte == b'=').count();
+-        for byte in grouped.to_be_bytes()[1..4 - group_pads].iter() {
+-            out.push(*byte);
+-        }
++        out.extend_from_slice(&grouped.to_be_bytes()[1..4 - group_pads]);
+     }
++    Ok(out)
++}
++
++// Canonical RFC 4648 decoding only (mirrors the envelope validator's policy):
++// multiples of 4, standard alphabet, trailing padding, and zero pad bits.
++fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
++    let malformed = |reason: &str| format!("malformed base64 record: {} (\"{}\")", reason, text);
++    let out = base64_bytes(text.as_bytes()).map_err(malformed)?;
+     if encode_base64(&out) != text {
+-        return Err(malformed("non-canonical pad bits".to_string()));
++        return Err(malformed("non-canonical pad bits"));
+     }
+     Ok(out)
+ }
