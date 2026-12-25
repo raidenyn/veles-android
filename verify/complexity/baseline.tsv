@@ -4,12 +4,8 @@
 android/app/src/androidTest/java/me/nagaev/veles/crypto/PairingInstrumentedTest.kt	PairingInstrumentedTest.separateConformanceLibraryMatchesEveryFrozenPairingVector	17
 android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingFeasibilityTest.kt	SharingFeasibilityTest.holdSyntheticPeripheralForWindowsCentral	17
 android/app/src/androidTest/java/me/nagaev/veles/sharing/SharingInteropPhysicalTest.kt	SharingInteropPhysicalTest.holdObservedPeripheral	24
-android/app/src/debug/java/me/nagaev/veles/debugpairing/PairingDebugScreen.kt	PairingDebugContent	21
-android/app/src/main/java/me/nagaev/veles/connections/ConnectionsRoute.kt	ConnectionsRoute	18
 android/app/src/main/java/me/nagaev/veles/otp/handlers/HandlerChainReloader.kt	HandlerChainReloader.start	21
 android/app/src/main/java/me/nagaev/veles/permissions/services/CompanionAssociationService.kt	CompanionAssociationService.associate	17
-android/app/src/main/java/me/nagaev/veles/permissions/ui/VelesPermissionsApp.kt	VelesNavHost	25
-android/app/src/main/java/me/nagaev/veles/permissions/ui/components/SensitiveNotificationsCard.kt	SensitiveNotificationsCard	29
 android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.deliver	16
 android/app/src/main/java/me/nagaev/veles/session/PhoneSessionEngine.kt	PhoneSessionEngine.sealApplication	18
 android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt	Effects.observe	31

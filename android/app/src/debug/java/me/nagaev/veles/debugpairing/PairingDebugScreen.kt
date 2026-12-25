@@ -92,8 +92,6 @@ private fun PairingDebugContent() {
     val actions = remember { debugPeerActions() }
     val cleared = stringResource(R.string.pairing_debug_cleared)
     val clearFailed = stringResource(R.string.pairing_debug_clear_failed)
-    val connectedLabel = stringResource(R.string.pairing_debug_peer_connected)
-    val disconnectedLabel = stringResource(R.string.pairing_debug_peer_disconnected)
     var peerId by remember { mutableStateOf("") }
     var clearStatus by remember { mutableStateOf("") }
     var peers by remember { mutableStateOf<List<PeerSummary>?>(emptyList()) }
@@ -122,29 +120,7 @@ private fun PairingDebugContent() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.pairing_debug_title), style = MaterialTheme.typography.headlineSmall)
-        if (state.open) {
-            // The one permitted readout: on-screen text, never a log or broadcast result.
-            Text(stringResource(R.string.pairing_debug_code, state.code.orEmpty()))
-        } else {
-            Text(stringResource(R.string.pairing_debug_closed))
-        }
-        Text(stringResource(R.string.pairing_debug_id, state.pairingId.orEmpty()))
-        state.fingerprint?.let { fingerprint ->
-            Text(stringResource(R.string.pairing_debug_fingerprint, fingerprint))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    PairingDebugHooks.start()
-                    PairingDebugHooks.refresh()
-                },
-            ) {
-                Text(stringResource(R.string.pairing_debug_start))
-            }
-            Button(onClick = { PairingDebugHooks.cancel() }) {
-                Text(stringResource(R.string.pairing_debug_cancel))
-            }
-        }
+        PairingWindow(state)
 
         HorizontalDivider()
 
@@ -157,30 +133,13 @@ private fun PairingDebugContent() {
         )
 
         Text(stringResource(R.string.pairing_debug_peers_title), style = MaterialTheme.typography.titleMedium)
-        when (val listed = peers) {
-            null -> Text(stringResource(R.string.pairing_debug_peers_failed))
-            else -> if (listed.isEmpty()) {
-                Text(stringResource(R.string.pairing_debug_no_peers))
-            } else {
-                listed.forEach { peer ->
-                    PeerRow(
-                        peer = peer,
-                        connectedLabel = connectedLabel,
-                        disconnectedLabel = disconnectedLabel,
-                        onRevoke = {
-                            run(PeerNotice.REVOKED, PeerNotice.REVOKE_FAILED) {
-                                actions.revoke(peer.installationId)
-                            }
-                        },
-                        onMutualRemove = {
-                            run(PeerNotice.MUTUAL_REMOVED, PeerNotice.MUTUAL_FAILED) {
-                                actions.removeMutually(peer.installationId)
-                            }
-                        },
-                    )
-                }
-            }
-        }
+        PeerList(
+            peers = peers,
+            onRevoke = { id -> run(PeerNotice.REVOKED, PeerNotice.REVOKE_FAILED) { actions.revoke(id) } },
+            onMutualRemove = { id ->
+                run(PeerNotice.MUTUAL_REMOVED, PeerNotice.MUTUAL_FAILED) { actions.removeMutually(id) }
+            },
+        )
         notice?.let { Text(noticeText(it)) }
 
         OutlinedTextField(
@@ -220,29 +179,81 @@ private fun PairingDebugContent() {
     }
 
     if (resetArmed) {
-        AlertDialog(
-            onDismissRequest = { resetArmed = false },
-            title = { Text(stringResource(R.string.pairing_debug_reset)) },
-            text = { Text(stringResource(R.string.pairing_debug_reset_warning)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        resetArmed = false
-                        run(PeerNotice.RESET_DONE, PeerNotice.RESET_FAILED) {
-                            actions.reset(confirmed = true)
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.pairing_debug_reset_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { resetArmed = false }) {
-                    Text(stringResource(R.string.pairing_debug_reset_cancel))
-                }
+        ResetDialog(
+            onDismiss = { resetArmed = false },
+            onConfirm = {
+                resetArmed = false
+                run(PeerNotice.RESET_DONE, PeerNotice.RESET_FAILED) { actions.reset(confirmed = true) }
             },
         )
     }
+}
+
+/** Emits into the screen's column. */
+@Composable
+private fun PairingWindow(state: PairingDebugState) {
+    if (state.open) {
+        // The one permitted readout: on-screen text, never a log or broadcast result.
+        Text(stringResource(R.string.pairing_debug_code, state.code.orEmpty()))
+    } else {
+        Text(stringResource(R.string.pairing_debug_closed))
+    }
+    Text(stringResource(R.string.pairing_debug_id, state.pairingId.orEmpty()))
+    state.fingerprint?.let { fingerprint ->
+        Text(stringResource(R.string.pairing_debug_fingerprint, fingerprint))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = {
+                PairingDebugHooks.start()
+                PairingDebugHooks.refresh()
+            },
+        ) {
+            Text(stringResource(R.string.pairing_debug_start))
+        }
+        Button(onClick = { PairingDebugHooks.cancel() }) {
+            Text(stringResource(R.string.pairing_debug_cancel))
+        }
+    }
+}
+
+/** Emits into the screen's column. Null [peers] means that the list could not be read. */
+@Composable
+private fun PeerList(peers: List<PeerSummary>?, onRevoke: (String) -> Unit, onMutualRemove: (String) -> Unit) {
+    val connectedLabel = stringResource(R.string.pairing_debug_peer_connected)
+    val disconnectedLabel = stringResource(R.string.pairing_debug_peer_disconnected)
+    when {
+        peers == null -> Text(stringResource(R.string.pairing_debug_peers_failed))
+        peers.isEmpty() -> Text(stringResource(R.string.pairing_debug_no_peers))
+        else -> peers.forEach { peer ->
+            PeerRow(
+                peer = peer,
+                connectedLabel = connectedLabel,
+                disconnectedLabel = disconnectedLabel,
+                onRevoke = { onRevoke(peer.installationId) },
+                onMutualRemove = { onMutualRemove(peer.installationId) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResetDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pairing_debug_reset)) },
+        text = { Text(stringResource(R.string.pairing_debug_reset_warning)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.pairing_debug_reset_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.pairing_debug_reset_cancel))
+            }
+        },
+    )
 }
 
 @Composable
