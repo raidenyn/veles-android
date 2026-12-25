@@ -13,7 +13,7 @@ Every task that adds a test file also adds it to the `test` script of `web-exten
 
 ## 3. Packaged extension in Chromium
 
-- [ ] 3.1 Extend `scripts/test-history-browser.mjs` (runs in CI) with the setting and the real worker path, and `scripts/test-connector-browser.mjs` with automatic copy of a pull and a push from a background tab and a failed copy that ends no connection; both scripts pass, the second at least as far as on the base commit
+- [x] 3.1 Extend `scripts/test-history-browser.mjs` (runs in CI) with the setting and the real worker path, and `scripts/test-connector-browser.mjs` with automatic copy of a pull and a push from a background tab and a failed copy that ends no connection; both scripts pass, the second at least as far as on the base commit (evidence: test-history-browser passes, test-connector-browser stops where the base commit does; mutated worker fails the off check at 03da4ad)
 
 ## 4. Documentation
 

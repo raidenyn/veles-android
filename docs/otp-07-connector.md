@@ -84,6 +84,10 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
   pairing, a search for a phone, a reset of unreadable pairing data,
   Reconnect/Retry, Shutdown, and a bounded metadata-only diagnostics disclosure.
   Dynamic text uses `textContent`.
+- Automatic copy, off until the user turns it on: while it is on, the page copies
+  the newest live code of every answered pull and each new push, also from a
+  background tab, and shows whether the copy worked. See
+  [OTP-08](otp-08-background-clipboard.md#implementation).
 - Missing host and incompatible API fail closed with visible install/update
   guidance and disabled BLE controls, while an explicit Retry remains enabled.
 
