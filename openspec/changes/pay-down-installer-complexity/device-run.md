@@ -25,6 +25,8 @@ Date: 2026-12-25. Commit under test: `65fe4ea` (the tree of the split code; late
 
 All checks passed on both machines.
 
+On Windows the installed engine cannot finish its own removal in this debug build: it reports `cleanup-pending` and leaves the engine, its copy under `versions` and the state files. This step was repeated with a second debug build of this commit and one of the base commit `fadadf0`, side by side. Both ended the same way, with the same kinds of files left 30 s later, and the engine of the package then finished. So the run shows no difference, and it does not show a successful run of the cleanup helper on Windows; the `native_windows` tests of Task 5 cover the helper.
+
 ## The first macOS attempts
 
 `install` A ended with `inspection-denied` and left a pending journal. A debug build of the base commit `fadadf0`, made the same way, did the same, so this change does not cause it. The process table of the Mac held processes without a readable image path: two browser helpers whose binary an app update had removed, and a dead child of the running Google Chrome. After the helpers were ended and Chrome was restarted, with the owner's agreement, every scenario passed. The fixture root that the failed attempts left was removed before each new attempt.
