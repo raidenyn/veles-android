@@ -68,7 +68,3 @@ scripts/verify.py	remembered	26
 scripts/verify.py	render	30
 scripts/verify.py	run_gate	113
 scripts/verify.py	snapshot_tree	16
-verify/test/workflow-contracts.test.mjs	assertPublishReleaseCaller	68
-verify/test/workflow-contracts.test.mjs	assertReleaseBuildCaller	16
-verify/test/workflow-contracts.test.mjs	callerJobKeys	22
-verify/test/workflow-contracts.test.mjs	flowValues	60
