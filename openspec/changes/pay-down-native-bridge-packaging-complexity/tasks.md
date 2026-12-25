@@ -1,7 +1,7 @@
 ## 1. Split
 
-- [ ] 1.1 Split `createTar` in `package.mjs`; each function scores 15 or less, the `native-bridge` tests pass unchanged, old and new code write equal archives, and the baseline entry is gone
-- [ ] 1.2 Split `readTar` and the metadata test; each function scores 15 or less, no assertion changes, old and new reader return equal entries, and the two baseline entries are gone
+- [x] 1.1 Split `createTar` in `package.mjs`; each function scores 15 or less, the `native-bridge` tests pass unchanged, old and new code write equal archives, and the baseline entry is gone (evidence: native-bridge 90 tests, both comparisons, complexity check --full at b40678e)
+- [x] 1.2 Split `readTar` and the metadata test; each function scores 15 or less, no assertion changes, old and new reader return equal entries, and the two baseline entries are gone (evidence: native-bridge 90 tests, both comparisons, the uid mutation fails, complexity check --full at 2de6ed5)
 
 ## 2. Prove
 
