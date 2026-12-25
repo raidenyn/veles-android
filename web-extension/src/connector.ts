@@ -1836,6 +1836,9 @@ export class ConnectorApp {
     /** Connect on a phone's row: one attempt at its saved address, then a search. */
     private async runConnectPhone(peerId: string): Promise<void> {
         if (!this.canRunBleAction() || this.isPairing()) return;
+        // The cycle that waits for the old links is the better attempt: it retries, and the first
+        // connect of a new host can fail at once.
+        if (this.oldLinks && this.reconnect.hasCycle(`peer:${peerId}`)) return;
         this.takeOver(peerId);
         if (this.handleOf(peerId) !== null) return;
         const token = this.session;
@@ -1847,8 +1850,7 @@ export class ConnectorApp {
             return;
         }
         // A connect in flight is joined, so its target is not used.
-        const wait = this.oldLinks ? RELEASE_DELAY_MS : 0;
-        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' }, wait);
+        const outcome = await this.connectAt(peerId, { platformHint: hint ?? '' });
         if (outcome.kind !== 'failed') return;
         if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
         this.userFailure = { peerId, failure: outcome.failure, chosen: false };

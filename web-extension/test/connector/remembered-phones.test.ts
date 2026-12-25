@@ -163,6 +163,25 @@ describe('remembered phones', () => {
         expect(posted(fixture, 'connect')).toHaveLength(1);
     });
 
+    // The first connect of a new macOS host can fail at once: the cycle's retry connects.
+    it('keeps the retries for a Connect during that wait', async () => {
+        const fixture = await createAppFixture({ automatic: true, hint: HINT_A });
+        await startApp(fixture);
+        await tick(fixture);
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        await tick(fixture, RELEASE_DELAY_MS);
+        await tick(fixture);
+        await refuse(fixture, await nextConnect(fixture), 'device_lookup');
+        await tick(fixture, 2_000);
+
+        expect(posted(fixture, 'connect').map((each) => each.platform_hint)).toEqual([
+            HINT_A,
+            HINT_A,
+        ]);
+        expect(posted(fixture, 'start_scan')).toEqual([]);
+    });
+
     it('connects at once for a Connect after that wait', async () => {
         const fixture = await opened({ extraPhones: 0 });
         await refuse(fixture, await nextConnect(fixture), 'resource_in_use');
