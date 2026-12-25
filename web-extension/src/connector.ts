@@ -1251,7 +1251,7 @@ export class ConnectorApp {
         this.render();
         void this.closeSearch();
         // Pairing stands when this fails: the phone's row says why and offers Connect.
-        await this.connectAt(phone.installationId, { deviceHandle });
+        await this.connectAt(phone.installationId, { deviceHandle }, RELEASE_DELAY_MS);
     }
 
     private async pairedPhone(peerId: string): Promise<PeerSummary | undefined> {
@@ -1884,14 +1884,43 @@ export class ConnectorApp {
         return true;
     }
 
-    /** One connect in flight for each phone, for automatic and user connects alike. */
-    private async connectAt(peerId: string, target: ConnectTarget): Promise<ConnectOutcome> {
+    /**
+     * One connect in flight for each phone, for automatic and user connects alike. With
+     * [afterMs] it first waits for a link that this side closed to go down.
+     */
+    private async connectAt(
+        peerId: string,
+        target: ConnectTarget,
+        afterMs = 0,
+    ): Promise<ConnectOutcome> {
         const joined = this.connects.inFlight(peerId);
-        const result = this.connects.run(peerId, () => this.attemptConnect(peerId, target));
+        // Only the first attempt waits: an occupied link has its own retries.
+        let wait = afterMs;
+        const attempt = (): ReturnType<ConnectAttempt> => {
+            const ms = wait;
+            wait = 0;
+            return ms === 0
+                ? this.attemptConnect(peerId, target)
+                : this.attemptAfter(ms, peerId, target);
+        };
+        const result = this.connects.run(peerId, attempt);
         this.render();
         const outcome = await result;
         if (!joined) this.noteOutcome(peerId, outcome);
         return outcome;
+    }
+
+    /** Nothing is connected when the port or the page went during the wait. */
+    private async attemptAfter(
+        ms: number,
+        peerId: string,
+        target: ConnectTarget,
+    ): ReturnType<ConnectAttempt> {
+        const epoch = this.portGeneration;
+        const token = this.session;
+        await new Promise<void>((resolve) => this.clockTimers.setTimeout?.(resolve, ms));
+        const gone = this.disposed || epoch !== this.portGeneration || token !== this.session;
+        return gone ? { kind: 'stale' } : this.attemptConnect(peerId, target);
     }
 
     private async attemptConnect(

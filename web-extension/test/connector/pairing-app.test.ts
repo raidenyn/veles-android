@@ -30,6 +30,7 @@ import {
     type AppFixture,
     type AppFixtureOptions,
 } from './session-harness';
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 
 const CODE = '000042';
 const PAIR_HANDLE = 'c0000000000000f1';
@@ -254,6 +255,7 @@ async function paired(fixture: AppFixture) {
     const { device, peer } = await newPhone();
     await submit(fixture);
     await enroll(fixture, peer);
+    await tick(fixture, RELEASE_DELAY_MS);
     return device;
 }
 
@@ -317,6 +319,22 @@ describe('pairing from the page', () => {
         await accept(fixture, device);
         expect(failure(fixture)).toBeNull();
         expect(step(fixture)).toBe('paired');
+    });
+
+    it('connects only after the released pairing link had time to go down', async () => {
+        const fixture = await started();
+        const { device, peer } = await newPhone();
+        await submit(fixture);
+        await enroll(fixture, peer);
+        const row = () =>
+            fixture.view.last.phones.find((each) => each.peerId === hexOf(device.installationId));
+        const connects = (): number => posted(fixture, 'connect').length;
+        const before = connects();
+        expect(row()?.state).toBe('connecting');
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(connects()).toBe(before);
+        await tick(fixture, 1);
+        expect(connects()).toBe(before + 1);
     });
 
     it('waits for the pairing link to be released', async () => {
