@@ -71,3 +71,15 @@ Re-check: holds (apply)
 ## Open Questions
 
 None.
+
+## Questions to the owner
+
+### 2026-12-25: A dead or replaced process blocks the macOS device run
+
+**Question:** `install` failed on the Mac with `inspection-denied`, for this branch and for a build of the base commit alike. The installer cannot identify two browser helpers that still ran from a binary an app update had removed. End them, restart the apps, or skip the Mac run?
+
+**Answer:** End the two helpers.
+
+**Question:** The run still failed: one dead child process of the running Google Chrome was left, which only a restart of that Chrome removes. Who restarts it, or is the Mac run skipped?
+
+**Answer:** "Do that yourself. I don't have access to the Mac now". The agent quit Chrome and opened it again after the run.
