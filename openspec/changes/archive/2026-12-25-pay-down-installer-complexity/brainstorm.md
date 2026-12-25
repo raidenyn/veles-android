@@ -71,6 +71,7 @@ Re-check: holds (apply)
 - The one low finding of the apply review that touches code is not fixed: the doc comment of `check_recorded_history` still names "the signed carrier above".
 - The Windows self-uninstall step was repeated with a debug build of the base commit, although it matched the plan's expected result, because it did not show the cleanup helper succeeding.
 - The macOS install failure from an unreadable process is in the base commit too. It is reported in the pull request and no issue was filed for it.
+- The CodeQL check, which is not required, fails on `rust/access-invalid-pointer` in `require_private_ace`. Not changed: the read moved unchanged out of `validate_private_directory_handle`, where the same alert (#29) is open on `master`, and the pointer comes from `GetAce` on a live ACL after a null check. The alert is not dismissed.
 
 ## Open Questions
 
