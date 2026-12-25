@@ -25,11 +25,11 @@ more than five events are live, Chrome MUST drop the ones that expire first.
 
 #### Scenario: Page reload
 - **WHEN** the connector page is reloaded
-- **THEN** the history is empty until a phone answers a pull
+- **THEN** the history is empty until a phone answers a pull or sends a push
 
 ### Requirement: Lifetime is never extended
-Chrome MUST count an event's remaining lifetime from the moment it sent the pull request. It MUST treat the event
-as expired as soon as either the monotonic clock or the system clock reaches that lifetime. A repeated event
+Chrome MUST count a pulled event's remaining lifetime from the moment it sent the pull request, and a pushed event's
+from the moment the push arrived. It MUST treat the event as expired as soon as either the monotonic clock or the system clock reaches that lifetime. A repeated event
 MUST NOT get a later expiry. An event received with a remaining lifetime of 0 MUST NOT be stored or shown.
 
 #### Scenario: Slow answer
@@ -60,6 +60,14 @@ MUST NOT get a later expiry. An event received with a remaining lifetime of 0 MU
 - **WHEN** an answer holds an event with a remaining lifetime of 0
 - **THEN** the event is not stored or shown
 
+#### Scenario: Pushed event
+- **WHEN** a push with a remaining lifetime of 60 arrives
+- **THEN** the event leaves the history 60 seconds later
+
+#### Scenario: Repeated push
+- **WHEN** a pushed event with 50 seconds left is pushed again with a remaining lifetime of 55
+- **THEN** it still expires after 50 seconds
+
 ### Requirement: Expired events disappear without a user action
 Chrome MUST remove an expired event from memory and from the page without a new pull, and MUST check again when
 the page becomes visible.
@@ -74,8 +82,8 @@ the page becomes visible.
 
 ### Requirement: Events that Chrome may no longer keep are cleared
 Revoking a phone or a mutual removal MUST clear that phone's events only. An identity reset, a trust-store
-failure and a closed native port MUST clear all events. An answer that was requested before the clearing MUST
-NOT restore cleared events. A disconnect or a blocked pull MUST NOT clear events that are still live.
+failure and a closed native port MUST clear all events. An answer that was requested before the clearing, or a
+push on a session that was open before it, MUST NOT restore cleared events. A disconnect or a blocked pull MUST NOT clear events that are still live.
 
 #### Scenario: One phone is revoked
 - **WHEN** the history holds events of two phones and one of them is revoked
@@ -92,3 +100,7 @@ NOT restore cleared events. A disconnect or a blocked pull MUST NOT clear events
 #### Scenario: Phone disconnects
 - **WHEN** a phone disconnects while its event has 100 seconds left
 - **THEN** the event stays until it expires
+
+#### Scenario: Push in progress during revocation
+- **WHEN** a phone is revoked while its push is being processed
+- **THEN** no event of that phone is in the history afterwards
