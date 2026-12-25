@@ -82,6 +82,58 @@ def build_resource_section(rva):
     return blob + payload
 
 
+def pe_sections(raws, rvas, gap_before_rdata):
+    """Section headers, their raw data and the raw offsets, laid out from SIZE_OF_HEADERS."""
+    sections = []
+    rawptr = SIZE_OF_HEADERS
+    body = bytearray()
+    raw_offsets = []
+    for (name, data, chars), rva in zip(raws, rvas):
+        if name.startswith(b".rdata") and gap_before_rdata:
+            body += b"\0" * gap_before_rdata  # unreferenced bytes between sections
+            rawptr += gap_before_rdata
+        raw_offsets.append(rawptr)
+        rawsize = align(len(data), FILE_ALIGN)
+        header = struct.pack("<8sIIIIIIHHI", name, len(data), rva, rawsize, rawptr, 0, 0, 0, 0, chars)
+        sections.append(header)
+        body += data.ljust(rawsize, b"\0")
+        rawptr += rawsize
+    return sections, body, raw_offsets
+
+
+def patch_sections(sections, section_overrides):
+    for index, patch in (section_overrides or {}).items():
+        header = bytearray(sections[index])
+        for offset, fmt, value in patch:
+            struct.pack_into(fmt, header, offset, value)
+        sections[index] = bytes(header)
+
+
+def pe_optional_header(pe32plus, *, text, rdata, rsrc, rvas, checksum, subsystem, cert_offset, cert_size):
+    text_rva, rdata_rva, rsrc_rva = rvas
+    size_of_image = rsrc_rva + SECTION_ALIGN
+    if pe32plus:
+        opt = struct.pack(
+            "<HBBIIIIIQIIHHHHHHIIIIHHQQQQII",
+            0x20B, 14, 0, len(text), len(rdata) + len(rsrc), 0, text_rva, text_rva,
+            0x140000000, SECTION_ALIGN, FILE_ALIGN, 6, 0, 0, 0, 6, 0, 0,
+            size_of_image, SIZE_OF_HEADERS, checksum, subsystem, 0x8160,
+            0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
+        )
+    else:
+        opt = struct.pack(
+            "<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII",
+            0x10B, 14, 0, len(text), len(rdata) + len(rsrc), 0, text_rva, text_rva, rdata_rva,
+            0x400000, SECTION_ALIGN, FILE_ALIGN, 6, 0, 0, 0, 6, 0, 0,
+            size_of_image, SIZE_OF_HEADERS, checksum, subsystem, 0x8140,
+            0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
+        )
+    dirs = bytearray(16 * 8)
+    struct.pack_into("<II", dirs, 2 * 8, rsrc_rva, len(rsrc))
+    struct.pack_into("<II", dirs, 4 * 8, cert_offset, cert_size)
+    return opt + bytes(dirs)
+
+
 def build_pe(
     *,
     pe32plus=True,
@@ -99,61 +151,22 @@ def build_pe(
 ):
     text = text if text is not None else bytes(range(256)) * 3 + b"\xc3"
     rdata = b"VELES-RDATA-FIXTURE\x00" * 20
-    text_rva, rdata_rva, rsrc_rva = 0x1000, 0x2000, 0x3000
-    rsrc = build_resource_section(rsrc_rva)
+    rvas = (0x1000, 0x2000, 0x3000)  # .text, .rdata, .rsrc
+    rsrc = build_resource_section(rvas[2])
     raws = [(b".text\0\0\0", text, 0x60000020), (b".rdata\0\0", rdata, 0x40000040), (b".rsrc\0\0\0", rsrc, 0x40000040)]
-    rvas = [text_rva, rdata_rva, rsrc_rva]
 
     opt_size = 240 if pe32plus else 224
     nsections = len(raws) + (1 if extra_section_header else 0)
     headers_end = 0x80 + 4 + 20 + opt_size + 40 * nsections
     assert headers_end <= SIZE_OF_HEADERS
 
-    sections = []
-    rawptr = SIZE_OF_HEADERS
-    body = bytearray()
-    raw_offsets = []
-    for (name, data, chars), rva in zip(raws, rvas):
-        if name.startswith(b".rdata") and gap_before_rdata:
-            body += b"\0" * gap_before_rdata  # unreferenced bytes between sections
-            rawptr += gap_before_rdata
-        raw_offsets.append(rawptr)
-        rawsize = align(len(data), FILE_ALIGN)
-        header = struct.pack("<8sIIIIIIHHI", name, len(data), rva, rawsize, rawptr, 0, 0, 0, 0, chars)
-        sections.append(header)
-        body += data.ljust(rawsize, b"\0")
-        rawptr += rawsize
+    sections, body, raw_offsets = pe_sections(raws, rvas, gap_before_rdata)
     if extra_section_header:
         sections.append(extra_section_header)
-    if section_overrides:
-        for index, patch in section_overrides.items():
-            header = bytearray(sections[index])
-            for offset, fmt, value in patch:
-                struct.pack_into(fmt, header, offset, value)
-            sections[index] = bytes(header)
-
-    size_of_image = rsrc_rva + SECTION_ALIGN
-    magic = 0x20B if pe32plus else 0x10B
-    if pe32plus:
-        opt = struct.pack(
-            "<HBBIIIIIQIIHHHHHHIIIIHHQQQQII",
-            magic, 14, 0, len(text), len(rdata) + len(rsrc), 0, text_rva, text_rva,
-            0x140000000, SECTION_ALIGN, FILE_ALIGN, 6, 0, 0, 0, 6, 0, 0,
-            size_of_image, SIZE_OF_HEADERS, checksum, subsystem, 0x8160,
-            0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
-        )
-    else:
-        opt = struct.pack(
-            "<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII",
-            magic, 14, 0, len(text), len(rdata) + len(rsrc), 0, text_rva, text_rva, rdata_rva,
-            0x400000, SECTION_ALIGN, FILE_ALIGN, 6, 0, 0, 0, 6, 0, 0,
-            size_of_image, SIZE_OF_HEADERS, checksum, subsystem, 0x8140,
-            0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
-        )
-    dirs = bytearray(16 * 8)
-    struct.pack_into("<II", dirs, 2 * 8, rsrc_rva, len(rsrc))
-    struct.pack_into("<II", dirs, 4 * 8, cert_offset, cert_size)
-    opt += bytes(dirs)
+    patch_sections(sections, section_overrides)
+    opt = pe_optional_header(
+        pe32plus, text=text, rdata=rdata, rsrc=rsrc, rvas=rvas, checksum=checksum, subsystem=subsystem, cert_offset=cert_offset, cert_size=cert_size
+    )
     assert len(opt) == opt_size, (len(opt), opt_size)
 
     coff = struct.pack("<HHIIIHH", machine, nsections, timestamp, 0, 0, opt_size, 0x0022)

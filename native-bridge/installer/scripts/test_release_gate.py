@@ -1037,7 +1037,14 @@ class OrchestrationShapeTests(unittest.TestCase):
         self.assertTrue([c for c in runner.calls if "detach" in c])
         self.assertFalse([c for c in runner.calls if "notarytool" in c], "nothing is submitted for a DMG that holds other content")
 
-    def test_wrong_signer_and_weak_signatures_fail_closed(self) -> None:
+    def _assert_nested_signing_fails(self, platform: str, fake: type[FakeRunner], code: str) -> None:
+        with self.subTest(fake=fake.__name__):
+            case = Case(self, platform, "nested")
+            _, outcome = case.run(fake(case.env))
+            self.assertEqual((outcome.ok, outcome.code), (False, code))
+            self.assertEqual(leftovers(case), [])
+
+    def test_wrong_windows_signer_and_weak_signatures_fail_closed(self) -> None:
         class WrongPublisher(FakeRunner):
             def tool_signtool(self, args):
                 result = super().tool_signtool(args)
@@ -1049,12 +1056,9 @@ class OrchestrationShapeTests(unittest.TestCase):
                 return RunResult(0, result.output.replace("The signature is timestamped", "no stamp")) if args[0] == "verify" else result
 
         for fake, code in ((WrongPublisher, "signature-unverified"), (NoTimestamp, "signature-unverified")):
-            with self.subTest(fake=fake.__name__):
-                case = Case(self, "windows", "nested")
-                _, outcome = case.run(fake(case.env))
-                self.assertEqual((outcome.ok, outcome.code), (False, code))
-                self.assertEqual(leftovers(case), [])
+            self._assert_nested_signing_fails("windows", fake, code)
 
+    def test_wrong_macos_entitlements_fail_closed(self) -> None:
         class WrongEntitlements(FakeRunner):
             def tool_codesign(self, args):
                 result = super().tool_codesign(args)
@@ -1068,6 +1072,10 @@ class OrchestrationShapeTests(unittest.TestCase):
                     return RunResult(0, "")
                 return super().tool_codesign(args)
 
+        for fake, code in ((WrongEntitlements, "entitlements-mismatch"), (MissingEntitlements, "entitlements-mismatch")):
+            self._assert_nested_signing_fails("macos", fake, code)
+
+    def test_wrong_macos_signer_and_weak_signatures_fail_closed(self) -> None:
         class WrongTeam(FakeRunner):
             def tool_codesign(self, args):
                 result = super().tool_codesign(args)
@@ -1078,12 +1086,8 @@ class OrchestrationShapeTests(unittest.TestCase):
                 result = super().tool_codesign(args)
                 return RunResult(0, result.output.replace("(runtime)", "")) if args[0] == "-dvv" else result
 
-        for fake, code in ((WrongEntitlements, "entitlements-mismatch"), (MissingEntitlements, "entitlements-mismatch"), (WrongTeam, "signature-unverified"), (NoRuntime, "signature-unverified")):
-            with self.subTest(fake=fake.__name__):
-                case = Case(self, "macos", "nested")
-                _, outcome = case.run(fake(case.env))
-                self.assertEqual((outcome.ok, outcome.code), (False, code))
-                self.assertEqual(leftovers(case), [])
+        for fake, code in ((WrongTeam, "signature-unverified"), (NoRuntime, "signature-unverified")):
+            self._assert_nested_signing_fails("macos", fake, code)
 
     def test_wrong_certificate_in_the_store_is_refused(self) -> None:
         case = Case(self, "windows", "nested")
@@ -2871,21 +2875,23 @@ def split_jobs(text: str) -> dict[str, str]:
     return jobs
 
 
+def _ends_block(line: str, indent: int) -> bool:
+    """A non-empty line indented no deeper than its ``run:`` key ends the block."""
+    return bool(line.strip()) and len(line) - len(line.lstrip()) <= indent
+
+
 def run_blocks(job: str) -> str:
     blocks, capture, indent = [], False, 0
     for line in job.splitlines():
-        if capture:
-            if line.strip() and len(line) - len(line.lstrip()) <= indent:
-                capture = False
-            else:
-                blocks.append(line)
-                continue
+        if capture and not _ends_block(line, indent):
+            blocks.append(line)
+            continue
+        capture = False
         match = re.match(r"^(\s*)(?:-\s+)?run:\s*(.*)$", line)
         if match:
             indent = len(match.group(1)) + (2 if line.lstrip().startswith("-") else 0)
-            if match.group(2) in ("|", ">", "|-", ">-"):
-                capture = True
-            else:
+            capture = match.group(2) in ("|", ">", "|-", ">-")
+            if not capture:
                 blocks.append(match.group(2))
     return "\n".join(blocks)
 
@@ -2985,6 +2991,17 @@ class WorkflowContractTests(unittest.TestCase):
             if name != ANDROID_SIGN_JOB:
                 self.assertNotIn("KEYSTORE_", body, name)
         self.assertNotIn("secrets.", self.head)
+        # The env-level (job-level) block never carries a secret.
+        for name in SIGN_JOBS:
+            job_env = self.jobs[name].split("    steps:", 1)[0]
+            self.assertNotIn("secrets.", job_env, name)
+            self.assertRegex(job_env, r"(?m)^      VELES_SIGNING_ENVIRONMENT: native-release\s*$")
+            self.assertRegex(job_env, r"(?m)^      VELES_DESCRIPTOR_SHA256: \$\{\{ needs\.verify-[a-z]+\.outputs\.descriptor-sha256 \}\}$")
+            self.assertRegex(job_env, r"(?m)^      COMMIT: \$\{\{ github\.sha \}\}$")
+        # The manual approval variable is gone everywhere.
+        self.assertNotIn("VELES_APPROVED_DESCRIPTOR_SHA256", self.text)
+
+    def test_secrets_are_mapped_only_by_the_signing_steps(self) -> None:
         # Secrets are mapped by a step-level env: on the signing steps only, nowhere else.
         # Each protected platform job has two signing steps (nested and outer); sign-android has one.
         expected_holders = {"sign-windows": 2, "sign-macos": 2, ANDROID_SIGN_JOB: 1}
@@ -2998,15 +3015,6 @@ class WorkflowContractTests(unittest.TestCase):
                     self.assertIn('"$APKSIGNER" sign ' if name == ANDROID_SIGN_JOB else "sign-", holder)
             else:
                 self.assertEqual(holders, [], name)
-        # The env-level (job-level) block never carries a secret.
-        for name in SIGN_JOBS:
-            job_env = self.jobs[name].split("    steps:", 1)[0]
-            self.assertNotIn("secrets.", job_env, name)
-            self.assertRegex(job_env, r"(?m)^      VELES_SIGNING_ENVIRONMENT: native-release\s*$")
-            self.assertRegex(job_env, r"(?m)^      VELES_DESCRIPTOR_SHA256: \$\{\{ needs\.verify-[a-z]+\.outputs\.descriptor-sha256 \}\}$")
-            self.assertRegex(job_env, r"(?m)^      COMMIT: \$\{\{ github\.sha \}\}$")
-        # The manual approval variable is gone everywhere.
-        self.assertNotIn("VELES_APPROVED_DESCRIPTOR_SHA256", self.text)
 
     def test_no_secret_or_untrusted_expression_reaches_a_shell(self) -> None:
         for name, body in self.jobs.items():
