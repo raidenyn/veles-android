@@ -127,6 +127,11 @@ extension still has no pairing. Gate B stays `OPEN` in `docs/gate-b/matrix.json`
 app is used or published. This replaces the condition on OTP-14 in the entry of 2026-12-23. OTP-15 needs its own
 decision.
 
+Amended on 2026-12-24 (owner decision, given in the OTP-15 task thread; not a GitHub approval): OTP-15 may push
+real OTPs before Gate B is accepted, on the same terms as OTP-14: in debug and release builds of the Android app,
+which is not used or published yet, while the production extension has no pairing. Gate B stays `OPEN` in
+`docs/gate-b/matrix.json` and must be accepted before the app is used or published.
+
 Amended on 2026-12-24 (owner decision, given in the OTP-17 task thread; not a GitHub approval): the production
 build of the extension may pair phones while Gate B is open. It must not be published or given to users before
 Gate B is accepted. This replaces the sentence "The production extension still has no pairing" in the entry of

@@ -77,6 +77,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (context == null) return
         val policy = intent.getStringExtra(EXTRA_POLICY)
+        val record = intent.getStringExtra(EXTRA_RECORD)
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
             DeliveryDebugEntryPoint::class.java,
@@ -92,6 +93,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
                 when (action) {
                     ACTION_DELIVERY_STATUS -> commands.status()
                     ACTION_DELIVERY_POLICY -> commands.setPolicy(policy)
+                    ACTION_DROP_NEXT -> pending.setResultData(dropNext(record))
                 }
             } catch (e: Exception) {
                 logger.d(PROBE_TAG, "delivery command failed: ${e.javaClass.simpleName}")
@@ -101,9 +103,14 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
         }
     }
 
+    /** Refused while the sharing service is not running. */
+    private fun dropNext(record: String?): String = if (DebugProbeRuntime.faults?.arm(record) == true) "drop armed=$record" else "drop refused"
+
     companion object {
         const val ACTION_DELIVERY_STATUS = "me.nagaev.veles.debug.DELIVERY_STATUS"
         const val ACTION_DELIVERY_POLICY = "me.nagaev.veles.debug.DELIVERY_POLICY"
         const val EXTRA_POLICY = "policy"
+        const val ACTION_DROP_NEXT = "me.nagaev.veles.debug.DROP_NEXT"
+        const val EXTRA_RECORD = "record"
     }
 }

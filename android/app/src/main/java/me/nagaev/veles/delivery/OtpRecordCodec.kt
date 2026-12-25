@@ -8,10 +8,11 @@ private const val EVENT_ID_BYTES = 16
 private const val HEX_RADIX = 16
 private const val INTERACTIVE_BIT = 0x01
 private const val UNLOCKED_BIT = 0x02
+private const val ELIGIBLE_BIT = 0x04
 private const val RESPONSE_TO_PULL_BIT = 0x08
 
 /**
- * The bodies of `pull_events` and the blocked `phone_policy_state` (OTP2-REC-030, 031). Bounds are
+ * The bodies of `pull_events`, `push_event` and `phone_policy_state` (OTP2-REC-030, 031). Bounds are
  * guaranteed by [OtpEventContent] and the coordinator; no failure message carries event content.
  */
 internal object OtpRecordCodec {
@@ -27,13 +28,29 @@ internal object OtpRecordCodec {
         return body.array()
     }
 
+    /** One event, without a count: the body of `push_event`. */
+    fun pushEvent(installationId: ByteArray, event: LiveOtpEvent): ByteArray {
+        require(installationId.size == INSTALLATION_ID_BYTES) { "installation id is 16 bytes" }
+        return event(installationId, event)
+    }
+
+    /** An unsolicited `phone_policy_state`, so bit3 (response to a pull) is always clear. */
+    fun policyNotice(policy: DeliveryPolicy, state: PhoneState): ByteArray {
+        val eligible = if (policy.allows(state)) ELIGIBLE_BIT else 0
+        return byteArrayOf(policy.ordinal.toByte(), (stateFlags(state) or eligible).toByte())
+    }
+
     /** Only for a state that [policy] refuses, so bit2 (eligible) is always clear. */
     fun blockedReport(policy: DeliveryPolicy, state: PhoneState): ByteArray {
         require(!policy.allows(state)) { "the state is eligible" }
-        var flags = RESPONSE_TO_PULL_BIT
+        return byteArrayOf(policy.ordinal.toByte(), (stateFlags(state) or RESPONSE_TO_PULL_BIT).toByte())
+    }
+
+    private fun stateFlags(state: PhoneState): Int {
+        var flags = 0
         if (state.interactive) flags = flags or INTERACTIVE_BIT
         if (state.unlocked) flags = flags or UNLOCKED_BIT
-        return byteArrayOf(policy.ordinal.toByte(), flags.toByte())
+        return flags
     }
 
     private fun event(installationId: ByteArray, live: LiveOtpEvent): ByteArray {

@@ -43,9 +43,25 @@ in one of three ways:
 - **Blocked:** a `phone_policy_state` record with the policy and the phone state, and no event.
 - **Disabled:** the session is closed while sharing is disabled.
 
-A pull and an acknowledgement remove nothing, so a lost answer is repaired by the next pull. Gate B is
-still open; the owner allows release builds to pair and send codes before it is accepted, as the app is not
-used or published yet.
+A pull and an acknowledgement remove nothing from the buffer, so a lost answer is repaired by the next
+pull. Gate B is still open; the owner allows release builds to pair and send codes before it is accepted, as
+the app is not used or published yet.
+
+A new event is also pushed, without a request, to every full session that is open at that moment and that
+the policy allows. `delivery/PushFanOut` keeps one `PushSession` per session, so a slow or dead computer
+holds back no other:
+
+- The session's queue holds event ids only, at most 16, with one unanswered push at a time.
+- Policy, phone state and expiry are read again directly before the record is encrypted, inside the
+  session's own step. A `phone_policy_state` report precedes the first push and every change of policy or
+  phone state.
+- An `event_ack` settles the push. Without one within 10 seconds the phone sends it again, at most three
+  times, and then drops it. The session stays open.
+- A lost push or acknowledgement breaks the record sequence: the side that receives the next record ends
+  the session. The phone's end does not drop the Bluetooth link, so the computer also ends a session on a
+  repeated push, on a refresh that stays unanswered after an acknowledgement, and after 180 seconds of
+  silence. It then reconnects, and its pull brings the events that are still live.
+- A removal of the computer waits until no push of its session is unanswered.
 
 - **Limits:** at most five events, each for at most ten minutes, in memory only. A full buffer drops the
   oldest event, and the same message offered again is not added.
@@ -63,6 +79,11 @@ Debug builds have two shell-only commands: `me.nagaev.veles.debug.DELIVERY_STATU
 adb shell am broadcast -n me.nagaev.veles.debug/me.nagaev.veles.debugprobe.DeliveryDebugReceiver \
   -a me.nagaev.veles.debug.DELIVERY_STATUS
 ```
+
+To test a loss on real hardware, `me.nagaev.veles.debug.DROP_NEXT` (string extra `record`: `push` or `ack`),
+sent to the same receiver, loses exactly one outbound `push_event` or inbound `event_ack`. It reads only the
+plain record header and reports success to the sender. It is refused until sharing was first switched on; after
+sharing is switched off again it is still accepted and drops the first matching record of the next session.
 
 ### Bank Handler Configuration
 

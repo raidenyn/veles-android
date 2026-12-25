@@ -29,6 +29,7 @@ import me.nagaev.veles.session.PreAuthCodec
 import me.nagaev.veles.session.RecordCodec
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.Role
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.SessionLimits
 import me.nagaev.veles.session.SignatureFrame
 import me.nagaev.veles.session.TestClient
@@ -69,7 +70,7 @@ class SessionHostTest {
         transport: SessionTransport = wire,
         repository: InstallationTrustRepository = trust,
         now: () -> Long = { clock.now },
-        onSessionClosed: (String) -> Unit = {},
+        events: SessionEvents = object : SessionEvents {},
         pairingFactory: (ConnectionGeneration) -> PairingConnection = { RejectingPairingConnection() },
         factory: (ConnectionGeneration) -> PhoneSessionEngine,
     ): SessionHost = SessionHost(
@@ -79,8 +80,12 @@ class SessionHostTest {
         repository,
         now,
         pairingFactory,
-        onSessionClosed = onSessionClosed,
+        events = events,
     )
+
+    private fun closing(action: (String) -> Unit) = object : SessionEvents {
+        override fun closed(sessionId: String) = action(sessionId)
+    }
 
     private fun engine(
         client: TestClient,
@@ -211,7 +216,7 @@ class SessionHostTest {
     fun sessionTeardownRevokesItsProofs() = runTest {
         val client = TestClient()
         val revoked = mutableListOf<String>()
-        val host = host(onSessionClosed = { revoked += it }) { engine(client) }
+        val host = host(events = closing { revoked += it }) { engine(client) }
         val gen = ConnectionGeneration("aa", 1)
         connect(host, gen)
         authenticate(host, gen, client)

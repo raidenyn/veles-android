@@ -69,6 +69,14 @@ export class OtpHistory {
         };
     }
 
+    /**
+     * The anchor of a pushed event: it counts from now, and is as stale as [opened], the anchor of
+     * its session's start.
+     */
+    arrived(opened: PullAnchor): PullAnchor {
+        return { ...opened, monotonic: this.deps.monotonic(), wall: this.readWall() };
+    }
+
     /** False when the anchor is stale: the history was cleared since the request. */
     merge(anchor: PullAnchor, events: readonly OtpEventRecord[]): boolean {
         if (

@@ -3,6 +3,7 @@ package me.nagaev.veles.debugprobe
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.delivery.DeliveryDecision
 import me.nagaev.veles.delivery.OtpPullHandler
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.session.ApplicationHandler
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
@@ -208,7 +209,15 @@ class GateBPullRouterTest {
     fun a_reset_identity_still_acknowledges() = runTest {
         val fixture = fixture()
         var current = installationId
-        val delivery = OtpPullHandler({ current }, { DeliveryDecision.Disabled }, { lines += it })
+        val delivery = OtpPullHandler(
+            { current },
+            { DeliveryDecision.Disabled },
+            object : PullObserver {
+                override fun acknowledged(sessionId: String, eventId: String) = Unit
+                override fun blocked(sessionId: String) = Unit
+            },
+            { lines += it },
+        )
         val router = router(fixture, delivery)
         current = ByteArray(16) { 0x22 }
         val session = router.forSession(context(ByteArray(8)))

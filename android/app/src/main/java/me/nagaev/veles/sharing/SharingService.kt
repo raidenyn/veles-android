@@ -41,6 +41,7 @@ import me.nagaev.veles.pairing.ProofRegistry
 import me.nagaev.veles.pairing.VelesPairingCore
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.session.BuildSessionExtensions
+import me.nagaev.veles.session.DeliveryRecords
 import me.nagaev.veles.session.DeliveryRecordsEntryPoint
 import me.nagaev.veles.session.IdentitySigner
 import me.nagaev.veles.session.LocalRecordState
@@ -49,6 +50,7 @@ import me.nagaev.veles.session.PeerRecord
 import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RemovalHandler
 import me.nagaev.veles.session.RemovalOperations
+import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.composeApplicationHandlers
 import me.nagaev.veles.trust.ActivationStep
 import me.nagaev.veles.trust.ActivationVerifier
@@ -66,6 +68,7 @@ import java.security.SecureRandom
 internal class SharingService : Service() {
     private var gatt: SharingGattServer? = null
     private var host: SessionHost? = null
+    private var delivery: DeliveryRecords? = null
     private var pairing: PairingEndpoint? = null
     private var sessionScope: CoroutineScope? = null
     private var registered = false
@@ -140,9 +143,9 @@ internal class SharingService : Service() {
                 val listener: ConnectionListener = if (BuildConfig.DEBUG && TransportMode.instrumentationEcho) {
                     InstrumentationEchoListener(transport)
                 } else {
-                    sessionHost(transport)
+                    sessionHost(BuildSessionExtensions.transport(this, transport))
                 }
-                gatt = SharingGattServer(this, ::onGattState, listener).also {
+                gatt = SharingGattServer(this, ::onGattState, BuildSessionExtensions.listener(this, listener)).also {
                     transport.server = it
                     it.start()
                 }
@@ -187,16 +190,17 @@ internal class SharingService : Service() {
         val keyStore = AndroidIdentityKeyStore()
         val activation = ActivationEngine(trust, proofs)
         val removal = LateRemovalOperations()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        sessionScope = scope
         val delivery = EntryPointAccessors.fromApplication(applicationContext, DeliveryRecordsEntryPoint::class.java)
             .deliveryRecords()
-            .create(identities::currentOrEmpty)
+            .create(identities::currentOrEmpty, scope, BuildSessionExtensions::pushAllowed)
+        this.delivery = delivery
         val handler = composeApplicationHandlers(
             RemovalHandler(removal),
             activation,
-            BuildSessionExtensions.applicationHandler(this, delivery),
+            BuildSessionExtensions.applicationHandler(this, delivery.handler),
         )
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        sessionScope = scope
         // One window and one admission for the service; the native core is resolved only
         // when a pairing_request actually starts an execution.
         val pairing = PairingEndpoint(
@@ -220,9 +224,12 @@ internal class SharingService : Service() {
             trust,
             SystemClock::elapsedRealtime,
             pairingFactory = { gen -> pairing.connection(gen.serial) },
-            onSessionClosed = { sessionId ->
-                proofs.revoke(sessionId)
-                SharingRuntime.changed()
+            events = object : SessionEvents by delivery {
+                override fun closed(sessionId: String) {
+                    delivery.closed(sessionId)
+                    proofs.revoke(sessionId)
+                    SharingRuntime.changed()
+                }
             },
         )
         val coordinator = PeerRevocationCoordinator(
@@ -302,6 +309,8 @@ internal class SharingService : Service() {
         countJob?.cancel()
         countJob = null
         connected = 0
+        delivery?.stop()
+        delivery = null
         // The host closes every live pairing execution; the window then erases the code.
         host?.let { runBlocking { it.shutdown() } }
         host = null

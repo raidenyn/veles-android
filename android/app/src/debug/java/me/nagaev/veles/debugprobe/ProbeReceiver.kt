@@ -63,6 +63,10 @@ internal object DebugProbeRuntime {
     @Volatile
     var eventSource: ProbeEventSource? = null
 
+    /** The one-record loss of `DROP_NEXT`, wrapped around the running service's transport. */
+    @Volatile
+    var faults: RecordFaults? = null
+
     /** The Gate B fixture, built beside the probe when the installation identity is available (OTP-12). */
     @Volatile
     var fixture: GateBFixture? = null

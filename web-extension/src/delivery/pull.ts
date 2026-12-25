@@ -3,6 +3,7 @@ import { SessionReject } from '../session/reject';
 import { RecordType, SessionClass } from '../session/wire';
 import type { OtpHistory, PullAnchor } from './history';
 import {
+    decodeOtpEvent,
     decodePolicyState,
     decodePullEvents,
     encodeEventAck,
@@ -16,6 +17,7 @@ export type PullState =
     | { kind: 'pulling' }
     | { kind: 'received'; count: number }
     | { kind: 'empty' }
+    | { kind: 'pushed' }
     | { kind: 'blocked'; policy: 0 | 1 };
 
 export type PullOutcome =
@@ -29,6 +31,8 @@ export interface PullClientDeps {
     onChange(): void;
     /** The session of [handle] failed; it must not be reconnected automatically. */
     onFailed(handle: string): void;
+    /** A pull of [handle] was answered, with events or with a blocked report. */
+    onAnswered(handle: string): void;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
 }
@@ -48,6 +52,10 @@ const INTERRUPTIONS = new Set([
     'send_failed',
     'idle',
     'resource_exhausted',
+    // A lost, repeated or reordered record: the connector reconnects and pulls again.
+    'record_invalid',
+    // A repeated push, which this side ends the session for.
+    'close_after_reply',
 ]);
 
 /** The rejection texts of a pull promise. None holds anything from a record. */
@@ -67,14 +75,25 @@ interface Pending {
 
 interface Session {
     phoneId: string;
+    /** Taken when the session opened: a push restores nothing that was removed since. */
+    opened: PullAnchor;
     pending: Pending | null;
     state: PullState | undefined;
     failed: boolean;
+    /** The events this session pushed, to tell a repeat from a new push. */
+    pushed: Set<string>;
+    /** The last push was a repeat, so this session ends once it is acknowledged. */
+    repeated: boolean;
+    /** An acknowledgement left this session: from then on a lost record can silence the phone. */
+    acknowledged: boolean;
+    /** This side ended the session because such a phone did not answer. */
+    silent: boolean;
 }
 
 /**
- * The one owner of pulls: a full session asks once when it opens, the user may ask again, at most
- * one request per session is unanswered, and every answer is checked whole before it is used.
+ * The one owner of a session's delivery: a full session asks once when it opens, the user may ask
+ * again, at most one request per session is unanswered, the phone may push an event at any time,
+ * and every record is checked whole before it is used.
  */
 export class PullClient {
     private readonly sessions = new Map<string, Session>();
@@ -83,7 +102,9 @@ export class PullClient {
 
     handlerFor(handle: string, phoneId: string): ApplicationHandler {
         const handles = (type: number) =>
-            type === RecordType.PULL_EVENTS || type === RecordType.PHONE_POLICY_STATE;
+            type === RecordType.PULL_EVENTS ||
+            type === RecordType.PUSH_EVENT ||
+            type === RecordType.PHONE_POLICY_STATE;
         return {
             handles,
             // The engine always asks for the session instance.
@@ -97,9 +118,23 @@ export class PullClient {
                         if (session === null) throw new SessionReject();
                         await this.answer(handle, session, type, body, reply);
                     },
+                    // The phone repeats a push only when it missed the acknowledgement. It then
+                    // ends its side, which does not drop the link, so this side ends the session.
+                    closeAfterReply: (type) =>
+                        type === RecordType.PUSH_EVENT && session?.repeated === true,
                     unprompted: () => {
                         if (!full) return [];
-                        session = { phoneId, pending: null, state: undefined, failed: false };
+                        session = {
+                            phoneId,
+                            opened: this.deps.history.begin(phoneId),
+                            pending: null,
+                            state: undefined,
+                            failed: false,
+                            pushed: new Set(),
+                            repeated: false,
+                            acknowledged: false,
+                            silent: false,
+                        };
                         this.sessions.set(handle, session);
                         this.start(handle, session);
                         return [{ type: RecordType.PULL_REQUEST, body: new Uint8Array(0) }];
@@ -127,6 +162,11 @@ export class PullClient {
         return pending.promise;
     }
 
+    /** True for a full session, the only kind that pulls and receives pushes. */
+    has(handle: string): boolean {
+        return this.sessions.has(handle);
+    }
+
     state(handle: string): PullState | undefined {
         return this.sessions.get(handle)?.state;
     }
@@ -141,9 +181,10 @@ export class PullClient {
         );
     }
 
-    sessionClosed(handle: string, reason: string): void {
+    /** True when this side ended the session for a silence that a new session can repair. */
+    sessionClosed(handle: string, reason: string): boolean {
         const session = this.sessions.get(handle);
-        if (session === undefined) return;
+        if (session === undefined) return false;
         if (session.pending !== null) {
             if (INTERRUPTIONS.has(reason)) {
                 const pending = session.pending;
@@ -155,6 +196,7 @@ export class PullClient {
         }
         this.sessions.delete(handle);
         this.deps.onChange();
+        return session.silent;
     }
 
     dispose(): void {
@@ -184,7 +226,7 @@ export class PullClient {
             reject,
             timer: this.deps.setTimeout(() => {
                 if (session.pending !== pending) return;
-                this.fail(handle, session);
+                this.unanswered(handle, session);
                 this.deps.onChange();
                 this.deps.close(handle);
             }, PULL_RESPONSE_TIMEOUT_MS),
@@ -212,6 +254,31 @@ export class PullClient {
         this.deps.onFailed(handle);
     }
 
+    /**
+     * A phone that missed a record ends its side without dropping the link, so after an
+     * acknowledgement silence may be a lost record: the pull is interrupted, not failed.
+     */
+    private unanswered(handle: string, session: Session): void {
+        if (!session.acknowledged) {
+            this.fail(handle, session);
+            return;
+        }
+        const pending = session.pending;
+        this.finish(session);
+        session.state = undefined;
+        session.silent = true;
+        pending?.reject(rejection('interrupted'));
+    }
+
+    private acknowledge(
+        session: Session,
+        eventId: string,
+        reply: (type: number, body: Uint8Array) => Promise<void>,
+    ): Promise<void> {
+        session.acknowledged = true;
+        return reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, eventId));
+    }
+
     private refuse(handle: string, session: Session): never {
         this.fail(handle, session);
         this.deps.onChange();
@@ -227,6 +294,10 @@ export class PullClient {
     ): Promise<void> {
         if (type === RecordType.PHONE_POLICY_STATE) {
             this.policyAnswer(handle, session, body);
+            return;
+        }
+        if (type === RecordType.PUSH_EVENT) {
+            await this.pushed(handle, session, body, reply);
             return;
         }
         let events: OtpEventRecord[];
@@ -249,10 +320,35 @@ export class PullClient {
         session.state = count > 0 ? { kind: 'received', count } : { kind: 'empty' };
         // Settled before the first acknowledgement, so a refresh from a listener is a new pull.
         pending.resolve({ kind: 'events', events });
+        this.deps.onAnswered(handle);
         this.deps.onChange();
         for (const event of events) {
-            await reply(RecordType.EVENT_ACK, encodeEventAck(session.phoneId, event.eventId));
+            await this.acknowledge(session, event.eventId, reply);
         }
+    }
+
+    /** Stored before it is acknowledged, also when it is already known or expired. */
+    private async pushed(
+        handle: string,
+        session: Session,
+        body: Uint8Array,
+        reply: (type: number, body: Uint8Array) => Promise<void>,
+    ): Promise<void> {
+        const anchor = this.deps.history.arrived(session.opened);
+        let event: OtpEventRecord;
+        try {
+            event = decodeOtpEvent(body, session.phoneId);
+        } catch {
+            this.refuse(handle, session);
+        }
+        session.repeated = session.pushed.has(event.eventId);
+        session.pushed.add(event.eventId);
+        if (!this.deps.history.merge(anchor, [event])) return;
+        if (session.pending === null && event.remainingLifetime > 0) {
+            session.state = { kind: 'pushed' };
+            this.deps.onChange();
+        }
+        await this.acknowledge(session, event.eventId, reply);
     }
 
     private policyAnswer(handle: string, session: Session, body: Uint8Array): void {
@@ -269,6 +365,7 @@ export class PullClient {
         this.finish(session);
         session.state = { kind: 'blocked', policy: report.policy };
         pending.resolve({ kind: 'blocked', policy: report.policy });
+        this.deps.onAnswered(handle);
         this.deps.onChange();
     }
 }

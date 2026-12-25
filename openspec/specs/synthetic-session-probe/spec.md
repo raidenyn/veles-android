@@ -65,9 +65,10 @@ that the fixture owns pushes.
 - **THEN** nothing is sent and the log says the fixture owns pushes
 
 ### Requirement: Strict client parsing and acknowledgement
-The Chrome development build MUST parse each pushed synthetic event strictly per §8.1, then send
-`event_ack` carrying the phone installation id and the event id. If an event violates a §8.1 bound,
-Chrome MUST reject the record and end the session. The debug-only `pull()` and `pullAll()` MUST use the
+In the Chrome development build the connector's production handler MUST parse each pushed synthetic event
+strictly per §8.1, merge it and send its one `event_ack`. The probe MUST only observe the push for its
+readout and MUST send nothing. If an event violates a §8.1 bound, Chrome MUST reject the record and end
+the session. The debug-only `pull()` and `pullAll()` MUST use the
 connector's production pull, with its validation, merge and acknowledgements. `pullAll()` MUST return the
 0..5 events of the answer. `pull()` MUST reject its call unless the answer holds exactly one event. Both
 MUST reject their call when the phone's policy blocks delivery. For an event that is not synthetic they
@@ -110,6 +111,10 @@ MUST hide the code, merchant and amount. The production extension bundle MUST NO
 #### Scenario: Bound violation in a multi-event pull
 - **WHEN** one event in a `pullAll()` record exceeds a §8.1 bound
 - **THEN** Chrome rejects the record and ends the session
+
+#### Scenario: One acknowledgement per push
+- **WHEN** the development build receives a valid synthetic push
+- **THEN** Chrome sends exactly one `event_ack` and the readout shows the event
 
 ### Requirement: Visible debug readout
 The development-channel connector MUST show the decoded synthetic event and the session id
@@ -164,3 +169,21 @@ devices, the OS builds, the Chrome version, and pass or fail for each step.
 #### Scenario: Revocation in the physical run
 - **WHEN** the injected trust record is removed on the phone and Chrome reconnects
 - **THEN** Chrome shows the generic authentication failure and receives no protected data
+
+### Requirement: Debug-only record loss
+A debug phone build MUST have a shell-only command that drops exactly one record: the next outgoing `push_event`, or the
+next incoming `event_ack`. For a dropped push the transport MUST report success, as after a loss in the radio. The command
+MUST choose the record by its type only, MUST log one line when it is armed and one when it dropped a record, and MUST change no
+other record. It MUST be absent from release builds.
+
+#### Scenario: Push dropped
+- **WHEN** the command armed a push loss and a new OTP arrives
+- **THEN** the first push does not reach Chrome, the phone keeps it unanswered, and the next records are untouched
+
+#### Scenario: Acknowledgement dropped
+- **WHEN** the command armed an acknowledgement loss and Chrome acknowledges a push
+- **THEN** the phone does not see that acknowledgement
+
+#### Scenario: Release build
+- **WHEN** the release guard inspects the minified APK
+- **THEN** it finds neither the command nor its class

@@ -198,6 +198,10 @@ malformed-record rejection, and the raw capture plus checksum catalog entry.
 
 **Rows.** `windows.A.push`, `macos.A.push`.
 
+An armed fixture holds the phone's real pushes back, so only synthetic records cross the session. The
+connector acknowledges a push and the probe only shows it. Every full session starts with a
+`phone_policy_state` report from the phone.
+
 **Steps.** 1. With a full session open and the fixture armed, schedule a push. 2. Confirm the
 fixture logs `scheduled` and, at fire time, `fired` with the destination session prefix. 3.
 Confirm the client decodes and acknowledges the pushed event. 4. Note the eviction rule: a push

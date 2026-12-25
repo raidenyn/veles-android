@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import me.nagaev.veles.common.LogConfig
 import me.nagaev.veles.common.LogSink
 import me.nagaev.veles.common.VelesLog
@@ -14,6 +16,7 @@ import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
 import me.nagaev.veles.delivery.OtpPullHandler
 import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.PushFanOut
 import me.nagaev.veles.otp.handlers.Money
 import me.nagaev.veles.otp.handlers.Otp
 import me.nagaev.veles.otp.handlers.OtpMessage
@@ -21,7 +24,10 @@ import me.nagaev.veles.session.LocalRecordState
 import me.nagaev.veles.session.PeerLookup
 import me.nagaev.veles.session.PeerRecord
 import me.nagaev.veles.session.PhoneSessionEngine
+import me.nagaev.veles.session.RecordSender
+import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionEffect
+import me.nagaev.veles.session.SessionReject
 import me.nagaev.veles.settings.SettingsRepository
 import me.nagaev.veles.settings.proto.VelesSettings
 import java.io.BufferedInputStream
@@ -33,13 +39,14 @@ import java.security.SecureRandom
 import kotlin.system.exitProcess
 
 /**
- * OTP-14 test-only delivery loopback main: the real [DesktopDeliveryCoordinator] and
- * [OtpPullHandler] behind the real [PhoneSessionEngine], with the shared loopback's frame protocol
+ * Test-only delivery loopback main: the real [DesktopDeliveryCoordinator], [OtpPullHandler] and
+ * [PushFanOut] behind the real [PhoneSessionEngine], with the shared loopback's frame protocol
  * (see `PhoneLoopbackMain`). The commands change what the phone holds and may send:
  *
  * - `offer <code>` — a matched OTP notification, `Test Shop`, THB 100.50
  * - `policy <unlocked_only|display_on|always>` and `phone <interactive> <unlocked>`
- * - `advance <seconds>` — the coordinator's manual clock; the session clock stays at zero
+ * - `advance <seconds>` — the coordinator's manual clock, which also times the retransmissions;
+ *   the session clock stays at zero
  * - `sharing <on|off>` — off also ends the open session, as the service does
  * - `forget-peer` — removes the only trust record
  * - `new-session` — the next inbound frame starts a new session
@@ -80,7 +87,7 @@ private class DeliveryLoopback(
     private val input: DataInputStream,
     private val output: LoopbackOutput,
 ) {
-    private var elapsedMillis = 0L
+    @Volatile private var elapsedMillis = 0L
     private var state = PhoneState(interactive = true, unlocked = true)
     private val settings = SettingsRepository(MemorySettings())
     private val clock = object : DeliveryClock {
@@ -103,11 +110,25 @@ private class DeliveryLoopback(
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         log,
     )
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val delivered: (String) -> Unit = { System.err.println("delivery-log: $it") }
+    private val fanOut = PushFanOut(
+        coordinator,
+        installationId = { phone.installationId.copyOf() },
+        allowed = { true },
+        clock = clock::elapsedMillis,
+        scope = scope,
+        log = delivered,
+    ).also { coordinator.addListener(it::offer) }
     private val handler = OtpPullHandler(
         installationId = { phone.installationId.copyOf() },
         recent = coordinator::recentEvents,
-        log = { System.err.println("delivery-log: $it") },
+        observer = fanOut,
+        log = delivered,
     )
+
+    /** Guards every engine call and every frame written: pushes come from their own threads. */
+    private val engineLock = Mutex()
 
     /** The one trust record, standing in for an enrolled peer. */
     private var record: PeerRecord? = PeerRecord(
@@ -129,8 +150,10 @@ private class DeliveryLoopback(
             when (kind) {
                 FRAME_BYTES -> {
                     // Created on the first inbound byte, not at process start.
-                    val active = engine ?: newEngine().also { engine = it }
-                    apply(active, active.onInbound(payload))
+                    engineLock.withLock {
+                        val active = engine ?: newEngine().also { engine = it }
+                        apply(active, active.onInbound(payload))
+                    }
                 }
                 FRAME_COMMAND -> onCommand(payload.decodeToString().trim().split(' '))
                 else -> System.err.println("delivery: unknown kind $kind")
@@ -147,7 +170,10 @@ private class DeliveryLoopback(
             )
             "policy" -> settings.setDeliveryPolicy(DeliveryPolicy.valueOf(argument.uppercase()))
             "phone" -> state = PhoneState(interactive = argument.toBoolean(), unlocked = words[2].toBoolean())
-            "advance" -> elapsedMillis += argument.toLong() * SECOND_MILLIS
+            "advance" -> {
+                elapsedMillis += argument.toLong() * SECOND_MILLIS
+                fanOut.wake()
+            }
             "sharing" -> sharing(argument == "on")
             "forget-peer" -> {
                 record = null
@@ -159,18 +185,36 @@ private class DeliveryLoopback(
         System.err.println("delivery: ok $name")
     }
 
-    private fun sharing(enabled: Boolean) {
+    private suspend fun sharing(enabled: Boolean) {
         coordinator.onSharingEnabledChanged(enabled)
         if (!enabled) endSession()
     }
 
-    private fun endSession() {
+    private suspend fun endSession() = engineLock.withLock {
         engine?.let {
             it.teardown()
-            output.closed(currentPrefix)
+            sessionEnded()
         }
-        currentPrefix = null
         engine = null
+    }
+
+    private fun sessionEnded() {
+        currentPrefix?.let { fanOut.closed(it.toHex()) }
+        output.closed(currentPrefix)
+        currentPrefix = null
+    }
+
+    /** As the session host does: the records are built and sealed in the session's own step. */
+    private fun sender(active: PhoneSessionEngine) = RecordSender { records ->
+        engineLock.withLock {
+            if (engine !== active) return@withLock false
+            try {
+                for (record in records()) apply(active, active.sendApplication(record.type, record.body))
+                true
+            } catch (_: SessionReject) {
+                false
+            }
+        }
     }
 
     private fun newEngine(): PhoneSessionEngine = PhoneSessionEngine(
@@ -194,14 +238,16 @@ private class DeliveryLoopback(
                     currentPrefix = effect.sessionIdPrefix.copyOf()
                     output.authenticated(classCode(effect.sessionClass), effect.sessionIdPrefix)
                     for (record in effect.unprompted) apply(active, active.sendApplication(record.type, record.body))
+                    if (effect.sessionClass == SessionClass.FULL) {
+                        fanOut.opened(effect.sessionIdPrefix.toHex(), sender(active))
+                    }
                 }
                 is SessionEffect.Deliver -> Unit
                 is SessionEffect.Terminated -> System.err.println("delivery: terminated ${effect.reason}")
-                SessionEffect.Close -> {
-                    output.closed(currentPrefix)
-                    currentPrefix = null
-                }
+                SessionEffect.Close -> sessionEnded()
             }
         }
     }
 }
+
+private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

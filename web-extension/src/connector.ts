@@ -48,6 +48,8 @@ import { PairingFlow, type PairingView } from './connector/pairing-flow';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
 import {
+    RECONNECT_MAX_ATTEMPTS,
+    RELEASE_DELAY_MS,
     ReconnectPolicy,
     type ReconnectAttempt,
     type ReconnectOutcome,
@@ -282,7 +284,11 @@ interface PeerTarget {
     hint: string;
 }
 
-type RecoveryScope = { kind: 'host' } | { kind: 'associated'; peer: PeerTarget } | { kind: 'link' };
+type RecoveryScope =
+    | { kind: 'host' }
+    /** With [onlyActive], nothing is searched for a phone that is no longer an active peer. */
+    | { kind: 'associated'; peer: PeerTarget; onlyActive: boolean }
+    | { kind: 'link' };
 
 interface Readiness {
     epoch: number;
@@ -488,6 +494,15 @@ function createHistory(
     });
 }
 
+/** How a full session ends when a record or its acknowledgement was lost on the way. */
+const LOST_RECORD_REASONS: ReadonlySet<string> = new Set([
+    'record_invalid',
+    // Only a repeated push ends this way: a removal has its own stage.
+    'close_after_reply',
+    // A live phone sends a heartbeat every 60 s, so this silence means that it ended its side.
+    'idle',
+]);
+
 export class ConnectorApp {
     private readonly controller: ConnectorControllerLike;
     private readonly view: ConnectorView;
@@ -517,6 +532,10 @@ export class ConnectorApp {
      * `closeAll()` snapshot did not select.
      */
     private readonly removalHoldHandles = new Set<string>();
+    /** Full sessions this connector ended on a broken record sequence: their loss is repaired. */
+    private readonly brokenRecordHandles = new Set<string>();
+    /** Broken sessions in a row by peer id, without an answered pull between them. */
+    private readonly brokenRecordCounts = new Map<string, number>();
     private readonly connectionPeerTargets = new Map<string, PeerTarget>();
     private readonly phoneStates = new PhoneStates();
     /** Null when this connector has no trust wiring. */
@@ -670,7 +689,7 @@ export class ConnectorApp {
                 // A responder's reply-then-close hold is intentional; mark the handle so its
                 // disappearance never schedules a reconnect.
                 (handle) => this.removalHoldHandles.add(handle),
-                (handle, reason) => this.pulls?.sessionClosed(handle, reason),
+                (handle, reason, removing) => this.onSessionEnded(handle, reason, removing),
             );
             holder.verify = manager.verifier;
             this.repository = repository;
@@ -706,8 +725,31 @@ export class ConnectorApp {
             close: (handle) => manager.close(handle),
             onChange: () => this.render(),
             onFailed: (handle) => this.onPullFailed(handle),
+            onAnswered: (handle) => this.onPullAnswered(handle),
             ...timers,
         });
+    }
+
+    /**
+     * Marks the loss of a full session that ended on a lost record or a silent phone, so it is
+     * reconnected although this connector closed the link itself. Never for a session that
+     * waited for a removal response: that response may be the record that showed the gap.
+     */
+    private onSessionEnded(handle: string, reason: string, removing: boolean): void {
+        const full = this.pulls?.has(handle) === true;
+        const silent = this.pulls?.sessionClosed(handle, reason) === true;
+        if (!(silent || LOST_RECORD_REASONS.has(reason)) || !full || removing) return;
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId === undefined) return;
+        const count = this.brokenRecordCounts.get(peerId) ?? 0;
+        if (count >= RECONNECT_MAX_ATTEMPTS) return;
+        this.brokenRecordCounts.set(peerId, count + 1);
+        this.brokenRecordHandles.add(handle);
+    }
+
+    private onPullAnswered(handle: string): void {
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId !== undefined) this.brokenRecordCounts.delete(peerId);
     }
 
     private onPullFailed(handle: string): void {
@@ -1495,7 +1537,10 @@ export class ConnectorApp {
 
     private async restartHost(resetPolicy: boolean): Promise<void> {
         const token = ++this.session;
-        if (resetPolicy) this.reconnect.reset();
+        if (resetPolicy) {
+            this.reconnect.reset();
+            this.brokenRecordCounts.clear();
+        }
         this.failure = null;
         this.ready = null;
         this.phase = 'connecting_host';
@@ -1790,6 +1835,7 @@ export class ConnectorApp {
 
     /** A choice of the user for this phone ends its cycle and lifts an earlier hold-back. */
     private takeOver(peerId: string): void {
+        this.brokenRecordCounts.delete(peerId);
         this.phoneStates.heldBack.delete(peerId);
         this.phoneStates.chooseConnect.delete(peerId);
         this.phoneStates.endCycle(peerId);
@@ -1931,10 +1977,15 @@ export class ConnectorApp {
             return;
         }
         if (target === null) {
-            if (scope.kind === 'associated') this.offerSearch(scope.peer.peerId);
+            // A broken sequence that names no saved address is left alone: nothing is searched.
+            if (scope.kind === 'associated' && !scope.onlyActive)
+                this.offerSearch(scope.peer.peerId);
             return;
         }
-        if (this.reconnect.schedule(key, target)) {
+        // Only a broken sequence is recovered after this side closed the link itself.
+        const delayed = scope.kind === 'associated' && scope.onlyActive;
+        const options = delayed ? { firstDelayMs: RELEASE_DELAY_MS } : {};
+        if (this.reconnect.schedule(key, target, options)) {
             if (scope.kind === 'associated') this.phoneStates.endCycle(scope.peer.peerId);
             this.recoveryEpochs.set(key, epoch);
         }
@@ -2191,6 +2242,7 @@ export class ConnectorApp {
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
+        this.brokenRecordHandles.clear();
         this.pairingHandles.clear();
         for (const key of this.reconnect.keys()) {
             if (key === 'host') continue;
@@ -2263,11 +2315,29 @@ export class ConnectorApp {
         if (this.sessionFailedHandles.delete(handle)) return;
         const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
         if (this.reconnect.isSuppressed(key)) return;
-        if (status !== 'connected' && status !== 'ambiguous') return;
+        // A broken sequence is closed from this side, so its link leaves while `disconnecting`.
+        const broken = this.brokenRecordHandles.delete(handle);
+        if (!broken && status !== 'connected' && status !== 'ambiguous') return;
         void this.scheduleAutomaticRecovery(
             key,
-            peer === undefined ? { kind: 'link' } : { kind: 'associated', peer },
+            peer === undefined
+                ? { kind: 'link' }
+                : { kind: 'associated', peer, onlyActive: broken },
         );
+    }
+
+    /** Drops the marks of the links that left the snapshot. */
+    private forgetGone(next: ReadonlyMap<string, unknown>): void {
+        for (const marks of [
+            this.userDisconnectHandles,
+            this.sessionFailedHandles,
+            this.removalHoldHandles,
+            this.brokenRecordHandles,
+        ]) {
+            for (const handle of [...marks]) {
+                if (!next.has(handle)) marks.delete(handle);
+            }
+        }
     }
 
     private handleChange(snapshot: ConnectorSnapshot): void {
@@ -2299,17 +2369,9 @@ export class ConnectorApp {
                 if (!next.has(handle)) this.recoverLost(handle, previous.status);
             }
         }
-        for (const handle of [...this.userDisconnectHandles]) {
-            if (!next.has(handle)) this.userDisconnectHandles.delete(handle);
-        }
-        for (const handle of [...this.sessionFailedHandles]) {
-            if (!next.has(handle)) this.sessionFailedHandles.delete(handle);
-        }
-        for (const handle of [...this.removalHoldHandles]) {
-            // A mark recorded after its handle already left the snapshot must not linger until
-            // some later port close.
-            if (!next.has(handle)) this.removalHoldHandles.delete(handle);
-        }
+        // A mark recorded after its handle already left the snapshot must not linger until
+        // some later port close.
+        this.forgetGone(next);
         for (const handle of [...this.connectionPeerTargets.keys()]) {
             if (!next.has(handle)) this.connectionPeerTargets.delete(handle);
         }

@@ -38,6 +38,23 @@ const ACTION_PINS = {
   'actions/deploy-pages': { sha: 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e', version: 'v4' },
 };
 
+const SETUP_JAVA = 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5';
+
+// Azul Zulu first; Eclipse Temurin only when Zulu failed. Written out in each job: a local action would
+// run code from the checked-out commit in the release builders.
+const JDK_STEPS = `      - id: zulu
+        continue-on-error: true
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+`;
+
 function escapeRegexp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -1306,7 +1323,8 @@ function assertPinnedNode(block, name) {
 
 // A check that may fail without failing its job, or that runs in another shell, is no check.
 function assertStepsCanFail(block, name) {
-  assert.doesNotMatch(block, /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
+  // The Zulu attempt may fail: the Temurin step after it then runs, and its failure ends the job.
+  assert.doesNotMatch(block.replaceAll(JDK_STEPS, ''), /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
 }
 
 // The text of a workflow's one block-scalar `run:` step, dedented as the runner hands it to bash.
@@ -1486,11 +1504,11 @@ function assertComplexityCheck(source) {
   const block = workflowJobBlocks(executable).check;
   assert.ok(block, 'check-complexity.yml must define the check job');
   assert.match(block, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n\s+with:\n\s+ref: \$\{\{ inputs\.commit-sha \}\}\n\s+fetch-depth: 0\n/, 'the check needs the full history');
-  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: temurin\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
+  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: zulu\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
   const runs = shellCommands(executable).map((command) => command.trim()).filter((command) => command.startsWith('python3'));
   assert.deepEqual(runs, COMPLEXITY_COMMANDS, 'install, the tests, then the full check');
   assertStepsCanFail(executable, 'check-complexity.yml');
-  assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
+  assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
 }
 
 test('complexity runs its tests and the full check on the full history', async () => {
@@ -3648,7 +3666,7 @@ function assertToolingAliasSteps(source) {
 
 function assertHarnessChecks(source, tools) {
   assertStepsCanFail(executableYaml(source), 'check-tooling.yml');
-  assert.doesNotMatch(executableYaml(source), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+  assert.doesNotMatch(executableYaml(source).replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
   const commands = shellCommands(executableYaml(source)).map((command) => command.trim());
   for (const tool of tools) {
     const expected = `node .agents/harness/${tool}/cli.mjs check`;
@@ -3681,7 +3699,7 @@ test('tooling runs the behaviour tests of the hook-delivered rules', async () =>
   const check = (source) => {
     const executable = executableYaml(source);
     assertStepsCanFail(executable, 'check-tooling.yml');
-    assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
     const runs = shellCommands(executable).filter((command) => command.trim() === HOOKED_RULE_TESTS);
     assert.equal(runs.length, 1, `tooling must run "${HOOKED_RULE_TESTS}" exactly once`);
   };
@@ -3885,4 +3903,15 @@ test('build-android reads the relocated APK', async () => {
     assert.notEqual(mutated, source, `mutation "${label}" must change build-android.yml`);
     assert.throws(() => assertBuildAndroidArtifacts(mutated), `the contract must reject "${label}"`);
   }
+});
+
+test('every Java setup tries Azul Zulu first and Temurin only when Zulu fails', async () => {
+  let pairs = 0;
+  for (const name of await workflowFiles()) {
+    const source = await workflow(name);
+    const found = source.split(JDK_STEPS).length - 1;
+    assert.equal((source.match(/uses: actions\/setup-java@/g) ?? []).length, found * 2, `${name} must set up Java only by the Zulu and Temurin pair`);
+    pairs += found;
+  }
+  assert.ok(pairs > 0, 'the workflows must set up Java');
 });

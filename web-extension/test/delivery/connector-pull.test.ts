@@ -3,147 +3,37 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocumentConnectorView, purgeOnVisible } from '../../src/connector';
 import { fakeDocument, type FakeDocument } from '../connector/fake-dom';
 
-import type { OtpHistory } from '../../src/delivery/history';
 import type { ApplicationHandler } from '../../src/session/engine';
 import { RecordType } from '../../src/session/wire';
-import {
-    HANDLE_CONNECTION,
-    HANDLE_CONNECTION_2,
-    HANDLE_DEVICE,
-    HANDLE_DEVICE_2,
-    connectedEvent,
-    disconnectedEvent,
-} from '../connector/fixtures';
+import { HANDLE_CONNECTION, HANDLE_CONNECTION_2 } from '../connector/fixtures';
 import {
     ackDisconnect,
     ackSend,
-    answerHandshake,
     answerPull,
-    createAppFixture,
     deferred,
     emitRecord,
     flush,
-    manualConnect,
     nextSend,
-    startApp,
     type AppFixture,
-    type AppFixtureOptions,
-    type PhoneSide,
 } from '../connector/session-harness';
 
-import { eventBytes } from './event-bytes';
-
-const CODE = '424242';
-const MERCHANT = 'Zebra Shop';
-const LIFETIME_SECONDS = 600;
-
-/** A `pull_events` body with the events numbered [numbers]; a string renames the merchant. */
-function events(phoneId: string, ...numbers: (number | string)[]): Uint8Array {
-    const merchant = numbers.find((each) => typeof each === 'string') ?? MERCHANT;
-    const ids = numbers.filter((each) => typeof each === 'number');
-    return Uint8Array.from([
-        ids.length,
-        ...ids.flatMap((n) =>
-            eventBytes({ phoneId, n, code: CODE, merchant, lifetimeSeconds: LIFETIME_SECONDS }),
-        ),
-    ]);
-}
-
-function history(fixture: AppFixture): OtpHistory {
-    return (fixture.app as unknown as { history: OtpHistory }).history;
-}
-
-function phones(fixture: AppFixture): string[] {
-    return history(fixture)
-        .entries()
-        .map((event) => event.phoneInstallationId);
-}
-
-function phoneFailureCodes(fixture: AppFixture): string[] {
-    return fixture.app.phoneFacts().flatMap((phone) => phone.failure?.failure.code ?? []);
-}
-
-function postedSince(fixture: AppFixture, from: number): string[] {
-    return fixture
-        .currentPort()
-        .posted.slice(from)
-        .map((message) => (message as { type: string }).type);
-}
-
-async function started(options: AppFixtureOptions = {}): Promise<AppFixture> {
-    const fixture = await createAppFixture(options);
-    await startApp(fixture);
-    return fixture;
-}
-
-/** Connects one phone and leaves its opening pull unanswered. */
-async function open(
-    fixture: AppFixture,
-    options: { second?: boolean; hint?: string } = {},
-): Promise<PhoneSide> {
-    const second = options.second === true;
-    const phone = second ? fixture.extra[0].phone : fixture.phone;
-    const connection = await manualConnect(fixture, {
-        peerId: second ? fixture.extra[0].peerId : fixture.peerId,
-        deviceHandle: second ? HANDLE_DEVICE_2 : HANDLE_DEVICE,
-        connectionHandle: second ? HANDLE_CONNECTION_2 : HANDLE_CONNECTION,
-        ...(options.hint === undefined ? {} : { hint: options.hint }),
-    });
-    const side = await answerHandshake(fixture, {
-        phone,
-        connectionHandle: connection.connectionHandle,
-    });
-    await connection.action;
-    await flush();
-    return side;
-}
-
-/** Takes and acknowledges the client's next `event_ack`. */
-async function takeAck(fixture: AppFixture, side: PhoneSide, sequence: bigint): Promise<void> {
-    const send = await nextSend(fixture.currentPort());
-    const opened = await side.openClientRecord(send.bytes, sequence);
-    expect(opened.type).toBe(RecordType.EVENT_ACK);
-    await ackSend(fixture.currentPort(), send);
-    await flush();
-}
-
-async function lose(fixture: AppFixture, handle = HANDLE_CONNECTION): Promise<void> {
-    await fixture
-        .currentPort()
-        .emit(disconnectedEvent({ request_id: undefined, connection_handle: handle }));
-    await flush();
-}
-
-/** Answers the automatic reconnect of the first phone, on a new connection handle. */
-async function reconnect(fixture: AppFixture): Promise<PhoneSide> {
-    fixture.clock.advance(1_000);
-    await flush();
-    const posted = await fixture.currentPort().nextPosted();
-    expect(posted.type).toBe('connect');
-    await fixture.currentPort().emit(
-        connectedEvent({
-            request_id: posted.request_id as string,
-            connection_handle: HANDLE_CONNECTION_2,
-            platform_hint: HINT,
-        }),
-    );
-    const side = await answerHandshake(fixture, {
-        phone: fixture.phone,
-        connectionHandle: HANDLE_CONNECTION_2,
-    });
-    await flush();
-    return side;
-}
-
-const HINT = 'winrt:phone-a';
-
-/** No reconnect, neither now nor after the reconnect policy's longest delay. */
-async function expectNoRecovery(fixture: AppFixture, from: number): Promise<void> {
-    fixture.clock.advance(60_000);
-    await flush();
-    expect(postedSince(fixture, from)).not.toContain('connect');
-    expect(postedSince(fixture, from)).not.toContain('start_scan');
-}
+import {
+    CODE,
+    HINT,
+    LIFETIME_SECONDS,
+    MERCHANT,
+    events,
+    expectNoRecovery,
+    history,
+    lose,
+    open,
+    phoneFailureCodes,
+    phones,
+    postedSince,
+    reconnect,
+    started,
+    takeAck,
+} from './connector-fixture';
 
 function page(): { document: FakeDocument; view: DocumentConnectorView } {
     const document = fakeDocument();
