@@ -40,6 +40,26 @@ function requireEntry<T>(entry: T | undefined, name: string): T {
     return entry;
 }
 
+// An octal tar header field, read from the raw bytes.
+function headerOctal(header: Buffer, start: number, end: number): number {
+    return parseInt(header.subarray(start, end).toString('latin1').replace(/\0/g, ''), 8) || 0;
+}
+
+// Assert that a raw tar header carries no owner, group or device.
+function expectFixedTarHeader(header: Buffer): void {
+    const isZeroed = (start: number, end: number) =>
+        header.subarray(start, end).every((b) => b === 0);
+    const name = header
+        .subarray(0, header.indexOf(0) < 0 ? 100 : header.indexOf(0))
+        .toString('utf8');
+    expect(headerOctal(header, 108, 116), `tar entry ${name} uid must be 0`).toBe(0);
+    expect(headerOctal(header, 116, 124), `tar entry ${name} gid must be 0`).toBe(0);
+    expect(isZeroed(265, 297), `tar entry ${name} uname must be empty`).toBe(true);
+    expect(isZeroed(297, 329), `tar entry ${name} gname must be empty`).toBe(true);
+    expect(isZeroed(329, 337), `tar entry ${name} devmajor must be 0`).toBe(true);
+    expect(isZeroed(337, 345), `tar entry ${name} devminor must be 0`).toBe(true);
+}
+
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const BRIDGE_DIR = resolve(__dirname, '..');
 const PACKAGE_SCRIPT = resolve(BRIDGE_DIR, 'scripts/package.mjs');
@@ -590,25 +610,8 @@ describe('package.mjs macOS tar.gz (extraction-tested)', () => {
         while (off + 512 <= tar.length) {
             const header = tar.subarray(off, off + 512);
             if (header.every((b) => b === 0)) break;
-            const uid =
-                parseInt(header.subarray(108, 116).toString('latin1').replace(/\0/g, ''), 8) || 0;
-            const gid =
-                parseInt(header.subarray(116, 124).toString('latin1').replace(/\0/g, ''), 8) || 0;
-            const uname = header.subarray(265, 297).every((b) => b === 0);
-            const gname = header.subarray(297, 329).every((b) => b === 0);
-            const devmajor = header.subarray(329, 337).every((b) => b === 0);
-            const devminor = header.subarray(337, 345).every((b) => b === 0);
-            const name = header
-                .subarray(0, header.indexOf(0) < 0 ? 100 : header.indexOf(0))
-                .toString('utf8');
-            expect(uid, `tar entry ${name} uid must be 0`).toBe(0);
-            expect(gid, `tar entry ${name} gid must be 0`).toBe(0);
-            expect(uname, `tar entry ${name} uname must be empty`).toBe(true);
-            expect(gname, `tar entry ${name} gname must be empty`).toBe(true);
-            expect(devmajor, `tar entry ${name} devmajor must be 0`).toBe(true);
-            expect(devminor, `tar entry ${name} devminor must be 0`).toBe(true);
-            const size =
-                parseInt(header.subarray(124, 136).toString('latin1').replace(/\0/g, ''), 8) || 0;
+            expectFixedTarHeader(header);
+            const size = headerOctal(header, 124, 136);
             const blocks = Math.ceil(size / 512);
             off += 512 + blocks * 512;
         }

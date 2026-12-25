@@ -1,0 +1,143 @@
+diff --git a/native-bridge/test/archive-reader.ts b/native-bridge/test/archive-reader.ts
+index 603c7cf..0ab7c3f 100644
+--- a/native-bridge/test/archive-reader.ts
++++ b/native-bridge/test/archive-reader.ts
+@@ -22,6 +22,31 @@ export interface TarEntry {
+     isDirectory: boolean;
+ }
+ 
++// The fields of one 512-byte tar header.
++function readTarHeader(header: Buffer) {
++    return {
++        path: readTarPath(header),
++        typeflag: String.fromCharCode(header[156]),
++        mode: readOctal(header, 100, 8),
++        size: readOctal(header, 124, 12),
++        mtime: readOctal(header, 136, 12),
++        linkname: readString(header, 157, 100),
++    };
++}
++
++// USTAR prefix: when the name doesn't fit in 100 bytes, the prefix field
++// holds the leading path components and the full name is prefix + '/' + name.
++function readTarPath(header: Buffer): string {
++    const name = readString(header, 0, 100);
++    const magic = readString(header, 257, 6);
++    const prefix = readString(header, 345, 155);
++    return magic.startsWith('ustar') && prefix.length > 0 ? `${prefix}/${name}` : name;
++}
++
++function readOctal(header: Buffer, start: number, len: number): number {
++    return parseInt(readString(header, start, len), 8) || 0;
++}
++
+ // Read a (possibly gzipped) tar buffer into structured entries. Supports:
+ //   - regular files (typeflag '0' or '\0')
+ //   - directories (typeflag '5')
+@@ -38,21 +63,8 @@ export function readTar(gzBuffer: Buffer): TarEntry[] {
+         // End-of-archive: two zero blocks. A single all-zero block stops parsing.
+         if (header.every((b) => b === 0)) break;
+ 
+-        const name = readString(header, 0, 100);
+-        const mode = parseInt(readString(header, 100, 8), 8) || 0;
+-        const size = parseInt(readString(header, 124, 12), 8) || 0;
+-        const mtime = parseInt(readString(header, 136, 12), 8) || 0;
+-        const typeflag = String.fromCharCode(header[156]);
+-        const linkname = readString(header, 157, 100);
+-        const magic = readString(header, 257, 6);
+-        const prefix = readString(header, 345, 155);
+-
+-        let entryName = name;
+-        // USTAR prefix: when the name doesn't fit in 100 bytes, the prefix field
+-        // holds the leading path components and the full name is prefix + '/' + name.
+-        if (magic.startsWith('ustar') && prefix.length > 0) {
+-            entryName = `${prefix}/${name}`;
+-        }
++        const { path, ...fields } = readTarHeader(header);
++        const { typeflag, size } = fields;
+ 
+         const data = tar.subarray(offset + 512, offset + 512 + size);
+         const blocks = Math.ceil(size / 512);
+@@ -64,20 +76,14 @@ export function readTar(gzBuffer: Buffer): TarEntry[] {
+             continue;
+         }
+ 
+-        const resolvedName = pendingName ?? entryName;
+-        pendingName = null;
+-
+         entries.push({
+-            name: resolvedName,
+-            typeflag,
+-            mode,
+-            size,
+-            mtime,
+-            linkname,
++            name: pendingName ?? path,
++            ...fields,
+             data: typeflag === '5' || typeflag === '2' ? Buffer.alloc(0) : Buffer.from(data),
+             isSymlink: typeflag === '2',
+             isDirectory: typeflag === '5',
+         });
++        pendingName = null;
+     }
+     return entries;
+ }
+diff --git a/native-bridge/test/package-extraction.test.ts b/native-bridge/test/package-extraction.test.ts
+index f4f8811..85cf680 100644
+--- a/native-bridge/test/package-extraction.test.ts
++++ b/native-bridge/test/package-extraction.test.ts
+@@ -40,6 +40,26 @@ function requireEntry<T>(entry: T | undefined, name: string): T {
+     return entry;
+ }
+ 
++// An octal tar header field, read from the raw bytes.
++function headerOctal(header: Buffer, start: number, end: number): number {
++    return parseInt(header.subarray(start, end).toString('latin1').replace(/\0/g, ''), 8) || 0;
++}
++
++// Assert that a raw tar header carries no owner, group or device.
++function expectFixedTarHeader(header: Buffer): void {
++    const isZeroed = (start: number, end: number) =>
++        header.subarray(start, end).every((b) => b === 0);
++    const name = header
++        .subarray(0, header.indexOf(0) < 0 ? 100 : header.indexOf(0))
++        .toString('utf8');
++    expect(headerOctal(header, 108, 116), `tar entry ${name} uid must be 0`).toBe(0);
++    expect(headerOctal(header, 116, 124), `tar entry ${name} gid must be 0`).toBe(0);
++    expect(isZeroed(265, 297), `tar entry ${name} uname must be empty`).toBe(true);
++    expect(isZeroed(297, 329), `tar entry ${name} gname must be empty`).toBe(true);
++    expect(isZeroed(329, 337), `tar entry ${name} devmajor must be 0`).toBe(true);
++    expect(isZeroed(337, 345), `tar entry ${name} devminor must be 0`).toBe(true);
++}
++
+ const __dirname = fileURLToPath(new URL('.', import.meta.url));
+ const BRIDGE_DIR = resolve(__dirname, '..');
+ const PACKAGE_SCRIPT = resolve(BRIDGE_DIR, 'scripts/package.mjs');
+@@ -590,25 +610,8 @@ describe('package.mjs macOS tar.gz (extraction-tested)', () => {
+         while (off + 512 <= tar.length) {
+             const header = tar.subarray(off, off + 512);
+             if (header.every((b) => b === 0)) break;
+-            const uid =
+-                parseInt(header.subarray(108, 116).toString('latin1').replace(/\0/g, ''), 8) || 0;
+-            const gid =
+-                parseInt(header.subarray(116, 124).toString('latin1').replace(/\0/g, ''), 8) || 0;
+-            const uname = header.subarray(265, 297).every((b) => b === 0);
+-            const gname = header.subarray(297, 329).every((b) => b === 0);
+-            const devmajor = header.subarray(329, 337).every((b) => b === 0);
+-            const devminor = header.subarray(337, 345).every((b) => b === 0);
+-            const name = header
+-                .subarray(0, header.indexOf(0) < 0 ? 100 : header.indexOf(0))
+-                .toString('utf8');
+-            expect(uid, `tar entry ${name} uid must be 0`).toBe(0);
+-            expect(gid, `tar entry ${name} gid must be 0`).toBe(0);
+-            expect(uname, `tar entry ${name} uname must be empty`).toBe(true);
+-            expect(gname, `tar entry ${name} gname must be empty`).toBe(true);
+-            expect(devmajor, `tar entry ${name} devmajor must be 0`).toBe(true);
+-            expect(devminor, `tar entry ${name} devminor must be 0`).toBe(true);
+-            const size =
+-                parseInt(header.subarray(124, 136).toString('latin1').replace(/\0/g, ''), 8) || 0;
++            expectFixedTarHeader(header);
++            const size = headerOctal(header, 124, 136);
+             const blocks = Math.ceil(size / 512);
+             off += 512 + blocks * 512;
+         }
