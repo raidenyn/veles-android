@@ -51,16 +51,10 @@ native-bridge/installer/scripts/release_gate.py	run_stage	26
 native-bridge/installer/scripts/release_gate.py	signer_policy	20
 native-bridge/installer/scripts/release_gate.py	validate	30
 native-bridge/installer/scripts/release_gate.py	verify_unsigned_inputs	17
-native-bridge/installer/scripts/test_build_contract.py	check_gate_boundary	74
-native-bridge/installer/scripts/test_build_contract.py	check_gradle	247
-native-bridge/installer/scripts/test_build_contract.py	check_producer_workflow	135
 native-bridge/installer/scripts/test_correspondence.py	build_pe	18
-native-bridge/installer/scripts/test_evidence.py	Bundle.attempt	22
-native-bridge/installer/scripts/test_macos_package.py	strip_swift_comments	26
 native-bridge/installer/scripts/test_release_gate.py	OrchestrationShapeTests.test_wrong_signer_and_weak_signatures_fail_closed	16
 native-bridge/installer/scripts/test_release_gate.py	WorkflowContractTests.test_credentials_exist_only_in_protected_environment_jobs	20
 native-bridge/installer/scripts/test_release_gate.py	run_blocks	17
-native-bridge/installer/scripts/test_windows_package.py	strip_comments	16
 native-bridge/scripts/package.mjs	createTar	33
 native-bridge/test/archive-reader.ts	readTar	17
 native-bridge/test/package-extraction.test.ts	describe("package.mjs macOS tar.gz (extraction-tested)").it("pins fixed tar metadata and a fixed gzip header for cross-run determinism")	16

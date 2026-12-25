@@ -33,28 +33,23 @@ NSI = HERE.parent / "windows" / "installer.nsi"
 ENGINE_COMMAND = re.compile(r"""nsExec::ExecToStack\s+'(?P<command>[^']*)'""")
 
 
+def _strip_line_comment(raw: str) -> str:
+    quote = None
+    for index, char in enumerate(raw):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'`":
+            quote = char
+        elif char in ";#":
+            return raw[:index].rstrip()
+    return raw.rstrip()
+
+
 def strip_comments(text: str) -> str:
     """Remove NSIS ``;``/``#`` line comments (outside quotes) and ``/* */`` blocks."""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    lines = []
-    for raw in text.splitlines():
-        quote = None
-        kept = []
-        for char in raw:
-            if quote:
-                kept.append(char)
-                if char == quote:
-                    quote = None
-                continue
-            if char in "\"'`":
-                quote = char
-                kept.append(char)
-                continue
-            if char in ";#":
-                break
-            kept.append(char)
-        lines.append("".join(kept).rstrip())
-    return "\n".join(lines)
+    return "\n".join(_strip_line_comment(raw) for raw in text.splitlines())
 
 
 def expand_defines(text: str, code: str) -> str:

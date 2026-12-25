@@ -148,6 +148,16 @@ class Bundle:
         self.clock_tick += 1
         return f"2026-12-01T10:{self.clock_tick // 60:02d}:{self.clock_tick % 60:02d}Z"
 
+    @staticmethod
+    def _action_result(case: dict, action: str, n: int) -> tuple[str, str]:
+        """The capture text and the observed return that the case expects of this action."""
+        disposition = case.get("dispositions", {}).get(action)
+        if disposition is None:
+            return f"{action} output {n}\n", "0"
+        if disposition["result"] == "clean":
+            return report(disposition["operation"], disposition["state"]), "0"
+        return report(disposition["operations"][0], "failed", failure=disposition["failures"][0]), "1"
+
     def attempt(self, family: str, outcome: str = "PASS", *, account: str = "std-1",
                 drop_action: str | None = None, drop_observation: str | None = None,
                 reason: str | None = None, resolves: list[str] | None = None) -> dict:
@@ -157,40 +167,38 @@ class Bundle:
         started = self.stamp()
         actions, observations = [], []
         retention = case["requires"].get("retention_action")
-        retention_obs = {"grant-before", "grant-after"}
+        retention_obs = {"grant-before", "grant-after"} if retention else set()
+        kept = [obs for obs in case["observations"] if obs != drop_observation]
 
         def observe(obs: str) -> None:
             path = self.add_capture(f"{attempt_id}-{obs}.txt", f"{obs} observed {n}\n")
             observations.append({"id": obs, "at": self.stamp(), "capture": path})
 
-        for action in case["actions"]:
-            if action == drop_action:
-                continue
-            if action == retention and "grant-before" in case["observations"] and drop_observation != "grant-before":
-                observe("grant-before")
-            disposition = case.get("dispositions", {}).get(action)
-            if disposition is None:
-                text, returns = f"{action} output {n}\n", "0"
-            elif disposition["result"] == "clean":
-                text = report(disposition["operation"], disposition["state"])
-                returns = "0"
-            else:
-                text = report(disposition["operations"][0], "failed", failure=disposition["failures"][0])
-                returns = "1"
+        def act(action: str) -> None:
+            text, returns = self._action_result(case, action, n)
             path = self.add_capture(f"{attempt_id}-{action}.txt", text)
             actions.append({"id": action, "at": self.stamp(), "step": f"controlled step {action}",
                             "capture": path, "returns": returns, "elevated": False})
-            if action == retention and "grant-after" in case["observations"] and drop_observation != "grant-after":
-                observe("grant-after")
-        for obs in case["observations"]:
-            if obs == drop_observation or (retention and obs in retention_obs):
+
+        for action in case["actions"]:
+            if action == drop_action:
                 continue
-            observe(obs)
+            if action == retention and "grant-before" in kept:
+                observe("grant-before")
+            act(action)
+            if action == retention and "grant-after" in kept:
+                observe("grant-after")
+        for obs in kept:
+            if obs not in retention_obs:
+                observe(obs)
         entry = {"seq": n, "attempt_id": attempt_id, "case": case["id"], "account": account,
                  "started": started, "ended": self.stamp(), "outcome": outcome,
                  "actions": actions, "observations": observations}
-        if outcome != "PASS":
-            entry["reason"] = reason if reason is not None else f"{outcome} fixture reason"
+        return self._record(entry, reason, resolves)
+
+    def _record(self, entry: dict, reason: str | None, resolves: list[str] | None) -> dict:
+        if entry["outcome"] != "PASS":
+            entry["reason"] = reason if reason is not None else f"{entry['outcome']} fixture reason"
         if resolves:
             entry["resolves"] = resolves
         self.entries.append(entry)

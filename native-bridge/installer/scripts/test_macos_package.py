@@ -75,46 +75,46 @@ FORBIDDEN_ENTITLEMENTS = (
 )
 
 
+def _string_literal_end(text: str, start: int) -> int:
+    """The index after the string literal that opens at ``start`` (the end of the text if it never closes)."""
+    i, n = start + 1, len(text)
+    while i < n:
+        if text[i] == '"':
+            return i + 1
+        i += 2 if text[i] == "\\" else 1
+    return n
+
+
+def _block_comment_end(text: str, start: int) -> int:
+    """The index after the (nested) block comment that opens at ``start``."""
+    i, n, depth = start + 2, len(text), 1
+    while i < n and depth:
+        two = text[i : i + 2]
+        if two == "/*":
+            depth += 1
+        elif two == "*/":
+            depth -= 1
+        i += 2 if two in ("/*", "*/") else 1
+    return i
+
+
 def strip_swift_comments(text: str) -> str:
     """Remove ``//`` and (nested) ``/* */`` comments outside string literals."""
     out: list[str] = []
-    i, n, depth = 0, len(text), 0
-    in_string = False
+    i, n = 0, len(text)
     while i < n:
         two = text[i : i + 2]
-        char = text[i]
-        if depth:
-            if two == "/*":
-                depth += 1
-                i += 2
-            elif two == "*/":
-                depth -= 1
-                i += 2
-            else:
-                i += 1
-            continue
-        if in_string:
-            out.append(char)
-            if char == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == '"':
-                in_string = False
-            i += 1
-            continue
-        if char == '"':
-            in_string = True
-            out.append(char)
-            i += 1
+        if text[i] == '"':
+            end = _string_literal_end(text, i)
+            out.append(text[i:end])
+            i = end
         elif two == "//":
-            while i < n and text[i] != "\n":
-                i += 1
+            newline = text.find("\n", i)
+            i = n if newline < 0 else newline
         elif two == "/*":
-            depth = 1
-            i += 2
+            i = _block_comment_end(text, i)
         else:
-            out.append(char)
+            out.append(text[i])
             i += 1
     return "".join(out)
 
