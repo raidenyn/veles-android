@@ -65,6 +65,9 @@ Batched review: 1 rounds, clean
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
 - The device run uses one phone and Chrome on Windows: the changed code is the same on macOS.
 - Apply whole-branch review: 0 critical, 0 high, 3 low. Deferred: the key erasure after a failed confirm seal and the deadline check inside `#upgradeMirror` have no test of their own; `postedTypes` in `revocation-integration.test.ts` can fail at random on a signature byte, also on the base commit.
+- Characterization tests replaced the failing-test-first step: they pin behaviour that already exists.
+- The whole-branch review ran before the device run, while another task held the phones.
+- The device run used the OnePlus 6T only, one Chrome profile and one Windows machine (`device-run.md`).
 
 ## Open Questions
 
