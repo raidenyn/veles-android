@@ -24,7 +24,7 @@ Not a task here: the page `docs/dev/specs/otp-automatic-copy.mdx` and its entry 
 ## 5. Verification
 
 - [x] 5.1 Run all checks of the `web-extension` and `docs` nodes and the verify gate; all pass (evidence: npm format, lint, typecheck, test, build, test:bundle, test:browser, package; openspec validate --all; verify-gate turn-end at 9cc0d44)
-- [ ] 5.2 Run the device scenarios of `plan.md` in Chrome on Windows with two real phones, including the timed background run, the refused clipboard and the storage scan; record the results for the pull request
-- [ ] 5.3 Run the short device scenario of `plan.md` in Chrome on macOS with a real phone, including the timed background run; record the results for the pull request
+- [x] 5.2 Run the device scenarios of `plan.md` in Chrome on Windows with two real phones, including the timed background run, the refused clipboard and the storage scan; record the results for the pull request (evidence: Windows 11, Chrome 159, OnePlus 6T and NE2215, all 12 scenarios and the scan passed at 2653c66)
+- [x] 5.3 Run the short device scenario of `plan.md` in Chrome on macOS with a real phone, including the timed background run; record the results for the pull request (evidence: macOS 26.5.2, Chrome 159, NE2215, short scenario with timed run, refused clipboard and scan passed; screen was locked, so the background tab was inactive but reported visible at 2653c66)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
