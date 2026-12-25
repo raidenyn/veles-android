@@ -32,7 +32,9 @@ The central build added, without a commit, a 15 second wait after
 - `holdObservedPeripheral` with the injected duplicate "connected":
   - Attempt 1 **failed**. The central's second CCCD write (after the MTU change) returned
     GATT status 4, so it left before the injection, and the injection then failed on the
-    server. This branch changes neither the server code nor that test's body.
+    server. This branch changes neither the app's GATT server nor the central's test
+    (`cccdBeforeMtuIsRejectedOnRealRadio`). It does restructure the server-side fixture of
+    `holdObservedPeripheral`, which passed on attempt 2.
   - Attempt 2 passed on both phones: status `CAPTURED`, 1 record, 1 injection, nonce
     acknowledged.
 - `holdSyntheticPeripheralForWindowsCentral`: passed with the same central; one unsolicited
