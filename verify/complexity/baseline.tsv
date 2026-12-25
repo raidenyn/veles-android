@@ -261,12 +261,6 @@ verify/verify-sboms.mjs	selectShippedCargoComponents	17
 verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
 verify/verify-sboms.mjs	validateSboms	44
 web-extension/src/connector.ts	bootstrapOwnedConnector	17
-web-extension/src/connector/controller.ts	ConnectorController.handleEvent	27
-web-extension/src/connector/lifecycle.ts	gateNativePort.pump	31
-web-extension/src/connector/sessions.ts	SessionManager.apply	34
-web-extension/src/connector/sessions.ts	SessionManager.constructor.this.verifier	23
-web-extension/src/connector/state.ts	ConnectorState.apply	34
-web-extension/src/connector/state.ts	ConnectorState.applyDeviceFound	21
 web-extension/src/connector/view-model.ts	buildViewModel	49
 web-extension/src/pairing/activation.ts	SessionActivation.handle	16
 web-extension/src/pairing/link.ts	PairingLink.receive.then(callback)	35
