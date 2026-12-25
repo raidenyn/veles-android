@@ -67,6 +67,7 @@ Batched review: 2 rounds, clean
 - No new unit test: the moved branches of the engine, the reloader, the companion service and the card have tests today. The debug screen and the navigation have none and are checked on a device.
 - `@Suppress("CyclomaticComplexMethod")` of the effect table stays, with its reason, on each of the four tables that the split makes: detekt counts one branch per effect name. It is not an exemption from the cognitive limit. The one on `PhoneScenario.record` goes away.
 - The prototype's result is kept as patches in `patches/`, so that the implementation applies what was measured.
+- The screen tests of task 2.2 ran on the NE2215, not on the emulator: espresso and MockK cannot run on its Android 17 image with 16 KB pages, and the merge base fails the same tests there. The pairing vectors ran on the emulator.
 
 ## Open Questions
 
