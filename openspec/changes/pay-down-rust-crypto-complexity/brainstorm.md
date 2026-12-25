@@ -69,6 +69,7 @@ Batched review: 2 rounds, clean
 - The JNI test script runs on an emulator, not on a phone: it installs `me.nagaev.veles.debug`, which the phones hold with a signer whose key is not on this machine. The phone runs the JNI library in the end-to-end flow.
 - The end-to-end run uses one phone and Chrome on Windows: the changed code is the same WASM file on macOS.
 - Apply, whole-branch review (round 1 of 5, head `10f8b55`): 0 critical, 0 high, 1 low. The low one, the record quoting the owner word for word, was fixed by paraphrase before any push.
+- Finalize: a short retrospective was written; it also records a cleanup mistake of the device run (worktree key copies removed, restored on the owner's word).
 
 ## Open Questions
 
