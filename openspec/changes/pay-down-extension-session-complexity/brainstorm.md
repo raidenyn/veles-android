@@ -49,15 +49,16 @@ Source: criteria
 - Downstream cost: holds — the approach is measured, and no later work builds on an open decision.
 - Reversible: holds — source, tests and a generated list only; a revert restores everything.
 - No staged review required: holds — no Ask or Stop row covers the planned work, and the owner asked for no staged review.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 1 rounds, clean
 
 ## Decided without you
 
 - Review mode: batch (criteria).
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 1 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Specs skipped (`skip_specs: true`): no requirement changes.
 - The baseline lists twenty of the issue's 21 functions: `createDevelopmentProbe.probeHandler.handle` is no longer on it. The baseline file is the current list, as the issue says.
 - New tests are added, although the issue asks only for the split.
