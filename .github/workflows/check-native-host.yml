@@ -31,7 +31,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
@@ -45,7 +55,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
@@ -59,7 +79,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
         run: rustup show active-toolchain
@@ -75,7 +105,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - name: Validate pinned Xcode toolchain
         run: |
           test "$(xcodebuild -version | awk '/Build version/ { print $3 }')" = '17F113'
@@ -94,7 +134,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
@@ -108,7 +158,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
         run: rustup show active-toolchain
@@ -132,7 +192,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.commit-sha }}
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - name: Validate pinned Xcode toolchain
         run: |
           test "$(xcodebuild -version | awk '/Build version/ { print $3 }')" = '17F113'

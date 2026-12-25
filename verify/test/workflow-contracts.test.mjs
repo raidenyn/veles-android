@@ -38,6 +38,23 @@ const ACTION_PINS = {
   'actions/deploy-pages': { sha: 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e', version: 'v4' },
 };
 
+const SETUP_JAVA = 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5';
+
+// Azul Zulu first; Eclipse Temurin only when Zulu failed. Written out in each job: a local action would
+// run code from the checked-out commit in the release builders.
+const JDK_STEPS = `      - id: zulu
+        continue-on-error: true
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: ${SETUP_JAVA}
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+`;
+
 function escapeRegexp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -377,7 +394,7 @@ function assertWasmBeforeNpm(block, name) {
 }
 
 function assertWasmToolchain(block, name) {
-  assert.match(block, /uses: \.\/\.github\/actions\/setup-jdk$/m, `${name} must set up the pinned JDK for Gradle`);
+  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5/, `${name} must set up the pinned JDK for Gradle`);
   assert.match(block, /gradle\/actions\/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6/, `${name} must set up Gradle`);
   assert.match(block, /working-directory:\s*rust\s*\n\s*run:\s*rustup show active-toolchain/, `${name} must activate the pinned Rust toolchain`);
   assert.match(block, /path:\s*build\/rust-tools/, `${name} must cache the pinned Rust tools`);
@@ -1306,7 +1323,8 @@ function assertPinnedNode(block, name) {
 
 // A check that may fail without failing its job, or that runs in another shell, is no check.
 function assertStepsCanFail(block, name) {
-  assert.doesNotMatch(block, /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
+  // The Zulu attempt may fail: the Temurin step after it then runs, and its failure ends the job.
+  assert.doesNotMatch(block.replaceAll(JDK_STEPS, ''), /\b(?:continue-on-error|shell|defaults):/, `${name} must fail when a step fails, in the default shell`);
 }
 
 // The text of a workflow's one block-scalar `run:` step, dedented as the runner hands it to bash.
@@ -1486,11 +1504,11 @@ function assertComplexityCheck(source) {
   const block = workflowJobBlocks(executable).check;
   assert.ok(block, 'check-complexity.yml must define the check job');
   assert.match(block, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n\s+with:\n\s+ref: \$\{\{ inputs\.commit-sha \}\}\n\s+fetch-depth: 0\n/, 'the check needs the full history');
-  assert.match(block, /uses: \.\/\.github\/actions\/setup-jdk$/m, 'the check needs the pinned JDK');
+  assert.match(block, /actions\/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5\n\s+with:\n\s+distribution: zulu\n\s+java-version-file: \.java-version/, 'the check needs the pinned JDK');
   const runs = shellCommands(executable).map((command) => command.trim()).filter((command) => command.startsWith('python3'));
   assert.deepEqual(runs, COMPLEXITY_COMMANDS, 'install, the tests, then the full check');
   assertStepsCanFail(executable, 'check-complexity.yml');
-  assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
+  assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'the complexity node must not skip a step');
 }
 
 test('complexity runs its tests and the full check on the full history', async () => {
@@ -3086,7 +3104,7 @@ function assertPrInstallerCaller(source) {
   assert.match(approve, /^    environment: native-installer-debug$/m, `${name} approval must enter the secret-free native-installer-debug environment`);
   assert.match(approve, /^    permissions:\n      contents: read$/m, `${name} approval must be read-only`);
   assert.doesNotMatch(approve, /^\s+uses:/m, `${name} approval must call no action`);
-  assert.doesNotMatch(approve, /actions\/checkout|gradlew|bridgeInstaller|setup-java|setup-jdk|setup-python/, `${name} approval must not check out or build anything`);
+  assert.doesNotMatch(approve, /actions\/checkout|gradlew|bridgeInstaller|setup-java|setup-python/, `${name} approval must not check out or build anything`);
   assert.doesNotMatch(approve, /secrets/, `${name} approval must be secret-free`);
   assert.equal((executable.match(/^\s*environment:/gm) ?? []).length, 1, `${name} must assign a protected environment only to the approval job`);
   const approveIndex = source.search(/^  approve:\s*$/m);
@@ -3648,7 +3666,7 @@ function assertToolingAliasSteps(source) {
 
 function assertHarnessChecks(source, tools) {
   assertStepsCanFail(executableYaml(source), 'check-tooling.yml');
-  assert.doesNotMatch(executableYaml(source), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+  assert.doesNotMatch(executableYaml(source).replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
   const commands = shellCommands(executableYaml(source)).map((command) => command.trim());
   for (const tool of tools) {
     const expected = `node .agents/harness/${tool}/cli.mjs check`;
@@ -3681,7 +3699,7 @@ test('tooling runs the behaviour tests of the hook-delivered rules', async () =>
   const check = (source) => {
     const executable = executableYaml(source);
     assertStepsCanFail(executable, 'check-tooling.yml');
-    assert.doesNotMatch(executable, /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
     const runs = shellCommands(executable).filter((command) => command.trim() === HOOKED_RULE_TESTS);
     assert.equal(runs.length, 1, `tooling must run "${HOOKED_RULE_TESTS}" exactly once`);
   };
@@ -3768,7 +3786,7 @@ function assertDocsCheckWorkflow(source, name = 'check-docs.yml') {
   assert.match(agentFiles, /^      - run: python3 docs\/checks\/check_site\.py --root \.$/m, `${name} must run the documentation site guard from the repository root`);
   assert.match(jobs['unit-tests'], /^      - run: python3 -m unittest discover -s docs\/checks -p 'test_\*\.py' -v$/m, `${name} must run the agent-file check suite`);
 
-  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-jdk/, /setup-gradle/]) {
+  for (const forbidden of [/\bnpm\b/, /\bnpx\b/, /\bpip\b/, /\bcurl\b/, /\bwget\b/, /setup-java/, /setup-gradle/]) {
     assert.doesNotMatch(executable, forbidden, `${name} must install nothing but the pinned Node (found ${forbidden})`);
   }
 }
@@ -3887,18 +3905,13 @@ test('build-android reads the relocated APK', async () => {
   }
 });
 
-const JDK_ACTION = '.github/actions/setup-jdk/action.yml';
-
-test('the shared JDK action tries Azul Zulu first and Temurin only when Zulu fails', async () => {
-  const source = await readFile(new URL(JDK_ACTION, root), 'utf8');
-  assertActionsPinned(source, JDK_ACTION);
-  const pin = 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5';
-  assert.ok(source.includes(`    - id: zulu\n      continue-on-error: true\n      uses: ${pin}\n      with:\n        distribution: zulu\n        java-version-file: .java-version\n`), 'Zulu is the primary JDK and its failure does not end the job');
-  assert.ok(source.includes(`    - if: steps.zulu.outcome == 'failure'\n      uses: ${pin}\n      with:\n        distribution: temurin\n        java-version-file: .java-version\n`), 'Temurin runs only after Zulu failed, and its failure ends the job');
-});
-
-test('no workflow sets up Java except through the shared JDK action', async () => {
+test('every Java setup tries Azul Zulu first and Temurin only when Zulu fails', async () => {
+  let pairs = 0;
   for (const name of await workflowFiles()) {
-    assert.doesNotMatch(await workflow(name), /actions\/setup-java@/, `${name} must use ./.github/actions/setup-jdk`);
+    const source = await workflow(name);
+    const found = source.split(JDK_STEPS).length - 1;
+    assert.equal((source.match(/uses: actions\/setup-java@/g) ?? []).length, found * 2, `${name} must set up Java only by the Zulu and Temurin pair`);
+    pairs += found;
   }
+  assert.ok(pairs > 0, 'the workflows must set up Java');
 });

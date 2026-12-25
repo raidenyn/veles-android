@@ -28,7 +28,17 @@ jobs:
         with:
           node-version: '26.8.1'
       - run: node --test verify/test/workflow-contracts.test.mjs
-      - uses: ./.github/actions/setup-jdk
+      - id: zulu
+        continue-on-error: true
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version-file: .java-version
+      - if: steps.zulu.outcome == 'failure'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
       - uses: gradle/actions/setup-gradle@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
       - name: Resolve every documented root alias with a Gradle dry run
         run: sh verify/check-root-aliases.sh
