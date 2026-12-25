@@ -22,7 +22,7 @@ Page console: no uncaught exception, no `protocol_violation`.
 
 **Seen also on the base commit 5a12058.** After the host process is ended, the new host sometimes answers connect
 attempts with `access_denied`; the page then shows `Bluetooth is not available` and `Phone could not be verified`, and
-`Reconnect` recovers. With this branch it happened in about two of six kills, with the build of 5a12058 in one of five,
+`Reconnect` recovers. With this branch it happened in two of four kills, with the build of 5a12058 in one of five,
 with the same texts. The host is not changed by this branch.
 
 Restored after the run: listener access, sensitive-notification access, sharing off, the test pairing removed on both
