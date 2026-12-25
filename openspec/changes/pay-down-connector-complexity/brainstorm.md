@@ -66,6 +66,9 @@ Batched review: 1 rounds, clean
 - The device run uses one phone and Chrome on Windows: the changed code is the same on macOS.
 - Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- The branch review found one high finding, a session case without a test; three tests were added and the second round was clean.
+- The device run used a OnePlus 6T, not the NE2215, which another task's run held (`device-run.md`).
+- Two things seen in the device run are on the base commit too and stay unchanged: `access_denied` after the host process ends, and the scan texts that no page element shows.
 
 ## Open Questions
 
