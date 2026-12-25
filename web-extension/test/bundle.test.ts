@@ -43,6 +43,8 @@ describe('dist/ contents (post-build artifact)', () => {
         expect(connectorModules).toHaveLength(1);
         const chunkBases = [
             'clipboard',
+            // The bounds of one event, shared by the clipboard helper and the decoders.
+            'event-bounds',
             // The service worker's ownership module shares this chunk with the stored codes.
             'history-store',
             'modulepreload-polyfill',

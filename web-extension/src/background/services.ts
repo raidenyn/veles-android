@@ -1,5 +1,6 @@
 import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
+import { readAutomaticCopy } from '../delivery/copy-setting';
 import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
 function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryBadge {
@@ -36,14 +37,13 @@ export function setupBackgroundServices(
     });
     const admissions = new Map<string, () => Promise<boolean>>();
     const clipboard = new ClipboardCoordinator({
-        authorize: (token, sender) => lifecycle.valid(token, sender),
         create: async () => {
             // Recover a helper left by a terminated worker; no stale payload is reused.
             if (await api.offscreen.hasDocument()) await api.offscreen.closeDocument();
             await api.offscreen.createDocument({
                 url: 'offscreen.html',
                 reasons: [api.offscreen.Reason.CLIPBOARD],
-                justification: 'Copy one explicitly requested synthetic test code',
+                justification: 'Copy a one-time code to the clipboard',
             });
         },
         write: async (code, admit) => {
@@ -69,6 +69,11 @@ export function setupBackgroundServices(
         },
         close: () => api.offscreen.closeDocument(),
     });
+    const generation = (token: unknown, sender: chrome.runtime.MessageSender) => () =>
+        lifecycle.valid(token, sender);
+    /** An automatic copy also needs the stored setting, read again at each admission. */
+    const automatic = (token: unknown, sender: chrome.runtime.MessageSender) => async () =>
+        (await lifecycle.valid(token, sender)) && (await readAutomaticCopy(api.storage.local));
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
             void lifecycle.invalidate(id).catch(() => undefined);
@@ -104,6 +109,7 @@ export function setupBackgroundServices(
             'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
             'veles.clipboard.copy': 'code,token,type',
+            'veles.clipboard.auto-copy': 'code,token,type',
             'veles.clipboard.commit': 'operationId,type',
         };
         if (typeof value.type !== 'string' || !Object.hasOwn(fields, value.type)) return false;
@@ -135,7 +141,9 @@ export function setupBackgroundServices(
                     return { ok: await lifecycle.end(value.token, sender) };
                 }
                 case 'veles.clipboard.copy':
-                    return clipboard.copy(value.token, value.code, sender);
+                    return clipboard.copy(value.code, generation(value.token, sender));
+                case 'veles.clipboard.auto-copy':
+                    return clipboard.copy(value.code, automatic(value.token, sender));
             }
         };
         void handle().then(respond, () => respond({ ok: false }));
