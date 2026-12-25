@@ -466,6 +466,25 @@ def _lines(data):
     return data.decode("utf-8", "replace").splitlines() if data else []
 
 
+def _merge_streams(merged, out, err):
+    """Copy two captured streams into the step's log and return their lines."""
+    stdout_data = _stream_bytes(out)
+    stderr_data = _stream_bytes(err)
+    merged.write(stdout_data)
+    merged.write(stderr_data)
+    merged.flush()
+    return _lines(stdout_data), _lines(stderr_data)
+
+
+def _close_quietly(handles):
+    for handle in handles:
+        if handle is not None:
+            try:
+                handle.close()
+            except OSError:
+                pass
+
+
 def _tail(log_path):
     """The last `TAIL_LINES` lines of the log, each cut to `TAIL_CHARS` characters (design D9)."""
     try:
@@ -503,12 +522,10 @@ class Runner:
         merged = out = err = None
         try:
             merged = open(log_path, "wb")
+            stdout_target, stderr_target = merged, subprocess.STDOUT
             if capture:
-                out = tempfile.TemporaryFile()
-                err = tempfile.TemporaryFile()
-                stdout_target, stderr_target = out, err
-            else:
-                stdout_target, stderr_target = merged, subprocess.STDOUT
+                stdout_target = out = tempfile.TemporaryFile()
+                stderr_target = err = tempfile.TemporaryFile()
             try:
                 process = self.processes.spawn(list(argv), cwd, env, stdout_target,
                                                stderr_target)
@@ -516,45 +533,35 @@ class Runner:
                 return Outcome("not_run", log=log_path,
                                error="cannot run %s: %s"
                                      % (argv[0] if argv else "<empty argv>", error))
-            reaped = False
-            try:
-                _record_running(log_path, process.pid)
-                code, timed_out = self._wait(process, cutoff)
-                if timed_out:
-                    code = self._terminate(process)
-                reaped = True
-            finally:
-                # D9: the record goes only once the group is gone, not merely its leader. A
-                # surviving member (or a daemon) stays recorded so the next lock holder can clean
-                # it up, and nothing signals a group from a live run.
-                if reaped and not self.processes.group_alive(process.pid):
-                    _forget_running(log_path, process.pid)
+            code, timed_out = self._supervise(process, log_path, cutoff)
+            stdout_lines = stderr_lines = None
             if capture:
-                stdout_data = _stream_bytes(out)
-                stderr_data = _stream_bytes(err)
-                merged.write(stdout_data)
-                merged.write(stderr_data)
-                merged.flush()
-            else:
-                stdout_data = stderr_data = b""
-            elapsed = self.clock.now() - started
-            tail = _tail(log_path)
+                stdout_lines, stderr_lines = _merge_streams(merged, out, err)
+            outcome = Outcome("ok" if code == 0 else "fail", code=code,
+                              elapsed_s=self.clock.now() - started, tail=_tail(log_path),
+                              log=log_path, stdout=stdout_lines, stderr=stderr_lines)
             if timed_out:
-                return Outcome("timeout", code=code, tail=tail, elapsed_s=elapsed,
-                               error="the step reached its cutoff", log=log_path,
-                               stdout=_lines(stdout_data) if capture else None,
-                               stderr=_lines(stderr_data) if capture else None)
-            return Outcome("ok" if code == 0 else "fail", code=code, tail=tail,
-                           elapsed_s=elapsed, log=log_path,
-                           stdout=_lines(stdout_data) if capture else None,
-                           stderr=_lines(stderr_data) if capture else None)
+                return replace(outcome, kind="timeout", error="the step reached its cutoff")
+            return outcome
         finally:
-            for handle in (merged, out, err):
-                if handle is not None:
-                    try:
-                        handle.close()
-                    except OSError:
-                        pass
+            _close_quietly((merged, out, err))
+
+    def _supervise(self, process, log_path, cutoff):
+        """Wait for the recorded group, ending it at the cutoff: `(code, whether it timed out)`."""
+        reaped = False
+        try:
+            _record_running(log_path, process.pid)
+            code, timed_out = self._wait(process, cutoff)
+            if timed_out:
+                code = self._terminate(process)
+            reaped = True
+            return code, timed_out
+        finally:
+            # D9: the record goes only once the group is gone, not merely its leader. A
+            # surviving member (or a daemon) stays recorded so the next lock holder can clean
+            # it up, and nothing signals a group from a live run.
+            if reaped and not self.processes.group_alive(process.pid):
+                _forget_running(log_path, process.pid)
 
     def _wait(self, process, cutoff):
         """Poll until the process exits (`(code, False)`) or the cutoff passes (`(None, True)`)."""
@@ -673,6 +680,18 @@ def _processes(ctx):
     return getattr(ctx.runner, "processes", None) or Processes()
 
 
+def _write_running_quietly(path, groups):
+    try:
+        _write_running(path, groups)
+    except OSError:
+        pass
+
+
+def _signal_groups(processes, groups, sig):
+    for group in groups:
+        processes.signal_group(group["pgid"], sig)
+
+
 def cleanup_orphans(ctx, run_id):
     """Kill the groups a dead run left behind; only the run-lock holder calls this (design D9).
 
@@ -689,29 +708,21 @@ def cleanup_orphans(ctx, run_id):
         return True
     processes = _processes(ctx)
     started = ctx.clock.now()
-    for group in others:
-        processes.signal_group(group["pgid"], signal.SIGTERM)
+    _signal_groups(processes, others, signal.SIGTERM)
     grace_end = started + ORPHAN_GRACE_SECONDS
     confirm_end = started + ORPHAN_CONFIRM_SECONDS
     killed = False
     while True:
         alive = [group for group in others if processes.group_alive(group["pgid"])]
         if not alive:
-            try:
-                _write_running(path, own)
-            except OSError:
-                pass
+            _write_running_quietly(path, own)
             return True
         now = ctx.clock.now()
         if now >= confirm_end:
-            try:
-                _write_running(path, own + alive)
-            except OSError:
-                pass
+            _write_running_quietly(path, own + alive)
             return False
         if now >= grace_end and not killed:
-            for group in alive:
-                processes.signal_group(group["pgid"], signal.SIGKILL)
+            _signal_groups(processes, alive, signal.SIGKILL)
             killed = True
         ctx.wait.sleep(POLL_SECONDS)
 
@@ -807,6 +818,55 @@ def _block_lines(header, lead, tail):
     return header + ([lead] + tail if tail else [])
 
 
+def _with_notes(head, status, notes):
+    """The head, then every node's status line followed by its notes."""
+    lines = list(head)
+    for line, group in zip(status, notes):
+        lines.append(line)
+        lines.extend(group)
+    return lines
+
+
+def _trimmed_block(header, lead, tail, room):
+    """The block without the oldest tail lines that do not fit in `room` bytes; the header stays."""
+    kept = []
+    for line in reversed(tail):
+        candidate = "\n".join(header + [lead] + [line] + kept)
+        if _utf8_len(candidate) + 1 > room:
+            break
+        kept.insert(0, line)
+    return "\n".join(_block_lines(header, lead, kept))
+
+
+def _fit_blocks(blocks, budget):
+    """The blocks that fit in report order, the first misfit trimmed, and the bytes left over."""
+    chosen = []
+    for header, lead, tail in blocks:
+        text = "\n".join(_block_lines(header, lead, tail))
+        whole = _utf8_len(text) + 1 <= budget
+        if not whole:
+            text = _trimmed_block(header, lead, tail, budget)
+        if _utf8_len(text) + 1 <= budget:
+            chosen.append(text)
+            budget -= _utf8_len(text) + 1
+        if not whole:
+            break
+    return chosen, budget
+
+
+def _fit_notes(notes, budget):
+    """Each node's notes that still fit, taken in node order."""
+    fitting = []
+    for group in notes:
+        kept = []
+        for note in group:
+            if _utf8_len(note) + 1 <= budget:
+                kept.append(note)
+                budget -= _utf8_len(note) + 1
+        fitting.append(kept)
+    return fitting
+
+
 def render(results, errors, cap=SUMMARY_CAP):
     """The run summary (design D10): a status line per node, its notes, then the failure details.
 
@@ -820,15 +880,9 @@ def render(results, errors, cap=SUMMARY_CAP):
     nodes = sorted(results)
     status = [_status_line(node, results[node]) for node in nodes]
     notes = [["  " + note for note in results[node].notes] for node in nodes]
-    blocks = []
-    for node in nodes:
-        for step_id, outcome, rerun in results[node].failures:
-            blocks.append(_failure_block(step_id, outcome, rerun))
-    lines = list(head)
-    for line, group in zip(status, notes):
-        lines.append(line)
-        lines.extend(group)
-    text = "\n".join(lines)
+    blocks = [_failure_block(step_id, outcome, rerun)
+              for node in nodes for step_id, outcome, rerun in results[node].failures]
+    text = "\n".join(_with_notes(head, status, notes))
     complete = "\n".join([text] + ["\n".join(_block_lines(*block)) for block in blocks])
     if _utf8_len(complete) <= cap:
         return complete
@@ -836,45 +890,11 @@ def render(results, errors, cap=SUMMARY_CAP):
                % (cap, LAST_RUN_POINTER))
     # The status lines and the pointer are mandatory; the failure details come next and notes last.
     mandatory = "\n".join(head + status)
-    if _utf8_len(mandatory) + 1 + _utf8_len(pointer) > cap:
-        return _truncate_bytes(mandatory, cap)
     budget = cap - _utf8_len(mandatory) - 1 - _utf8_len(pointer)
-    chosen = []
-    used = 0
-    for header, lead, tail in blocks:
-        whole = "\n".join(_block_lines(header, lead, tail))
-        if used + _utf8_len(whole) + 1 <= budget:
-            chosen.append(whole)
-            used += _utf8_len(whole) + 1
-            continue
-        block = list(header)
-        if tail:
-            kept = []
-            for line in reversed(tail):
-                candidate = "\n".join(header + [lead] + [line] + kept)
-                if used + _utf8_len(candidate) + 1 > budget:
-                    break
-                kept.insert(0, line)
-            if kept:
-                block = header + [lead] + kept
-        candidate = "\n".join(block)
-        if used + _utf8_len(candidate) + 1 <= budget:
-            chosen.append(candidate)
-            used += _utf8_len(candidate) + 1
-        break
-    budget -= used
-    kept_notes = []
-    for group in notes:
-        kept = []
-        for note in group:
-            if _utf8_len(note) + 1 <= budget:
-                kept.append(note)
-                budget -= _utf8_len(note) + 1
-        kept_notes.append(kept)
-    lines = list(head)
-    for line, kept in zip(status, kept_notes):
-        lines.append(line)
-        lines.extend(kept)
+    if budget < 0:
+        return _truncate_bytes(mandatory, cap)
+    chosen, budget = _fit_blocks(blocks, budget)
+    lines = _with_notes(head, status, _fit_notes(notes, budget))
     return _truncate_bytes("\n".join(lines + chosen + [pointer]), cap)
 
 
@@ -1028,14 +1048,19 @@ def _producer_outcome(table, step, argv, ctx, env, log_path):
     return outcome
 
 
-def _record_step(steps, step, argv, outcome):
+def _record_outcome(steps, step_id, outcome, rerun):
     steps.append({
-        "id": step.id,
+        "id": step_id,
         "status": outcome.kind,
         "elapsed_s": float(outcome.elapsed_s or 0.0),
-        "rerun": _step_rerun(step, argv),
+        "rerun": rerun,
         "log": outcome.log,
     })
+
+
+def _record_unstarted(steps, step_id, status, rerun):
+    """A step that never started: `not_reached` or `skipped`."""
+    steps.append({"id": step_id, "status": status, "elapsed_s": 0.0, "rerun": rerun, "log": None})
 
 
 def _finish_node(result, entry, failed, unexpected, not_reached, ran):
@@ -1241,40 +1266,43 @@ def _join_label(label, root, item):
     return label.rstrip("/") + "/" + relative if relative != "." else label
 
 
+def _input_location(path, env, ctx):
+    """A declared input's full path and its label; `{gradle_user_home}/` follows the environment."""
+    if not path.startswith(GRADLE_HOME_PREFIX):
+        return _abs_path(ctx, path), os.path.normpath(path).replace(os.sep, "/")
+    home = _gradle_user_home(env)
+    if home is None:
+        raise _FingerprintUnreadable()  # gradle.user.home is redirected: not reusable this run
+    rest = path[len(GRADLE_HOME_PREFIX):]
+    return os.path.normpath(os.path.join(home, rest)), GRADLE_HOME_PREFIX + rest
+
+
+def _input_rows(path, mode, env, ctx):
+    """The `[path, mode, size, digest]` rows of one declared input; an absent input has none."""
+    full, label = _input_location(path, env, ctx)
+    if not ctx.fs.exists(full):
+        return
+    if mode == "stat":
+        for item, info in _input_walk(ctx, full, label):
+            yield [item, "stat", info.st_size, _stat_value(info)]
+        return
+    for item, info, data in _input_files(ctx, full, label):
+        # Content mode covers the file's mode, size and content (design D6).
+        yield [item, "content", info.st_size,
+               _digest_json([_mode_text(info.st_mode), _sha256(data)])]
+
+
 def _inputs_digest(node_plan, env, ctx):
     """sha256 of the sorted `[path, mode, size, digest]` input list (design D6)."""
     entries = {}
-    home = _UNREADABLE
     try:
         for planned in node_plan.steps:
             for entry in planned.step.inputs:
                 path = entry.get("path")
                 if not path:
                     continue
-                mode = entry.get("mode", "content")
-                if path.startswith(GRADLE_HOME_PREFIX):
-                    if home is _UNREADABLE:
-                        home = _gradle_user_home(env)
-                    if home is None:
-                        return None  # gradle.user.home is redirected: not reusable this run
-                    rest = path[len(GRADLE_HOME_PREFIX):]
-                    full = os.path.normpath(os.path.join(home, rest))
-                    label = GRADLE_HOME_PREFIX + rest
-                else:
-                    full = _abs_path(ctx, path)
-                    label = os.path.normpath(path).replace(os.sep, "/")
-                if not ctx.fs.exists(full):
-                    continue
-                if mode == "stat":
-                    for item, info in _input_walk(ctx, full, label):
-                        entries[(item, "stat")] = [
-                            item, "stat", info.st_size, _stat_value(info)]
-                else:
-                    for item, info, data in _input_files(ctx, full, label):
-                        # Content mode covers the file's mode, size and content (design D6).
-                        entries[(item, "content")] = [
-                            item, "content", info.st_size,
-                            _digest_json([_mode_text(info.st_mode), _sha256(data)])]
+                for row in _input_rows(path, entry.get("mode", "content"), env, ctx):
+                    entries[(row[0], row[1])] = row
     except (_DeadlineReached, _FingerprintUnreadable, OSError, KeyError):
         return None
     return _digest_json([entries[key] for key in sorted(entries)])
@@ -1325,6 +1353,22 @@ def fingerprint(fi, ctx):
     return _fingerprint_document(fi, parts[0], parts[1])
 
 
+def _snapshot_directory(path, ctx, dirpath, dirnames, filenames):
+    """The `[relative path, mode, sha256]` rows of one directory; a link or special file raises."""
+    for name in list(dirnames) + list(filenames):
+        if ctx.fs.islink(os.path.join(dirpath, name)):
+            raise _FingerprintUnreadable()
+    rows = []
+    for name in filenames:
+        item = os.path.join(dirpath, name)
+        info = ctx.fs.stat(item)
+        if not stat.S_ISREG(info.st_mode):
+            raise _FingerprintUnreadable()
+        relative = os.path.relpath(item, path).replace(os.sep, "/")
+        rows.append([relative, info.st_mode, _sha256(ctx.fs.read_bytes(item))])
+    return rows
+
+
 def snapshot_tree(path, ctx):
     """sha256 over one generated output tree, or None for a link, special file or failed read.
 
@@ -1336,19 +1380,10 @@ def snapshot_tree(path, ctx):
     entries = []
     try:
         for dirpath, dirnames, filenames in ctx.fs.walk(path):
-            for name in list(dirnames) + list(filenames):
-                if ctx.fs.islink(os.path.join(dirpath, name)):
-                    return None
-            for name in filenames:
-                item = os.path.join(dirpath, name)
-                info = ctx.fs.stat(item)
-                if not stat.S_ISREG(info.st_mode):
-                    return None
-                relative = os.path.relpath(item, path).replace(os.sep, "/")
-                entries.append([relative, info.st_mode, _sha256(ctx.fs.read_bytes(item))])
+            entries.extend(_snapshot_directory(path, ctx, dirpath, dirnames, filenames))
             if _past_cutoff(ctx):
                 raise _DeadlineReached()
-    except (_DeadlineReached, OSError, KeyError):
+    except (_DeadlineReached, _FingerprintUnreadable, OSError, KeyError):
         return None
     entries.sort()
     return _digest_json(entries)
@@ -1398,6 +1433,30 @@ class Passes:
             pass
 
 
+def _collect_requirement(table, req_id, requirements, producers):
+    """Add one requirement and, for a generated one, its producer; False when the table lacks it."""
+    if req_id in requirements:
+        return True
+    requirement = table.requirements.get(req_id)
+    if requirement is None:
+        return False
+    requirements[req_id] = requirement
+    if requirement.get("kind") != "generated":
+        return True
+    producer = table.producers.get(requirement.get("producer"))
+    if producer is None:
+        return False
+    if producer.id in producers:
+        return True
+    producers[producer.id] = asdict(producer)
+    return _collect_requirements(table, producer, requirements, producers)
+
+
+def _collect_requirements(table, step, requirements, producers):
+    return all(_collect_requirement(table, req_id, requirements, producers)
+               for req_id in step.requires)
+
+
 def entry_digest(table, node):
     """sha256 of the canonical node entry with its producers and requirements (design D6)."""
     entry = table.nodes.get(node)
@@ -1405,29 +1464,10 @@ def entry_digest(table, node):
         return None
     requirements = {}
     producers = {}
-
-    def add(step):
-        for req_id in step.requires:
-            if req_id in requirements:
-                continue
-            requirement = table.requirements.get(req_id)
-            if requirement is None:
-                return False
-            requirements[req_id] = requirement
-            if requirement.get("kind") == "generated":
-                producer = table.producers.get(requirement.get("producer"))
-                if producer is None:
-                    return False
-                if producer.id not in producers:
-                    producers[producer.id] = asdict(producer)
-                    if not add(producer):
-                        return False
-        return True
-
     commands = []
     for step in entry.commands:
         commands.append(asdict(step))
-        if not add(step):
+        if not _collect_requirements(table, step, requirements, producers):
             return None
     return _digest_json({"node": node, "commands": commands,
                          "producers": producers, "requirements": requirements})
@@ -1460,21 +1500,26 @@ def _fingerprint_input(node, gate, sel, node_plan, table, ctx, env, resolved, ge
     )
 
 
-def _probe_resolved(table, node_plan, ctx, env):
-    """`requirement id -> "<real path>@<version output>"` for every planned tool (D6/D7)."""
-    resolved = {}
+def _planned_tools(table, node_plan):
+    """`(requirement id, requirement)` of every tool a planned step names, in plan order."""
     for planned in node_plan.steps:
         for req_id in planned.step.requires:
             requirement = table.requirements.get(req_id)
-            if requirement is None or requirement.get("kind") != "tool":
-                continue
-            if req_id in resolved:
-                continue
-            outcome, value = probe(req_id, requirement, ctx, env, ctx.runner.run)
-            if outcome.kind != "ok":
-                return None
-            if value is not None:
-                resolved[req_id] = value
+            if requirement is not None and requirement.get("kind") == "tool":
+                yield req_id, requirement
+
+
+def _probe_resolved(table, node_plan, ctx, env):
+    """`requirement id -> "<real path>@<version output>"` for every planned tool (D6/D7)."""
+    resolved = {}
+    for req_id, requirement in _planned_tools(table, node_plan):
+        if req_id in resolved:
+            continue
+        outcome, value = probe(req_id, requirement, ctx, env, ctx.runner.run)
+        if outcome.kind != "ok":
+            return None
+        if value is not None:
+            resolved[req_id] = value
     return resolved
 
 
@@ -1487,6 +1532,44 @@ def _consumed_outputs(table, node_plan):
             if requirement.get("kind") == "generated" and requirement["path"] not in paths:
                 paths.append(requirement["path"])
     return paths
+
+
+def _distinct_requirements(node_plan):
+    """`(step id, requirement id)` in plan order, each requirement once, at its first step."""
+    seen = set()
+    for planned in node_plan.steps:
+        for req_id in planned.step.requires:
+            if req_id not in seen:
+                seen.add(req_id)
+                yield planned.step.id, req_id
+
+
+def _reprobe(node_plan, table, ctx, env):
+    """`(resolved, None)`, or `(None, failure)`: a cut-off probe's step and outcome, None for a miss."""
+    resolved = {}
+    for step_id, req_id in _distinct_requirements(node_plan):
+        requirement = table.requirements.get(req_id)
+        if requirement is None:
+            return None, None
+        outcome, value = probe(req_id, requirement, ctx, env, ctx.runner.run)
+        if outcome.kind == "timeout":
+            return None, (step_id, outcome)
+        if outcome.kind != "ok":
+            return None, None
+        if value is not None:
+            resolved[req_id] = value
+    return resolved, None
+
+
+def _current_outputs(table, node_plan, ctx):
+    """The digest of every consumed output as it is now, or None when one cannot be taken."""
+    generated = {}
+    for relative in _consumed_outputs(table, node_plan):
+        digest = snapshot_tree(_abs_path(ctx, relative), ctx)
+        if digest is None:
+            return None
+        generated[relative] = digest
+    return generated
 
 
 def remembered(node, gate, sel, plan, table, ctx):
@@ -1503,29 +1586,12 @@ def remembered(node, gate, sel, plan, table, ctx):
         env = _effective_environment(ctx)
     except ConfigError:
         return False, None
-    resolved = {}
-    probed = set()
-    for planned in node_plan.steps:
-        for req_id in planned.step.requires:
-            if req_id in probed:
-                continue
-            probed.add(req_id)
-            requirement = table.requirements.get(req_id)
-            if requirement is None:
-                return False, None
-            outcome, value = probe(req_id, requirement, ctx, env, ctx.runner.run)
-            if outcome.kind == "timeout":
-                return False, (planned.step.id, outcome)
-            if outcome.kind != "ok":
-                return False, None
-            if value is not None:
-                resolved[req_id] = value
-    generated = {}
-    for relative in _consumed_outputs(table, node_plan):
-        digest = snapshot_tree(_abs_path(ctx, relative), ctx)
-        if digest is None:
-            return False, None
-        generated[relative] = digest
+    resolved, failure = _reprobe(node_plan, table, ctx, env)
+    if resolved is None:
+        return False, failure
+    generated = _current_outputs(table, node_plan, ctx)
+    if generated is None:
+        return False, None
     fi = _fingerprint_input(node, gate, sel, node_plan, table, ctx, env, resolved, generated)
     if fi is None:
         return False, None
@@ -1561,6 +1627,269 @@ def _record_pass(node, gate, base, ctx, cmap, node_plan, table, env, resolved, g
     Passes(os.path.join(_verify_dir(ctx), PASSES_POINTER)).put(gate, node, digest)
 
 
+def _plan_in_environment(table, sel, gate, ctx, env):
+    """Plan with the effective environment, then leave the injected context as the caller passed it.
+
+    The list-only resolvers read `ctx.env`, so they get the effective environment too (D8).
+    """
+    inherited = ctx.env
+    ctx.env = env
+    try:
+        planned = plan(table, sel, gate, ctx, ctx.runner.run)
+    finally:
+        ctx.env = inherited
+    _apply_sdk_warning(ctx, env, planned)
+    return planned
+
+
+@dataclass
+class _GateRun:
+    """What every node of one gate run shares: its inputs, the outcome and the step records."""
+
+    gate: str
+    base: Optional[str]
+    ctx: Context
+    table: Table
+    cmap: dict
+    use_passes: bool
+    outcome: RunOutcome
+    env: Dict[str, str]
+    passes: Passes
+    steps: List[dict] = field(default_factory=list)
+    counts: Dict[str, int] = field(default_factory=dict)
+
+    @property
+    def recordable(self):
+        return self.gate == "task"
+
+    @property
+    def lookup(self):
+        return bool(self.use_passes) and self.gate == "task"
+
+    def log_path(self, step):
+        """The next log of this step: a producer runs once per consumer, each time with its own."""
+        count = self.counts.get(step.id, 0) + 1
+        self.counts[step.id] = count
+        return os.path.join(self.ctx.run_dir, "%s.%d.log" % (step.id, count))
+
+    def execute(self):
+        """Every planned node in table order, then the problems and the records of the whole run."""
+        for node, entry in self.table.nodes.items():
+            node_plan = self.outcome.plan.nodes.get(node)
+            if node_plan is not None:
+                _NodeRun(self, node, entry, node_plan).execute()
+        for node in sorted(self.outcome.results):
+            for step_id, step_outcome, _rerun in self.outcome.results[node].failures:
+                self.outcome.problems.append((node, step_id, step_outcome.kind))
+        self.outcome.steps = self.steps
+
+
+class _NodeRun:
+    """One node of a gate run: remembered, or its steps in order with the flags that decide it."""
+
+    def __init__(self, run, node, entry, node_plan):
+        self.run = run
+        self.ctx = run.ctx
+        self.table = run.table
+        self.node = node
+        self.entry = entry
+        self.node_plan = node_plan
+        self.result = NodeResult(status="PASS")
+        self.result.notes.extend(node_plan.notes)
+        self.ran = self.failed = self.unexpected = False
+        self.not_reached = self.stopped = False
+        self.producer_outcomes = {}
+        self.step_by_id = dict((command.id, command) for command in entry.commands)
+        # The source side of a possible record, and what the consumers saw of generated outputs.
+        self.recording = False
+        self.resolved = None
+        self.pre_source = None
+        self.generated = {}
+        self.snapshots_bad = False
+
+    def execute(self):
+        # The reserve is checked before anything can start: a node reached after it must not
+        # probe (a never-started probe is `not_reached`, not a blocking timeout) and cannot
+        # be remembered, so every planned step is recorded as not reached below.
+        reserve = _past_cutoff(self.ctx)
+        if self.run.lookup and not reserve and self._recall():
+            return
+        if self.run.recordable and not reserve:
+            self._prepare_record()
+        # A resolver that did not complete is that test's result; the node keeps its other
+        # steps (design D4). One the reserve stopped before it started is `not_reached`.
+        for step_id, outcome in self.node_plan.unresolved:
+            self._report_unresolved(step_id, outcome)
+        for planned_step in self.node_plan.steps:
+            self._execute_step(planned_step)
+        self._finish()
+        if self.not_reached:
+            self.run.outcome.incomplete = True
+        if self.run.recordable:
+            self._update_passes()
+
+    def _finish(self):
+        self.run.outcome.results[self.node] = _finish_node(
+            self.result, self.entry, self.failed, self.unexpected, self.not_reached, self.ran)
+
+    def _recall(self):
+        """Settle the node from its stored pass or a cut-off probe; False when it has to run."""
+        hit, failure = remembered(self.node, self.run.gate, self.run.outcome.selection,
+                                  self.run.outcome.plan, self.table, self.ctx)
+        if failure is not None:
+            # A requirement probe the runner cut off is that step's blocking timeout
+            # (design D6/D9/D12).
+            step_id, outcome = failure
+            step = self.step_by_id.get(step_id) or self.table.producers.get(step_id)
+            rerun = _step_rerun(step, step.run) if step is not None else None
+            self.failed = True
+            self.result.failures.append((step_id, outcome, rerun))
+            _record_outcome(self.run.steps, step_id, outcome, rerun)
+            self._finish()
+            self.run.passes.drop(self.run.gate, self.node)
+            return True
+        if hit:
+            self.result.status = "PASS (remembered)"
+            self.run.outcome.results[self.node] = self.result
+        return hit
+
+    def _prepare_record(self):
+        """Hash the source side of a possible record before the run.
+
+        It is hashed again from fresh observations after the run (design D6's stability rule). A
+        plan with any `"reuse": false` step is never recordable, so it needs no hashing at all.
+        """
+        if any(planned.step.reuse is False for planned in self.node_plan.steps):
+            return
+        self.recording = True
+        self.resolved = _probe_resolved(self.table, self.node_plan, self.ctx, self.run.env)
+        if self.resolved is None:
+            return
+        pre_input = _fingerprint_input(
+            self.node, self.run.gate, self.run.outcome.selection, self.node_plan, self.table,
+            self.ctx, self.run.env, self.resolved, {})
+        if pre_input is not None:
+            self.pre_source = fingerprint(pre_input, self.ctx)
+
+    def _report_unresolved(self, step_id, outcome):
+        step = self.step_by_id.get(step_id)
+        rerun = _step_rerun(step, step.run) if step is not None else None
+        # The captured result says which case this is: a resolver the reserve stopped
+        # before it started is `not_reached`; one that actually ran and was cut off or
+        # failed stays the blocking timeout/NOT RUN it earned, even if earlier nodes'
+        # steps pushed the clock past the reserve since (design D9/D10).
+        if outcome.error == TARGET_RESOLUTION_TIMEOUT:
+            self.not_reached = True
+            _record_unstarted(self.run.steps, step_id, "not_reached", rerun)
+            return
+        if outcome.kind == "timeout":
+            self.failed = True
+        else:
+            self.unexpected = True
+        self.result.failures.append((step_id, outcome, rerun))
+        _record_outcome(self.run.steps, step_id, outcome, rerun)
+
+    def _execute_step(self, planned_step):
+        step = planned_step.step
+        log_path = self.run.log_path(step)
+        rerun = _step_rerun(step, planned_step.argv)
+        if _past_cutoff(self.ctx):
+            # The reserve wins over a previous FAIL: the step was not reached, not
+            # skipped by the node's own failure (design D9).
+            self.not_reached = True
+            _record_unstarted(self.run.steps, step.id, "not_reached", rerun)
+            return
+        if self.stopped:
+            _record_unstarted(self.run.steps, step.id, "skipped", rerun)
+            return
+        if self.recording:
+            self._snapshot_consumed(step)
+        outcome = self._step_outcome(step, planned_step.argv, log_path)
+        self._note_outcome(step, outcome, rerun)
+        _record_outcome(self.run.steps, step.id, outcome, rerun)
+
+    def _snapshot_consumed(self, step):
+        """Digest the generated outputs a step is about to consume."""
+        for req_id in step.requires:
+            requirement = self.table.requirements[req_id]
+            if requirement.get("kind") != "generated":
+                continue
+            relative = requirement["path"]
+            digest = snapshot_tree(_abs_path(self.ctx, relative), self.ctx)
+            if digest is None or self.generated.get(relative, digest) != digest:
+                # Unreadable, or D5/D6: two consumers saw different output in one run.
+                self.snapshots_bad = True
+            else:
+                self.generated[relative] = digest
+
+    def _step_outcome(self, step, argv, log_path):
+        """Probe, then run; a blocked consumer or a failed probe is the outcome without a run."""
+        env = self.run.env
+        blocked = _consumer_blocked(self.table, step, self.ctx, self.producer_outcomes)
+        if blocked is None:
+            blocked = _probe_step_requirements(self.table, step, self.ctx, env)
+        if blocked is not None:
+            return blocked
+        if step.kind == "producer":
+            return _producer_outcome(self.table, step, argv, self.ctx, env, log_path)
+        return _run_step(step, argv, self.ctx, env, log_path)
+
+    def _note_outcome(self, step, outcome, rerun):
+        if step.kind == "producer":
+            self.producer_outcomes[step.id] = outcome
+        if outcome.kind in ("fail", "timeout"):
+            self.failed = True
+            self.result.failures.append((step.id, outcome, rerun))
+            if step.kind != "producer":
+                # A command failure stops this node; a producer's failure only stops its
+                # consumers (design D4).
+                self.stopped = True
+        elif outcome.kind == "not_run":
+            self.unexpected = True
+            self.result.failures.append((step.id, outcome, rerun))
+        elif outcome.kind == "not_reached":
+            # A probe used the last of the reserve before the step started: the runner
+            # refused it, and this is the same not-reached report as the check above.
+            self.not_reached = True
+        else:
+            self.ran = True
+
+    def _update_passes(self):
+        status = self.run.outcome.results[self.node].status
+        if status == "PASS" and not self.snapshots_bad:
+            _record_pass(self.node, self.run.gate, self.run.base, self.ctx, self.run.cmap,
+                         self.node_plan, self.table, self.run.env, self.resolved, self.generated,
+                         self.pre_source)
+        elif status in ("FAIL", "NOT RUN"):
+            # D6: a node's record is deleted on its FAIL or NOT RUN.
+            self.run.passes.drop(self.run.gate, self.node)
+
+
+def _contended(outcome, reason):
+    outcome.contended = True
+    outcome.errors.append(reason)
+    return outcome
+
+
+def _select_and_plan(outcome, gate, base, ctx, table, cmap):
+    """Fill in the selection and the plan; returns the effective environment, or None on an error."""
+    try:
+        env = _effective_environment(ctx)
+    except ConfigError as error:
+        outcome.errors.append("cannot read the machine config: %s" % error)
+        return None
+    try:
+        outcome.selection = select(ctx.git, cmap, base)
+    except SelectionError as error:
+        outcome.errors.append(str(error))
+        if error.fix:
+            outcome.errors.append("fix: %s" % error.fix)
+        outcome.problems.append(error.identity)
+        return None
+    outcome.plan = _plan_in_environment(table, outcome.selection, gate, ctx, env)
+    return env
+
+
 def run_gate(gate, base, ctx, table, cmap, use_passes=False):
     """One gate end to end, in the fixed order of design D1/D4/D5/D6/D9/D10.
 
@@ -1579,222 +1908,18 @@ def run_gate(gate, base, ctx, table, cmap, use_passes=False):
     outcome = RunOutcome()
     lock = RunLock(os.path.join(_verify_dir(ctx), "lock"))
     if not lock.try_acquire():
-        outcome.contended = True
-        outcome.errors.append(CONTENTION)
-        return outcome
+        return _contended(outcome, CONTENTION)
     try:
-        run_id = os.path.basename(os.path.normpath(ctx.run_dir))
-        if not cleanup_orphans(ctx, run_id):
-            outcome.contended = True
-            outcome.errors.append(ORPHAN_CONTENTION)
+        if not cleanup_orphans(ctx, os.path.basename(os.path.normpath(ctx.run_dir))):
+            return _contended(outcome, ORPHAN_CONTENTION)
+        env = _select_and_plan(outcome, gate, base, ctx, table, cmap)
+        if env is None:
             return outcome
-        try:
-            env = _effective_environment(ctx)
-        except ConfigError as error:
-            outcome.errors.append("cannot read the machine config: %s" % error)
-            return outcome
-        try:
-            selection_result = select(ctx.git, cmap, base)
-        except SelectionError as error:
-            outcome.errors.append(str(error))
-            if error.fix:
-                outcome.errors.append("fix: %s" % error.fix)
-            outcome.problems.append(error.identity)
-            return outcome
-        outcome.selection = selection_result
-        # The list-only resolvers read `ctx.env`; give them the effective environment too (D8),
-        # then leave the injected context as the caller passed it.
-        inherited = ctx.env
-        ctx.env = env
-        try:
-            planned = plan(table, selection_result, gate, ctx, ctx.runner.run)
-        finally:
-            ctx.env = inherited
-        outcome.plan = planned
-        _apply_sdk_warning(ctx, env, planned)
-        if not selection_result.files or selection_result.only_unowned:
-            # Zero-work outcomes print their own line; no node is ever a pass (design D10).
-            write_last_run(ctx, {}, [], elapsed_s=ctx.clock.now() - started)
-            return outcome
-
-        passes = Passes(os.path.join(_verify_dir(ctx), PASSES_POINTER))
-        lookup = bool(use_passes) and gate == "task"
-        recordable = gate == "task"
-        step_records = []
-        number = {}
-        for node, entry in table.nodes.items():
-            node_plan = planned.nodes.get(node)
-            if node_plan is None:
-                continue
-            result = NodeResult(status="PASS")
-            result.notes.extend(node_plan.notes)
-            ran = failed = unexpected = not_reached = stopped = False
-            producer_outcomes = {}
-            step_by_id = dict((command.id, command) for command in entry.commands)
-            # The reserve is checked before anything can start: a node reached after it must not
-            # probe (a never-started probe is `not_reached`, not a blocking timeout) and cannot
-            # be remembered, so every planned step is recorded as not reached below.
-            reserve = _past_cutoff(ctx)
-
-            if lookup and not reserve:
-                hit, failure = remembered(node, gate, selection_result, planned, table, ctx)
-                if failure is not None:
-                    # A requirement probe the runner cut off is that step's blocking timeout
-                    # (design D6/D9/D12).
-                    step_id, failure_outcome = failure
-                    step = step_by_id.get(step_id) or table.producers.get(step_id)
-                    rerun = _step_rerun(step, step.run) if step is not None else None
-                    failed = True
-                    result.failures.append((step_id, failure_outcome, rerun))
-                    step_records.append({
-                        "id": step_id,
-                        "status": failure_outcome.kind,
-                        "elapsed_s": float(failure_outcome.elapsed_s or 0.0),
-                        "rerun": rerun,
-                        "log": failure_outcome.log,
-                    })
-                    outcome.results[node] = _finish_node(
-                        result, entry, failed, unexpected, not_reached, ran)
-                    passes.drop(gate, node)
-                    continue
-                if hit:
-                    result.status = "PASS (remembered)"
-                    outcome.results[node] = result
-                    continue
-
-            # The source side of a possible record is hashed before the run, then again from
-            # fresh observations after it (design D6's stability rule). A plan with any
-            # `"reuse": false` step is never recordable, so it needs no hashing at all.
-            record_node = recordable and not reserve and all(
-                planned.step.reuse is not False for planned in node_plan.steps)
-            pre_source = None
-            resolved_pre = None
-            if record_node:
-                resolved_pre = _probe_resolved(table, node_plan, ctx, env)
-                if resolved_pre is not None:
-                    pre_input = _fingerprint_input(
-                        node, gate, selection_result, node_plan, table, ctx, env,
-                        resolved_pre, {})
-                    if pre_input is not None:
-                        pre_source = fingerprint(pre_input, ctx)
-            generated = {}
-            snapshots_bad = False
-
-            # A resolver that did not complete is that test's result; the node keeps its other
-            # steps (design D4). One the reserve stopped before it started is `not_reached`.
-            for step_id, resolver_outcome in node_plan.unresolved:
-                step = step_by_id.get(step_id)
-                rerun = _step_rerun(step, step.run) if step is not None else None
-                # The captured result says which case this is: a resolver the reserve stopped
-                # before it started is `not_reached`; one that actually ran and was cut off or
-                # failed stays the blocking timeout/NOT RUN it earned, even if earlier nodes'
-                # steps pushed the clock past the reserve since (design D9/D10).
-                if resolver_outcome.error == TARGET_RESOLUTION_TIMEOUT:
-                    not_reached = True
-                    step_records.append({
-                        "id": step_id, "status": "not_reached", "elapsed_s": 0.0,
-                        "rerun": rerun, "log": None})
-                    continue
-                if resolver_outcome.kind == "timeout":
-                    failed = True
-                else:
-                    unexpected = True
-                result.failures.append((step_id, resolver_outcome, rerun))
-                step_records.append({
-                    "id": step_id,
-                    "status": resolver_outcome.kind,
-                    "elapsed_s": float(resolver_outcome.elapsed_s or 0.0),
-                    "rerun": rerun,
-                    "log": resolver_outcome.log,
-                })
-
-            for planned_step in node_plan.steps:
-                step = planned_step.step
-                count = number.get(step.id, 0) + 1
-                number[step.id] = count
-                log_path = os.path.join(ctx.run_dir, "%s.%d.log" % (step.id, count))
-                rerun = _step_rerun(step, planned_step.argv)
-                if _past_cutoff(ctx):
-                    # The reserve wins over a previous FAIL: the step was not reached, not
-                    # skipped by the node's own failure (design D9).
-                    not_reached = True
-                    step_records.append({
-                        "id": step.id, "status": "not_reached", "elapsed_s": 0.0,
-                        "rerun": rerun, "log": None})
-                    continue
-                if stopped:
-                    step_records.append({
-                        "id": step.id, "status": "skipped", "elapsed_s": 0.0,
-                        "rerun": rerun, "log": None})
-                    continue
-
-                if record_node:
-                    for req_id in step.requires:
-                        requirement = table.requirements[req_id]
-                        if requirement.get("kind") != "generated":
-                            continue
-                        relative = requirement["path"]
-                        digest = snapshot_tree(_abs_path(ctx, relative), ctx)
-                        if digest is None:
-                            snapshots_bad = True
-                        elif relative in generated and generated[relative] != digest:
-                            # D5/D6: two consumers saw different output in one run.
-                            snapshots_bad = True
-                        else:
-                            generated[relative] = digest
-
-                blocked = _consumer_blocked(table, step, ctx, producer_outcomes)
-                if blocked is not None:
-                    step_outcome = blocked
-                else:
-                    probe_outcome = _probe_step_requirements(table, step, ctx, env)
-                    if probe_outcome is not None:
-                        step_outcome = probe_outcome
-                    elif step.kind == "producer":
-                        step_outcome = _producer_outcome(
-                            table, step, planned_step.argv, ctx, env, log_path)
-                    else:
-                        step_outcome = _run_step(step, planned_step.argv, ctx, env, log_path)
-
-                if step.kind == "producer":
-                    producer_outcomes[step.id] = step_outcome
-                if step_outcome.kind in ("fail", "timeout"):
-                    failed = True
-                    result.failures.append((step.id, step_outcome, rerun))
-                    if step.kind != "producer":
-                        # A command failure stops this node; a producer's failure only stops its
-                        # consumers (design D4).
-                        stopped = True
-                elif step_outcome.kind == "not_run":
-                    unexpected = True
-                    result.failures.append((step.id, step_outcome, rerun))
-                elif step_outcome.kind == "not_reached":
-                    # A probe used the last of the reserve before the step started: the runner
-                    # refused it, and this is the same not-reached report as the check above.
-                    not_reached = True
-                else:
-                    ran = True
-                _record_step(step_records, step, planned_step.argv, step_outcome)
-
-            outcome.results[node] = _finish_node(
-                result, entry, failed, unexpected, not_reached, ran)
-            if not_reached:
-                outcome.incomplete = True
-            if recordable:
-                status = outcome.results[node].status
-                if status == "PASS" and not snapshots_bad:
-                    _record_pass(node, gate, base, ctx, cmap, node_plan, table, env,
-                                 resolved_pre, generated, pre_source)
-                elif status in ("FAIL", "NOT RUN"):
-                    # D6: a node's record is deleted on its FAIL or NOT RUN.
-                    passes.drop(gate, node)
-
-        for node in sorted(outcome.results):
-            for step_id, step_outcome, _rerun in outcome.results[node].failures:
-                outcome.problems.append((node, step_id, step_outcome.kind))
-        outcome.steps = step_records
-        write_last_run(ctx, outcome.results, step_records,
-                       elapsed_s=ctx.clock.now() - started)
+        # Zero-work outcomes print their own line; no node is ever a pass (design D10).
+        if outcome.selection.files and not outcome.selection.only_unowned:
+            passes = Passes(os.path.join(_verify_dir(ctx), PASSES_POINTER))
+            _GateRun(gate, base, ctx, table, cmap, use_passes, outcome, env, passes).execute()
+        write_last_run(ctx, outcome.results, outcome.steps, elapsed_s=ctx.clock.now() - started)
         return outcome
     finally:
         lock.release()
@@ -2885,13 +3010,7 @@ def _list_mode(args, ctx, cmap, table):
             ctx.log("verify: only unowned paths changed (%s)"
                     % ", ".join(selection_result.files))
             return 0
-        inherited = ctx.env
-        ctx.env = env
-        try:
-            result = plan(table, selection_result, gate, ctx, ctx.runner.run)
-        finally:
-            ctx.env = inherited
-        _apply_sdk_warning(ctx, env, result)
+        result = _plan_in_environment(table, selection_result, gate, ctx, env)
         for line in render_plan(selection_result, result):
             ctx.log(line)
         return 0
@@ -3907,6 +4026,36 @@ def _config_mode(args, ctx):
     return 0
 
 
+def _config_command(args, ctx):
+    if args.branch or args.list_only:
+        ctx.log("verify: config cannot be combined with a gate")
+        return 2
+    if args.config_command not in ("set", "show"):
+        ctx.log("verify: config needs 'set <key> <value>' or 'show'")
+        return 2
+    return _config_mode(args, ctx)
+
+
+def _report_gate(result, ctx):
+    """Print one gate's result and return its exit code."""
+    if result.contended:
+        for error in result.errors:
+            ctx.log("verify: %s" % error)
+        return 2
+    selection_result = result.selection
+    if not result.errors and selection_result is not None:
+        if not selection_result.files:
+            ctx.log("verify: nothing changed against %s" % selection_result.base)
+            return 0
+        if selection_result.only_unowned:
+            ctx.log("verify: only unowned paths changed (%s)"
+                    % ", ".join(selection_result.files))
+            return 0
+    for line in render(result.results, result.errors).splitlines():
+        ctx.log(line)
+    return exit_code(result.results, result.errors)
+
+
 def main(argv, ctx):
     """Parse the CLI, validate the table, then dispatch. Returns the process exit code."""
     parser = make_parser()
@@ -3918,44 +4067,17 @@ def main(argv, ctx):
     except SystemExit as stopped:  # --help and --version
         return stopped.code if isinstance(stopped.code, int) else 0
     if args.command == "config":
-        if args.branch or args.list_only:
-            ctx.log("verify: config cannot be combined with a gate")
-            return 2
-        if args.config_command not in ("set", "show"):
-            ctx.log("verify: config needs 'set <key> <value>' or 'show'")
-            return 2
-        return _config_mode(args, ctx)
+        return _config_command(args, ctx)
     try:
         cmap = components.load_map(os.path.join(ctx.repo, ".github", "components.json"))
         table = load_table(os.path.join(ctx.repo, "scripts", "verify-commands.json"), cmap)
-    except TableError as error:
-        ctx.log("verify: %s" % error)
-        return 2
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # a TableError is a ValueError
         ctx.log("verify: %s" % error)
         return 2
     if args.list_only:
         return _list_mode(args, ctx, cmap, table)
     result = run_gate("branch" if args.branch else "task", args.base, ctx, table, cmap)
-    if result.contended:
-        for error in result.errors:
-            ctx.log("verify: %s" % error)
-        return 2
-    if result.errors:
-        for line in render(result.results, result.errors).splitlines():
-            ctx.log(line)
-        return exit_code(result.results, result.errors)
-    selection_result = result.selection
-    if selection_result is not None and not selection_result.files:
-        ctx.log("verify: nothing changed against %s" % selection_result.base)
-        return 0
-    if selection_result is not None and selection_result.only_unowned:
-        ctx.log("verify: only unowned paths changed (%s)"
-                % ", ".join(selection_result.files))
-        return 0
-    for line in render(result.results, result.errors).splitlines():
-        ctx.log(line)
-    return exit_code(result.results, result.errors)
+    return _report_gate(result, ctx)
 
 
 def _stderr(line):
