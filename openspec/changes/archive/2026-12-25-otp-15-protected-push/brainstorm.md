@@ -151,3 +151,12 @@ Question: the row was not run, because turning the Mac's Bluetooth off also disc
 waive the row (recommended), run it with the owner at the Mac, or turn Bluetooth off remotely.
 
 Answer: "Turn it off remotely". The owner then allowed Terminal to use Bluetooth. Run on 2026-12-25.
+
+### 2026-12-25: CI cannot install the JDK (PR #231)
+
+Question: 21 CI jobs failed because Eclipse Adoptium took its API offline during a security incident. Options: wait, or
+switch the JDK source in a separate pull request.
+
+Answer: "We have to switch to Azul Zulu. Can we use the new source together with the existing one and use it as
+fallback?". Then: "Zulu first" and the same fallback in "All workflows", release and publish included, although another
+vendor may produce different bytes. The change is in this pull request, so that it can pass.
