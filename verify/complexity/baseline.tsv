@@ -42,13 +42,6 @@ native-bridge/installer/scripts/development.py	production_extension_ids	26
 native-bridge/installer/scripts/development.py	validate_dev_build	23
 native-bridge/installer/scripts/nsis_model.py	Machine.run	70
 native-bridge/installer/scripts/nsis_model.py	load	27
-native-bridge/installer/scripts/package_inputs.py	_finish	18
-native-bridge/installer/scripts/package_inputs.py	_scan_zip	17
-native-bridge/installer/scripts/package_inputs.py	_tar_preflight	43
-native-bridge/installer/scripts/package_inputs.py	_zip_extra_body	22
-native-bridge/installer/scripts/package_inputs.py	_zip_member_chunks	37
-native-bridge/installer/scripts/package_inputs.py	_zip_parse_central	47
-native-bridge/installer/scripts/package_inputs.py	build_inventory	39
 native-bridge/installer/scripts/release_gate.py	_check_correspondence	17
 native-bridge/installer/scripts/release_gate.py	_codesign_check	19
 native-bridge/installer/scripts/release_gate.py	_macos_outer	18
