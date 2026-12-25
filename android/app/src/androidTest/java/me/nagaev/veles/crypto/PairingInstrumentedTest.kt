@@ -79,6 +79,23 @@ class PairingInstrumentedTest {
         assertArrayEquals(byteArrayOf(1), VelesCrypto.pairingCommand(testStart))
     }
 
+    private fun exchangeFrozenVector(i: JSONObject, o: JSONObject) {
+        val rfc = i.getString("kind") == "rfc9382_anchor"
+        val idA = if (rfc) i.getString("id_a") else "Veles Android SPAKE2 party A v1"
+        val idB = if (rfc) i.getString("id_b") else "Veles client SPAKE2 party B v1"
+        val ctx = if (rfc) byteArrayOf() else hex(o.getString("ctx"))
+        fun make(role: Int, scalar: String) = VelesCryptoConformance.pairingCommand(
+            if (rfc) {
+                byteArrayOf(1, 127, role.toByte()) + hex(i.getString("w")) +
+                    hex(scalar) + byteArrayOf(idA.length.toByte(), idB.length.toByte()) +
+                    idA.toByteArray(Charsets.US_ASCII) + idB.toByteArray(Charsets.US_ASCII) + ctx
+            } else {
+                byteArrayOf(1, 128.toByte(), role.toByte()) + hex(scalar) + i.getString("code").toByteArray(Charsets.US_ASCII) + ctx
+            },
+        )
+        exchange(make(1, i.getString("x")), make(2, i.getString("y")), VelesCryptoConformance::pairingCommand, o)
+    }
+
     @Test fun separateConformanceLibraryMatchesEveryFrozenPairingVector() {
         val path = InstrumentationRegistry.getArguments().getString("velesConformanceLibrary")
         assumeNotNull(path)
@@ -89,20 +106,7 @@ class PairingInstrumentedTest {
             val e = f.getJSONObject("expected")
             if (i.getString("kind") !in listOf("rfc9382_anchor", "spake2_pairing") || !e.has("outputs")) continue
             val o = e.getJSONObject("outputs")
-            val rfc = i.getString("kind") == "rfc9382_anchor"
-            val idA = if (rfc) i.getString("id_a") else "Veles Android SPAKE2 party A v1"
-            val idB = if (rfc) i.getString("id_b") else "Veles client SPAKE2 party B v1"
-            val ctx = if (rfc) byteArrayOf() else hex(o.getString("ctx"))
-            fun make(role: Int, scalar: String) = VelesCryptoConformance.pairingCommand(
-                if (rfc) {
-                    byteArrayOf(1, 127, role.toByte()) + hex(i.getString("w")) +
-                        hex(scalar) + byteArrayOf(idA.length.toByte(), idB.length.toByte()) +
-                        idA.toByteArray(Charsets.US_ASCII) + idB.toByteArray(Charsets.US_ASCII) + ctx
-                } else {
-                    byteArrayOf(1, 128.toByte(), role.toByte()) + hex(scalar) + i.getString("code").toByteArray(Charsets.US_ASCII) + ctx
-                },
-            )
-            exchange(make(1, i.getString("x")), make(2, i.getString("y")), VelesCryptoConformance::pairingCommand, o)
+            exchangeFrozenVector(i, o)
             count++
         }
         assertEquals(4, count)

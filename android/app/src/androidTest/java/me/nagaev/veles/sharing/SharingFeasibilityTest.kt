@@ -66,22 +66,7 @@ class SharingFeasibilityTest {
                 scenario.onActivity { it.startService(Intent(it, SharingService::class.java)) }
                 withTimeout(10000) { SharingState.availability.first { it == SharingAvailability.Advertising } }
                 ready.writeText("advertising")
-                var written = 0
-                var changes = -1L
-                withTimeout(1800000) {
-                    while (!stop.exists()) {
-                        val seen = SyntheticTransportFixture.unsolicitedEvidence.toList()
-                        if (seen.size != written) {
-                            evidence.writeText(unsolicitedJson(seen))
-                            written = seen.size
-                        }
-                        SyntheticTransportFixture.telemetry?.snapshot()?.takeIf { it.changes != changes }?.let {
-                            changes = it.changes
-                            writeAtomically(transport, transportJson(context, it, startedAt, null, false))
-                        }
-                        delay(250)
-                    }
-                }
+                withTimeout(1800000) { publishEvidenceUntil(stop, evidence, transport, context, startedAt) }
             }
         } finally {
             val telemetry = SyntheticTransportFixture.telemetry
@@ -109,6 +94,23 @@ class SharingFeasibilityTest {
                     stop.delete()
                 }
             }
+        }
+    }
+
+    private suspend fun publishEvidenceUntil(stop: File, evidence: File, transport: File, context: Context, startedAt: Long) {
+        var written = 0
+        var changes = -1L
+        while (!stop.exists()) {
+            val seen = SyntheticTransportFixture.unsolicitedEvidence.toList()
+            if (seen.size != written) {
+                evidence.writeText(unsolicitedJson(seen))
+                written = seen.size
+            }
+            SyntheticTransportFixture.telemetry?.snapshot()?.takeIf { it.changes != changes }?.let {
+                changes = it.changes
+                writeAtomically(transport, transportJson(context, it, startedAt, null, false))
+            }
+            delay(250)
         }
     }
 
