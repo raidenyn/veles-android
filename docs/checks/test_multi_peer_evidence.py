@@ -5,10 +5,13 @@ import copy
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 
-import multi_peer_evidence
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import multi_peer_evidence  # noqa: E402
 
 LABELS = {"phone-1": "NE2215", "phone-2": "OnePlus 6T"}
 

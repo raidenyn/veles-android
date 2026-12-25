@@ -22,7 +22,6 @@ import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.InstallationTrustRepository
 import me.nagaev.veles.trust.PendingPeer
 import me.nagaev.veles.trust.TrustedPeer
-import org.junit.Test
 
 /** A session host over a recording wire, shared by the host tests. */
 @OptIn(ExperimentalCoroutinesApi::class)
