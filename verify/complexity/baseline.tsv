@@ -2,20 +2,3 @@
 # Change it only with: python3 -I verify/complexity/cli.py update
 # setup: limit=15 rules=1 scope=a562cc98ca1d detekt=1.23.7 biome=2.6.12 complexipy=9.0.0 rust-code-analysis=0.0.25
 build.gradle.kts	registerInstallerProducer	77
-verify/check-cargo-build-scripts.mjs	main	20
-verify/check-cargo-build-scripts.mjs	verifyCargoBuildScripts	19
-verify/check-npm-install-scripts.mjs	verifyNpmInstallScripts	18
-verify/check-remote-code.mjs	codeWithoutComments	23
-verify/check-remote-code.mjs	codeWithoutStringsAndComments	25
-verify/check-remote-code.mjs	scanRemoteCode	20
-verify/check-vendored-patches.mjs	verifyTreeManifest	22
-verify/check-vendored-patches.mjs	verifyVendoredPatches	23
-verify/lib/checksum-manifest.mjs	parseStandardManifest	16
-verify/test/workflow-contracts.test.mjs	assertPublishReleaseCaller	68
-verify/test/workflow-contracts.test.mjs	assertReleaseBuildCaller	16
-verify/test/workflow-contracts.test.mjs	callerJobKeys	22
-verify/test/workflow-contracts.test.mjs	flowValues	60
-verify/verify-sboms.mjs	cargoDevOnlyPackages	16
-verify/verify-sboms.mjs	selectShippedCargoComponents	17
-verify/verify-sboms.mjs	selectShippedCargoComponents.map(callback)	19
-verify/verify-sboms.mjs	validateSboms	44

@@ -1,0 +1,254 @@
+diff --git a/verify/verify-sboms.mjs b/verify/verify-sboms.mjs
+index 24f21a4..7cf82e5 100644
+--- a/verify/verify-sboms.mjs
++++ b/verify/verify-sboms.mjs
+@@ -113,6 +113,26 @@ export function purlMatchesSource(purl, entry, root = '/') {
+   return false;
+ }
+ 
++function isDevOnlyEdge(dep) {
++  const kinds = dep.dep_kinds?.length ? dep.dep_kinds : [{ kind: null }];
++  return kinds.every((kind) => kind.kind === 'dev');
++}
++
++// IDs of every package a workspace member reaches through a normal or build edge, members included.
++function shippedPackageIds(nodes, workspaceMembers) {
++  const shipped = new Set(workspaceMembers);
++  const pending = [...shipped];
++  while (pending.length > 0) {
++    const node = nodes.get(pending.pop());
++    for (const dep of node?.deps ?? []) {
++      if (isDevOnlyEdge(dep) || shipped.has(dep.pkg)) continue;
++      shipped.add(dep.pkg);
++      pending.push(dep.pkg);
++    }
++  }
++  return shipped;
++}
++
+ // cargo-cyclonedx documents the shipped (normal + build) dependency graph and omits crates that are
+ // reachable only through `[dev-dependencies]`, yet Cargo.lock lists them. `cargo metadata` resolves
+ // every edge with its kind, so the dev-only closure is derived exactly (never hand-listed): a locked
+@@ -121,19 +141,7 @@ export function purlMatchesSource(purl, entry, root = '/') {
+ // a name/version with a dev-only one from another source is never exempted.
+ export function cargoDevOnlyPackages(metadata) {
+   const nodes = new Map((metadata.resolve?.nodes ?? []).map((node) => [node.id, node]));
+-  const shipped = new Set(metadata.workspace_members ?? []);
+-  const pending = [...shipped];
+-  while (pending.length > 0) {
+-    const node = nodes.get(pending.pop());
+-    for (const dep of node?.deps ?? []) {
+-      const kinds = dep.dep_kinds?.length ? dep.dep_kinds : [{ kind: null }];
+-      if (kinds.every((kind) => kind.kind === 'dev')) continue;
+-      if (!shipped.has(dep.pkg)) {
+-        shipped.add(dep.pkg);
+-        pending.push(dep.pkg);
+-      }
+-    }
+-  }
++  const shipped = shippedPackageIds(nodes, metadata.workspace_members ?? []);
+   const byId = new Map((metadata.packages ?? []).map((pkg) => [pkg.id, pkg]));
+   return [...nodes.keys()].filter((id) => !shipped.has(id)).map((id) => byId.get(id)).filter(Boolean)
+     .map((pkg) => ({
+@@ -143,16 +151,11 @@ export function cargoDevOnlyPackages(metadata) {
+     }));
+ }
+ 
+-// Required lock components for lock coverage: every locked package except the dev-only ones, matched
+-// by full `(name, version, source)`. Unambiguous packages stay plain purl strings. A shipped package
+-// whose name/version is shared with another locked package of a different source becomes
+-// `{ purl, kind, expected, manifestDir }` so the SBOM must contain a component of EXACTLY that
+-// source; where the purl cannot express that source, derivation fails with an explicit error.
+-export function selectShippedCargoComponents(lockPackages, devOnly, metadataPackages = [], manifestDir = '.') {
+-  // Cargo.lock lists a path package without its directory, so two path packages sharing
+-  // name/version are indistinguishable there. Before ANY exemption each such lock entry must map to
+-  // exactly one metadata package (one lock entry, at most one metadata path package); otherwise a
+-  // dev-only path package could exempt a shipped one with a different directory.
++// Cargo.lock lists a path package without its directory, so two path packages sharing
++// name/version are indistinguishable there. Before ANY exemption each such lock entry must map to
++// exactly one metadata package (one lock entry, at most one metadata path package); otherwise a
++// dev-only path package could exempt a shipped one with a different directory.
++function assertPathPackagesDistinct(lockPackages, metadataPackages) {
+   const pathLocks = new Map();
+   for (const pkg of lockPackages) if (pkg.source === null) pathLocks.set(cargoPurl(pkg), (pathLocks.get(cargoPurl(pkg)) ?? 0) + 1);
+   const pathMeta = new Map();
+@@ -163,33 +166,50 @@ export function selectShippedCargoComponents(lockPackages, devOnly, metadataPack
+       throw unsupported(`${purl} (path) has ${count} Cargo.lock entries and ${meta} metadata packages; Cargo.lock does not record path directories, so a dev-only path package cannot be told apart from a shipped one`);
+     }
+   }
++}
++
++// The one directory of a path package. The lock entry carries none, so `cargo metadata` supplies it.
++function pathDirectory(pkg, label, metadataPackages) {
++  const dirs = new Set(metadataPackages.filter((m) => m.name === pkg.name && m.version === pkg.version && (m.source ?? null) === null)
++    .map((m) => dirname(m.manifest_path)));
++  if (dirs.size !== 1) throw unsupported(`${label} has no single path directory in cargo metadata`);
++  return [...dirs][0];
++}
++
++// `<url>@<commit>` of a git source, as cargo-cyclonedx writes it into `vcs_url`.
++function gitRevision(source, label) {
++  const hash = source.indexOf('#');
++  const url = source.slice(0, Math.min(...[source.indexOf('?'), hash].filter((i) => i >= 0), source.length));
++  if (hash < 0 || hash === source.length - 1) throw unsupported(`${label} has no pinned commit`);
++  return `${url}@${source.slice(hash + 1)}`;
++}
++
++// What the SBOM must contain for one shipped package; `group` holds every locked package that shares
++// its name and version.
++function requiredComponent(pkg, group, metadataPackages, manifestDir) {
++  const purl = cargoPurl(pkg);
++  if (group.length === 1) return purl;
++  const label = `${purl} (${pkg.source ?? 'path'})`;
++  if (pkg.source === null) return { purl, kind: 'path', expected: pathDirectory(pkg, label, metadataPackages), manifestDir, source: null };
++  if (pkg.source.startsWith('git+')) return { purl, kind: 'git', expected: gitRevision(pkg.source, label), manifestDir, source: pkg.source };
++  if (!CRATES_IO_SOURCES.has(pkg.source)) throw unsupported(`${label} comes from a registry other than crates.io`);
++  const otherRegistries = group.filter((other) => other !== pkg && other.source !== null && !other.source.startsWith('git+'));
++  if (otherRegistries.length > 0) throw unsupported(`${label} shares name/version with another registry package (${otherRegistries.map((o) => o.source).join(', ')})`);
++  return { purl, kind: 'crates-io', expected: pkg.source, manifestDir, source: pkg.source };
++}
++
++// Required lock components for lock coverage: every locked package except the dev-only ones, matched
++// by full `(name, version, source)`. Unambiguous packages stay plain purl strings. A shipped package
++// whose name/version is shared with another locked package of a different source becomes
++// `{ purl, kind, expected, manifestDir }` so the SBOM must contain a component of EXACTLY that
++// source; where the purl cannot express that source, derivation fails with an explicit error.
++export function selectShippedCargoComponents(lockPackages, devOnly, metadataPackages = [], manifestDir = '.') {
++  assertPathPackagesDistinct(lockPackages, metadataPackages);
+   const exempt = new Set(devOnly.map(cargoKey));
+   const sharing = new Map();
+   for (const pkg of lockPackages) sharing.set(cargoPurl(pkg), [...(sharing.get(cargoPurl(pkg)) ?? []), pkg]);
+-  return lockPackages.filter((pkg) => !exempt.has(cargoKey(pkg))).map((pkg) => {
+-    const group = sharing.get(cargoPurl(pkg));
+-    if (group.length === 1) return cargoPurl(pkg);
+-    const purl = cargoPurl(pkg);
+-    const label = `${purl} (${pkg.source ?? 'path'})`;
+-    if (pkg.source === null) {
+-      const dirs = new Set(metadataPackages.filter((m) => m.name === pkg.name && m.version === pkg.version && (m.source ?? null) === null)
+-        .map((m) => dirname(m.manifest_path)));
+-      if (dirs.size !== 1) throw unsupported(`${label} has no single path directory in cargo metadata`);
+-      return { purl, kind: 'path', expected: [...dirs][0], manifestDir, source: null };
+-    }
+-    if (pkg.source.startsWith('git+')) {
+-      const hash = pkg.source.indexOf('#');
+-      const url = pkg.source.slice(0, Math.min(...[pkg.source.indexOf('?'), hash].filter((i) => i >= 0), pkg.source.length));
+-      if (hash < 0 || hash === pkg.source.length - 1) throw unsupported(`${label} has no pinned commit`);
+-      return { purl, kind: 'git', expected: `${url}@${pkg.source.slice(hash + 1)}`, manifestDir, source: pkg.source };
+-    }
+-    if (CRATES_IO_SOURCES.has(pkg.source)) {
+-      const otherRegistries = group.filter((other) => other !== pkg && other.source !== null && !other.source.startsWith('git+'));
+-      if (otherRegistries.length > 0) throw unsupported(`${label} shares name/version with another registry package (${otherRegistries.map((o) => o.source).join(', ')})`);
+-      return { purl, kind: 'crates-io', expected: pkg.source, manifestDir, source: pkg.source };
+-    }
+-    throw unsupported(`${label} comes from a registry other than crates.io`);
+-  });
++  return lockPackages.filter((pkg) => !exempt.has(cargoKey(pkg)))
++    .map((pkg) => requiredComponent(pkg, sharing.get(cargoPurl(pkg)), metadataPackages, manifestDir));
+ }
+ 
+ export async function deriveShippedCargoComponents(manifest, lockfile) {
+@@ -198,8 +218,8 @@ export async function deriveShippedCargoComponents(manifest, lockfile) {
+   return selectShippedCargoComponents(parseCargoLock(await readFile(lockfile, 'utf8')), cargoDevOnlyPackages(metadata), metadata.packages ?? [], dirname(manifest));
+ }
+ 
+-export async function validateSboms(root, expectedRoots, lockComponents = {}) {
+-  const directory = join(root, 'build', 'sbom');
++// File names of the SBOMs in the folder, which must be exactly one per expected root.
++async function listSboms(directory, expectedRoots) {
+   let files;
+   try {
+     files = (await readdir(directory)).filter((file) => file.endsWith('.cdx.json')).sort();
+@@ -210,43 +230,64 @@ export async function validateSboms(root, expectedRoots, lockComponents = {}) {
+   if (files.length !== expected.length || files.join('\n') !== expected.join('\n')) {
+     throw failure(`Expected exactly ${expected.length} SBOMs (${expected.join(', ')}), found ${files.join(', ') || 'none'}`);
+   }
+-  for (const file of files) {
+-    let bom;
+-    const text = await readFile(join(directory, file), 'utf8').catch(() => '');
+-    try {
+-      bom = JSON.parse(text);
+-    } catch {
+-      throw failure(`Invalid JSON in SBOM ${file}`);
++  return files;
++}
++
++async function readSbom(directory, file, root) {
++  let bom;
++  const text = await readFile(join(directory, file), 'utf8').catch(() => '');
++  try {
++    bom = JSON.parse(text);
++  } catch {
++    throw failure(`Invalid JSON in SBOM ${file}`);
++  }
++  if (text.includes(root.replace(/\/+$/, ''))) throw failure(`SBOM ${file} contains the absolute checkout path ${root}; normalize it with verify/normalize-sbom-paths.mjs`);
++  return bom;
++}
++
++function assertRootIdentity(bom, file, expectedRoot) {
++  const rootComponent = bom?.metadata?.component;
++  const componentName = rootComponent?.group ? `${rootComponent.group}/${rootComponent.name}` : rootComponent?.name;
++  const identity = `${componentName}@${rootComponent?.version}`;
++  if (bom?.bomFormat !== 'CycloneDX' || identity !== expectedRoot || !rootComponent?.['bom-ref']) {
++    throw failure(`Wrong root identity in ${file}: expected ${expectedRoot}`);
++  }
++}
++
++// `entry` is one lock component: a plain purl, or an object that also names the exact source.
++function assertLockComponent(entry, { refs, purls, file, root }) {
++  const component = typeof entry === 'string' ? entry : entry.purl;
++  if (typeof entry !== 'string' && !purls.some((purl) => (purl === component || purl.startsWith(`${component}?`)) && purlMatchesSource(purl, entry, root))) {
++    throw failure(`Missing lockfile component ${component} from source ${entry.source ?? 'path'} (exact ${entry.kind} identity ${entry.expected}) in ${file}`);
++  }
++  if (![...refs].some((ref) => ref === component || (ref && ref.startsWith(`${component}?`)))) throw failure(`Missing lockfile component ${component} in ${file}`);
++}
++
++function assertDependencyRefs(dependencies, refs, file) {
++  for (const dependency of dependencies) {
++    if (!refs.has(dependency.ref)) throw failure(`Unresolved dependency ref ${dependency.ref} in ${file}`);
++    for (const child of dependency.dependsOn ?? []) {
++      if (!refs.has(child)) throw failure(`Unresolved dependsOn ref ${child} in ${file}`);
+     }
++  }
++}
++
++export async function validateSboms(root, expectedRoots, lockComponents = {}) {
++  const directory = join(root, 'build', 'sbom');
++  for (const file of await listSboms(directory, expectedRoots)) {
++    const bom = await readSbom(directory, file, root);
+     const name = file.replace('.cdx.json', '');
+-    if (text.includes(root.replace(/\/+$/, ''))) throw failure(`SBOM ${file} contains the absolute checkout path ${root}; normalize it with verify/normalize-sbom-paths.mjs`);
+-    const rootComponent = bom?.metadata?.component;
+-    const rootRef = rootComponent?.['bom-ref'];
+-    const componentName = rootComponent?.group ? `${rootComponent.group}/${rootComponent.name}` : rootComponent?.name;
+-    const identity = `${componentName}@${rootComponent?.version}`;
+-    if (bom?.bomFormat !== 'CycloneDX' || identity !== expectedRoots[name] || !rootRef) {
+-      throw failure(`Wrong root identity in ${file}: expected ${expectedRoots[name]}`);
+-    }
++    assertRootIdentity(bom, file, expectedRoots[name]);
+     if (!Array.isArray(bom.dependencies) || bom.dependencies.length === 0) {
+       throw failure(`SBOM ${file} must contain a non-empty dependency graph`);
+     }
+-    const refs = new Set([rootRef, rootComponent.purl]);
++    const rootComponent = bom.metadata.component;
++    const refs = new Set([rootComponent['bom-ref'], rootComponent.purl]);
+     collectRefs(bom.components, refs);
+     const purls = [];
+     collectPurls(bom.components, purls);
+-    for (const entry of lockComponents[name] ?? []) {
+-      const component = typeof entry === 'string' ? entry : entry.purl;
+-      if (typeof entry !== 'string' && !purls.some((purl) => (purl === component || purl.startsWith(`${component}?`)) && purlMatchesSource(purl, entry, root))) {
+-        throw failure(`Missing lockfile component ${component} from source ${entry.source ?? 'path'} (exact ${entry.kind} identity ${entry.expected}) in ${file}`);
+-      }
+-      if (![...refs].some((ref) => ref === component || (ref && ref.startsWith(`${component}?`)))) throw failure(`Missing lockfile component ${component} in ${file}`);
+-    }
+-    for (const dependency of bom.dependencies) {
+-      if (!refs.has(dependency.ref)) throw failure(`Unresolved dependency ref ${dependency.ref} in ${file}`);
+-      for (const child of dependency.dependsOn ?? []) {
+-        if (!refs.has(child)) throw failure(`Unresolved dependsOn ref ${child} in ${file}`);
+-      }
+-    }
++    for (const entry of lockComponents[name] ?? []) assertLockComponent(entry, { refs, purls, file, root });
++    assertDependencyRefs(bom.dependencies, refs, file);
+   }
+ }
+ 

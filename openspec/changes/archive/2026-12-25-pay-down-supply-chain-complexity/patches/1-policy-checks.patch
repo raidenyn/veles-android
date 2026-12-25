@@ -1,0 +1,474 @@
+diff --git a/verify/check-cargo-build-scripts.mjs b/verify/check-cargo-build-scripts.mjs
+index 140cb06..542d3d7 100644
+--- a/verify/check-cargo-build-scripts.mjs
++++ b/verify/check-cargo-build-scripts.mjs
+@@ -12,39 +12,49 @@ function failure(policy, message) {
+   return error;
+ }
+ 
++// The parsed checksum file of a registry source, or undefined when it has none that can be read.
++async function readChecksum(source) {
++  try { return JSON.parse(await readFile(join(source, '.cargo-checksum.json'), 'utf8')); } catch { return undefined; }
++}
++
++// Whether the build script is suspicious and covered by a reviewed exception; false for a harmless one.
++async function isReviewedException({ source, entry, checksum, policy }) {
++  const bytes = await readFile(join(source, entry));
++  if (checksum.files?.[entry] !== sha256(bytes)) throw failure(policy, `Cargo checksum mismatch for ${source}/${entry}`);
++  const text = bytes.toString('utf8');
++  if (!dangerous.test(text)) return false;
++  const exception = policy.exceptions.find((item) => item.packageChecksum === checksum.package && item.file === entry && item.sha256 === sha256(bytes));
++  if (!exception) throw failure(policy, `Suspicious Cargo build script ${source}/${entry}: ${text.trim()}`);
++  return true;
++}
++
+ export async function verifyCargoBuildScripts({ sources, policy, lockedPackages = new Map() }) {
+   const findings = [];
+   for (const source of sources) {
+-    let checksum;
+-    try { checksum = JSON.parse(await readFile(join(source, '.cargo-checksum.json'), 'utf8')); } catch { continue; }
++    const checksum = await readChecksum(source);
++    if (checksum === undefined) continue;
+     const packageName = source.split('/').pop().replace(/-(\d+\.\d+\.\d+(?:[-+].*)?)$/, '');
+     const packageVersion = source.split('/').pop().match(/-(\d+\.\d+\.\d+(?:[-+].*)?)$/)?.[1];
+     const expected = lockedPackages.get(`${packageName}@${packageVersion}`);
+     if (expected && expected !== checksum.package) throw failure(policy, `Cargo locked checksum mismatch for ${packageName}@${packageVersion}`);
+-    let entries;
+-    try { entries = await readdir(source, { recursive: true }); } catch { continue; }
++    const entries = await readdir(source, { recursive: true }).catch(() => []);
+     for (const entry of entries.filter((path) => path === 'build.rs' || path.endsWith('/build.rs'))) {
+-      const bytes = await readFile(join(source, entry));
+-      if (checksum.files?.[entry] !== sha256(bytes)) throw failure(policy, `Cargo checksum mismatch for ${source}/${entry}`);
+-      const text = bytes.toString('utf8');
+-      if (!dangerous.test(text)) continue;
+-      const exception = policy.exceptions.find((item) => item.packageChecksum === checksum.package && item.file === entry && item.sha256 === sha256(bytes));
+-      if (!exception) throw failure(policy, `Suspicious Cargo build script ${source}/${entry}: ${text.trim()}`);
+-      findings.push(`${source}/${entry}`);
++      if (await isReviewedException({ source, entry, checksum, policy })) findings.push(`${source}/${entry}`);
+     }
+   }
+   return findings;
+ }
+ 
+-async function main() {
+-  const repository = process.cwd();
+-  const policy = JSON.parse(await readFile(join(repository, 'verify', 'cargo-build-script-policy.json'), 'utf8'));
+-  const cargoHome = process.env.CARGO_HOME ?? join(process.env.HOME ?? '', '.cargo');
+-  const manifests = ['rust/Cargo.toml', 'native-bridge/src-tauri/Cargo.toml', 'native-bridge/host/Cargo.toml', 'native-bridge/installer/Cargo.toml'];
++// Run one cargo command for every manifest; `label` starts the message when it fails.
++function runCargo(repository, manifests, args, label) {
+   for (const manifest of manifests) {
+-    const fetched = spawnSync('cargo', ['fetch', '--locked', '--manifest-path', join(repository, manifest)], { cwd: repository, encoding: 'utf8' });
+-    if (fetched.status !== 0) throw new Error(`Locked Cargo fetch failed for ${manifest}: ${fetched.stderr}`);
++    const result = spawnSync('cargo', [...args, '--manifest-path', join(repository, manifest)], { cwd: repository, encoding: 'utf8' });
++    if (result.status !== 0) throw new Error(`${label} failed for ${manifest}: ${result.stderr}`);
+   }
++}
++
++// `<name>@<version>` -> registry checksum of every locked package that has one.
++async function readLockedPackages(repository, manifests) {
+   const lockedPackages = new Map();
+   for (const manifest of manifests) {
+     const lock = await readFile(join(repository, manifest.replace(/Cargo\.toml$/, 'Cargo.lock')), 'utf8');
+@@ -55,24 +65,38 @@ async function main() {
+       if (name && version && checksum) lockedPackages.set(`${name}@${version}`, checksum);
+     }
+   }
+-  const registry = join(cargoHome, 'registry', 'src');
+-  const cache = join(cargoHome, 'registry', 'cache');
++  return lockedPackages;
++}
++
++async function registrySources(registry) {
+   const indexes = await readdir(registry).catch(() => []);
+-  const sources = (await Promise.all(indexes.map(async (index) => {
++  return (await Promise.all(indexes.map(async (index) => {
+     const base = join(registry, index);
+     return (await readdir(base).catch(() => [])).map((entry) => join(base, entry));
+   }))).flat();
+-  const findings = await verifyCargoBuildScripts({ sources, policy, lockedPackages });
++}
++
++// Every locked package must have an unpacked source and a cached archive with the locked checksum.
++async function verifyLockedArchives({ lockedPackages, sources, cache, policy }) {
+   for (const [identity, checksum] of lockedPackages) {
+     const source = sources.find((path) => path.endsWith(`/${identity.replace('@', '-')}`));
+     const archives = (await readdir(cache, { recursive: true }).catch(() => [])).filter((path) => path.endsWith(`/${identity.replace('@', '-')}.crate`));
+     const archive = archives[0] && await readFile(join(cache, archives[0]));
+     if (!source || !archive || sha256(archive) !== checksum) throw failure(policy, `Missing or mismatched locked Cargo source ${identity}`);
+   }
+-  for (const manifest of manifests) {
+-    const analyzed = spawnSync('cargo', ['metadata', '--locked', '--offline', '--manifest-path', join(repository, manifest)], { cwd: repository, encoding: 'utf8' });
+-    if (analyzed.status !== 0) throw new Error(`Offline Cargo analysis failed for ${manifest}: ${analyzed.stderr}`);
+-  }
++}
++
++async function main() {
++  const repository = process.cwd();
++  const policy = JSON.parse(await readFile(join(repository, 'verify', 'cargo-build-script-policy.json'), 'utf8'));
++  const cargoHome = process.env.CARGO_HOME ?? join(process.env.HOME ?? '', '.cargo');
++  const manifests = ['rust/Cargo.toml', 'native-bridge/src-tauri/Cargo.toml', 'native-bridge/host/Cargo.toml', 'native-bridge/installer/Cargo.toml'];
++  runCargo(repository, manifests, ['fetch', '--locked'], 'Locked Cargo fetch');
++  const lockedPackages = await readLockedPackages(repository, manifests);
++  const sources = await registrySources(join(cargoHome, 'registry', 'src'));
++  const findings = await verifyCargoBuildScripts({ sources, policy, lockedPackages });
++  await verifyLockedArchives({ lockedPackages, sources, cache: join(cargoHome, 'registry', 'cache'), policy });
++  runCargo(repository, manifests, ['metadata', '--locked', '--offline'], 'Offline Cargo analysis');
+   await writeFile(join(repository, 'build', 'verification', 'supply-chain', 'cargo-build-scripts.txt'), `${findings.join('\n')}\n`);
+ }
+ 
+diff --git a/verify/check-npm-install-scripts.mjs b/verify/check-npm-install-scripts.mjs
+index 69b99fc..ee14644 100644
+--- a/verify/check-npm-install-scripts.mjs
++++ b/verify/check-npm-install-scripts.mjs
+@@ -58,6 +58,21 @@ function lifecycleCommand(pkg) {
+   return scripts.preinstall ?? scripts.install ?? scripts.postinstall ?? (pkg.gypfile ? 'node-gyp rebuild' : null);
+ }
+ 
++// The manifest of a locked package and a reader for its files: the installed copy, or for an optional
++// package that is not installed here, its locked tarball.
++async function readLifecyclePackage({ root, path, entry, policy }) {
++  const packagePath = join(root, path);
++  try {
++    const pkg = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf8'));
++    return { pkg, fileBytes: async (file) => readFile(join(packagePath, file)) };
++  } catch {
++    if (!entry.optional) throw failure(policy, `Cannot inspect lifecycle package ${path}@${entry.version}`);
++    const files = await optionalTarball(path.replace(/^node_modules\//, ''), entry.version, entry.integrity);
++    const pkg = JSON.parse((files.get('package/package.json') ?? files.get('package.json'))?.toString('utf8') ?? '');
++    return { pkg, fileBytes: async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0) };
++  }
++}
++
+ export async function verifyNpmInstallScripts({ root, project, policy }) {
+   const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
+   const reviewed = policy.exceptions.filter((entry) => entry.project.split(',').includes(project));
+@@ -65,18 +80,7 @@ export async function verifyNpmInstallScripts({ root, project, policy }) {
+   const findings = [];
+   for (const [path, entry] of Object.entries(lock.packages ?? {})) {
+     if (!entry.hasInstallScript) continue;
+-    const packagePath = join(root, path);
+-    let pkg;
+-    let fileBytes;
+-    try {
+-      pkg = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf8'));
+-      fileBytes = async (file) => readFile(join(packagePath, file));
+-    } catch {
+-      if (!entry.optional) throw failure(policy, `Cannot inspect lifecycle package ${path}@${entry.version}`);
+-      const files = await optionalTarball(path.replace(/^node_modules\//, ''), entry.version, entry.integrity);
+-      pkg = JSON.parse((files.get('package/package.json') ?? files.get('package.json'))?.toString('utf8') ?? '');
+-      fileBytes = async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0);
+-    }
++    const { pkg, fileBytes } = await readLifecyclePackage({ root, path, entry, policy });
+     // npm records `hasInstallScript` for native optional packages even when the
+     // tarball relies on npm's implicit node-gyp lifecycle command.
+     const command = lifecycleCommand(pkg) ?? 'node-gyp rebuild';
+diff --git a/verify/check-remote-code.mjs b/verify/check-remote-code.mjs
+index 6df1cbe..663921d 100644
+--- a/verify/check-remote-code.mjs
++++ b/verify/check-remote-code.mjs
+@@ -7,55 +7,82 @@ function failure(path, reason) {
+   return error;
+ }
+ 
+-function codeWithoutStringsAndComments(text) {
++const QUOTES = new Set(['"', "'", '`']);
++
++// The index after the string that opens at `start`, at or beyond the end of the text when it never closes.
++function stringEnd(text, start) {
++  let index = start + 1;
++  while (index < text.length && text[index] !== text[start]) index += text[index] === '\\' ? 2 : 1;
++  return index + 1;
++}
++
++// The comment that starts at `start`, or null: `end` is the index after it (-1 when it never ends) and
++// `kept` is what stays of it, the newline that ends a line comment.
++function commentAt(text, start) {
++  const opening = text.slice(start, start + 2);
++  if (opening !== '//' && opening !== '/*') return null;
++  const [terminator, kept] = opening === '//' ? ['\n', '\n'] : ['*/', ''];
++  const close = text.indexOf(terminator, start + 2);
++  return { end: close < 0 ? -1 : close + terminator.length, kept };
++}
++
++// The text without its comments: `string` renders each string literal, `block` stands for a block
++// comment. An unterminated comment ends the text.
++function withoutComments(text, { string, block }) {
+   let output = '';
+-  let quote = null;
+-  for (let index = 0; index < text.length; index += 1) {
+-    const character = text[index];
+-    const next = text[index + 1];
+-    if (quote) {
+-      if (character === '\\') index += 1;
+-      else if (character === quote) quote = null;
+-      output += ' ';
+-    } else if (character === '"' || character === "'" || character === '`') {
+-      quote = character; output += ' ';
+-    } else if (character === '/' && next === '/') {
+-      index = text.indexOf('\n', index); if (index < 0) break; output += '\n';
+-    } else if (character === '/' && next === '*') {
+-      index = text.indexOf('*/', index + 2); if (index < 0) break; index += 1; output += ' ';
+-    } else output += character;
++  let index = 0;
++  while (index < text.length) {
++    const comment = commentAt(text, index);
++    if (comment?.end < 0) break;
++    let end = comment?.end ?? index + 1;
++    if (comment) output += comment.kept || block;
++    else if (QUOTES.has(text[index])) {
++      end = stringEnd(text, index);
++      output += string(text.slice(index, end));
++    } else output += text[index];
++    index = end;
+   }
+   return output;
+ }
+ 
++// Each character of a string literal becomes one space, an escape sequence too.
++function codeWithoutStringsAndComments(text) {
++  return withoutComments(text, { string: (literal) => literal.replace(/\\[^]|[^]/g, ' '), block: ' ' });
++}
++
+ function codeWithoutComments(text) {
+-  let output = '';
+-  let quote = null;
+-  for (let index = 0; index < text.length; index += 1) {
+-    const character = text[index];
+-    const next = text[index + 1];
+-    if (quote) {
+-      if (character === '\\') {
+-        output += character + (next ?? '');
+-        index += 1;
+-      } else {
+-        output += character;
+-        if (character === quote) quote = null;
+-      }
+-    } else if (character === '"' || character === "'" || character === '`') {
+-      quote = character;
+-      output += character;
+-    } else if (character === '/' && next === '/') {
+-      index = text.indexOf('\n', index);
+-      if (index < 0) break;
+-      output += '\n';
+-    } else if (character === '/' && next === '*') {
+-      index = text.indexOf('*/', index + 2);
+-      if (index < 0) break;
+-      index += 1;
+-    } else output += character;
++  return withoutComments(text, { string: (literal) => literal, block: '' });
++}
++
++const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
++
++function executableText(path, text) {
++  if (path.endsWith('.json')) return text;
++  if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
++  return codeWithoutStringsAndComments(text);
++}
++
++// The command strings that JavaScript hands to a process executor, directly or through `sh -c`.
++function executedCommands(text) {
++  const source = codeWithoutComments(text);
++  const executedStrings = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])([\s\S]*?)\1/g)].map((match) => match[2]).join('\n');
++  const shellCommands = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh)\1\s*,\s*\[\s*(["'`])-c\2\s*,\s*(["'`])([\s\S]*?)\3/g)].map((match) => match[4]).join('\n');
++  return [executedStrings, shellCommands];
++}
++
++// Why the policy rejects the file, or null. The first matching rule names the reason.
++function forbiddenReason(path, text) {
++  const executable = executableText(path, text);
++  if (/\bnpx\b/.test(executable)) return 'npx is forbidden';
++  if ([executable, ...executedCommands(text)].some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
++  if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
++    return 'remote CSP script source is forbidden';
+   }
+-  return output;
++  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) return 'Tauri updater wiring is forbidden';
++  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
++    return 'floating executable download is forbidden';
++  }
++  return null;
+ }
+ 
+ export async function scanRemoteCode(root, paths) {
+@@ -64,22 +91,8 @@ export async function scanRemoteCode(root, paths) {
+     // Guidance prose is not executable: the scan scopes include folders that hold both
+     // code and an AGENTS.md, so that one basename is skipped (a script with the same text still fails).
+     if (basename(path) === 'AGENTS.md') continue;
+-    const text = await readFile(join(root, path), 'utf8');
+-    const executable = path.endsWith('.json') ? text : path.endsWith('.sh') ? text.replace(/#[^\n]*/g, '') : codeWithoutStringsAndComments(text);
+-    const source = codeWithoutComments(text);
+-    const executedStrings = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])([\s\S]*?)\1/g)].map((match) => match[2]).join('\n');
+-    const shellCommands = [...source.matchAll(/(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(\s*(["'`])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh)\1\s*,\s*\[\s*(["'`])-c\2\s*,\s*(["'`])([\s\S]*?)\3/g)].map((match) => match[4]).join('\n');
+-    if (/\bnpx\b/.test(executable)) throw failure(path, 'npx is forbidden');
+-    if (/(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(executable) || /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(executedStrings) || /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/.test(shellCommands)) throw failure(path, 'shell-pipe download is forbidden');
+-    if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
+-      throw failure(path, 'remote CSP script source is forbidden');
+-    }
+-    if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) {
+-      throw failure(path, 'Tauri updater wiring is forbidden');
+-    }
+-    if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
+-      throw failure(path, 'floating executable download is forbidden');
+-    }
++    const reason = forbiddenReason(path, await readFile(join(root, path), 'utf8'));
++    if (reason) throw failure(path, reason);
+     findings.push(path);
+   }
+   return findings;
+diff --git a/verify/check-vendored-patches.mjs b/verify/check-vendored-patches.mjs
+index 354d5fa..f40be0d 100644
+--- a/verify/check-vendored-patches.mjs
++++ b/verify/check-vendored-patches.mjs
+@@ -30,11 +30,8 @@ export const VENDORED_BLUEST = {
+ 
+ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+ 
+-// Complete reviewed file-and-hash manifest: every regular file in the vendored crate (except the named
+-// provenance metadata) must be listed with its exact sha256, and no unlisted or missing file is allowed.
+-// The listed hashes of the unpatched files were compared with the crates.io bluest-0.6.9 sources when the
+-// manifest was generated (docs/reproducible-builds.md), so any edit, addition or deletion fails here.
+-async function verifyTreeManifest(vendor, patchedRows) {
++// The reviewed manifest as path -> sha256.
++async function readTreeManifest(vendor) {
+   const text = await readFile(join(vendor, VENDORED_BLUEST.manifest), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/${VENDORED_BLUEST.manifest} is missing`); });
+   const expected = new Map();
+   for (const line of text.split('\n').filter(Boolean)) {
+@@ -42,6 +39,11 @@ async function verifyTreeManifest(vendor, patchedRows) {
+     if (!match || expected.has(match[2]) || VENDORED_BLUEST.excluded.includes(match[2])) throw mismatch(`invalid or duplicate ${VENDORED_BLUEST.manifest} entry: ${line}`);
+     expected.set(match[2], match[1]);
+   }
++  return expected;
++}
++
++// Every regular file of the vendored crate, except the provenance metadata, as path -> sha256.
++async function hashVendoredTree(vendor) {
+   const actual = new Map();
+   for (const entry of await readdir(vendor, { recursive: true, withFileTypes: true })) {
+     const relative = join(entry.parentPath, entry.name).slice(vendor.length + 1).split('\\').join('/');
+@@ -50,6 +52,16 @@ async function verifyTreeManifest(vendor, patchedRows) {
+     if (VENDORED_BLUEST.excluded.includes(relative)) continue;
+     actual.set(relative, sha256(await readFile(join(vendor, relative))));
+   }
++  return actual;
++}
++
++// Complete reviewed file-and-hash manifest: every regular file in the vendored crate (except the named
++// provenance metadata) must be listed with its exact sha256, and no unlisted or missing file is allowed.
++// The listed hashes of the unpatched files were compared with the crates.io bluest-0.6.9 sources when the
++// manifest was generated (docs/reproducible-builds.md), so any edit, addition or deletion fails here.
++async function verifyTreeManifest(vendor, patchedRows) {
++  const expected = await readTreeManifest(vendor);
++  const actual = await hashVendoredTree(vendor);
+   for (const path of [...actual.keys()].sort()) {
+     if (!expected.has(path)) throw mismatch(`unexpected vendored file ${path} is not in the reviewed ${VENDORED_BLUEST.manifest}`);
+   }
+@@ -63,17 +75,8 @@ async function verifyTreeManifest(vendor, patchedRows) {
+   return expected.size;
+ }
+ 
+-export async function verifyVendoredPatches(repository) {
+-  const vendor = join(repository, VENDORED_BLUEST.directory);
+-  const notes = await readFile(join(vendor, 'VELES-PATCH.md'), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/VELES-PATCH.md is missing`); });
+-  const rows = [...notes.matchAll(/`(src\/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`/g)].map(([, path, pristine, patched]) => ({ path, pristine, patched }));
+-  if (rows.map((row) => row.path).sort().join() !== [...VENDORED_BLUEST.patchedFiles].sort().join()) {
+-    throw mismatch(`VELES-PATCH.md must record exactly ${VENDORED_BLUEST.patchedFiles.join(', ')}`);
+-  }
+-  for (const row of rows) {
+-    if (sha256(await readFile(join(vendor, row.path))) !== row.patched) throw mismatch(`${row.path} does not match its recorded patched hash`);
+-  }
+-
++// Reverse-applying the recorded diff to the patched files must reproduce the recorded pristine hashes.
++async function verifyReverseApply(vendor, rows) {
+   const work = await mkdtemp(join(tmpdir(), 'veles-bluest-'));
+   try {
+     for (const row of rows) {
+@@ -91,12 +94,19 @@ export async function verifyVendoredPatches(repository) {
+   } finally {
+     await rm(work, { recursive: true, force: true });
+   }
++}
+ 
++// The recorded upstream crates.io checksum must be the one the reviewed feasibility lockfile pins; returns it.
++async function verifyUpstreamChecksum(repository, notes) {
+   const upstream = notes.match(/upstream crate sha256 `([0-9a-f]{64})`/)?.[1];
+   const feasibilityLock = await readFile(join(repository, 'native-bridge', 'feasibility', 'Cargo.lock'), 'utf8');
+   const locked = feasibilityLock.match(/name = "bluest"\nversion = "0\.6\.9"\nsource = "registry[^"]*"\nchecksum = "([0-9a-f]{64})"/)?.[1];
+   if (!upstream || !locked || upstream !== locked) throw mismatch('VELES-PATCH.md upstream crate checksum does not match the reviewed lockfile checksum for bluest 0.6.9');
++  return upstream;
++}
+ 
++// Licence expression, version, licence texts and the absence of a build script.
++async function verifyCrateMetadata(vendor) {
+   const manifest = await readFile(join(vendor, 'Cargo.toml'), 'utf8');
+   if (!manifest.includes(`license = "${VENDORED_BLUEST.license}"`)) throw mismatch(`vendored bluest licence expression is not "${VENDORED_BLUEST.license}"`);
+   if (!new RegExp(`^version = "${VENDORED_BLUEST.version.replaceAll('.', '\\.')}"$`, 'm').test(manifest)) throw mismatch(`vendored bluest is not version ${VENDORED_BLUEST.version}`);
+@@ -105,15 +115,34 @@ export async function verifyVendoredPatches(repository) {
+   }
+   const hasBuildScript = (await readdir(vendor, { recursive: true })).some((entry) => entry === 'build.rs' || entry.endsWith('/build.rs'));
+   if (hasBuildScript || /^build\s*=\s*(?!false\b)\S/m.test(manifest)) throw mismatch('vendored bluest must not carry a build script (build.rs / build = ...)');
++}
+ 
+-  await verifyTreeManifest(vendor, rows);
+-
++// The host must patch bluest from the vendored path and lock it as a source-less path package.
++async function verifyHostUsesVendoredCrate(repository) {
+   const hostManifest = await readFile(join(repository, 'native-bridge', 'host', 'Cargo.toml'), 'utf8');
+   if (!hostManifest.includes('bluest = { path = "vendor/bluest" }')) throw mismatch('native-bridge/host/Cargo.toml does not patch bluest from vendor/bluest');
+   const hostLock = await readFile(join(repository, 'native-bridge', 'host', 'Cargo.lock'), 'utf8');
+   const block = hostLock.split('[[package]]').find((entry) => /^\nname = "bluest"\nversion = "0\.6\.9"\n/.test(entry));
+   if (!block) throw mismatch('native-bridge/host/Cargo.lock does not lock bluest 0.6.9');
+   if (/^(?:source|checksum) = /m.test(block)) throw mismatch('native-bridge/host/Cargo.lock bluest must be the path-vendored package (it carries a registry/git source or checksum)');
++}
++
++export async function verifyVendoredPatches(repository) {
++  const vendor = join(repository, VENDORED_BLUEST.directory);
++  const notes = await readFile(join(vendor, 'VELES-PATCH.md'), 'utf8').catch(() => { throw mismatch(`${VENDORED_BLUEST.directory}/VELES-PATCH.md is missing`); });
++  const rows = [...notes.matchAll(/`(src\/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`/g)].map(([, path, pristine, patched]) => ({ path, pristine, patched }));
++  if (rows.map((row) => row.path).sort().join() !== [...VENDORED_BLUEST.patchedFiles].sort().join()) {
++    throw mismatch(`VELES-PATCH.md must record exactly ${VENDORED_BLUEST.patchedFiles.join(', ')}`);
++  }
++  for (const row of rows) {
++    if (sha256(await readFile(join(vendor, row.path))) !== row.patched) throw mismatch(`${row.path} does not match its recorded patched hash`);
++  }
++
++  await verifyReverseApply(vendor, rows);
++  const upstream = await verifyUpstreamChecksum(repository, notes);
++  await verifyCrateMetadata(vendor);
++  await verifyTreeManifest(vendor, rows);
++  await verifyHostUsesVendoredCrate(repository);
+ 
+   return `bluest ${VENDORED_BLUEST.version} vendored at ${VENDORED_BLUEST.directory}\nlicense ${VENDORED_BLUEST.license}\nupstream crate sha256 ${upstream}\n${rows.map((row) => `${row.path} pristine ${row.pristine} patched ${row.patched}`).join('\n')}\n`;
+ }
+diff --git a/verify/lib/checksum-manifest.mjs b/verify/lib/checksum-manifest.mjs
+index ac0fd81..da580ef 100644
+--- a/verify/lib/checksum-manifest.mjs
++++ b/verify/lib/checksum-manifest.mjs
+@@ -63,6 +63,14 @@ export async function createStandardManifest(root, paths) {
+   return `${records.join('\n')}\n`;
+ }
+ 
++function parseRecord(line) {
++  const match = /^([^ ]+) {2}(.+)$/.exec(line);
++  if (!match || !digestPattern.test(match[1])) throw mismatch(`invalid manifest record: ${line}`);
++  const [, digest, path] = match;
++  validateRelativePath(path);
++  return { digest, path };
++}
++
+ export function parseStandardManifest(text, options = {}) {
+   if (typeof text !== 'string') throw error('manifest text must be a string');
+   if (text.includes('\r') || !text.endsWith('\n')) {
+@@ -74,10 +82,7 @@ export function parseStandardManifest(text, options = {}) {
+   const checksums = new Map();
+   let previousPath;
+   for (const line of lines) {
+-    const match = /^([^ ]+) {2}(.+)$/.exec(line);
+-    if (!match || !digestPattern.test(match[1])) throw mismatch(`invalid manifest record: ${line}`);
+-    const [, digest, path] = match;
+-    validateRelativePath(path);
++    const { digest, path } = parseRecord(line);
+     if (path === options.selfPath) throw mismatch(`self-referential manifest path: ${path}`);
+     if (checksums.has(path)) throw mismatch(`duplicate manifest path: ${path}`);
+     if (!options.allowUnsorted && previousPath !== undefined && comparePaths(previousPath, path) >= 0) {

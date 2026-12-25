@@ -86,24 +86,12 @@ function assertActionsPinned(source, name) {
 
 function callerJobKeys(source) {
   // Caller jobs reuse ./.github/workflows/*.yml; collect their top-level job keys.
-  const lines = source.split('\n');
   const jobs = {};
   let currentJob = null;
-  let inOnBlock = false;
   let inJobsBlock = false;
-  for (const line of lines) {
-    if (/^on:\s*$/.test(line)) {
-      inOnBlock = true;
-      currentJob = null;
-      continue;
-    }
-    if (inOnBlock) {
-      // The on: block ends at the next top-level key (indent 0, non-empty).
-      if (line && !line.startsWith(' ') && !line.startsWith('#')) inOnBlock = false;
-    }
-    if (/^jobs:\s*$/.test(line)) {
-      inJobsBlock = true;
-      inOnBlock = false;
+  for (const line of source.split('\n')) {
+    if (/^(?:on|jobs):\s*$/.test(line)) {
+      inJobsBlock ||= line.startsWith('jobs:');
       currentJob = null;
       continue;
     }
@@ -114,11 +102,9 @@ function callerJobKeys(source) {
       jobs[currentJob] = new Set();
       continue;
     }
-    if (currentJob) {
-      const entry = mappingEntry(line);
-      // Top-level keys within a job sit at indent 4 (job key is at indent 2).
-      if (entry && entry.indent === 4) jobs[currentJob].add(entry.key);
-    }
+    // Top-level keys within a job sit at indent 4 (job key is at indent 2).
+    const entry = currentJob && mappingEntry(line);
+    if (entry?.indent === 4) jobs[currentJob].add(entry.key);
   }
   for (const key of Object.keys(jobs)) jobs[key] = [...jobs[key]];
   return jobs;
@@ -130,50 +116,56 @@ function mappingEntry(line) {
   return { indent: match[1].length, key: match[2] ?? match[3] ?? match[4], value: match[5] };
 }
 
+function skipWhile(line, index, pattern) {
+  while (pattern.test(line[index] ?? '')) index += 1;
+  return index;
+}
+
+// The quoted or plain key at `index` with its colon: its name and the index after the colon, or null.
+function flowKey(line, index) {
+  const match = line.slice(index).match(/^(?:"([^"]*)"|'([^']*)'|([A-Za-z][A-Za-z0-9_-]*))\s*:/);
+  return match && { name: match[1] ?? match[2] ?? match[3], end: index + match[0].length };
+}
+
+const FLOW_DEPTH = { '{': 1, '}': -1 };
+
+// The index of the comma or closing brace that ends the flow value at `index`, or the end of the line.
+function flowValueEnd(line, index) {
+  let quote = null;
+  let depth = 1;
+  for (; index < line.length; index += 1) {
+    const character = line[index];
+    if (quote) {
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === ',' && depth === 1) break;
+    if (character === '"' || character === "'") quote = character;
+    depth += FLOW_DEPTH[character] ?? 0;
+    if (depth === 0) break;
+  }
+  return index;
+}
+
+// Values of the wanted key in the flow mapping whose content starts at `index`.
+function flowMappingValues(line, index, wantedKey) {
+  const values = [];
+  while (index < line.length) {
+    const key = flowKey(line, skipWhile(line, index, /[\s,]/));
+    if (!key) break;
+    const valueStart = skipWhile(line, key.end, /\s/);
+    const valueEnd = flowValueEnd(line, valueStart);
+    if (key.name === wantedKey) values.push(line.slice(valueStart, valueEnd).trim());
+    if (line[valueEnd] !== ',') break;
+    index = valueEnd + 1;
+  }
+  return values;
+}
+
 function flowValues(line, wantedKey) {
   const values = [];
   for (let start = line.indexOf('{'); start !== -1; start = line.indexOf('{', start + 1)) {
-    let index = start + 1;
-    let depth = 1;
-    while (index < line.length && depth > 0) {
-      while (/\s|,/.test(line[index] ?? '')) index += 1;
-      let key = '';
-      if (line[index] === '"' || line[index] === "'") {
-        const quote = line[index++];
-        const end = line.indexOf(quote, index);
-        if (end === -1) break;
-        key = line.slice(index, end);
-        index = end + 1;
-      } else {
-        const keyMatch = line.slice(index).match(/^[A-Za-z][A-Za-z0-9_-]*/);
-        if (!keyMatch) break;
-        key = keyMatch[0];
-        index += key.length;
-      }
-      while (/\s/.test(line[index] ?? '')) index += 1;
-      if (line[index] !== ':') break;
-      index += 1;
-      while (/\s/.test(line[index] ?? '')) index += 1;
-      const valueStart = index;
-      let quote = null;
-      for (; index < line.length; index += 1) {
-        const character = line[index];
-        if (quote) {
-          if (character === quote) quote = null;
-        } else if (character === '"' || character === "'") {
-          quote = character;
-        } else if (character === '{') {
-          depth += 1;
-        } else if (character === '}') {
-          depth -= 1;
-          if (depth === 0) break;
-        } else if (character === ',' && depth === 1) {
-          break;
-        }
-      }
-      if (key === wantedKey) values.push(line.slice(valueStart, index).trim());
-      if (line[index] === ',') index += 1;
-    }
+    values.push(...flowMappingValues(line, start + 1, wantedKey));
   }
   return values;
 }
@@ -1665,25 +1657,31 @@ function stepsWithSecrets(block) {
   return steps(block).map((step) => step.join('\n')).filter((text) => /\$\{\{\s*secrets\./.test(text));
 }
 
-function assertPublishReleaseCaller(source) {
+// One trigger, no inputs: no caller-supplied commit, platform, version, digest, tag or run.
+function assertPublishTrigger(source) {
   const name = PUBLISH_FILE;
   const executable = executableYaml(source);
-
-  // One trigger, no inputs: no caller-supplied commit, platform, version, digest, tag or run.
   const onBlock = prWorkflowOnBlock(source);
   assert.equal(onBlock.trim(), 'workflow_dispatch:', `${name} must trigger only on a manual dispatch without inputs`);
   assert.doesNotMatch(executable, /(?<![\w-])inputs\.[A-Za-z_]/, `${name} must not read any dispatch input (no inputs.platform)`);
   for (const obsolete of [/descriptor_sha256/, /unsigned_run/, /windows_only/, /VELES_APPROVED_/]) {
     assert.doesNotMatch(executable, obsolete, `${name} must not carry the obsolete dispatch input ${obsolete}`);
   }
+}
 
-  // Serialized, never cancelled; read-only by default.
+// Serialized, never cancelled; read-only by default.
+function assertPublishScope(source) {
+  const name = PUBLISH_FILE;
+  const executable = executableYaml(source);
   assert.match(source, /^concurrency:\n  group: publish-release\n  cancel-in-progress: false$/m, `${name} must serialize runs without cancelling`);
   assert.deepEqual(prWorkflowPermissions(source), ['contents: read'], `${name} must declare only contents: read at workflow scope`);
   assertNoSecretRunInterpolation(executable, name);
   assert.doesNotMatch(executable, /secrets:\s*inherit|toJSON\(\s*secrets/i, `${name} must not forward secrets`);
+}
 
-  // The guard rejects before checkout/build and every job repeats it, so reruns re-evaluate it.
+// The guard rejects before checkout/build and every job repeats it, so reruns re-evaluate it.
+function assertPublishGuard(source) {
+  const name = PUBLISH_FILE;
   const guard = releaseJobBlock(source, 'guard');
   assert.ok(source.indexOf('  guard:') < source.indexOf('uses: ./.github/workflows/'), `${name} guard must precede every build`);
   assert.doesNotMatch(guard, /actions\/checkout/, `${name} guard must reject before checkout`);
@@ -1697,30 +1695,38 @@ function assertPublishReleaseCaller(source) {
   ]) {
     assert.match(guard, check, `${name} guard must enforce ${check}`);
   }
-  const jobs = callerJobKeys(source);
-  assert.deepEqual(Object.keys(jobs).sort(), PUBLISH_JOBS.slice().sort(), `${name} must declare exactly the publish graph`);
-  for (const job of PUBLISH_JOBS.filter((entry) => entry !== 'guard')) {
-    const block = releaseJobBlock(source, job);
-    const condition = jobCondition(block, job);
-    for (const part of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/master'", "github.actor == 'raidenyn'", "github.triggering_actor == 'raidenyn'"]) {
-      assert.ok(condition.includes(part), `${name} job ${job} must re-check ${part}`);
-    }
-    const needs = block.match(/^    needs: (.+)$/m);
-    assert.ok(needs, `${name} job ${job} must declare its dependencies`);
-    assert.match(needs[1], /\bguard\b/, `${name} job ${job} must depend directly on the guard`);
-    // Any non-owner, non-master or non-dispatch fact skips every job, whatever the plan or results.
-    const plan = { android: 'RELEASE', 'web-extension': 'RELEASE', installer: 'RELEASE' };
-    for (const facts of [
-      { ...OWNER_FACTS, actor: 'mallory' },
-      { ...OWNER_FACTS, triggeringActor: 'mallory' },
-      { ...OWNER_FACTS, ref: 'refs/heads/feature' },
-      { ...OWNER_FACTS, event: 'push' },
-    ]) {
-      assert.equal(evaluatePublishCondition(condition, { facts, plan }), false, `${name} job ${job} must not run for ${JSON.stringify(facts)}`);
-    }
-  }
+}
 
-  // Permissions: only draft and publish write, with exactly the reviewed scopes.
+function assertPublishJobGuard(source, job) {
+  const name = PUBLISH_FILE;
+  const block = releaseJobBlock(source, job);
+  const condition = jobCondition(block, job);
+  for (const part of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/master'", "github.actor == 'raidenyn'", "github.triggering_actor == 'raidenyn'"]) {
+    assert.ok(condition.includes(part), `${name} job ${job} must re-check ${part}`);
+  }
+  const needs = block.match(/^    needs: (.+)$/m);
+  assert.ok(needs, `${name} job ${job} must declare its dependencies`);
+  assert.match(needs[1], /\bguard\b/, `${name} job ${job} must depend directly on the guard`);
+  // Any non-owner, non-master or non-dispatch fact skips every job, whatever the plan or results.
+  const plan = { android: 'RELEASE', 'web-extension': 'RELEASE', installer: 'RELEASE' };
+  for (const facts of [
+    { ...OWNER_FACTS, actor: 'mallory' },
+    { ...OWNER_FACTS, triggeringActor: 'mallory' },
+    { ...OWNER_FACTS, ref: 'refs/heads/feature' },
+    { ...OWNER_FACTS, event: 'push' },
+  ]) {
+    assert.equal(evaluatePublishCondition(condition, { facts, plan }), false, `${name} job ${job} must not run for ${JSON.stringify(facts)}`);
+  }
+}
+
+function assertPublishGraph(source) {
+  assert.deepEqual(Object.keys(callerJobKeys(source)).sort(), PUBLISH_JOBS.slice().sort(), `${PUBLISH_FILE} must declare exactly the publish graph`);
+  for (const job of PUBLISH_JOBS.filter((entry) => entry !== 'guard')) assertPublishJobGuard(source, job);
+}
+
+// Permissions: only draft and publish write, with exactly the reviewed scopes.
+function assertPublishPermissions(source) {
+  const name = PUBLISH_FILE;
   for (const job of PUBLISH_JOBS) {
     const block = releaseJobBlock(source, job);
     const permissions = jobPermissions(block);
@@ -1731,29 +1737,39 @@ function assertPublishReleaseCaller(source) {
       assert.doesNotMatch(block, /:\s*write\b|write-all/, `${name} job ${job} must not grant a write permission`);
     }
   }
+}
 
-  // Protected environments: exactly the signers and publish.
+// Protected environments: exactly the signers and publish.
+function assertPublishEnvironments(source) {
+  const name = PUBLISH_FILE;
   for (const job of PUBLISH_JOBS) {
     const environments = [...releaseJobBlock(source, job).matchAll(/^    environment: (\S+)\s*$/gm)].map((match) => match[1]);
     assert.deepEqual(environments, PUBLISH_ENVIRONMENTS[job] ? [PUBLISH_ENVIRONMENTS[job]] : [], `${name} job ${job} must enter ${PUBLISH_ENVIRONMENTS[job] ?? 'no protected environment'}`);
   }
+}
 
-  // Reusable callers build this run's master commit only; every other job is an ordinary job.
-  for (const job of PUBLISH_JOBS) {
-    const block = releaseJobBlock(source, job);
-    const uses = block.match(/^    uses: (.+)$/m);
-    if (!PUBLISH_CALLERS[job]) {
-      assert.equal(uses, null, `${name} job ${job} must not call a reusable workflow`);
-      continue;
-    }
-    assert.equal(uses[1].trim(), `./.github/workflows/${PUBLISH_CALLERS[job]}`, `${job} must reuse ${PUBLISH_CALLERS[job]}`);
-    for (const key of jobs[job]) {
-      assert.ok(['uses', 'with', 'needs', 'if'].includes(key), `${job} must contain only caller fields; found "${key}"`);
-    }
-    assert.match(block, /^      commit-sha: \$\{\{ github\.sha \}\}$/m, `${job} must build this run's master commit`);
-    assert.doesNotMatch(block, /github\.event\.pull_request|github\.head_ref|^    secrets:/m, `${job} must not accept another source or secrets`);
-    assert.equal((source.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(PUBLISH_CALLERS[job])}`, 'g')) ?? []).length, 1, `${name} must build ${PUBLISH_CALLERS[job]} exactly once`);
+// Reusable callers build this run's master commit only; every other job is an ordinary job.
+function assertPublishBuildCaller(source, job) {
+  const name = PUBLISH_FILE;
+  const block = releaseJobBlock(source, job);
+  const uses = block.match(/^    uses: (.+)$/m);
+  if (!PUBLISH_CALLERS[job]) {
+    assert.equal(uses, null, `${name} job ${job} must not call a reusable workflow`);
+    return;
   }
+  assert.equal(uses[1].trim(), `./.github/workflows/${PUBLISH_CALLERS[job]}`, `${job} must reuse ${PUBLISH_CALLERS[job]}`);
+  for (const key of callerJobKeys(source)[job]) {
+    assert.ok(['uses', 'with', 'needs', 'if'].includes(key), `${job} must contain only caller fields; found "${key}"`);
+  }
+  assert.match(block, /^      commit-sha: \$\{\{ github\.sha \}\}$/m, `${job} must build this run's master commit`);
+  assert.doesNotMatch(block, /github\.event\.pull_request|github\.head_ref|^    secrets:/m, `${job} must not accept another source or secrets`);
+  assert.equal((source.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(PUBLISH_CALLERS[job])}`, 'g')) ?? []).length, 1, `${name} must build ${PUBLISH_CALLERS[job]} exactly once`);
+}
+
+function assertPublishBuilds(source) {
+  const name = PUBLISH_FILE;
+  const executable = executableYaml(source);
+  for (const job of PUBLISH_JOBS) assertPublishBuildCaller(source, job);
   assert.match(releaseJobBlock(source, 'build-android'), /^      version-tag: android-v\$\{\{ needs\.plan\.outputs\.android-version \}\}$/m, 'build-android must derive its version from the plan');
   assert.match(releaseJobBlock(source, 'build-web-extension'), /^      version: \$\{\{ needs\.plan\.outputs\.web-extension-version \}\}$/m, 'build-web-extension must take the planned version');
   for (const [platform, builder] of Object.entries(RELEASE_BUILDERS)) {
@@ -1768,44 +1784,67 @@ function assertPublishReleaseCaller(source) {
   assert.doesNotMatch(executable, /\bgh run view\b/, `${name} must not query an external run`);
   assert.doesNotMatch(executable, /\brun-id:/, `${name} must download only same-run artifacts`);
   assert.doesNotMatch(executable, /unsigned_run|native-unsigned-windows|native-unsigned-macos/, `${name} must not consume another run's producer artifact`);
+}
 
-  // Component selection: every component job runs exactly when its component is RELEASE; installer
-  // RELEASE always runs BOTH platforms and the gate; ALWAYS jobs run for every plan.
-  // Every non-empty RELEASE combination, with skipped CARRY ancestors (implicit success() modelled):
-  // partial releases still reach ready, draft and publish.
+// Whether the job runs for the plan, with the results of its ancestors.
+function publishJobRuns({ source, ancestry, plan }, job, overrides = {}) {
+  return evaluatePublishCondition(jobCondition(releaseJobBlock(source, job), job), {
+    plan, results: { ...planResults(plan), ...overrides }, ancestors: [...(ancestry[job] ?? [])],
+  });
+}
+
+function assertPublishPlanSelection(context) {
+  const { plan } = context;
+  for (const job of PUBLISH_JOBS.filter((entry) => entry !== 'guard')) {
+    const expected = PUBLISH_COMPONENT_OF[job] ? plan[PUBLISH_COMPONENT_OF[job]] === 'RELEASE' : true;
+    assert.equal(publishJobRuns(context, job), expected, `${PUBLISH_FILE} job ${job} must run=${expected} for ${JSON.stringify(plan)}`);
+  }
+}
+
+// Failure cases: with !cancelled(), the explicit result terms are what stop drafting and publishing.
+function assertPublishFailureStops(context) {
+  const name = PUBLISH_FILE;
+  const { plan } = context;
+  const run = (job, overrides) => publishJobRuns(context, job, overrides);
+  assert.equal(run('draft', { ready: 'failure' }), false, `${name} draft must not run after ready failed for ${JSON.stringify(plan)}`);
+  assert.equal(run('draft', { ready: 'cancelled' }), false, `${name} draft must not run after ready was cancelled`);
+  assert.equal(run('publish', { draft: 'failure' }), false, `${name} publish must not run after draft failed for ${JSON.stringify(plan)}`);
+  assert.equal(run('publish', { draft: 'skipped' }), false, `${name} publish must not run after draft was skipped`);
+  for (const job of PUBLISH_JOBS.filter((entry) => PUBLISH_COMPONENT_OF[entry] && plan[PUBLISH_COMPONENT_OF[entry]] === 'RELEASE')) {
+    // release_ready.py fails on any failed RELEASE job, so ready fails and nothing is drafted or published.
+    assert.equal(run('ready', { [job]: 'failure' }), true, `${name} ready must still decide after ${job} failed`);
+    assert.equal(run('draft', { [job]: 'failure', ready: 'failure' }), false, `${name} draft must not run after ${job} failed`);
+    assert.equal(run('publish', { [job]: 'failure', ready: 'failure', draft: 'skipped' }), false, `${name} publish must not run after ${job} failed`);
+  }
+}
+
+// Component selection: every component job runs exactly when its component is RELEASE; installer
+// RELEASE always runs BOTH platforms and the gate; ALWAYS jobs run for every plan.
+// Every non-empty RELEASE combination, with skipped CARRY ancestors (implicit success() modelled):
+// partial releases still reach ready, draft and publish.
+function assertPublishSelection(source) {
   const ancestry = publishAncestors(source);
   const components = ['android', 'web-extension', 'installer'];
   for (let mask = 1; mask < 2 ** components.length; mask += 1) {
     const plan = Object.fromEntries(components.map((component, index) => [component, mask & (1 << index) ? 'RELEASE' : 'CARRY']));
-    const results = planResults(plan);
-    for (const job of PUBLISH_JOBS.filter((entry) => entry !== 'guard')) {
-      const condition = jobCondition(releaseJobBlock(source, job), job);
-      const expected = PUBLISH_COMPONENT_OF[job] ? plan[PUBLISH_COMPONENT_OF[job]] === 'RELEASE' : true;
-      const actual = evaluatePublishCondition(condition, { plan, results, ancestors: [...(ancestry[job] ?? [])] });
-      assert.equal(actual, expected, `${name} job ${job} must run=${expected} for ${JSON.stringify(plan)}`);
-    }
-    // Failure cases: with !cancelled(), the explicit result terms are what stop drafting and publishing.
-    const run = (job, overrides) => evaluatePublishCondition(jobCondition(releaseJobBlock(source, job), job), {
-      plan, results: { ...results, ...overrides }, ancestors: [...(ancestry[job] ?? [])],
-    });
-    assert.equal(run('draft', { ready: 'failure' }), false, `${name} draft must not run after ready failed for ${JSON.stringify(plan)}`);
-    assert.equal(run('draft', { ready: 'cancelled' }), false, `${name} draft must not run after ready was cancelled`);
-    assert.equal(run('publish', { draft: 'failure' }), false, `${name} publish must not run after draft failed for ${JSON.stringify(plan)}`);
-    assert.equal(run('publish', { draft: 'skipped' }), false, `${name} publish must not run after draft was skipped`);
-    for (const job of PUBLISH_JOBS.filter((entry) => PUBLISH_COMPONENT_OF[entry] && plan[PUBLISH_COMPONENT_OF[entry]] === 'RELEASE')) {
-      // release_ready.py fails on any failed RELEASE job, so ready fails and nothing is drafted or published.
-      assert.equal(run('ready', { [job]: 'failure' }), true, `${name} ready must still decide after ${job} failed`);
-      assert.equal(run('draft', { [job]: 'failure', ready: 'failure' }), false, `${name} draft must not run after ${job} failed`);
-      assert.equal(run('publish', { [job]: 'failure', ready: 'failure', draft: 'skipped' }), false, `${name} publish must not run after ${job} failed`);
-    }
+    assertPublishPlanSelection({ source, ancestry, plan });
+    assertPublishFailureStops({ source, ancestry, plan });
   }
-  // A job that must still run after a CARRY-skippable ancestor needs an explicit status function;
-  // otherwise GitHub's implicit success() skips it whenever any component is carried.
+}
+
+// A job that must still run after a CARRY-skippable ancestor needs an explicit status function;
+// otherwise GitHub's implicit success() skips it whenever any component is carried.
+function assertPublishStatusFunctions(source) {
+  const name = PUBLISH_FILE;
+  const ancestry = publishAncestors(source);
   for (const job of PUBLISH_JOBS.filter((entry) => entry !== 'guard' && !PUBLISH_COMPONENT_OF[entry])) {
     const skippable = [...(ancestry[job] ?? [])].filter((above) => PUBLISH_COMPONENT_OF[above]);
     if (skippable.length === 0) continue;
     assert.match(jobCondition(releaseJobBlock(source, job), job), STATUS_FUNCTION, `${name} job ${job} follows CARRY-skippable ${skippable.join(', ')} and must use an explicit status function`);
   }
+}
+
+function assertPublishComponentGates(source) {
   for (const job of Object.keys(PUBLISH_COMPONENT_OF)) {
     const condition = jobCondition(releaseJobBlock(source, job), job);
     assert.ok(condition.includes(`needs.plan.outputs.${PUBLISH_COMPONENT_OF[job]} == 'RELEASE'`), `${job} must gate on needs.plan.outputs.${PUBLISH_COMPONENT_OF[job]} == 'RELEASE'`);
@@ -1813,8 +1852,10 @@ function assertPublishReleaseCaller(source) {
   }
   const gateCondition = jobCondition(releaseJobBlock(source, 'gate-installer'), 'gate-installer');
   assert.equal(evaluatePublishCondition(gateCondition, { plan: { installer: 'RELEASE' }, result: 'failure' }), true, 'gate-installer must record a verdict even when a platform job failed');
+}
 
-  // Each platform's chain is independent of the other's jobs and artifacts.
+// Each platform's chain is independent of the other's jobs and artifacts.
+function assertPublishPlatformChains(source) {
   for (const [platform, platformJobs] of Object.entries(INSTALLER_PLATFORM_JOBS)) {
     const other = platform === 'windows' ? 'macos' : 'windows';
     for (const job of platformJobs) {
@@ -1826,9 +1867,12 @@ function assertPublishReleaseCaller(source) {
     assert.ok(verify.includes('sha256sum -c SHA256SUMS'), `verify-${platform} must check the same-run artifact digest manifest`);
     assert.ok(!verify.includes(RELEASE_ARTIFACTS[other]), `verify-${platform} must not download the other platform`);
   }
+}
 
-  // Credentials: only the three signers map secrets, each only in its signing steps; KEYSTORE_* only in
-  // sign-android and the native credentials only in sign-windows / sign-macos.
+// Credentials: only the three signers map secrets, each only in its signing steps; KEYSTORE_* only in
+// sign-android and the native credentials only in sign-windows / sign-macos.
+function assertPublishCredentials(source) {
+  const name = PUBLISH_FILE;
   const credentialed = PUBLISH_JOBS.filter((job) => /secrets\./.test(releaseJobBlock(source, job)));
   assert.deepEqual(credentialed.sort(), Object.keys(SIGN_ENVIRONMENTS).sort(), `${name} must map secrets only in the signing jobs`);
   for (const job of PUBLISH_JOBS) {
@@ -1841,14 +1885,19 @@ function assertPublishReleaseCaller(source) {
     }
     assert.doesNotMatch(block.split('    steps:')[0], /secrets\./, `${name} job ${job} must not map a secret at job level`);
   }
+}
+
+function assertPublishNativeSigners(source) {
   for (const job of ['sign-windows', 'sign-macos']) {
     const block = releaseJobBlock(source, job);
     assert.match(block, /^      VELES_SIGNING_ENVIRONMENT: native-release$/m, `${job} must run in the release context`);
     assert.match(block, /^      COMMIT: \$\{\{ github\.sha \}\}$/m, `${job} must sign this run's commit`);
     assert.match(block, /^      VELES_DESCRIPTOR_SHA256: \$\{\{ needs\.verify-[a-z]+\.outputs\.descriptor-sha256 \}\}$/m, `${job} must bind the verified descriptor`);
   }
+}
 
-  // sign-android: an ordinary protected job that signs this run's unsigned APK without rebuilding it.
+// sign-android: an ordinary protected job that signs this run's unsigned APK without rebuilding it.
+function assertPublishSignAndroid(source) {
   const signAndroid = releaseJobBlock(source, 'sign-android');
   assert.match(signAndroid, /^      BUILD_TOOLS_VERSION: 36\.0\.0$/m, 'sign-android must pin build-tools 36.0.0');
   assert.match(signAndroid, /sdkmanager" "build-tools;\$BUILD_TOOLS_VERSION"/, 'sign-android must install the pinned build-tools');
@@ -1869,16 +1918,22 @@ function assertPublishReleaseCaller(source) {
   assert.match(signAndroid, /name: android-signed\n/, 'sign-android must upload android-signed');
   assert.match(signAndroid, /- name: Remove the keystore if the job was interrupted\n        if: \$\{\{ always\(\) \}\}/, 'sign-android must always remove the keystore');
   assert.doesNotMatch(signAndroid, /gradlew|assembleRelease/, 'sign-android must not rebuild');
+}
 
-  // Debug packaging is reachable only through build-pr-installers.yml calling the debug builders.
+// Debug packaging is reachable only through build-pr-installers.yml calling the debug builders.
+function assertPublishNoDebugPackaging(source) {
+  const name = PUBLISH_FILE;
+  const executable = executableYaml(source);
   for (const forbidden of [
     /build-pr-installers\.yml/, /build-kind:\s*debug/, /bridgeInstallerDebug/,
     /out\/debug\//, /debug-installer-pr-/, /debug trust/i,
   ]) {
     assert.doesNotMatch(executable, forbidden, `${name} must not invoke or select debug packaging (${forbidden})`);
   }
+}
 
-  // The installer gate checks both platforms, from the direct results of every platform job.
+// The installer gate checks both platforms, from the direct results of every platform job.
+function assertPublishInstallerGate(source) {
   const gate = releaseJobBlock(source, 'gate-installer');
   assert.match(gate, /^      PLATFORM: both$/m, 'gate-installer must check both platforms');
   for (const command of [' bundle ', ' validate ', '--platform']) {
@@ -1899,17 +1954,22 @@ function assertPublishReleaseCaller(source) {
     assert.ok(download, `gate-installer must download verified-${platform}`);
     assert.doesNotMatch(download, /^\s*if:/m, `gate-installer must download verified-${platform} unconditionally`);
   }
+}
 
-  // Installer, signing, plan, carry and ready jobs never publish: only draft creates a release and only
-  // publish pushes tags or publishes it.
+// Installer, signing, plan, carry and ready jobs never publish: only draft creates a release and only
+// publish pushes tags or publishes it.
+function assertPublishOnlyLastJobsPublish(source) {
+  const name = PUBLISH_FILE;
   for (const job of PUBLISH_JOBS.filter((entry) => !['draft', 'publish'].includes(entry))) {
     const block = executableYaml(releaseJobBlock(source, job));
     for (const token of ['gh release create', 'gh release edit', 'gh release upload', 'gh release delete', 'attest-build-provenance', 'git tag', 'git push', 'gh api -X']) {
       assert.ok(!block.includes(token), `${name} job ${job} must not publish (${token})`);
     }
   }
+}
 
-  // plan: full history, pinned git-cliff, the previous manifest (fail closed), and nothing-to-release fails.
+// plan: full history, pinned git-cliff, the previous manifest (fail closed), and nothing-to-release fails.
+function assertPublishPlanJob(source) {
   const planJob = releaseJobBlock(source, 'plan');
   assert.match(planJob, /fetch-depth: 0/, 'plan must fetch full history and tags (the planner refuses shallow clones)');
   assert.match(planJob, /\.\/gradlew installGitCliff/, 'plan must install the pinned git-cliff');
@@ -1921,14 +1981,18 @@ function assertPublishReleaseCaller(source) {
   for (const output of ['android', 'android-version', 'web-extension', 'web-extension-version', 'installer', 'installer-version', 'release-tag']) {
     assert.match(planJob, new RegExp(`^      ${escapeRegexp(output)}: \\$\\{\\{ steps\\.plan\\.outputs\\.${escapeRegexp(output)} \\}\\}$`, 'm'), `plan must export ${output}`);
   }
+}
 
-  // carry: exactly the previous manifest's assets, verified against it and the previous SHA256SUMS.
+// carry: exactly the previous manifest's assets, verified against it and the previous SHA256SUMS.
+function assertPublishCarryJob(source) {
   const carry = releaseJobBlock(source, 'carry');
   assert.match(carry, /select\(\.value\.action == "CARRY"\)/, 'carry must handle only CARRY components');
   assert.match(carry, /gh release download "\$PREVIOUS_RELEASE" --pattern "\$asset"/, 'carry must download each listed asset of the previous release');
   assert.match(carry, /release_assets\.py verify-carry --manifest-json [^\n]*\n[^\n]*--sha256sums/, 'carry must verify digests against the manifest and SHA256SUMS');
+}
 
-  // ready: always runs and decides with release_ready.py over every job result.
+// ready: always runs and decides with release_ready.py over every job result.
+function assertPublishReadyJob(source) {
   const ready = releaseJobBlock(source, 'ready');
   assert.match(jobCondition(ready, 'ready'), /^\$\{\{ always\(\) && /, 'ready must run with always()');
   assert.match(ready, /^      NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}$/m, 'ready must pass toJSON(needs) through env');
@@ -1938,8 +2002,10 @@ function assertPublishReleaseCaller(source) {
   const readyNeeds = ready.match(/^    needs: \[([^\]]+)\]$/m)[1].split(',').map((value) => value.trim());
   assert.deepEqual(readyNeeds.slice().sort(), expectedReadyNeeds, 'ready must need exactly the jobs release_ready.py checks');
   for (const job of expectedReadyNeeds) assert.ok(PUBLISH_JOBS.includes(job), `release_ready.py job ${job} must exist`);
+}
 
-  // draft: after ready, version checks, staging, attestation, draft creation; never pushes.
+// draft: after ready, version checks, staging, attestation, draft creation; never pushes.
+function assertPublishDraftJob(source) {
   const draft = releaseJobBlock(source, 'draft');
   assert.match(draft, /^    needs: \[guard, plan, ready\]$/m, 'draft must need ready');
   assert.ok(jobCondition(draft, 'draft').includes("needs.ready.result == 'success'"), 'draft must require a successful ready');
@@ -1954,8 +2020,10 @@ function assertPublishReleaseCaller(source) {
   assert.match(draft, /uses: actions\/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/new\/\*/, 'draft must attest the new assets');
   assert.match(draft, /gh release create "\$TAG" --draft --target "\$GITHUB_SHA" --title "Veles \$TAG" \\\n\s+--notes-file "\$RUNNER_TEMP\/release-plan\/notes\.md" "\$RUNNER_TEMP"\/assets\/\*/, 'draft must create a draft at the release commit with the staged assets');
   assert.match(draft, /name: expected-digests\n/, 'draft must upload the recorded digests');
+}
 
-  // publish: approval, draft digest check, atomic RELEASE tags, date-tag re-check, then publication.
+// publish: approval, draft digest check, atomic RELEASE tags, date-tag re-check, then publication.
+function assertPublishPublishJob(source) {
   const publish = releaseJobBlock(source, 'publish');
   const publishExecutable = executableYaml(publish);
   assert.match(publish, /^    needs: \[guard, plan, draft\]$/m, 'publish must need draft');
@@ -1976,6 +2044,32 @@ function assertPublishReleaseCaller(source) {
   assert.ok(dateChecks[0] < push && dateChecks.some((index) => index > push && index < patch) && dateChecks.some((index) => index > patch), 'publish must re-check the date tag before and after publishing');
   assert.match(publish, /-f tag_name="\$TAG" -f target_commitish="\$GITHUB_SHA" -F draft=false/, 'publish must publish the draft on its date tag at github.sha');
   assert.match(publish, /if \[ "\$remote" != "\$GITHUB_SHA" \]; then\n\s+echo "::error::the release tag \$TAG resolves to/, 'publish must verify the date tag resolves to github.sha');
+}
+
+// The first violated rule names the failure: keep the order of the checks.
+function assertPublishReleaseCaller(source) {
+  assertPublishTrigger(source);
+  assertPublishScope(source);
+  assertPublishGuard(source);
+  assertPublishGraph(source);
+  assertPublishPermissions(source);
+  assertPublishEnvironments(source);
+  assertPublishBuilds(source);
+  assertPublishSelection(source);
+  assertPublishStatusFunctions(source);
+  assertPublishComponentGates(source);
+  assertPublishPlatformChains(source);
+  assertPublishCredentials(source);
+  assertPublishNativeSigners(source);
+  assertPublishSignAndroid(source);
+  assertPublishNoDebugPackaging(source);
+  assertPublishInstallerGate(source);
+  assertPublishOnlyLastJobsPublish(source);
+  assertPublishPlanJob(source);
+  assertPublishCarryJob(source);
+  assertPublishReadyJob(source);
+  assertPublishDraftJob(source);
+  assertPublishPublishJob(source);
 }
 
 // The release boundary of every workflow except the publisher. The installer suite enforces the
@@ -2671,6 +2765,37 @@ function evaluateBuildCondition(condition, { eventName, labels = [], changes = {
   return new Function('labels', `"use strict"; return (${expression});`)(labels);
 }
 
+function assertReleaseBuildProducer(source, job, { file, artifact, label }) {
+  const block = prJobBlock(source, job);
+  const keys = callerJobKeys(source)[job];
+  for (const key of keys) {
+    assert.ok(['name', 'uses', 'with', 'needs', 'if', 'permissions'].includes(key), `${job} must contain only caller fields; found "${key}"`);
+  }
+  assert.match(block, new RegExp(`^    uses: \\./\\.github/workflows/${escapeRegexp(file)}$`, 'm'), `${job} must call ${file}`);
+  assert.match(block, /^    needs: \[changes\]$/m, `${job} must depend on changes`);
+  assert.match(block, new RegExp(`^      artifact-name: ${escapeRegexp(artifact)}$`, 'm'), `${job} must pass the neutral artifact name ${artifact}`);
+  assert.doesNotMatch(block, /^      (?:version|version-tag):/m, `${job} must not inject a release version`);
+  const condition = normalizedCondition(block);
+  if (label) {
+    assert.equal(condition, labelOrChangeCondition(job, label), `${job} must build by the ${label} label on PRs or by change on master`);
+    assert.match(block, /^      commit-sha: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}$/m, `${job} must build the PR head or the pushed commit`);
+  } else {
+    assert.equal(condition, `always() && github.event_name == 'push' && needs.changes.outputs.${job} == 'true'`, `${job} must build only on master pushes that change it`);
+    assert.match(block, /^      commit-sha: \$\{\{ github\.sha \}\}$/m, `${job} must build the pushed commit`);
+  }
+  const run = (event) => evaluateBuildCondition(condition, event);
+  assert.equal(run({ eventName: 'pull_request', labels: [] }), false, `${job} must not build an unlabeled PR`);
+  assert.equal(run({ eventName: 'pull_request', labels: ['release-build', 'windows-installer-build', 'mac-installer-build'] }), false, `${job} must ignore the retired labels`);
+  assert.equal(run({ eventName: 'pull_request', labels: ['build-android', 'build-web-extension'] }), Boolean(label), `${job} PR selection must follow only its own label`);
+  for (const [other, spec] of Object.entries(RELEASE_BUILD_PRODUCERS)) {
+    if (other === job || !spec.label) continue;
+    assert.equal(run({ eventName: 'pull_request', labels: [spec.label] }), false, `${job} must not build for ${other}'s label`);
+  }
+  assert.equal(run({ eventName: 'push', changes: { [job]: 'true' } }), true, `${job} must build on a master push that changes it`);
+  assert.equal(run({ eventName: 'push', changes: { [job]: 'false' } }), false, `${job} must not build on a master push that leaves it unchanged`);
+  assert.equal(run({ eventName: 'push', labels: label ? [label] : [], changes: {} }), false, `${job} must not build on a master push without a change output`);
+}
+
 function assertReleaseBuildCaller(source) {
   const name = RELEASE_BUILD_FILE;
   const executable = source.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
@@ -2718,36 +2843,7 @@ function assertReleaseBuildCaller(source) {
   }
 
   // Producers: android and web-extension by label on PRs or by change on master; rust by change on master only.
-  for (const [job, { file, artifact, label }] of Object.entries(RELEASE_BUILD_PRODUCERS)) {
-    const block = prJobBlock(source, job);
-    const keys = callerJobKeys(source)[job];
-    for (const key of keys) {
-      assert.ok(['name', 'uses', 'with', 'needs', 'if', 'permissions'].includes(key), `${job} must contain only caller fields; found "${key}"`);
-    }
-    assert.match(block, new RegExp(`^    uses: \\./\\.github/workflows/${escapeRegexp(file)}$`, 'm'), `${job} must call ${file}`);
-    assert.match(block, /^    needs: \[changes\]$/m, `${job} must depend on changes`);
-    assert.match(block, new RegExp(`^      artifact-name: ${escapeRegexp(artifact)}$`, 'm'), `${job} must pass the neutral artifact name ${artifact}`);
-    assert.doesNotMatch(block, /^      (?:version|version-tag):/m, `${job} must not inject a release version`);
-    const condition = normalizedCondition(block);
-    if (label) {
-      assert.equal(condition, labelOrChangeCondition(job, label), `${job} must build by the ${label} label on PRs or by change on master`);
-      assert.match(block, /^      commit-sha: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}$/m, `${job} must build the PR head or the pushed commit`);
-    } else {
-      assert.equal(condition, `always() && github.event_name == 'push' && needs.changes.outputs.${job} == 'true'`, `${job} must build only on master pushes that change it`);
-      assert.match(block, /^      commit-sha: \$\{\{ github\.sha \}\}$/m, `${job} must build the pushed commit`);
-    }
-    const run = (event) => evaluateBuildCondition(condition, event);
-    assert.equal(run({ eventName: 'pull_request', labels: [] }), false, `${job} must not build an unlabeled PR`);
-    assert.equal(run({ eventName: 'pull_request', labels: ['release-build', 'windows-installer-build', 'mac-installer-build'] }), false, `${job} must ignore the retired labels`);
-    assert.equal(run({ eventName: 'pull_request', labels: ['build-android', 'build-web-extension'] }), Boolean(label), `${job} PR selection must follow only its own label`);
-    for (const [other, spec] of Object.entries(RELEASE_BUILD_PRODUCERS)) {
-      if (other === job || !spec.label) continue;
-      assert.equal(run({ eventName: 'pull_request', labels: [spec.label] }), false, `${job} must not build for ${other}'s label`);
-    }
-    assert.equal(run({ eventName: 'push', changes: { [job]: 'true' } }), true, `${job} must build on a master push that changes it`);
-    assert.equal(run({ eventName: 'push', changes: { [job]: 'false' } }), false, `${job} must not build on a master push that leaves it unchanged`);
-    assert.equal(run({ eventName: 'push', labels: label ? [label] : [], changes: {} }), false, `${job} must not build on a master push without a change output`);
-  }
+  for (const [job, producer] of Object.entries(RELEASE_BUILD_PRODUCERS)) assertReleaseBuildProducer(source, job, producer);
 
   // preview: push-only release plan into the job summary, read-only token, no secrets.
   const preview = prJobBlock(source, 'preview');
