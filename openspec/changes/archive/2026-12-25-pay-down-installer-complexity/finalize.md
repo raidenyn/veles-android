@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/218-pay-down-cognitive-complexity-installer`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/240`
+- **Archive**: `openspec/changes/archive/2026-12-25-pay-down-installer-complexity/`, specs synced: no
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-218-pay-down-cogni-72b743c4cee67f51`
