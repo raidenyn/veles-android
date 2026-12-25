@@ -46,6 +46,7 @@ class Harness {
     readonly close = vi.fn();
     readonly onChange = vi.fn();
     readonly onFailed = vi.fn();
+    readonly onAnswered = vi.fn();
     readonly history = new OtpHistory({
         monotonic: () => 0,
         wall: () => 10_000_000,
@@ -59,6 +60,7 @@ class Harness {
         close: this.close,
         onChange: this.onChange,
         onFailed: this.onFailed,
+        onAnswered: this.onAnswered,
         setTimeout: (fn, ms) => {
             const id = this.next++;
             this.timers.set(id, { fn, ms });
@@ -184,6 +186,31 @@ describe('PullClient', () => {
         await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1, 0)), replies());
 
         expect(h.client.state('h1')).toEqual({ kind: 'empty' });
+    });
+
+    it.each([
+        ['events', RecordType.PULL_EVENTS, pullEvents()],
+        ['a blocked report', RecordType.PHONE_POLICY_STATE, BLOCKED],
+    ])('reports a pull answered with %s', async (_name, type, body) => {
+        const h = new Harness();
+        const handler = await h.open();
+        expect(h.client.has('h1')).toBe(true);
+
+        await handler.handle(type, body, replies());
+
+        expect(h.onAnswered.mock.calls).toEqual([['h1']]);
+    });
+
+    it('a broken record sequence only interrupts the pull', async () => {
+        const h = new Harness();
+        await h.open();
+        const pulled = watch(h);
+
+        h.client.sessionClosed('h1', 'record_invalid');
+
+        await expect(pulled).rejects.toThrow('pull: interrupted');
+        expect(h.onFailed).not.toHaveBeenCalled();
+        expect(h.client.has('h1')).toBe(false);
     });
 
     it('refresh joins the outstanding pull', async () => {

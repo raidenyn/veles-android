@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -104,6 +105,44 @@ class OtpRecordCodecTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             OtpRecordCodec.blockedReport(DeliveryPolicy.DISPLAY_ON, PhoneState(true, false))
+        }
+    }
+
+    @Test
+    fun `push body is one event without a count`() {
+        for (id in listOf("enc-body-otp-event-max-bounds", "enc-body-otp-event-min", "enc-body-otp-event-multibyte-code")) {
+            val fields = fixtureFields(id)
+            assertArrayEquals(id, fixtureBytes(id), OtpRecordCodec.pushEvent(installationId(fields), event(fields)))
+        }
+    }
+
+    @Test
+    fun `push refuses a wrong installation id length`() {
+        val one = LiveOtpEvent(OtpEvent("ab".repeat(16), 0, OtpEventContent("918273", "Shop", 1uL, 0, "THB")), 60)
+
+        val error = assertThrows(IllegalArgumentException::class.java) { OtpRecordCodec.pushEvent(ByteArray(15), one) }
+
+        assertFalse(error.message.orEmpty().contains("918273"))
+    }
+
+    @Test
+    fun `notice of an eligible phone`() {
+        assertArrayEquals(hex("0204"), OtpRecordCodec.policyNotice(DeliveryPolicy.ALWAYS, PhoneState(false, false)))
+        assertArrayEquals(
+            fixtureBytes("enc-body-phone-policy-state-always-eligible"),
+            OtpRecordCodec.policyNotice(DeliveryPolicy.ALWAYS, PhoneState(interactive = false, unlocked = false)),
+        )
+    }
+
+    @Test
+    fun `notice of a blocked phone`() {
+        assertArrayEquals(hex("0001"), OtpRecordCodec.policyNotice(DeliveryPolicy.UNLOCKED_ONLY, PhoneState(true, false)))
+        for (policy in DeliveryPolicy.entries) {
+            for (state in listOf(false, true).flatMap { a -> listOf(false, true).map { PhoneState(a, it) } }) {
+                val flags = OtpRecordCodec.policyNotice(policy, state)[1].toInt()
+                assertEquals(0, flags and 0x08)
+                assertEquals(policy.allows(state), flags and 0x04 != 0)
+            }
         }
     }
 }

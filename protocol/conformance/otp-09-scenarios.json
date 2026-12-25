@@ -43,7 +43,7 @@
       "deliver": false
     }
   },
-  "st-rec-push-retransmit-drops-after-max": "deferred:OTP-15",
+  "st-rec-push-retransmit-drops-after-max": "execute",
   "st-rec-policy-response-flag-settles-pull": "deferred:OTP-13/14",
   "st-neg-policy-notice-does-not-settle-pull": "deferred:OTP-13/14",
   "st-rec-phone-full-on-first-reconnect-peer-active": "execute",

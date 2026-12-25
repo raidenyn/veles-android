@@ -22,6 +22,7 @@ import me.nagaev.veles.delivery.DeliveryDecision
 import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.OtpPullHandler
 import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.PullObserver
 import me.nagaev.veles.session.loopback.LoopbackIdentity
 import me.nagaev.veles.session.loopback.LoopbackOutput
 import me.nagaev.veles.session.loopback.classCode
@@ -103,6 +104,11 @@ private class GateBLoopback(
     private val delivery = OtpPullHandler(
         installationId = { phone.installationId.copyOf() },
         recent = { DeliveryDecision.Eligible(DeliveryPolicy.ALWAYS, PhoneState(true, true), emptyList()) },
+        observer = object : PullObserver {
+            override fun acknowledged(sessionId: String, eventId: String) = Unit
+
+            override fun blocked(sessionId: String) = Unit
+        },
         log = log,
     )
     private val router = GateBPullRouter(delivery = delivery, fixture = fixture, log = log)

@@ -300,6 +300,30 @@ fn out_of_order_and_stray_fragments_never_corrupt_live_transactions() {
 }
 
 #[test]
+fn a_lost_middle_fragment_delivers_nothing_and_the_next_record_still_arrives() {
+    let (mut r, budget) = reassembler(MIN_MTU);
+    let now = Instant::now();
+    let record = synthetic(2 * literal_payload(MIN_MTU) + 10, 1);
+    let frames = fragment(&record, link(MIN_MTU), 5).expect("fragments");
+    assert_eq!(frames.len(), 3);
+    assert_eq!(r.push(frames[0].as_slice(), now), PushOutcome::Incomplete);
+    assert_eq!(
+        r.push(frames[2].as_slice(), now),
+        PushOutcome::Discarded(DiscardReason::Order)
+    );
+    assert_eq!(budget.usage(), (0, 0));
+
+    let next = fragment(&record, link(MIN_MTU), 6).expect("fragments");
+    let outcome = next
+        .iter()
+        .map(|frame| r.push(frame.as_slice(), now))
+        .last();
+    assert!(
+        matches!(outcome, Some(PushOutcome::Complete(bytes)) if bytes.as_slice() == record.as_slice())
+    );
+}
+
+#[test]
 fn exact_size_rules_reject_every_off_by_one_at_mtu_517() {
     let p = 508usize;
     let m = MAX_MTU;

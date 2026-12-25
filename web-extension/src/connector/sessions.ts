@@ -194,7 +194,11 @@ export class SessionManager {
          */
         private readonly onRemovalHold?: (handle: string) => void,
         /** Every session end with its reason, also of a session that never had a session id. */
-        private readonly onSessionEnded?: (handle: string, reason: string) => void,
+        private readonly onSessionEnded?: (
+            handle: string,
+            reason: string,
+            removing: boolean,
+        ) => void,
     ) {
         this.repository = repository;
         this.timers = {
@@ -617,6 +621,8 @@ export class SessionManager {
     ): void {
         if (session.phase === 'closed') return;
         session.phase = 'closed';
+        // Read before the exchange is settled: a session that waited for its removal response.
+        const removing = session.removal !== null;
         this.cancelTick(session);
         this.cancelRemovalDeadline(session);
         // Design D4/R6: only the engine's removal stage proves the handler deleted the local
@@ -631,7 +637,7 @@ export class SessionManager {
         if (prefix !== null) this.onSessionClosed?.(hex(prefix));
         session.engine.teardown();
         if (this.byHandle.get(session.handle) === session) this.byHandle.delete(session.handle);
-        this.onSessionEnded?.(session.handle, reason);
+        this.onSessionEnded?.(session.handle, reason, removing);
         session.resolveClosed();
         this.controller.state.diagnostics.push({
             direction: 'local',

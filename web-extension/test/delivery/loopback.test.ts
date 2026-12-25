@@ -63,6 +63,7 @@ class Client {
         close: () => undefined,
         onChange: () => undefined,
         onFailed: () => undefined,
+        onAnswered: () => undefined,
         setTimeout: () => 0,
         clearTimeout: () => undefined,
     });
@@ -116,14 +117,46 @@ class Client {
         }
     }
 
+    /**
+     * The first two records of a full session, in either order: the phone's policy notice and the
+     * answer to the opening pull. Returns the answer.
+     */
+    async settle(): Promise<PhoneMessage> {
+        let answer: PhoneMessage | undefined;
+        for (let n = 0; n < 2; n += 1) {
+            const pulling = this.pulling();
+            const message = await this.receive();
+            if (pulling && !this.pulling()) answer = message;
+        }
+        if (answer === undefined) throw new Error('the opening pull was not answered');
+        return answer;
+    }
+
+    private pulling(): boolean {
+        return this.pulls.state(this.handle)?.kind === 'pulling';
+    }
+
+    /** The next record, which must be a push; it is not delivered yet. */
+    async pushed(): Promise<PhoneMessage> {
+        const message = await this.nextRecord();
+        expect(recordTypeOf(message)).toBe(RecordType.PUSH_EVENT);
+        return message;
+    }
+
     /** Ends the phone's session and the client's, as a lost link does. */
     async drop(): Promise<void> {
         await this.command('new-session');
         await this.closed();
     }
 
+    /** Waits for the phone to close, discarding what it wrote for this session before that. */
     async closed(): Promise<void> {
-        await this.phone.next((message) => isEvent(message, EVENT_CLOSED));
+        let message: PhoneMessage;
+        do {
+            message = await this.phone.next(
+                (each) => isProtectedRecord(each) || isEvent(each, EVENT_CLOSED),
+            );
+        } while (!isEvent(message, EVENT_CLOSED));
         this.pulls.sessionClosed(this.handle, 'link_lost');
     }
 
@@ -175,6 +208,11 @@ class Client {
             }
         }
     }
+}
+
+/** How often the phone has logged [fragment]. */
+function times(phone: LoopbackProcess, fragment: string): number {
+    return phone.stderr().split(fragment).length - 1;
 }
 
 /** Waits until the phone has logged [count] accepted acknowledgements. */
@@ -236,7 +274,7 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.command('offer 111111');
             await client.command('offer 222222');
             await client.connect();
-            await client.receive();
+            await client.settle();
 
             expect(client.codes()).toEqual(['111111', '222222']);
             for (const event of client.history.entries()) {
@@ -253,7 +291,7 @@ if (CLASSPATH === '' && REQUIRED) {
         it('repeats a pull without a duplicate or a later expiry', async () => {
             await client.command('offer 111111');
             await client.connect();
-            await client.receive();
+            await client.settle();
             await client.advance(10);
             await client.refresh();
 
@@ -266,7 +304,7 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.command('phone true false');
             await client.command('offer 111111');
             await client.connect();
-            const answer = await client.receive();
+            const answer = await client.settle();
 
             expect(recordTypeOf(answer)).toBe(RecordType.PHONE_POLICY_STATE);
             expect(client.pulls.state(client.handle)).toEqual({ kind: 'blocked', policy: 0 });
@@ -283,7 +321,7 @@ if (CLASSPATH === '' && REQUIRED) {
         it('answers empty when nothing was offered', async () => {
             await client.command('policy always');
             await client.connect();
-            await client.receive();
+            await client.settle();
 
             expect(client.pulls.state(client.handle)).toEqual({ kind: 'empty' });
         });
@@ -291,7 +329,7 @@ if (CLASSPATH === '' && REQUIRED) {
         it('keeps the five newest events', async () => {
             for (let n = 1; n <= 6; n += 1) await client.command(`offer 00000${n}`);
             await client.connect();
-            await client.receive();
+            await client.settle();
 
             expect(client.codes()).toEqual(['000002', '000003', '000004', '000005', '000006']);
         });
@@ -299,7 +337,7 @@ if (CLASSPATH === '' && REQUIRED) {
         it('has nothing after the lifetime', async () => {
             await client.command('offer 111111');
             await client.connect();
-            await client.receive();
+            await client.settle();
             await client.advance(600);
 
             expect(client.codes()).toEqual([]);
@@ -313,7 +351,7 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.nextRecord();
             await client.drop();
             await client.connect();
-            await client.receive();
+            await client.settle();
 
             expect(client.codes()).toEqual(['111111']);
         });
@@ -322,12 +360,12 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.command('offer 111111');
             await client.connect();
             client.dropWrites = true;
-            await client.receive();
+            await client.settle();
             const first = client.ids();
             client.dropWrites = false;
             await client.drop();
             await client.connect();
-            await client.receive();
+            await client.settle();
 
             expect(client.ids()).toEqual(first);
             expect(phone.stderr().split('delivery-log: ack').length - 1).toBeLessThanOrEqual(1);
@@ -337,7 +375,7 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.command('offer 111111');
             await client.connect();
             const request = client.written.at(-1) as Uint8Array;
-            const answer = await client.receive();
+            const answer = await client.settle();
             await client.drop();
 
             await client.connect();
@@ -348,7 +386,7 @@ if (CLASSPATH === '' && REQUIRED) {
             await client.drop();
 
             await client.connect();
-            await client.receive();
+            await client.settle();
             await acknowledged(phone, 1);
             phone.send(0, request);
             const next = await phone.next(
@@ -360,7 +398,7 @@ if (CLASSPATH === '' && REQUIRED) {
         it('closes the session when sharing is turned off', async () => {
             await client.command('offer 111111');
             await client.connect();
-            await client.receive();
+            await client.settle();
             await client.command('sharing off');
             await client.closed();
 
@@ -383,6 +421,197 @@ if (CLASSPATH === '' && REQUIRED) {
 
             expect(isFrame(answer, FrameType.PREAUTH_REJECT)).toBe(true);
             expect(client.codes()).toEqual([]);
+        });
+
+        /** A full session with nothing to pull, ready for pushes. */
+        async function ready(): Promise<void> {
+            await client.connect();
+            await client.settle();
+        }
+
+        it('pushes an offered event without a request', async () => {
+            await ready();
+
+            await client.command('offer 111111');
+            await client.deliver((await client.pushed()).payload);
+
+            expect(client.codes()).toEqual(['111111']);
+            expect(client.pulls.state(client.handle)).toEqual({ kind: 'pushed' });
+            await phone.waitForStderr('delivery-log: push acked');
+        });
+
+        it('keeps the second push until the first is acknowledged', async () => {
+            await ready();
+            client.dropWrites = true;
+            await client.command('offer 111111');
+            await client.command('offer 222222');
+            await client.deliver((await client.pushed()).payload);
+
+            await client.advance(10);
+            await client.pushed();
+
+            expect(client.codes()).toEqual(['111111']);
+            expect(times(phone, 'push repeated')).toBe(1);
+            expect(times(phone, 'push sent')).toBe(1);
+        });
+
+        it('repairs a lost push with the next session', async () => {
+            await ready();
+            await client.command('offer 111111');
+            await client.pushed();
+
+            await client.advance(10);
+            const effects = await client.deliver((await client.pushed()).payload);
+            expect(effects.map((effect) => effect.kind)).toContain('close');
+            expect(client.codes()).toEqual([]);
+
+            await client.drop();
+            await ready();
+            expect(client.codes()).toEqual(['111111']);
+        });
+
+        it('keeps one entry when the acknowledgement of a push is lost', async () => {
+            await ready();
+            client.dropWrites = true;
+            await client.command('offer 111111');
+            await client.deliver((await client.pushed()).payload);
+            const first = client.ids();
+
+            client.dropWrites = false;
+            await client.advance(10);
+            await client.deliver((await client.pushed()).payload);
+            await client.closed();
+            // The phone's dead engine goes too, so that the next hello starts a new session.
+            await client.drop();
+
+            await ready();
+            expect(client.ids()).toEqual(first);
+        });
+
+        it('ends the session on a repeated push record', async () => {
+            await ready();
+            await client.command('offer 111111');
+            const push = await client.pushed();
+            await client.deliver(push.payload);
+
+            const effects = await client.deliver(push.payload);
+
+            expect(effects.map((effect) => effect.kind)).toContain('close');
+            expect(client.codes()).toEqual(['111111']);
+        });
+
+        it('stores nothing of records in the wrong order', async () => {
+            await ready();
+            // A changed policy makes the push follow a new notice: two records.
+            await client.command('policy always');
+            await client.command('offer 111111');
+            await client.nextRecord();
+            const push = await client.pushed();
+
+            const effects = await client.deliver(push.payload);
+
+            expect(effects.map((effect) => effect.kind)).toContain('close');
+            expect(client.codes()).toEqual([]);
+        });
+
+        it('drops an event that is never acknowledged and keeps the session', async () => {
+            await ready();
+            client.dropWrites = true;
+            await client.command('offer 111111');
+            await client.pushed();
+            for (let n = 0; n < 3; n += 1) {
+                await client.advance(10);
+                await client.pushed();
+            }
+
+            await client.advance(10);
+            await phone.waitForStderr('delivery-log: push dropped=unacknowledged');
+
+            await client.command('offer 222222');
+            await client.pushed();
+            expect(phone.stderr()).not.toContain('delivery: terminated');
+        });
+
+        it('repeats nothing to a phone that locked in between', async () => {
+            await ready();
+            await client.command('offer 111111');
+            const push = await client.pushed();
+            await client.command('phone false false');
+            await client.advance(10);
+            await phone.waitForStderr('delivery-log: push dropped=blocked');
+
+            await client.command('phone true true');
+            await client.command('offer 222222');
+            await client.deliver(push.payload);
+            // Had a repeat left the phone, it would be the next record instead.
+            await client.deliver((await client.pushed()).payload);
+
+            expect(client.codes()).toEqual(['111111', '222222']);
+        });
+
+        it('keeps an event offered while locked for a later refresh', async () => {
+            await ready();
+            await client.command('phone false false');
+            await client.command('offer 111111');
+            await phone.waitForStderr('delivery-log: push skipped=blocked');
+
+            await client.command('phone true true');
+            await client.refresh();
+
+            expect(client.codes()).toEqual(['111111']);
+            expect(phone.stderr()).not.toContain('push sent');
+        });
+
+        it('sends no push of an event that expired while waiting', async () => {
+            await ready();
+            client.dropWrites = true;
+            await client.command('offer 111111');
+            await client.command('offer 222222');
+            await client.pushed();
+
+            await client.advance(600);
+            await phone.waitForStderr('delivery-log: push dropped=gone');
+            client.dropWrites = false;
+            await client.drop();
+            await ready();
+
+            expect(times(phone, 'push sent')).toBe(1);
+            expect(client.pulls.state(client.handle)).toEqual({ kind: 'empty' });
+        });
+
+        it('closes on an acknowledgement of an earlier session', async () => {
+            await ready();
+            await client.command('offer 111111');
+            await client.deliver((await client.pushed()).payload);
+            await phone.waitForStderr('delivery-log: push acked');
+            const acknowledgement = client.written.at(-1) as Uint8Array;
+            await client.drop();
+            await client.connect();
+            await client.settle();
+            client.dropWrites = true;
+            await client.command('offer 222222');
+            await client.pushed();
+
+            phone.send(0, acknowledgement);
+            await client.closed();
+
+            expect(times(phone, 'push acked')).toBe(1);
+        });
+
+        it('closes the session of a forgotten computer with a push unanswered', async () => {
+            await ready();
+            await client.command('offer 111111');
+            await client.pushed();
+
+            await client.command('forget-peer');
+            await client.closed();
+
+            const bundle = await client.newEngine();
+            for (const effect of await bundle.engine.start()) {
+                if (effect.kind === 'send') phone.send(0, effect.bytes);
+            }
+            const answer = await phone.next((message) => message.kind === 0);
+            expect(isFrame(answer, FrameType.PREAUTH_REJECT)).toBe(true);
         });
     });
 }

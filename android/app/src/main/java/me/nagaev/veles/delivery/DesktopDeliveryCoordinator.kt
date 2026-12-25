@@ -13,6 +13,7 @@ import me.nagaev.veles.otp.handlers.OtpMessage
 import me.nagaev.veles.otp.handlers.OtpMessageHandler
 import me.nagaev.veles.settings.SettingsRepository
 import java.security.SecureRandom
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,6 +22,14 @@ private const val ID_BYTES = 16
 
 /** `delay` does not run while the phone sleeps, so the purge loop looks again at least this often. */
 private const val MAX_PURGE_STEP_MILLIS = 30_000L
+
+/** What the push path reads from the buffer. Public, because the public coordinator implements it. */
+interface PushSource {
+    suspend fun event(id: String): DeliveryDecision
+
+    /** Policy and phone state now, without events. */
+    suspend fun observe(): DeliveryDecision
+}
 
 /**
  * Holds matched OTPs for a paired desktop while sharing is enabled, and says whether they may be
@@ -33,8 +42,10 @@ class DesktopDeliveryCoordinator @Inject constructor(
     clock: DeliveryClock,
     @ApplicationScope private val scope: CoroutineScope,
     private val log: VelesLog,
-) : OtpMessageHandler {
+) : OtpMessageHandler,
+    PushSource {
     private val lock = Any()
+    private val listeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val random = SecureRandom()
 
     // Guarded by lock.
@@ -57,20 +68,46 @@ class DesktopDeliveryCoordinator @Inject constructor(
     }
 
     override fun onOtpMessageReceived(message: OtpMessage) {
+        var added: String? = null
         val result = synchronized(lock) {
             if (!enabled) return
             buffer.offer(message).also {
-                if (it == OfferResult.ADDED && purgeJob == null) purgeJob = scope.launch { purgeLoop() }
+                if (it != OfferResult.ADDED) return@also
+                added = buffer.newestId()
+                if (purgeJob == null) purgeJob = scope.launch { purgeLoop() }
             }
         }
         log.d(TAG, "offer $result")
+        added?.let(::announce)
+    }
+
+    /** [listener] gets the id of each event added from now on, outside the coordinator's lock. */
+    fun addListener(listener: (String) -> Unit) {
+        listeners += listener
+    }
+
+    fun removeListener(listener: (String) -> Unit) {
+        listeners -= listener
+    }
+
+    @Suppress("TooGenericExceptionCaught") // A failing listener never stops the others or the notification path.
+    private fun announce(id: String) {
+        for (listener in listeners) {
+            try {
+                listener(id)
+            } catch (error: Exception) {
+                log.d(TAG, "listener failed=${error.javaClass.simpleName}")
+            }
+        }
     }
 
     /** All live events, if they may be delivered now. */
     suspend fun recentEvents(): DeliveryDecision = decide { live() }
 
     /** Like [recentEvents] for one event; empty when the id is unknown, evicted or expired. */
-    suspend fun event(id: String): DeliveryDecision = decide { listOfNotNull(live(id)) }
+    override suspend fun event(id: String): DeliveryDecision = decide { listOfNotNull(live(id)) }
+
+    override suspend fun observe(): DeliveryDecision = decide { emptyList() }
 
     fun bufferedCount(): Int = synchronized(lock) { buffer.purge() }
 

@@ -19,6 +19,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.concurrent.thread
 
 private val UNLOCKED = PhoneState(interactive = true, unlocked = true)
 private val LOCKED = PhoneState(interactive = true, unlocked = false)
@@ -74,6 +75,56 @@ class DesktopDeliveryCoordinatorTest {
         val harness = Harness(this)
         if (enabled) harness.coordinator.onSharingEnabledChanged(true)
         harness.test()
+    }
+
+    @Test fun `a listener gets the id of an added event`() = harness {
+        val ids = mutableListOf<String>()
+        coordinator.addListener { ids += it }
+        offer("111111")
+
+        val event = (coordinator.event(ids.single()) as DeliveryDecision.Eligible).events.single()
+
+        assertEquals("111111", event.event.content.code)
+    }
+
+    @Test fun `no listener call for a duplicate, a rejected message or while disabled`() = harness {
+        val ids = mutableListOf<String>()
+        offer("111111")
+        coordinator.addListener { ids += it }
+        offer("111111")
+        offer("")
+        coordinator.onSharingEnabledChanged(false)
+        offer("222222")
+
+        assertTrue(ids.isEmpty())
+    }
+
+    @Test fun `a removed listener is not called`() = harness {
+        val ids = mutableListOf<String>()
+        val listener: (String) -> Unit = { ids += it }
+        coordinator.addListener(listener)
+        coordinator.removeListener(listener)
+        offer()
+
+        assertTrue(ids.isEmpty())
+    }
+
+    @Test fun `a listener is called without the lock and may throw`() = harness {
+        var counted = 0
+        coordinator.addListener { error("boom") }
+        coordinator.addListener {
+            thread { counted = coordinator.bufferedCount() }.join()
+        }
+
+        offer()
+
+        assertEquals(1, counted)
+    }
+
+    @Test fun `observe answers without events`() = harness {
+        offer()
+
+        assertEquals(DeliveryDecision.Eligible(policy, state, emptyList()), coordinator.observe())
     }
 
     @Test fun `disabled drops offers and answers disabled`() = harness(enabled = false) {

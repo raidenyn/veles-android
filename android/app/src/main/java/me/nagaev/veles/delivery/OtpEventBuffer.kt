@@ -42,6 +42,8 @@ internal class OtpEventBuffer(private val clock: DeliveryClock, private val newI
         return entries.firstOrNull { it.event.id == id }?.live(now)
     }
 
+    fun newestId(): String? = entries.lastOrNull()?.event?.id
+
     /** Returns the number of events left. */
     fun purge(): Int {
         purgeNow()

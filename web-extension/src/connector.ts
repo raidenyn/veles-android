@@ -35,7 +35,12 @@ import {
 } from './connector/ownership';
 import type { ConnectorClose, ConnectorResult, NativePortLike } from './connector/port';
 import type { WireEvent } from './connector/protocol';
-import { ReconnectPolicy, type ReconnectAttempt } from './connector/reconnect';
+import {
+    RECONNECT_MAX_ATTEMPTS,
+    RELEASE_DELAY_MS,
+    ReconnectPolicy,
+    type ReconnectAttempt,
+} from './connector/reconnect';
 import {
     createRevocationCoordinator,
     type PeerSummary,
@@ -248,7 +253,11 @@ interface PeerTarget {
     hint: string;
 }
 
-type RecoveryScope = { kind: 'host' } | { kind: 'associated'; peer: PeerTarget } | { kind: 'link' };
+type RecoveryScope =
+    | { kind: 'host' }
+    /** With [onlyActive], nothing is searched for a phone that is no longer an active peer. */
+    | { kind: 'associated'; peer: PeerTarget; onlyActive: boolean }
+    | { kind: 'link' };
 
 interface Readiness {
     epoch: number;
@@ -425,6 +434,15 @@ function createHistory(
     });
 }
 
+/** How a full session ends when a record or its acknowledgement was lost on the way. */
+const LOST_RECORD_REASONS: ReadonlySet<string> = new Set([
+    'record_invalid',
+    // Only a repeated push ends this way: a removal has its own stage.
+    'close_after_reply',
+    // A live phone sends a heartbeat every 60 s, so this silence means that it ended its side.
+    'idle',
+]);
+
 export class ConnectorApp {
     private readonly controller: ConnectorControllerLike;
     private readonly view: ConnectorView;
@@ -454,6 +472,10 @@ export class ConnectorApp {
      * `closeAll()` snapshot did not select.
      */
     private readonly removalHoldHandles = new Set<string>();
+    /** Full sessions this connector ended on a broken record sequence: their loss is repaired. */
+    private readonly brokenRecordHandles = new Set<string>();
+    /** Broken sessions in a row by peer id, without an answered pull between them. */
+    private readonly brokenRecordCounts = new Map<string, number>();
     private readonly connectionPeerTargets = new Map<string, PeerTarget>();
     private readonly suppressedPeerIds = new Set<string>();
     private readonly recoveryEpochs = new Map<string, number>();
@@ -593,7 +615,7 @@ export class ConnectorApp {
                 // A responder's reply-then-close hold is intentional; mark the handle so its
                 // disappearance never schedules a reconnect.
                 (handle) => this.removalHoldHandles.add(handle),
-                (handle, reason) => this.pulls?.sessionClosed(handle, reason),
+                (handle, reason, removing) => this.onSessionEnded(handle, reason, removing),
             );
             holder.verify = manager.verifier;
             this.repository = repository;
@@ -622,8 +644,31 @@ export class ConnectorApp {
             close: (handle) => manager.close(handle),
             onChange: () => this.render(),
             onFailed: (handle) => this.onPullFailed(handle),
+            onAnswered: (handle) => this.onPullAnswered(handle),
             ...timers,
         });
+    }
+
+    /**
+     * Marks the loss of a full session that ended on a lost record or a silent phone, so it is
+     * reconnected although this connector closed the link itself. Never for a session that
+     * waited for a removal response: that response may be the record that showed the gap.
+     */
+    private onSessionEnded(handle: string, reason: string, removing: boolean): void {
+        const full = this.pulls?.has(handle) === true;
+        const silent = this.pulls?.sessionClosed(handle, reason) === true;
+        if (!(silent || LOST_RECORD_REASONS.has(reason)) || !full || removing) return;
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId === undefined) return;
+        const count = this.brokenRecordCounts.get(peerId) ?? 0;
+        if (count >= RECONNECT_MAX_ATTEMPTS) return;
+        this.brokenRecordCounts.set(peerId, count + 1);
+        this.brokenRecordHandles.add(handle);
+    }
+
+    private onPullAnswered(handle: string): void {
+        const peerId = this.connectionPeerTargets.get(handle)?.peerId;
+        if (peerId !== undefined) this.brokenRecordCounts.delete(peerId);
     }
 
     private onPullFailed(handle: string): void {
@@ -1044,7 +1089,10 @@ export class ConnectorApp {
 
     private async restartHost(resetPolicy: boolean): Promise<void> {
         const token = ++this.session;
-        if (resetPolicy) this.reconnect.reset();
+        if (resetPolicy) {
+            this.reconnect.reset();
+            this.brokenRecordCounts.clear();
+        }
         this.failure = null;
         this.ready = null;
         this.phase = 'connecting_host';
@@ -1218,6 +1266,30 @@ export class ConnectorApp {
         return true;
     }
 
+    /** What one lost link or host is recovered with; null when nothing may be tried. */
+    private recoveryTarget(
+        scope: RecoveryScope,
+        peers: Awaited<ReturnType<TrustHintSource['activePeers']>>,
+    ): ReconnectTarget | null {
+        // A link with no defensible peer association must not select an unrelated active
+        // peer's hint. Fall back to search.
+        const search: ReconnectTarget = { kind: 'search', reason: 'none' };
+        if (scope.kind === 'link') return search;
+        if (scope.kind === 'associated') {
+            const match = peers.find(
+                (peer) => peer.peerId === scope.peer.peerId && peer.hint === scope.peer.hint,
+            );
+            if (match === undefined) return scope.onlyActive ? null : search;
+            return this.suppressedPeerIds.has(match.peerId)
+                ? search
+                : { kind: 'hint', peerId: match.peerId, hint: match.hint };
+        }
+        const chosen = this.userDisconnectSeen ? search : chooseReconnectTarget(peers);
+        return chosen.kind === 'hint' && this.suppressedPeerIds.has(chosen.peerId)
+            ? search
+            : chosen;
+    }
+
     private async scheduleAutomaticRecovery(key: string, scope: RecoveryScope): Promise<void> {
         if (this.disposed || this.shuttingDown || this.reconnect.suppressed) return;
         const epoch = this.portGeneration;
@@ -1225,27 +1297,9 @@ export class ConnectorApp {
         let target: ReconnectTarget;
         try {
             const peers = await this.trustSource.activePeers();
-            if (scope.kind === 'associated') {
-                const match = peers.find(
-                    (peer) => peer.peerId === scope.peer.peerId && peer.hint === scope.peer.hint,
-                );
-                target =
-                    match === undefined || this.suppressedPeerIds.has(match.peerId)
-                        ? { kind: 'search', reason: 'none' }
-                        : { kind: 'hint', peerId: match.peerId, hint: match.hint };
-            } else if (scope.kind === 'host') {
-                const chosen = this.userDisconnectSeen
-                    ? ({ kind: 'search', reason: 'none' } as const)
-                    : chooseReconnectTarget(peers);
-                target =
-                    chosen.kind === 'hint' && this.suppressedPeerIds.has(chosen.peerId)
-                        ? { kind: 'search', reason: 'none' }
-                        : chosen;
-            } else {
-                // A link with no defensible peer association must not select
-                // an unrelated active peer's hint. Fall back to search.
-                target = { kind: 'search', reason: 'none' };
-            }
+            const chosen = this.recoveryTarget(scope, peers);
+            if (chosen === null) return;
+            target = chosen;
         } catch {
             // A denied/unavailable trust read is not authentication. Recover
             // through explicit search instead of treating it as a hint.
@@ -1263,7 +1317,10 @@ export class ConnectorApp {
         ) {
             return;
         }
-        if (this.reconnect.schedule(key, target)) {
+        // Only a broken sequence is recovered after this side closed the link itself.
+        const delay =
+            scope.kind === 'associated' && scope.onlyActive ? RELEASE_DELAY_MS : undefined;
+        if (this.reconnect.schedule(key, target, delay)) {
             this.recoveryEpochs.set(key, epoch);
         }
         this.render();
@@ -1337,7 +1394,15 @@ export class ConnectorApp {
             return;
         }
         if (!(await this.authenticateConnection(result.event, intended, token))) return;
+        this.liftSuppression(intended);
         this.markReady();
+    }
+
+    /** A connect by hand that authenticated ends an earlier "Disconnect" of that phone. */
+    private liftSuppression(peerId: string): void {
+        this.suppressedPeerIds.delete(peerId);
+        this.reconnect.noteSuccess(`peer:${peerId}`);
+        this.brokenRecordCounts.delete(peerId);
     }
 
     private async intendedPeer(explicit?: string): Promise<string | undefined> {
@@ -1512,6 +1577,7 @@ export class ConnectorApp {
         this.connectionPeerTargets.clear();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
+        this.brokenRecordHandles.clear();
         this.pairingHandles.clear();
         for (const key of this.reconnect.keys()) {
             if (key === 'host') continue;
@@ -1568,6 +1634,28 @@ export class ConnectorApp {
         if (!this.shuttingDown) void this.scheduleAutomaticRecovery('host', { kind: 'host' });
     }
 
+    /** Schedules the automatic recovery of one link that disappeared, unless it was meant to. */
+    private recoverLostLink(handle: string, status: TrackedConnection['status']): void {
+        if (this.removalHoldHandles.delete(handle)) return;
+        if (this.pairingHandles.delete(handle)) return;
+        if (this.userDisconnectHandles.delete(handle)) return;
+
+        const peer = this.connectionPeerTargets.get(handle);
+        if (peer !== undefined && this.suppressedPeerIds.has(peer.peerId)) return;
+        if (this.sessionFailedHandles.delete(handle)) return;
+        const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
+        if (this.reconnect.isSuppressed(key)) return;
+        // A broken sequence is closed from this side, so its link leaves while `disconnecting`.
+        const broken = this.brokenRecordHandles.delete(handle);
+        if (!broken && status !== 'connected' && status !== 'ambiguous') return;
+        void this.scheduleAutomaticRecovery(
+            key,
+            peer === undefined
+                ? { kind: 'link' }
+                : { kind: 'associated', peer, onlyActive: broken },
+        );
+    }
+
     private handleChange(snapshot: ConnectorSnapshot): void {
         if (this.disposed) return;
         this.devices = snapshot.devices.map((device) => ({
@@ -1594,21 +1682,7 @@ export class ConnectorApp {
         // show an error banner while the host and other links stay valid.
         if (this.ready !== null && this.controller.isOpen() && !this.shuttingDown) {
             for (const [handle, previous] of this.trackedConnections) {
-                if (next.has(handle)) continue;
-                if (this.removalHoldHandles.delete(handle)) continue;
-                if (this.pairingHandles.delete(handle)) continue;
-                if (this.userDisconnectHandles.delete(handle)) continue;
-
-                const peer = this.connectionPeerTargets.get(handle);
-                if (peer !== undefined && this.suppressedPeerIds.has(peer.peerId)) continue;
-                if (this.sessionFailedHandles.delete(handle)) continue;
-                const key = peer === undefined ? `connection:${handle}` : `peer:${peer.peerId}`;
-                if (this.reconnect.isSuppressed(key)) continue;
-                if (previous.status !== 'connected' && previous.status !== 'ambiguous') continue;
-                void this.scheduleAutomaticRecovery(
-                    key,
-                    peer === undefined ? { kind: 'link' } : { kind: 'associated', peer },
-                );
+                if (!next.has(handle)) this.recoverLostLink(handle, previous.status);
             }
         }
         for (const handle of [...this.userDisconnectHandles]) {
@@ -1621,6 +1695,9 @@ export class ConnectorApp {
             // A mark recorded after its handle already left the snapshot must not linger until
             // some later port close.
             if (!next.has(handle)) this.removalHoldHandles.delete(handle);
+        }
+        for (const handle of [...this.brokenRecordHandles]) {
+            if (!next.has(handle)) this.brokenRecordHandles.delete(handle);
         }
         for (const handle of [...this.connectionPeerTargets.keys()]) {
             if (!next.has(handle)) this.connectionPeerTargets.delete(handle);

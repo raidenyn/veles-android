@@ -78,6 +78,30 @@ describe('OtpHistory', () => {
         expect(history.entries()).toHaveLength(2);
     });
 
+    it('an arrival reads the clocks now and keeps the generations', () => {
+        const { clocks, history, ids } = setup();
+        const opened = history.begin(PHONE_A);
+        clocks.at(100_000);
+
+        const arrived = history.arrived(opened);
+        history.removePhone(PHONE_A);
+
+        expect(arrived).toEqual({ ...opened, monotonic: 100_000, wall: 10_100_000 });
+        expect(history.merge(arrived, [event(1, 60)])).toBe(false);
+        expect(ids()).toEqual([]);
+    });
+
+    it('an arrival after a wall clock step back empties the history', () => {
+        const { clocks, history, add, ids } = setup();
+        add(PHONE_A, event(1, 600));
+        const opened = history.begin(PHONE_A);
+        clocks.wallValue -= 60_000;
+
+        history.arrived(opened);
+
+        expect(ids()).toEqual([]);
+    });
+
     it('counts from the request', () => {
         const { clocks, history, ids } = setup();
         const anchor = history.begin(PHONE_A);

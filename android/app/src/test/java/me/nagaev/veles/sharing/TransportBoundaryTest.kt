@@ -26,7 +26,15 @@ private val allowedIntoTransport = listOf(
     "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.RecordType",
     "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.SessionContext",
     "me/nagaev/veles/delivery/OtpPullHandler.kt" to "session.SessionReject",
-    "me/nagaev/veles/delivery/di/DeliveryModule.kt" to "session.DeliveryRecordHandlerFactory",
+    "me/nagaev/veles/delivery/di/DeliveryModule.kt" to "session.DeliveryRecords",
+    "me/nagaev/veles/delivery/di/DeliveryModule.kt" to "session.DeliveryRecordsFactory",
+    "me/nagaev/veles/delivery/di/DeliveryModule.kt" to "session.SessionEvents",
+    // The reviewed push connection (OTP-15): the queue and worker per open session.
+    "me/nagaev/veles/delivery/PushSession.kt" to "session.RecordSender",
+    "me/nagaev/veles/delivery/PushSession.kt" to "session.RecordType",
+    "me/nagaev/veles/delivery/PushSession.kt" to "session.UnpromptedApplication",
+    "me/nagaev/veles/delivery/PushFanOut.kt" to "session.RecordSender",
+    "me/nagaev/veles/delivery/PushFanOut.kt" to "session.SessionEvents",
     // OTP-16: the Connections UI sees device summaries and states, never an OTP.
     "me/nagaev/veles/connections/ConnectionsState.kt" to "sharing.PairingPhase",
     "me/nagaev/veles/connections/ConnectionsState.kt" to "sharing.SharingAvailability",

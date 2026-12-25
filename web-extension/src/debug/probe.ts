@@ -1,6 +1,6 @@
 import type { ConnectorApp, ConnectorSessionOptions } from '../connector';
 import type { SessionManager } from '../connector/sessions';
-import { decodeOtpEvent, encodeEventAck, type OtpEventRecord } from '../delivery/records';
+import { decodeOtpEvent, type OtpEventRecord } from '../delivery/records';
 import { composeHandlers } from '../pairing/activation';
 import { ProofRegistry } from '../pairing/proofs';
 import type { ApplicationHandler } from '../session/engine';
@@ -45,13 +45,10 @@ export interface DevelopmentProbeOptions {
     createDebugRepository?: () => ChromeTrustRepository;
 }
 
-// The wire numbers are frozen (§7/§8.1). The probe repeats the two it needs, so the
+// The wire numbers are frozen (§7/§8.1). The probe repeats the one it needs, so the
 // development chunk never imports the connector's entry module (which would force the
 // production entry chunk into a hashed shared chunk).
-const PROBE_TYPE = {
-    PUSH_EVENT: 0x0203,
-    EVENT_ACK: 0x0204,
-} as const;
+const PUSH_EVENT_TYPE = 0x0203;
 
 /**
  * A distinctive literal kept in this development-only module: `bundle.test.ts` asserts it is
@@ -102,20 +99,15 @@ export function createDevelopmentProbe(
         readout.show({ marker: event.code, eventId: event.eventId, sessionIdPrefix });
     }
 
-    /** `pull_events` belongs to the connector; a push has no other consumer yet. */
+    /**
+     * The connector stores and acknowledges a push; the probe only observes it, after that
+     * handler, so it never sees a malformed one.
+     */
     function probeHandler(handle: string, peerId: string): ApplicationHandler {
         return {
-            handles: (type) => type === PROBE_TYPE.PUSH_EVENT,
-            handle: async (_type, body, reply) => {
-                let event: OtpEventRecord;
-                try {
-                    event = decodeOtpEvent(body, peerId);
-                } catch (error) {
-                    readout.clear();
-                    throw error;
-                }
-                await reply(PROBE_TYPE.EVENT_ACK, encodeEventAck(peerId, event.eventId));
-                show(event, prefixOf(handle));
+            handles: (type) => type === PUSH_EVENT_TYPE,
+            handle: async (_type, body) => {
+                show(decodeOtpEvent(body, peerId), prefixOf(handle));
             },
         };
     }
