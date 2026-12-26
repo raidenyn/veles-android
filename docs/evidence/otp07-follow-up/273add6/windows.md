@@ -72,9 +72,9 @@ in `integration.test.ts` and `port.test.ts`. Last-byte and pipe-closure times ar
 
 ## F5: late events
 
-`34c2a40/windows/f5`: every event of port 1 replayed to its old listeners changed no page text and caused no
-post. Both phones sent a stream of new codes during and after the replay; 38 arrived on the new port's
-connections, none under the other phone. One old `message` replayed to the current port closed the port with a
+`34c2a40/windows/f5`: every event of port 1 replayed to its old listeners changed no page text (only the lines for new codes changed) and
+caused no post. Both phones sent a stream of new codes during and after the replay; after the replay 38 arrived, 19 on each
+phone's connection. One old `message` replayed to the current port closed the port with a
 protocol failure; the page opened no port for 60 s; Reconnect gave a new `hello`, new handles and both phones.
 The older `273add6` run is clean too, but no code arrived during or after its replay.
 
@@ -109,11 +109,11 @@ radio check behind an open pairing panel and in the handling of a failed shutdow
 ## Attempts that do not count
 
 Faults of the driver scripts, each with its note: `windows/close/invalid`, `windows/f4/invalid`,
-`windows/f5/invalid`, `windows/service-held-first`. Kept only privately: `f5.one-send` (one code per phone),
-`f5.picture-failed`, a late-events run of 2026-12-26 in which no code was made during the replay (the test
-screen repeats one code), and two radio-search runs whose last step failed on a button that was already gone.
-`after-adapter` and `warm` were check sessions, clean, after the adapter attempt and before the first run.
-Not kept: the first log of the failed radio-off search run, overwritten by its rerun (the second failed log is
-kept), and runs that ended while the drivers were being written.
+`windows/f5/invalid`, `windows/service-held-first`. Kept only privately: a late-events run of 2026-12-26 in which
+no code was made during the replay (the test screen repeats one code), one radio-search run whose last step
+failed on a button that was already gone, and the first tap/no-tap pair on 72aa368 (the published pair is the
+second). `after-adapter` and `warm` were check sessions, clean, after the adapter attempt and before the first
+run. Not kept: the first log of the failed radio-off search run, overwritten by its rerun (the second failed log
+is kept), and runs that ended while the drivers were being written.
 
 The steps of each case are in [../cases/windows/](../cases/windows/).

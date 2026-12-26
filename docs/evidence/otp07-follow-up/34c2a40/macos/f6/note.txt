@@ -6,3 +6,7 @@ Reading the lines: "click at=" is the time of each click in ms; "foreground" is 
 
 Differences from the plan: the browser was restored by --restore-last-session, not "Restore pages"; the
 tab was duplicated by chrome.tabs.duplicate. The extension was loaded by --load-extension.
+
+The first six lines of rows.txt are from the first batch of the same driver run (nopage, background). That batch
+printed its output to the session that drove it and saved no file; the lines were copied from that session record
+(tool output of 2026-12-26 16:42 UTC). Every later batch was saved to a file as it ran.

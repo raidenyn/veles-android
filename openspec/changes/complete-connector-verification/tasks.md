@@ -28,15 +28,15 @@
 
 ## 6. Runs on macOS
 
-- [ ] 6.1 Setup as in 5.1 with the canonical signed test app.
+- [x] 6.1 Setup as in 5.1 with the canonical signed test app. (evidence: 34c2a40/manifest.json, macos section; macos.md setup)
 - [ ] 6.2 F1 permission denied and restored, with exact text and screenshots, without a reset and with the same profile, extension and phones.
-- [ ] 6.3 F2 errors, except the two approved exceptions.
-- [ ] 6.4 F3 closing, F4 loss, F5 late events and F6 toolbar, as on Windows.
+- [x] 6.3 F2 errors, except the two approved exceptions. (evidence: macos.md F2: every row has a result; radio off FAIL, #257)
+- [x] 6.4 F3 closing, F4 loss, F5 late events and F6 toolbar, as on Windows. (evidence: macos.md F3 to F6 and the ledger)
 
 ## 7. Ledger and closing
 
-- [ ] 7.1 The ledger has a line for each item of the issue and platform with its result; the evidence has a manifest and checksums and holds no private data; failed attempts are kept.
-- [ ] 7.2 An agent that ran no case adjudicated the raw records, and the ledger agrees with it.
+- [x] 7.1 The ledger has a line for each item of the issue and platform with its result; the evidence has a manifest and checksums and holds no private data; failed attempts are kept. (evidence: ledger.md, manifests and SHA256SUMS; attempts named in windows.md and macos.md)
+- [x] 7.2 An agent that ran no case adjudicated the raw records, and the ledger agrees with it. (evidence: adjudication.md, two passes; the corrections of the second are applied)
 - [ ] 7.3 `docs/otp-07-connector.md` and the RFC paragraph point to the ledger and say what is not shown; #88, #102 and #125 have a comment with the link; both computers and both phones are as before.
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

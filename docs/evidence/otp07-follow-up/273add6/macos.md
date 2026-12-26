@@ -80,4 +80,5 @@ for Touch ID or the password before it changes the switch, and that is the owner
 Kept privately: `mac-tap` and `mac-no-tap`, a first tap/no-tap pair whose event counts differ (the pair above
 is the second); `mac-nov.picture-failed`, a no-common-version run whose picture failed; the overlapped F5 run.
 
-The steps of each case are in [../cases/macos/](../cases/macos/).
+The steps of each case are in [../cases/macos/](../cases/macos/); the radio rows used `radio-search`,
+`radio-links` and `radio-links-long` of [../cases/windows/](../cases/windows/).

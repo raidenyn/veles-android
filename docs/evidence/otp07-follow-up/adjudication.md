@@ -89,3 +89,78 @@ the line reports it correctly.
 
 None found: no serial number, device address, account, phone name, installation id, raw handle or code in the
 texts, and none visible in the screenshots. `stored-addresses.txt` has shortened address hashes, a low risk.
+
+## Second pass (2026-12-26, at 98e5ccb)
+
+Scope: the findings above, the changed lines and the new runs. No device was used. `sha256sum -c SHA256SUMS`: 465 of 465
+match before this section was added. The judge ran again on the five new logs: every field equals the stored one.
+
+### Findings of the first pass
+
+| Finding | State | Reason |
+|---|---|---|
+| 1 Windows radio search | resolved | `radio-off-search-2`: both linked before, banner, both back without a click |
+| 2 macOS radio search | resolved | `macos.md`, the ledger and #257 now fit the logs |
+| 3 Closing times | resolved | Nine of 27 rows recomputed from the raw traces: equal. The ranges in the texts fit |
+| 4 Kill during a recovery | resolved | See the table below |
+| 5 Windows late events | resolved, one clause open | See correction 1 |
+| 6 Browser test | resolved | The lines equal the private log made after 955617c; the duplicate check passes |
+| 7 Attempts | partly | The Windows list is wrong in two places, see correction 2 |
+| 8 Tap and no tap | resolved | The texts give the different snapshot counts |
+| 9 macOS toolbar rows | not resolved | Two rows were added without a source, see correction 3 |
+| 10 Steps | resolved, one gap | The case files are published; the macOS radio cases are missing, see correction 4 |
+| 11 Held service | resolved | The text says that no new code was sent |
+
+### Changed lines
+
+| Line | Verdict | What the record shows |
+|---|---|---|
+| 1.1 Windows, NOT RUN | confirmed | Not applicable |
+| 2.2 Windows, PASS | confirmed | Radio on by 34.1 s, links at 45.9 and 46.8 s, first later click at 75.5 s |
+| 2.2 macOS, FAIL | confirmed | Search: both refused. Links: one back, the other refused until Reconnect |
+| 3.2 Windows, PASS | confirmed | Links end after 3.17 to 3.32 s; the largest uncertainty is 0.188 s |
+| 3.2 macOS, PASS | confirmed | Host exit after 0 to 31 ms, links after 93 to 159 ms, ±0.11 to 0.13 s |
+| 4.2 stale, macOS, PASS | confirmed | Same address during the failed tries, another after the new link |
+| 4.2 ambiguous, macOS, NOT RUN | confirmed | |
+| 4.3 Windows, `kill-open` | confirmed | Connect at 48.32 s, no answer, host gone at 48.71 s; then `hello` first |
+| 4.3 Windows, `kill-scheduled` | confirmed | Second failure at 56.20 s, host gone at 56.55 s, no connect between |
+| 4.3 macOS, `kill-scheduled-2` | confirmed | Link lost at 35.28 s, host gone at 35.52 s, no connect between |
+| 5.1 Windows, PASS | confirmed | 38 new-code records after the replay, 19 on each connection; no post |
+| 5.1 Windows, "none under the other phone" | not checkable | Names and codes are hidden, also in the private log |
+| 5.1 macOS, PASS | confirmed | The weakness is now stated |
+| 6.1 macOS, PASS | confirmed | By the rows that were there before; the two added rows are not checkable |
+| F1, PASS | confirmed | By the browser test; the missing device row is stated |
+| E1, PASS | confirmed | Once the corrections below are made |
+| E2, PASS | confirmed | The rebuilt Windows host and the repeats are in the manifest |
+| E3, PASS | not confirmed | Until corrections 2 and 3 are made |
+| E4, PASS | confirmed | By this file |
+
+### Still to correct
+
+1. `273add6/windows.md`, F5: replace "38 arrived on the new port's connections, none under the other phone" with
+   "after the replay 38 arrived, 19 on each phone's connection". Replace "changed no page text" with
+   "changed no page text (only the lines for new codes changed)".
+2. `273add6/windows.md`, "Attempts that do not count": `f5.one-send` and `f5.picture-failed` are not "kept only
+   privately"; they are published in `windows/f5/invalid`. Remove them from that sentence. Only one private radio-search
+   run failed at the button that was gone; the other is the published `83d35ae/windows/radio-off-search-failed`. Write
+   "one radio-search run whose last step failed on a button that was already gone". Also name the
+   first tap/no-tap pair on 72aa368, which exists only privately; the published pair there is the second.
+3. `34c2a40/macos/f6/rows.txt`: the first six lines ("no page, one click", "page in background, one click") were added
+   after the first pass. Their click times are in no private file; the kept raw output begins
+   with "no page, five clicks". Keep the raw output and name its source in `f6/note.txt`. If there is none,
+   remove the six lines and write in `macos.md`: "PASS in every row that ran; one click without a page and with
+   a page in the background are shown only by equivalent rows".
+4. `273add6/macos.md`, last line: `cases/macos/` has no radio case. Add "the radio rows used `radio-search`,
+   `radio-links` and `radio-links-long` of [../cases/windows/](../cases/windows/)".
+5. `SHA256SUMS`: write it again after these changes and this section.
+
+### Private data
+
+None found in the added files: no code, serial number, device address, name, account name, installation id or raw
+handle. The added picture hides the codes and the phone names; its two copies are identical. The macOS
+`stored-addresses.txt` has shortened address hashes, as the Windows one, a low risk.
+
+## Corrections after the second pass (by the author of the runs, not the adjudicator)
+
+1, 2 and 4 are made as written. 3: the source of the six lines is named in `34c2a40/macos/f6/note.txt`; the text
+was copied from the session record, so the adjudicator could not check it against a file. 5: done.
