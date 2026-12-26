@@ -149,7 +149,7 @@ tooling all-workflow release boundary and `assertDocsCheckWorkflow` own it, the 
 it by name, and the remote-code scanner does not scan it; `.github/CODEOWNERS` selects `docs`; every
 nested node `AGENTS.md` selects `docs`, so a guidance edit normally selects only `docs`. The exception
 is `native-bridge/host/AGENTS.md`, which also selects `native-host` because the host build-contract suite
-reads that file. `verify/complexity/baseline.tsv` selects only `complexity`. `docs/AGENTS.md` and `native-bridge/AGENTS.md` need no override because `docs` owns them
+reads that file. `verify/complexity/baseline.tsv` selects only `complexity`. `spikes/` holds research harnesses that only `complexity` checks, so a change there also selects only `complexity`. `docs/AGENTS.md` and `native-bridge/AGENTS.md` need no override because `docs` owns them
 through its `paths`.
 
 `basename-owners` maps `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md` to `docs`, so a new nested guidance

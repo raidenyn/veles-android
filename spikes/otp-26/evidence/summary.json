@@ -1,0 +1,149 @@
+{
+  "ble": {
+    "verdict": {
+      "passed": true,
+      "problems": []
+    }
+  },
+  "builds": {
+    "plain": 0,
+    "qemu": 0
+  },
+  "firmware": {
+    "plain": 901648,
+    "qemu": 899024
+  },
+  "host": {
+    "cores": 16,
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "memory_gib": 30.1,
+    "os": "Ubuntu 26.04.1 LTS"
+  },
+  "linux": {
+    "verdict": {
+      "passed": true,
+      "problems": []
+    }
+  },
+  "logs": {
+    "ble": "4a53b9b2635928d75662f81a99b50c0ddd8abffff3d4465bd06823ba991662b4",
+    "firmware-build": "b07aebd1305ff76e195bd716d3acc9be88833ae8729da37860a80d555b873640",
+    "linux": "6875108cc2034292c1f0714db670237b6caa968db50880d6e3c6bd8c1d3601ce",
+    "qemu": "a0b031d79da8c2ab541449972919d8c53c3c2feed063dc3ae7db048f0a9723bd",
+    "qemu-plain": "4e3de43dc598d3bee71c36a653434696a9d7f75c7a15959c3c1628a62b0cfc23",
+    "qemu-wall": "9d3f9cae9a61db7947d2f0e05e3823fadf57aca8ff5fa46472f28c493e886853"
+  },
+  "qemu": {
+    "booted": true,
+    "memory": {
+      "free_heap_min": 168348,
+      "peak_heap": 1192,
+      "peak_heap_absolute": 104312,
+      "stack_peak": 6676
+    },
+    "operations": {
+      "confirm": {
+        "estimate": {
+          "high_ms": 0.11249999999999999,
+          "instructions": 12000,
+          "low_ms": 0.0375,
+          "mid_ms": 0.075
+        },
+        "max": 13000,
+        "median": 12000,
+        "min": 12000,
+        "samples": 5
+      },
+      "exchange": {
+        "estimate": {
+          "high_ms": 281.53125,
+          "instructions": 30030000,
+          "low_ms": 93.84375,
+          "mid_ms": 187.6875
+        },
+        "max": 30030000,
+        "median": 30030000,
+        "min": 30029000,
+        "samples": 5
+      },
+      "finish": {
+        "estimate": {
+          "high_ms": 0.10312500000000001,
+          "instructions": 11000,
+          "low_ms": 0.034375,
+          "mid_ms": 0.06875
+        },
+        "max": 11000,
+        "median": 11000,
+        "min": 10000,
+        "samples": 5
+      },
+      "login": {
+        "estimate": {
+          "high_ms": 562.190625,
+          "instructions": 59967000,
+          "low_ms": 187.396875,
+          "mid_ms": 374.79375
+        },
+        "max": 59969000,
+        "median": 59967000,
+        "min": 59966000,
+        "samples": 5
+      },
+      "start": {
+        "estimate": {
+          "high_ms": 280.453125,
+          "instructions": 29915000,
+          "low_ms": 93.484375,
+          "mid_ms": 186.96875
+        },
+        "max": 29916000,
+        "median": 29915000,
+        "min": 29914000,
+        "samples": 5
+      }
+    },
+    "plain_last_line": "W (265) eFuse: calibration efuse version does not match, set default version to 0",
+    "radio": "panic: LoadStorePIFAddrError",
+    "verdict": {
+      "passed": true,
+      "problems": []
+    },
+    "wall": {
+      "login_ns_median": 60026000,
+      "verdict": {
+        "passed": true,
+        "problems": []
+      }
+    }
+  },
+  "recommendation": {
+    "failed_rules": [],
+    "value": "GO"
+  },
+  "tools": {
+    "bumble": "0.0.236",
+    "container_base": "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+    "container_packages": [
+      "cmake\t3.28.3-1build7",
+      "gcc\t4:13.2.0-7ubuntu1",
+      "libgcrypt20:amd64\t1.10.3-2ubuntu0.2",
+      "libglib2.0-0t64:amd64\t2.80.0-6ubuntu3.10",
+      "libpixman-1-0:amd64\t0.42.2-1build1",
+      "libsdl2-2.0-0:amd64\t2.30.0+dfsg-1ubuntu3.1",
+      "libslirp0:amd64\t4.7.0-1ubuntu3.1",
+      "ninja-build\t1.11.1-2",
+      "python3\t3.12.3-0ubuntu2.1"
+    ],
+    "docker": "29.10.2",
+    "esp_idf": "v5.5.7",
+    "esp_idf_commit": "90072eb93770b5edeea9fe97456a240fc71645fd",
+    "espflash": "espflash 4.6.0",
+    "ldproxy": "0.3.5",
+    "python": "3.14.4",
+    "qemu": "QEMU emulator version 9.2.2 (esp_develop_9.2.2_20261109)",
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+    "rustc_esp": "rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)"
+  }
+}

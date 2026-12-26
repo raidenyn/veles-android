@@ -1,0 +1,21 @@
+{
+  "esp_rustc": "rustc 1.100.0-nightly (860c29730 2026-11-16)",
+  "esp_toolchain": "1.100.0.0",
+  "espup": "0.17.1",
+  "rustc": "1.98.0",
+  "ldproxy": "0.3.5",
+  "espflash": "4.6.0",
+  "idf_version": "v5.5.7",
+  "idf_url": "https://github.com/espressif/esp-idf.git",
+  "idf_commit": "90072eb93770b5edeea9fe97456a240fc71645fd",
+  "qemu_release": "esp-develop-9.2.2-20261109",
+  "qemu_url": "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz",
+  "qemu_sha256": "fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815",
+  "container_base": "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+  "bumble": "0.0.236",
+  "crates": {
+    "esp-idf-svc": "0.54.2",
+    "esp32-nimble": "0.14.0",
+    "embuild": "0.33.8"
+  }
+}
