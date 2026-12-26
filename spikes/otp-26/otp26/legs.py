@@ -210,10 +210,11 @@ def _build_line(variant, code):
 def run_firmware(context):
     """Both variants, each built and saved before the next replaces the ELF."""
     env = _build_environment(context)
-    log, problems = "", []
+    log, problems, codes = "", [], []
     for variant in VARIANTS:
         image_path(context.cache, variant).unlink(missing_ok=True)
         built = _build_variant(context, variant, env)
+        codes.append(built.returncode)
         log += built.stdout + built.stderr + _build_line(variant, built.returncode)
         if built.returncode:
             problems.append(f"the {variant} build failed")
@@ -223,6 +224,9 @@ def run_firmware(context):
         if saved.returncode:
             problems.append(f"saving the {variant} image failed")
     problems += tools.idf_python_problems(context.cache / "espressif")
+    if problems and not any(codes):
+        # The recommendation reads the build lines, so a failed leg must not leave only good ones.
+        log += PREFIX + _note({"event": "leg-failed", "problems": problems})
     return LegResult("firmware", log, Verdict(not problems, tuple(problems)))
 
 

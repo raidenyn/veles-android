@@ -100,6 +100,43 @@ class PythonEnvTest(unittest.TestCase):
             self.assertIn(part, text)
 
 
+class IdfPythonInstallTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.cache = Path(folder.name)
+        marker = tools.idf_tools_dir(self.cache) / "python-env-ready"
+        marker.parent.mkdir(parents=True)
+        marker.write_text(hashlib.sha256(tools.CONSTRAINTS.read_bytes()).hexdigest())
+        self.commands = []
+
+    def install(self):
+        def runner(command):
+            self.commands.append(command)
+            return subprocess.CompletedProcess(command.argv, 0, "", "")
+
+        tools._install_idf_python(PINS, self.cache, runner, Path("/repo"))
+
+    def site(self, folder):
+        return folder / "python_env/env/lib/python3/site-packages"
+
+    def test_a_removed_environment_is_installed_again(self):
+        self.install()
+        self.assertEqual(len(self.commands), 1)
+
+    def test_a_whole_environment_is_left_alone(self):
+        self.site(tools.idf_tools_dir(self.cache)).mkdir(parents=True)
+        self.install()
+        self.assertEqual(self.commands, [])
+
+    def test_the_repair_advice_names_the_step_that_creates_the_environment(self):
+        for folder, step in (("idf-linux-tools", "setup"), ("espressif", "firmware")):
+            (self.site(self.cache / folder) / "esptool-0.0.1.dist-info").mkdir(parents=True)
+            with self.subTest(folder=folder), self.assertRaises(tools.ToolError) as raised:
+                tools.require_idf_python(self.cache / folder)
+            self.assertIn(f"`harness.py {step}`", str(raised.exception))
+
+
 class CommandTest(unittest.TestCase):
     def test_run_passes_folder_environment_and_limit(self):
         command = tools.Command(("true",), Path("/tmp"), {"X": "1"}, 7.0)

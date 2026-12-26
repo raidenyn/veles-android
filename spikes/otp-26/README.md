@@ -18,7 +18,10 @@ cargo install ldproxy@0.3.5 --locked
 cargo install espflash@4.6.0 --locked
 ```
 
-Every other version, URL and digest is in [`pins.json`](pins.json) and the lockfiles.
+Every other version, URL and digest is in [`pins.json`](pins.json), the lockfiles,
+[`ble/requirements.txt`](ble/requirements.txt) (with hashes) and
+[`idf-python.constraints.txt`](idf-python.constraints.txt) (versions of the ESP-IDF Python packages, without
+hashes). The `apt` packages of the container are not pinned.
 
 ## Reproduce
 

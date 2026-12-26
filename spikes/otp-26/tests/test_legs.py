@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from otp26 import legs, timing, tools, verdict
+from otp26 import legs, lines, timing, tools, verdict
 from otp26.pins import load
 from tests import logs
 
@@ -171,6 +171,14 @@ class FirmwareLegTest(Sandbox):
         saved = [c.argv[-1] for c in self.commands if c.argv[0] == "espflash"]
         self.assertEqual([Path(p).name for p in saved], ["plain.bin", "qemu.bin"])
         self.assertIn('"variant": "qemu"', result.log)
+
+    def test_a_leg_that_fails_after_good_builds_leaves_no_good_build_record(self):
+        site = self.cache / "espressif/python_env/env/lib/python3/site-packages"
+        (site / "esptool-0.0.1.dist-info").mkdir(parents=True)
+        result = self.build({"plain": 0, "qemu": 0})
+        self.assertFalse(result.verdict.passed)
+        with self.assertRaises(lines.BadLine):
+            timing.builds(result.log)
 
     def test_a_failed_variant_fails_the_leg_and_is_recorded(self):
         result = self.build({"plain": 101, "qemu": 0})

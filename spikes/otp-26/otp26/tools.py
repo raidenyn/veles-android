@@ -289,7 +289,9 @@ def require_idf_python(tools_folder):
     problems = idf_python_problems(tools_folder)
     if problems:
         listed = "; ".join(problems[:5])
-        raise ToolError(f"{listed}. Remove {tools_folder / 'python_env'} and run `harness.py setup`")
+        # `embuild` creates the firmware's environment during the build, `setup` the other one.
+        step = "firmware" if tools_folder.name == "espressif" else "setup"
+        raise ToolError(f"{listed}. Remove {tools_folder / 'python_env'} and run `harness.py {step}`")
 
 
 def require_emulator(pins, cache):
@@ -341,10 +343,18 @@ def in_container(pins, cache, repo, name, script: Sequence, env=(), network=Fals
     return Command(tuple(argv), cache, timeout=timeout)
 
 
+def _idf_python_ready(cache, marker):
+    """Installed from these constraints, still there and unchanged."""
+    folder = idf_tools_dir(cache)
+    if not marker.is_file() or marker.read_text() != _digest(CONSTRAINTS):
+        return False
+    return any((folder / "python_env").glob("*")) and not idf_python_problems(folder)
+
+
 def _install_idf_python(pins, cache, runner, repo):
     """The one container step that needs the network."""
     marker = idf_tools_dir(cache) / "python-env-ready"
-    if marker.is_file() and marker.read_text() == _digest(CONSTRAINTS):
+    if _idf_python_ready(cache, marker):
         return
     script = ["python3", str(idf_dir(pins, cache) / "tools/idf_tools.py"), "install-python-env"]
     command = in_container(

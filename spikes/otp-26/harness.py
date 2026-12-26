@@ -132,6 +132,7 @@ def _record(context, leg, results):
 
 def _all(context):
     tools.setup(load(), context.cache, context.run, REPO)
+    tools.require_idf_python(context.cache / "espressif")
     leg = _context(context)
     linux, ble, firmware, emulated = _run_all(leg)
     passed = [_report(result, context.cache) for result in (linux, ble, firmware)]
