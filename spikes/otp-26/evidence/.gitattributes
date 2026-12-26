@@ -1,0 +1,2 @@
+# Recorded logs are compared by SHA-256: no checkout may rewrite their line endings.
+* -text

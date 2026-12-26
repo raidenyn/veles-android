@@ -1,0 +1,1526 @@
+{"step": "advertising"}
+{"step": "found"}
+{"step": "connected"}
+{"step": "mtu", "value": 247}
+{"step": "discovered"}
+{"step": "subscribed"}
+{"step": "notified", "sent": "e97d3dc175bda7b73433ac61f69ad5556e801009b60364f4d47e6aca3b0aab12", "received": "e97d3dc175bda7b73433ac61f69ad5556e801009b60364f4d47e6aca3b0aab12", "length": 244}
+{"step": "written", "sent": "b22c29badc44bb4532de74f3637eefa25ac690d172dab99b5fcb0364a55ce95a", "received": "b22c29badc44bb4532de74f3637eefa25ac690d172dab99b5fcb0364a55ce95a", "length": 244}
+{"step": "disconnected"}
+bumble.link new controller: <bumble.controller.Controller object at 0x7f26fc932ba0>
+bumble.link new controller: <bumble.controller.Controller object at 0x7f26fc6086e0>
+bumble.drivers Probing driver class: rtk
+bumble.drivers.rtk USB metadata not found
+bumble.drivers Probing driver class: intel
+bumble.drivers.intel USB metadata not sufficient
+bumble.host ### HOST -> CONTROLLER: HCI_RESET_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_RESET_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_RESET_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_RESET_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    supported_commands: 2000800300c000000000e4000000a822000000000000040000f7ffff7f00000030f0f9ff01008004002000000000000000000000000000000000000000000000
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    supported_commands: 2000800300c000000000e4000000a822000000000000040000f7ffff7f00000030f0f9ff01008004002000000000000000000000000000000000000000000000
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    hci_version:        BLUETOOTH_CORE_5_0
+    hci_subversion:     0
+    lmp_version:        BLUETOOTH_CORE_5_0
+    company_identifier: 65535
+    lmp_subversion:     0
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    hci_version:        BLUETOOTH_CORE_5_0
+    hci_subversion:     0
+    lmp_version:        BLUETOOTH_CORE_5_0
+    company_identifier: 65535
+    lmp_subversion:     0
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:      SUCCESS
+    le_features: ff79010000000000
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:      SUCCESS
+    le_features: ff79010000000000
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:       SUCCESS
+    lmp_features: 0000000060000080
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:       SUCCESS
+    lmp_features: 0000000060000080
+bumble.host ### HOST -> CONTROLLER: HCI_SET_EVENT_MASK_COMMAND:
+  event_mask: ff9fffbf07f8bf3d
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_SET_EVENT_MASK_COMMAND:
+  event_mask: ff9fffbf07f8bf3d
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_SET_EVENT_MASK_PAGE_2_COMMAND:
+  event_mask_page_2: 0000000200000000
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_SET_EVENT_MASK_PAGE_2_COMMAND:
+  event_mask_page_2: 0000000200000000
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_PAGE_2_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_PAGE_2_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EVENT_MASK_COMMAND:
+  le_event_mask: fffff7ff0fed7b00
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_EVENT_MASK_COMMAND:
+  le_event_mask: fffff7ff0fed7b00
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_BUFFER_SIZE_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_READ_BUFFER_SIZE_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BUFFER_SIZE_COMMAND
+  return_parameters:       
+    status:                                SUCCESS
+    hc_acl_data_packet_length:             27
+    hc_synchronous_data_packet_length:     0
+    hc_total_num_acl_data_packets:         64
+    hc_total_num_synchronous_data_packets: 0
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BUFFER_SIZE_COMMAND
+  return_parameters:       
+    status:                                SUCCESS
+    hc_acl_data_packet_length:             27
+    hc_synchronous_data_packet_length:     0
+    hc_total_num_acl_data_packets:         64
+    hc_total_num_synchronous_data_packets: 0
+bumble.host HCI ACL flow control: hc_acl_data_packet_length=27,hc_total_num_acl_data_packets=64
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+  return_parameters:       
+    status:                        SUCCESS
+    le_acl_data_packet_length:     27
+    total_num_le_acl_data_packets: 64
+    iso_data_packet_length:        960
+    total_num_iso_data_packets:    64
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+  return_parameters:       
+    status:                        SUCCESS
+    le_acl_data_packet_length:     27
+    total_num_le_acl_data_packets: 64
+    iso_data_packet_length:        960
+    total_num_iso_data_packets:    64
+bumble.host HCI LE flow control: le_acl_data_packet_length=27,total_num_le_acl_data_packets=64,iso_data_packet_length=960,total_num_iso_data_packets=64
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status:                  SUCCESS
+    suggested_max_tx_octets: 27
+    suggested_max_tx_time:   328
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status:                  SUCCESS
+    suggested_max_tx_octets: 27
+    suggested_max_tx_time:   328
+bumble.host ### HOST -> CONTROLLER: HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND:
+  suggested_max_tx_octets: 251
+  suggested_max_tx_time:   2120
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND:
+  suggested_max_tx_octets: 251
+  suggested_max_tx_time:   2120
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_BD_ADDR_COMMAND
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_READ_BD_ADDR_COMMAND
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BD_ADDR_COMMAND
+  return_parameters:       
+    status:  SUCCESS
+    bd_addr: 00:00:00:00:00:00
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BD_ADDR_COMMAND
+  return_parameters:       
+    status:  SUCCESS
+    bd_addr: 00:00:00:00:00:00/P
+bumble.device BD_ADDR: 00:00:00:00:00:00/P
+bumble.device LE Random Address: F0:F1:F2:F3:F4:F5
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_RANDOM_ADDRESS_COMMAND:
+  random_address: F0:F1:F2:F3:F4:F5
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_RANDOM_ADDRESS_COMMAND:
+  random_address: F0:F1:F2:F3:F4:F5
+bumble.controller new random address: F0:F1:F2:F3:F4:F5
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_PARAMETERS_COMMAND:
+  advertising_handle:               0
+  advertising_event_properties:     CONNECTABLE_ADVERTISING|SCANNABLE_ADVERTISING|USE_LEGACY_ADVERTISING_PDUS
+  primary_advertising_interval_min: 1600
+  primary_advertising_interval_max: 1600
+  primary_advertising_channel_map:  CHANNEL_37|CHANNEL_38|CHANNEL_39
+  own_address_type:                 RANDOM
+  peer_address_type:                PUBLIC_DEVICE
+  peer_address:                     00:00:00:00:00:00/P
+  advertising_filter_policy:        0
+  advertising_tx_power:             127
+  primary_advertising_phy:          LE_1M
+  secondary_advertising_max_skip:   0
+  secondary_advertising_phy:        LE_1M
+  advertising_sid:                  0
+  scan_request_notification_enable: 0
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_PARAMETERS_COMMAND:
+  advertising_handle:               0
+  advertising_event_properties:     CONNECTABLE_ADVERTISING|SCANNABLE_ADVERTISING|USE_LEGACY_ADVERTISING_PDUS
+  primary_advertising_interval_min: 1600
+  primary_advertising_interval_max: 1600
+  primary_advertising_channel_map:  CHANNEL_37|CHANNEL_38|CHANNEL_39
+  own_address_type:                 RANDOM
+  peer_address_type:                PUBLIC_DEVICE
+  peer_address:                     00:00:00:00:00:00/P
+  advertising_filter_policy:        0
+  advertising_tx_power:             127
+  primary_advertising_phy:          LE_1M
+  secondary_advertising_max_skip:   0
+  secondary_advertising_phy:        LE_1M
+  advertising_sid:                  0
+  scan_request_notification_enable: 0
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_PARAMETERS_COMMAND
+  return_parameters:       
+    status:            SUCCESS
+    selected_tx_power: 0
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_PARAMETERS_COMMAND
+  return_parameters:       
+    status:            SUCCESS
+    selected_tx_power: 0
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_ADVERTISING_SET_RANDOM_ADDRESS_COMMAND:
+  advertising_handle: 0
+  random_address:     F0:F1:F2:F3:F4:F5
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_ADVERTISING_SET_RANDOM_ADDRESS_COMMAND:
+  advertising_handle: 0
+  random_address:     F0:F1:F2:F3:F4:F5
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_ADVERTISING_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_ADVERTISING_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_DATA_COMMAND:
+  advertising_handle:  0
+  operation:           COMPLETE_DATA
+  fragment_preference: 1
+  advertising_data:    1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_DATA_COMMAND:
+  advertising_handle:  0
+  operation:           COMPLETE_DATA
+  fragment_preference: 1
+  advertising_data:    1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_DATA_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_DATA_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_ENABLE_COMMAND:
+  enable:                             1
+  advertising_handles[0]:             0
+  durations[0]:                       0
+  max_extended_advertising_events[0]: 0
+bumble.controller <<< [server] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_ADVERTISING_ENABLE_COMMAND:
+  enable:                             1
+  advertising_handles[0]:             0
+  durations[0]:                       0
+  max_extended_advertising_events[0]: 0
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.controller [server] >>> Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_ADVERTISING_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.controller [central] <<< Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.drivers Probing driver class: rtk
+bumble.drivers.rtk USB metadata not found
+bumble.drivers Probing driver class: intel
+bumble.drivers.intel USB metadata not sufficient
+bumble.host ### HOST -> CONTROLLER: HCI_RESET_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_RESET_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_RESET_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_RESET_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    supported_commands: 2000800300c000000000e4000000a822000000000000040000f7ffff7f00000030f0f9ff01008004002000000000000000000000000000000000000000000000
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_COMMANDS_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    supported_commands: 2000800300c000000000e4000000a822000000000000040000f7ffff7f00000030f0f9ff01008004002000000000000000000000000000000000000000000000
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    hci_version:        BLUETOOTH_CORE_5_0
+    hci_subversion:     0
+    lmp_version:        BLUETOOTH_CORE_5_0
+    company_identifier: 65535
+    lmp_subversion:     0
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_VERSION_INFORMATION_COMMAND
+  return_parameters:       
+    status:             SUCCESS
+    hci_version:        BLUETOOTH_CORE_5_0
+    hci_subversion:     0
+    lmp_version:        BLUETOOTH_CORE_5_0
+    company_identifier: 65535
+    lmp_subversion:     0
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:      SUCCESS
+    le_features: ff79010000000000
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:      SUCCESS
+    le_features: ff79010000000000
+bumble.host ### HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:       SUCCESS
+    lmp_features: 0000000060000080
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_LOCAL_SUPPORTED_FEATURES_COMMAND
+  return_parameters:       
+    status:       SUCCESS
+    lmp_features: 0000000060000080
+bumble.host ### HOST -> CONTROLLER: HCI_SET_EVENT_MASK_COMMAND:
+  event_mask: ff9fffbf07f8bf3d
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_SET_EVENT_MASK_COMMAND:
+  event_mask: ff9fffbf07f8bf3d
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_SET_EVENT_MASK_PAGE_2_COMMAND:
+  event_mask_page_2: 0000000200000000
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_SET_EVENT_MASK_PAGE_2_COMMAND:
+  event_mask_page_2: 0000000200000000
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_PAGE_2_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_SET_EVENT_MASK_PAGE_2_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EVENT_MASK_COMMAND:
+  le_event_mask: fffff7ff0fed7b00
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_SET_EVENT_MASK_COMMAND:
+  le_event_mask: fffff7ff0fed7b00
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EVENT_MASK_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_BUFFER_SIZE_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_READ_BUFFER_SIZE_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BUFFER_SIZE_COMMAND
+  return_parameters:       
+    status:                                SUCCESS
+    hc_acl_data_packet_length:             27
+    hc_synchronous_data_packet_length:     0
+    hc_total_num_acl_data_packets:         64
+    hc_total_num_synchronous_data_packets: 0
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BUFFER_SIZE_COMMAND
+  return_parameters:       
+    status:                                SUCCESS
+    hc_acl_data_packet_length:             27
+    hc_synchronous_data_packet_length:     0
+    hc_total_num_acl_data_packets:         64
+    hc_total_num_synchronous_data_packets: 0
+bumble.host HCI ACL flow control: hc_acl_data_packet_length=27,hc_total_num_acl_data_packets=64
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+  return_parameters:       
+    status:                        SUCCESS
+    le_acl_data_packet_length:     27
+    total_num_le_acl_data_packets: 64
+    iso_data_packet_length:        960
+    total_num_iso_data_packets:    64
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_BUFFER_SIZE_V2_COMMAND
+  return_parameters:       
+    status:                        SUCCESS
+    le_acl_data_packet_length:     27
+    total_num_le_acl_data_packets: 64
+    iso_data_packet_length:        960
+    total_num_iso_data_packets:    64
+bumble.host HCI LE flow control: le_acl_data_packet_length=27,total_num_le_acl_data_packets=64,iso_data_packet_length=960,total_num_iso_data_packets=64
+bumble.host ### HOST -> CONTROLLER: HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status:                  SUCCESS
+    suggested_max_tx_octets: 27
+    suggested_max_tx_time:   328
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_READ_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status:                  SUCCESS
+    suggested_max_tx_octets: 27
+    suggested_max_tx_time:   328
+bumble.host ### HOST -> CONTROLLER: HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND:
+  suggested_max_tx_octets: 251
+  suggested_max_tx_time:   2120
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND:
+  suggested_max_tx_octets: 251
+  suggested_max_tx_time:   2120
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_WRITE_SUGGESTED_DEFAULT_DATA_LENGTH_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_READ_BD_ADDR_COMMAND
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_READ_BD_ADDR_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BD_ADDR_COMMAND
+  return_parameters:       
+    status:  SUCCESS
+    bd_addr: 00:00:00:00:00:00
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_READ_BD_ADDR_COMMAND
+  return_parameters:       
+    status:  SUCCESS
+    bd_addr: 00:00:00:00:00:00/P
+bumble.device BD_ADDR: 00:00:00:00:00:00/P
+bumble.device LE Random Address: F5:F4:F3:F2:F1:F0
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_RANDOM_ADDRESS_COMMAND:
+  random_address: F5:F4:F3:F2:F1:F0
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_SET_RANDOM_ADDRESS_COMMAND:
+  random_address: F5:F4:F3:F2:F1:F0
+bumble.controller new random address: F5:F4:F3:F2:F1:F0
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_RANDOM_ADDRESS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_PARAMETERS_COMMAND:
+  own_address_type:       RANDOM_DEVICE
+  scanning_filter_policy: 0
+  scanning_phys:          LE_1M_PHY,LE_CODED_PHY
+  LE_1M_PHY.scan_type:     ACTIVE
+  LE_1M_PHY.scan_interval: 96
+  LE_1M_PHY.scan_window:   96
+  LE_CODED_PHY.scan_type:     ACTIVE
+  LE_CODED_PHY.scan_interval: 96
+  LE_CODED_PHY.scan_window:   96
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_PARAMETERS_COMMAND:
+  own_address_type:       RANDOM_DEVICE
+  scanning_filter_policy: 0
+  scanning_phys:          LE_1M_PHY,LE_CODED_PHY
+  LE_1M_PHY.scan_type:     ACTIVE
+  LE_1M_PHY.scan_interval: 96
+  LE_1M_PHY.scan_window:   96
+  LE_CODED_PHY.scan_type:     ACTIVE
+  LE_CODED_PHY.scan_interval: 96
+  LE_CODED_PHY.scan_window:   96
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_PARAMETERS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_PARAMETERS_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND:
+  enable:            1
+  filter_duplicates: 0
+  duration:          0
+  period:            0
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND:
+  enable:            1
+  filter_duplicates: 0
+  duration:          0
+  period:            0
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.controller [server] >>> Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.controller [central] <<< Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_LE_EXTENDED_ADVERTISING_REPORT_EVENT:
+  reports[0]: 
+    event_type:                    CONNECTABLE_ADVERTISING
+    address_type:                  RANDOM_DEVICE
+    address:                       F0:F1:F2:F3:F4:F5
+    primary_phy:                   LE_1M
+    secondary_phy:                 LE_1M
+    advertising_sid:               0
+    tx_power:                      0
+    rssi:                          -50
+    periodic_advertising_interval: 0
+    direct_address_type:           PUBLIC_DEVICE
+    direct_address:                00:00:00:00:00:00/P
+    data:                          1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_LE_EXTENDED_ADVERTISING_REPORT_EVENT:
+  reports[0]: 
+    event_type:                    SCAN_RESPONSE
+    address_type:                  RANDOM_DEVICE
+    address:                       F0:F1:F2:F3:F4:F5
+    primary_phy:                   LE_1M
+    secondary_phy:                 LE_1M
+    advertising_sid:               0
+    tx_power:                      0
+    rssi:                          -50
+    periodic_advertising_interval: 0
+    direct_address_type:           PUBLIC_DEVICE
+    direct_address:                00:00:00:00:00:00/P
+    data:                          1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host ### CONTROLLER -> HOST: HCI_LE_EXTENDED_ADVERTISING_REPORT_EVENT:
+  reports[0]: 
+    event_type:                    CONNECTABLE_ADVERTISING
+    address_type:                  RANDOM_DEVICE
+    address:                       F0:F1:F2:F3:F4:F5
+    primary_phy:                   LE_1M
+    secondary_phy:                 LE_1M
+    advertising_sid:               0
+    tx_power:                      0
+    rssi:                          -50
+    periodic_advertising_interval: 0
+    direct_address_type:           PUBLIC_DEVICE
+    direct_address:                00:00:00:00:00:00/P
+    data:                          1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host ### CONTROLLER -> HOST: HCI_LE_EXTENDED_ADVERTISING_REPORT_EVENT:
+  reports[0]: 
+    event_type:                    SCAN_RESPONSE
+    address_type:                  RANDOM_DEVICE
+    address:                       F0:F1:F2:F3:F4:F5
+    primary_phy:                   LE_1M
+    secondary_phy:                 LE_1M
+    advertising_sid:               0
+    tx_power:                      0
+    rssi:                          -50
+    periodic_advertising_interval: 0
+    direct_address_type:           PUBLIC_DEVICE
+    direct_address:                00:00:00:00:00:00/P
+    data:                          1107512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host ### HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND:
+  enable:            0
+  filter_duplicates: 0
+  duration:          0
+  period:            0
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND:
+  enable:            0
+  filter_duplicates: 0
+  duration:          0
+  period:            0
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_COMPLETE_EVENT:
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_SET_EXTENDED_SCAN_ENABLE_COMMAND
+  return_parameters:       
+    status: SUCCESS
+bumble.host ### HOST -> CONTROLLER: HCI_LE_CREATE_CONNECTION_COMMAND:
+  le_scan_interval:        96
+  le_scan_window:          96
+  initiator_filter_policy: 0
+  peer_address_type:       RANDOM_DEVICE
+  peer_address:            F0:F1:F2:F3:F4:F5
+  own_address_type:        RANDOM
+  connection_interval_min: 12
+  connection_interval_max: 24
+  max_latency:             0
+  supervision_timeout:     72
+  min_ce_length:           0
+  max_ce_length:           0
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_LE_CREATE_CONNECTION_COMMAND:
+  le_scan_interval:        96
+  le_scan_window:          96
+  initiator_filter_policy: 0
+  peer_address_type:       RANDOM_DEVICE
+  peer_address:            F0:F1:F2:F3:F4:F5
+  own_address_type:        RANDOM
+  connection_interval_min: 12
+  connection_interval_max: 24
+  max_latency:             0
+  supervision_timeout:     72
+  min_ce_length:           0
+  max_ce_length:           0
+bumble.controller Connection request to F0:F1:F2:F3:F4:F5
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_STATUS_EVENT:
+  status:                  PENDING
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_CREATE_CONNECTION_COMMAND
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_STATUS_EVENT:
+  status:                  PENDING
+  num_hci_command_packets: 1
+  command_opcode:          HCI_LE_CREATE_CONNECTION_COMMAND
+bumble.controller [server] >>> Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.controller [central] <<< Advertising PDU: AdvExtInd(advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), data=b'\x11\x07Q*\r\x9b<\x8eJ\xb6\x1aM<\x8f\x00\x00@\x8e', target_address=None, adi=None, sid=0, tx_power=None, periodic_advertising_data=None)
+bumble.controller New CENTRAL connection handle: 0x0001
+bumble.controller [central] >>> Advertising PDU: ConnectInd(initiator_address=Address(F5:F4:F3:F2:F1:F0/RANDOM_DEVICE), advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), interval=12, latency=0, timeout=72)
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_LE_CONNECTION_COMPLETE_EVENT:
+  status:                 SUCCESS
+  connection_handle:      1
+  role:                   CENTRAL
+  peer_address_type:      RANDOM_DEVICE
+  peer_address:           F0:F1:F2:F3:F4:F5
+  connection_interval:    12
+  peripheral_latency:     0
+  supervision_timeout:    72
+  central_clock_accuracy: 0
+bumble.controller [server] <<< Advertising PDU: ConnectInd(initiator_address=Address(F5:F4:F3:F2:F1:F0/RANDOM_DEVICE), advertiser_address=Address(F0:F1:F2:F3:F4:F5/RANDOM_DEVICE), interval=12, latency=0, timeout=72)
+bumble.controller New PERIPHERAL connection handle: 0x0001
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_LE_CONNECTION_COMPLETE_EVENT:
+  status:                 SUCCESS
+  connection_handle:      1
+  role:                   PERIPHERAL
+  peer_address_type:      RANDOM_DEVICE
+  peer_address:           F5:F4:F3:F2:F1:F0
+  connection_interval:    10
+  peripheral_latency:     0
+  supervision_timeout:    10
+  central_clock_accuracy: 7
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_LE_ADVERTISING_SET_TERMINATED_EVENT:
+  status:                                    SUCCESS
+  advertising_handle:                        0
+  connection_handle:                         1
+  num_completed_extended_advertising_events: 0
+bumble.host ### CONTROLLER -> HOST: HCI_LE_CONNECTION_COMPLETE_EVENT:
+  status:                 SUCCESS
+  connection_handle:      1
+  role:                   CENTRAL
+  peer_address_type:      RANDOM_DEVICE
+  peer_address:           F0:F1:F2:F3:F4:F5
+  connection_interval:    12
+  peripheral_latency:     0
+  supervision_timeout:    72
+  central_clock_accuracy: 0
+bumble.host ### LE CONNECTION: [0x0001] F0:F1:F2:F3:F4:F5 as CENTRAL
+bumble.device *** Connection: [0x0001] F0:F1:F2:F3:F4:F5 CENTRAL
+bumble.host ### CONTROLLER -> HOST: HCI_LE_CONNECTION_COMPLETE_EVENT:
+  status:                 SUCCESS
+  connection_handle:      1
+  role:                   PERIPHERAL
+  peer_address_type:      RANDOM_DEVICE
+  peer_address:           F5:F4:F3:F2:F1:F0
+  connection_interval:    10
+  peripheral_latency:     0
+  supervision_timeout:    10
+  central_clock_accuracy: 7
+bumble.host ### LE CONNECTION: [0x0001] F5:F4:F3:F2:F1:F0 as PERIPHERAL
+bumble.device *** Connection: [0x0001] F5:F4:F3:F2:F1:F0 PERIPHERAL
+bumble.host ### CONTROLLER -> HOST: HCI_LE_ADVERTISING_SET_TERMINATED_EVENT:
+  status:                                    SUCCESS
+  advertising_handle:                        0
+  connection_handle:                         1
+  num_completed_extended_advertising_events: 0
+bumble.gatt_client GATT Request from client: [0x0001] ATT_EXCHANGE_MTU_REQUEST:
+  client_rx_mtu: 247
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0300040002f700
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=7, data=0300040002f700
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=7, data=0300040002f700
+bumble.hci <<< ACL PDU: 0300040002f700
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=7, data=0300040002f700
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=7, data=0300040002f700
+bumble.hci <<< ACL PDU: 0300040002f700
+bumble.gatt_server GATT Request to server: [0x0001] ATT_EXCHANGE_MTU_REQUEST:
+  client_rx_mtu: 247
+bumble.gatt_server GATT Response from server: [0x0001] ATT_EXCHANGE_MTU_RESPONSE:
+  server_rx_mtu: 517
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 03000400030502
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=7, data=03000400030502
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=7, data=03000400030502
+bumble.hci <<< ACL PDU: 03000400030502
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.device *** Connection ATT MTU Update: [0x0001] F5:F4:F3:F2:F1:F0 as PERIPHERAL, 247
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=7, data=03000400030502
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=7, data=03000400030502
+bumble.hci <<< ACL PDU: 03000400030502
+bumble.gatt_client GATT Response to client: [0x0001] ATT_EXCHANGE_MTU_RESPONSE:
+  server_rx_mtu: 517
+bumble.device *** Connection ATT MTU Update: [0x0001] F0:F1:F2:F3:F4:F5 as CENTRAL, 247
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x0001
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 07000400100100ffff0028
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400100100ffff0028
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400100100ffff0028
+bumble.hci <<< ACL PDU: 07000400100100ffff0028
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400100100ffff0028
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400100100ffff0028
+bumble.hci <<< ACL PDU: 07000400100100ffff0028
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x0001
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_READ_BY_GROUP_TYPE_RESPONSE:
+  length:     6
+  attributes: 0x0001-0x0005:0018, 0x0006-0x000D:0118
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0e000400110601000500001806000d000118
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=18, data=0e000400110601000500001806000d000118
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=18, data=0e000400110601000500001806000d000118
+bumble.hci <<< ACL PDU: 0e000400110601000500001806000d000118
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=18, data=0e000400110601000500001806000d000118
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=18, data=0e000400110601000500001806000d000118
+bumble.hci <<< ACL PDU: 0e000400110601000500001806000d000118
+bumble.gatt_client GATT Response to client: [0x0001] ATT_READ_BY_GROUP_TYPE_RESPONSE:
+  length:     6
+  attributes: 0x0001-0x0005:0018, 0x0006-0x000D:0118
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x000E
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 07000400100e00ffff0028
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400100e00ffff0028
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400100e00ffff0028
+bumble.hci <<< ACL PDU: 07000400100e00ffff0028
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400100e00ffff0028
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400100e00ffff0028
+bumble.hci <<< ACL PDU: 07000400100e00ffff0028
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x000E
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_READ_BY_GROUP_TYPE_RESPONSE:
+  length:     20
+  attributes: 0x000E-0x0013:512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=26, data=1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=26, data=1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.hci <<< ACL PDU: 1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=26, data=1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=26, data=1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.hci <<< ACL PDU: 1600040011140e001300512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.gatt_client GATT Response to client: [0x0001] ATT_READ_BY_GROUP_TYPE_RESPONSE:
+  length:     20
+  attributes: 0x000E-0x0013:512a0d9b3c8e4ab61a4d3c8f0000408e
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x0014
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 07000400101400ffff0028
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400101400ffff0028
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400101400ffff0028
+bumble.hci <<< ACL PDU: 07000400101400ffff0028
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400101400ffff0028
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400101400ffff0028
+bumble.hci <<< ACL PDU: 07000400101400ffff0028
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_GROUP_TYPE_REQUEST:
+  starting_handle:      0x0014
+  ending_handle:        0xFFFF
+  attribute_group_type: UUID-16:2800 (Primary Service)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_GROUP_TYPE_REQUEST
+  attribute_handle_in_error: 0x0014
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 05000400011014000a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400011014000a
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400011014000a
+bumble.hci <<< ACL PDU: 05000400011014000a
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400011014000a
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400011014000a
+bumble.hci <<< ACL PDU: 05000400011014000a
+bumble.gatt_client GATT Response to client: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_GROUP_TYPE_REQUEST
+  attribute_handle_in_error: 0x0014
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0001
+  ending_handle:   0x0005
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0700040008010005000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008010005000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008010005000328
+bumble.hci <<< ACL PDU: 0700040008010005000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008010005000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008010005000328
+bumble.hci <<< ACL PDU: 0700040008010005000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0001
+  ending_handle:   0x0005
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     7
+  attributes: 0x0002:020300002a, 0x0004:020500012a
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 1000040009070200020300002a0400020500012a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=20, data=1000040009070200020300002a0400020500012a
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=20, data=1000040009070200020300002a0400020500012a
+bumble.hci <<< ACL PDU: 1000040009070200020300002a0400020500012a
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=20, data=1000040009070200020300002a0400020500012a
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=20, data=1000040009070200020300002a0400020500012a
+bumble.hci <<< ACL PDU: 1000040009070200020300002a0400020500012a
+bumble.gatt_client GATT Response to client: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     7
+  attributes: 0x0002:020300002a, 0x0004:020500012a
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0005
+  ending_handle:   0x0005
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0700040008050005000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008050005000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008050005000328
+bumble.hci <<< ACL PDU: 0700040008050005000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008050005000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008050005000328
+bumble.hci <<< ACL PDU: 0700040008050005000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0005
+  ending_handle:   0x0005
+  attribute_type:  UUID-16:2803 (Characteristic)
+root not found ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0005
+  ending_handle:   0x0005
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x0005
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 05000400010805000a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400010805000a
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400010805000a
+bumble.hci <<< ACL PDU: 05000400010805000a
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400010805000a
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400010805000a
+bumble.hci <<< ACL PDU: 05000400010805000a
+bumble.gatt_client GATT Response to client: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x0005
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0006
+  ending_handle:   0x000D
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 070004000806000d000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=070004000806000d000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=070004000806000d000328
+bumble.hci <<< ACL PDU: 070004000806000d000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=070004000806000d000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=070004000806000d000328
+bumble.hci <<< ACL PDU: 070004000806000d000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0006
+  ending_handle:   0x000D
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     7
+  attributes: 0x0007:200800052a, 0x000A:0a0b00292b, 0x000C:020d002a2b
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.hci <<< ACL PDU: 1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=27, data=1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=27, data=1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.hci <<< ACL PDU: 1700040009070700200800052a0a000a0b00292b0c00020d002a2b
+bumble.gatt_client GATT Response to client: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     7
+  attributes: 0x0007:200800052a, 0x000A:0a0b00292b, 0x000C:020d002a2b
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x000D
+  ending_handle:   0x000D
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 07000400080d000d000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400080d000d000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400080d000d000328
+bumble.hci <<< ACL PDU: 07000400080d000d000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400080d000d000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400080d000d000328
+bumble.hci <<< ACL PDU: 07000400080d000d000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x000D
+  ending_handle:   0x000D
+  attribute_type:  UUID-16:2803 (Characteristic)
+root not found ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x000D
+  ending_handle:   0x000D
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x000D
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0500040001080d000a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=0500040001080d000a
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=0500040001080d000a
+bumble.hci <<< ACL PDU: 0500040001080d000a
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=0500040001080d000a
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=0500040001080d000a
+bumble.hci <<< ACL PDU: 0500040001080d000a
+bumble.gatt_client GATT Response to client: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x000D
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x000E
+  ending_handle:   0x0013
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 07000400080e0013000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400080e0013000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=07000400080e0013000328
+bumble.hci <<< ACL PDU: 07000400080e0013000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400080e0013000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=07000400080e0013000328
+bumble.hci <<< ACL PDU: 07000400080e0013000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x000E
+  ending_handle:   0x0013
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     21
+  attributes: 0x000F:041000512a0d9b3c8e4ab61a4d3c8f0100408e, 0x0011:101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=21, data=1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=21, data=1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.hci <<< ACL PDU: 2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=48, data=2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=48, data=2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.hci <<< ACL PDU: 2c00040009150f00041000512a0d9b3c8e4ab61a4d3c8f0100408e1100101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.gatt_client GATT Response to client: [0x0001] ATT_READ_BY_TYPE_RESPONSE:
+  length:     21
+  attributes: 0x000F:041000512a0d9b3c8e4ab61a4d3c8f0100408e, 0x0011:101200512a0d9b3c8e4ab61a4d3c8f0200408e
+bumble.gatt_client GATT Request from client: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0012
+  ending_handle:   0x0013
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0700040008120013000328
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008120013000328
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=11, data=0700040008120013000328
+bumble.hci <<< ACL PDU: 0700040008120013000328
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008120013000328
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=11, data=0700040008120013000328
+bumble.hci <<< ACL PDU: 0700040008120013000328
+bumble.gatt_server GATT Request to server: [0x0001] ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0012
+  ending_handle:   0x0013
+  attribute_type:  UUID-16:2803 (Characteristic)
+root not found ATT_READ_BY_TYPE_REQUEST:
+  starting_handle: 0x0012
+  ending_handle:   0x0013
+  attribute_type:  UUID-16:2803 (Characteristic)
+bumble.gatt_server GATT Response from server: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x0012
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 05000400010812000a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400010812000a
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=05000400010812000a
+bumble.hci <<< ACL PDU: 05000400010812000a
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400010812000a
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=05000400010812000a
+bumble.hci <<< ACL PDU: 05000400010812000a
+bumble.gatt_client GATT Response to client: [0x0001] ATT_ERROR_RESPONSE:
+  request_opcode_in_error:   ATT_READ_BY_TYPE_REQUEST
+  attribute_handle_in_error: 0x0012
+  error_code:                ATTRIBUTE_NOT_FOUND
+bumble.gatt_client GATT Request from client: [0x0001] ATT_FIND_INFORMATION_REQUEST:
+  starting_handle: 0x0013
+  ending_handle:   0x0013
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 050004000413001300
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=050004000413001300
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=050004000413001300
+bumble.hci <<< ACL PDU: 050004000413001300
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=050004000413001300
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=050004000413001300
+bumble.hci <<< ACL PDU: 050004000413001300
+bumble.gatt_server GATT Request to server: [0x0001] ATT_FIND_INFORMATION_REQUEST:
+  starting_handle: 0x0013
+  ending_handle:   0x0013
+bumble.gatt_server GATT Response from server: [0x0001] ATT_FIND_INFORMATION_RESPONSE:
+  format:      1
+  information: 0x0013:0229
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 06000400050113000229
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=10, data=06000400050113000229
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=10, data=06000400050113000229
+bumble.hci <<< ACL PDU: 06000400050113000229
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=10, data=06000400050113000229
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=10, data=06000400050113000229
+bumble.hci <<< ACL PDU: 06000400050113000229
+bumble.gatt_client GATT Response to client: [0x0001] ATT_FIND_INFORMATION_RESPONSE:
+  format:      1
+  information: 0x0013:0229
+bumble.gatt_client GATT Request from client: [0x0001] ATT_WRITE_REQUEST:
+  attribute_handle: 0x0013
+  attribute_value:  0100
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 050004001213000100
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=050004001213000100
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=9, data=050004001213000100
+bumble.hci <<< ACL PDU: 050004001213000100
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=050004001213000100
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=9, data=050004001213000100
+bumble.hci <<< ACL PDU: 050004001213000100
+bumble.gatt_server GATT Request to server: [0x0001] ATT_WRITE_REQUEST:
+  attribute_handle: 0x0013
+  attribute_value:  0100
+bumble.gatt_server Subscription update for connection=[0x0001], handle=0x0012: 0100
+bumble.gatt_server CCCDs: {18: b'\x01\x00'}
+bumble.gatt_server GATT Response from server: [0x0001] ATT_WRITE_RESPONSE
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0100040013
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=5, data=0100040013
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=5, data=0100040013
+bumble.hci <<< ACL PDU: 0100040013
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=5, data=0100040013
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=5, data=0100040013
+bumble.hci <<< ACL PDU: 0100040013
+bumble.gatt_client GATT Response to client: [0x0001] ATT_WRITE_RESPONSE
+bumble.gatt_server GATT Notify from server: [0x0001] ATT_HANDLE_VALUE_NOTIFICATION:
+  attribute_handle: 0x0012
+  attribute_value:  030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.host >>> ACL packet enqueue: (handle=0x0001) f70004001b1200030a11181f262d343b424950575e656c737a8188
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=f70004001b1200030a11181f262d343b424950575e656c737a8188
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=f70004001b1200030a11181f262d343b424950575e656c737a8188
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 8f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e45
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=8f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e45
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=8f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e45
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 4c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb02
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=4c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb02
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=4c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb02
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0910171e252c333a41484f565d646b727980878e959ca3aab1b8bf
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=0910171e252c333a41484f565d646b727980878e959ca3aab1b8bf
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=0910171e252c333a41484f565d646b727980878e959ca3aab1b8bf
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) c6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=c6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=c6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b3239
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b3239
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b3239
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 40474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=40474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=40474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) fd040b121920272e353c434a51585f666d747b828990979ea5acb3
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=fd040b121920272e353c434a51585f666d747b828990979ea5acb3
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=fd040b121920272e353c434a51585f666d747b828990979ea5acb3
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 777e858c939aa1a8
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=8, data=777e858c939aa1a8
+bumble.controller <<< [server] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=8, data=777e858c939aa1a8
+bumble.hci <<< ACL PDU: f70004001b1200030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [central] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=251, data=f70004001b1200030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=251, data=f70004001b1200030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.hci <<< ACL PDU: f70004001b1200030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.gatt_client GATT Response to client: [0x0001] ATT_HANDLE_VALUE_NOTIFICATION:
+  attribute_handle: 0x0012
+  attribute_value:  030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8
+bumble.gatt_client GATT Command from client: [0x0001] ATT_WRITE_COMMAND:
+  attribute_handle: 0x0010
+  attribute_value:  05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.host >>> ACL packet enqueue: (handle=0x0001) f700040052100005101b26313c47525d68737e89949faab5c0cbd6
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=f700040052100005101b26313c47525d68737e89949faab5c0cbd6
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=0, bc=0, data_total_length=27, data=f700040052100005101b26313c47525d68737e89949faab5c0cbd6
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b4651
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b4651
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b4651
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 5c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=5c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=5c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1cc
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1cc
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1cc
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) d7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=d7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=d7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=27, data=000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host >>> ACL packet enqueue: (handle=0x0001) 29343f4a55606b76
+bumble.host ### HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=8, data=29343f4a55606b76
+bumble.controller <<< [central] HOST -> CONTROLLER: ACL: handle=0x0001, pb=1, bc=0, data_total_length=8, data=29343f4a55606b76
+bumble.hci <<< ACL PDU: f700040052100005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.controller >>> [server] CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=251, data=f700040052100005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.host ### CONTROLLER -> HOST: HCI_NUMBER_OF_COMPLETED_PACKETS_EVENT:
+  connection_handles[0]:    1
+  num_completed_packets[0]: 1
+bumble.host ### CONTROLLER -> HOST: ACL: handle=0x0001, pb=2, bc=0, data_total_length=251, data=f700040052100005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.hci <<< ACL PDU: f700040052100005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.gatt_server GATT Request to server: [0x0001] ATT_WRITE_COMMAND:
+  attribute_handle: 0x0010
+  attribute_value:  05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76
+bumble.host ### HOST -> CONTROLLER: HCI_DISCONNECT_COMMAND:
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.controller <<< [central] HOST -> CONTROLLER: HCI_DISCONNECT_COMMAND:
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_COMMAND_STATUS_EVENT:
+  status:                  PENDING
+  num_hci_command_packets: 1
+  command_opcode:          HCI_DISCONNECT_COMMAND
+bumble.controller >>> [central] CONTROLLER -> HOST: HCI_DISCONNECTION_COMPLETE_EVENT:
+  status:            SUCCESS
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.host ### CONTROLLER -> HOST: HCI_COMMAND_STATUS_EVENT:
+  status:                  PENDING
+  num_hci_command_packets: 1
+  command_opcode:          HCI_DISCONNECT_COMMAND
+bumble.controller [server] >>> LL Control PDU: TerminateInd(error_code=19)
+bumble.controller >>> [server] CONTROLLER -> HOST: HCI_DISCONNECTION_COMPLETE_EVENT:
+  status:            SUCCESS
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.host ### CONTROLLER -> HOST: HCI_DISCONNECTION_COMPLETE_EVENT:
+  status:            SUCCESS
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.host ### DISCONNECTION: Connection(transport=1, peer_address=F0:F1:F2:F3:F4:F5), reason=19
+bumble.device *** Disconnection: [0x0001] F0:F1:F2:F3:F4:F5 as CENTRAL, reason=19
+bumble.l2cap disconnection from 1, cleaning up channels
+bumble.host ### CONTROLLER -> HOST: HCI_DISCONNECTION_COMPLETE_EVENT:
+  status:            SUCCESS
+  connection_handle: 1
+  reason:            REMOTE_USER_TERMINATED_CONNECTION_ERROR
+bumble.host ### DISCONNECTION: Connection(transport=1, peer_address=F5:F4:F3:F2:F1:F0), reason=19
+bumble.device *** Disconnection: [0x0001] F5:F4:F3:F2:F1:F0 as PERIPHERAL, reason=19
+bumble.l2cap disconnection from 1, cleaning up channels
