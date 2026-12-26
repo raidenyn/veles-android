@@ -1,6 +1,6 @@
 ## 1. Reconnect without a refusal
 
-- [ ] 1.1 A connect to an address whose link the page closed waits for the rest of 5 seconds, other connects do not; unit tests with the injected clock prove both.
+- [x] 1.1 A connect to an address whose link the page closed waits for the rest of 5 seconds, other connects do not; unit tests with the injected clock prove both. (evidence: npm test, typecheck, lint, format, complexity at ef6a7e9)
 - [ ] 1.2 While the page shows a radio failure it checks again after 5, 10, 20 and then every 30 s, and connects the free remembered phones once the radio is back; unit tests prove the delays, the stop, the held-back phone and that no scan is left.
 
 ## 2. Search that finds the phone
