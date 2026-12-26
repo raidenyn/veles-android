@@ -137,6 +137,8 @@ Source: criteria
 - The issue has no Start section, so there was no reconcile step to follow.
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Apply, whole-branch review: round 1 had 5 low findings, all fixed; round 2 had none. The write that arrives before its refusal was first deferred, then fixed, because it broke a requirement; round 3 had none.
+- The planned unit test of the queued re-check let the write run first; it now runs the overdue sweep alone before the write.
+- The phones still held the planning probe, which had a higher version code; the builds were installed with `adb install -r -d`, which keeps the app data.
 - On Windows the page did not reconnect by itself after sharing restarted; the phone had to be picked from the list again (#241). No run of the same steps without this change exists.
 
 ## Open Questions
