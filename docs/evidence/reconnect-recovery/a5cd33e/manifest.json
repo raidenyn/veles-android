@@ -1,0 +1,53 @@
+{
+  "task": "#241: close the reconnect and recovery gaps",
+  "commit": "a5cd33e",
+  "date": "2026-12-26",
+  "android": {
+    "package": "me.nagaev.veles.otp23",
+    "signer_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9 (test fixture key)",
+    "apk_sha256_installed": "b88d9d7e385cf88218d3e245b5090dfd5b63b4af3669c080b024ebdc5ce8cebd",
+    "installed_equals_commit": "The installed APK was not rebuilt on the phones. A build of a5cd33e has the same signer and the same 1230 entries outside META-INF."
+  },
+  "extension": {
+    "channel": "development",
+    "version_name": "0.1.0-92-ga5cd33e"
+  },
+  "host": {
+    "windows_sha256": "94673ce2ebe000583b48f2ba56cace5659ffdc5fad05827dbc3f94747601deb7",
+    "macos_unsigned_sha256": "a5bd1b2f069c9fab9fbb7f96cae6fa6a49a2cb8fe7b4a0292865adc56261cef4",
+    "macos_signed_executable_sha256": "c6b9cad9ee902abb15073fa4cb5384ea0a2442e000a82953da015278678181e2",
+    "macos_signing": "VelesOtpDebug.app, identifier me.nagaev.veles.debug, the recorded designated requirement",
+    "allowed_origins": "compiled in for the unpacked extension id of each test folder"
+  },
+  "computers": {
+    "windows": "Windows 11 Pro 26H2 build 26300.10251, Qualcomm FastConnect 7800",
+    "macos": "macOS 26.5.2 (25F84), arm64, built-in adapter"
+  },
+  "chrome": "Chrome for Testing 159.0.8154.112 on both, new profiles without an account",
+  "phones": {
+    "phone-A": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005"
+    },
+    "phone-B": {
+      "model": "NE2215",
+      "android": "15",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    }
+  },
+  "how_actions_were_driven": [
+    "page buttons were clicked by script over the Chrome DevTools protocol",
+    "the page text was read about five times a second and logged when it changed",
+    "phone taps and the app stop and start were sent with adb",
+    "Windows Bluetooth was turned off and on with the Windows radio API",
+    "codes are synthetic six-digit numbers sent from the app's Test tab"
+  ],
+  "removed_from_the_records": [
+    "pairing fingerprints (now [phone-A], [phone-B], [fingerprint])",
+    "address suffixes of the device lists",
+    "codes and code cards",
+    "phone serial numbers",
+    "the diagnostics part of the page"
+  ]
+}
