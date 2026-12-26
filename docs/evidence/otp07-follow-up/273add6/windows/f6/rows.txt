@@ -1,0 +1,23 @@
+-- no page, one click: before: connector tabs=0 
+-- no page, one click: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291342612 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- no page, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- page in background, one click: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- page in background, one click: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291367143 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- page in background, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- no page, five clicks: before: connector tabs=0 
+-- no page, five clicks: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291397696 | click 2 name=Veles OTP at=1798291397870 | click 3 name=Veles OTP at=1798291398040 | click 4 name=Veles OTP at=1798291398210 | click 5 name=Veles OTP at=1798291398364 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- no page, five clicks: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- page in background, five clicks: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- page in background, five clicks: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291422223 | click 2 name=Veles OTP at=1798291422399 | click 3 name=Veles OTP at=1798291422570 | click 4 name=Veles OTP at=1798291422740 | click 5 name=Veles OTP at=1798291422895 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- page in background, five clicks: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- owner in a second window, another window in front: before: connector tabs=1 [active tab, ready, connected phones 2]
+-- owner in a second window, another window in front: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291468936 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- owner in a second window, another window in front: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- open for duplicate: before: connector tabs=0 
+-- open for duplicate: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291499498 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- open for duplicate: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- tab duplicated: foreground=another application | hosts=1
+-- tab duplicated: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- tab duplicated, then one click: before: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- tab duplicated, then one click: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291556514 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- tab duplicated, then one click: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]

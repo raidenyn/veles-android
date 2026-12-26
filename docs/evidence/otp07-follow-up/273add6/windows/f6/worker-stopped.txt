@@ -1,0 +1,9 @@
+extension worker before stop: running; after: stopped
+-- after stopping the worker, page in background: before: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- after stopping the worker, page in background: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798290419269 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- after stopping the worker, page in background: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+
+extension worker before stop: running; after: stopped
+-- after stopping the worker, page in background: before: connector tabs=0 
+-- after stopping the worker, page in background: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291036392 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- after stopping the worker, page in background: after: connector tabs=1 [active tab, ready, connected phones 2]
