@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/105-otp-26-validate-esp-rs-toolchain-nimble`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/253`
+- **Archive**: `openspec/changes/archive/2026-12-26-otp-26-esp-rs-spike/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-105-otp-26-validat-d9310b23324672e4`
