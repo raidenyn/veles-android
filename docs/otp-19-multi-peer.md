@@ -35,6 +35,10 @@ the computer's Bluetooth, of a scan or of the first `hello` is shown for the who
 | Output of the bridge overflows | All links of that computer end and reconnect. |
 | An answer arrives after its request timed out | The port closes and the page starts a new host. |
 | A foreign Bluetooth device connects to the phone | It takes one of the eight slots for up to 5 seconds. |
+| Another Veles phone nearby is tried before the right one | Up to about 25 seconds per phone. Choose the right one in the list, and it is next. |
+| A finished pairing panel is open | No search starts by itself. Choose Connect on the row, or close the panel. |
+| A search ended without the phone | The row says to choose Connect to search again. |
+| The connector page is hidden | The check for Bluetooth can be later. Bring the page to the front. |
 
 ## Several Chrome profiles
 
@@ -49,8 +53,8 @@ Seen on Windows with two profiles:
 - The other profile's connect to that phone fails: the host reports `connect_failed` with the
   stage `access_denied`. Its row says that it could not connect, and another phone in that
   profile stays connected.
-- After the first profile disconnects, the other one can connect. Choose the phone from the
-  search list.
+- After the first profile disconnects, the other one can connect. Choose Connect on its row: the
+  search then tries the found phones itself, and the user can also choose one.
 - A code never showed in a profile without its own connection.
 
 macOS with two profiles was not tried.

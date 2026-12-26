@@ -142,6 +142,12 @@ OTP-15 still holds although the production build of the extension may now pair p
 "while the production extension has no pairing" in the entry of OTP-15. The extension must still not be published
 or given to users before Gate B is accepted.
 
+Amended on 2026-12-26 (owner decision, given in the task thread of #241; not a GitHub approval): when a paired
+phone does not answer at its saved address, the connector tries the phones that its search finds, each once per
+search and one at a time, until the paired phone authenticates. The user can still choose. This replaces the
+explicit selection for paired phones in "Later use". The first pairing keeps the explicit selection. A foreign
+Veles phone nearby can get a short connection and sees the installation id of the computer; no code is sent to it.
+
 Amended on 2026-12-24 with OTP-17 (approved with its task file): received codes stay in Chrome's browser-session
 storage until they expire, also when the connector page is reloaded, closed, frozen or discarded. Only the end of
 a native port that had become ready clears them, not a missing bridge. The toolbar badge is global: it shows the
@@ -353,9 +359,10 @@ change this data boundary.
    bounded scan when the hint is absent or stale.
 3. A hint only narrows OS discovery. Chrome accepts no phone identity or data
    until the stored Veles identity authenticates a fresh protected session.
-4. Phones that cannot reconnect automatically appear in extension-owned search
-   UI for explicit selection; no pairing code is required unless trust was
-   revoked or lost.
+4. For a paired phone that cannot reconnect at its saved address, the connector
+   searches and tries the found phones, one at a time, until the paired phone
+   authenticates. The search list shows what it tries, and the user can choose
+   instead. No pairing code is required unless trust was revoked or lost.
 5. Chrome requests eligible OTP events from the preceding ten minutes.
 6. The user may background the connector tab and work in another tab.
 7. Android pushes eligible new OTP events while the connector remains open and
@@ -366,8 +373,8 @@ change this data boundary.
 Closing the connector tab closes its Native Messaging port, disconnects every
 BLE link, erases every live cryptographic session, and lets the on-demand host
 exit. Reopening uses saved hints for authenticated automatic reconnect where
-possible and otherwise offers search and explicit selection. It does not
-require new SPAKE2 enrollment unless trust was revoked or lost.
+possible and otherwise searches as in step 4. It does not require new SPAKE2
+enrollment unless trust was revoked or lost.
 
 ### Revocation and recovery
 
@@ -597,7 +604,7 @@ APIs rather than broad host access or unnecessary tab permissions.
 The connector tab owns:
 
 - The Native Messaging port and compatibility handshake.
-- Extension-owned scan results, explicit phone selection, platform hints, and
+- Extension-owned scan results, phone selection, platform hints, and
   per-phone native handles.
 - SPAKE2 pairing and protected normal sessions.
 - Pull, push, acknowledgement, and liveness state.

@@ -74,6 +74,20 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
   search for it starts. Loss recovery is gated on negotiated
   transport readiness, not the global UI error phase, so a retryable failure on
   one operation cannot suppress another phone's loss recovery.
+- After the page closed a link itself, a connect to the same address waits for the rest of 5 seconds,
+  because Windows refuses it earlier. Other connects do not wait.
+- While the page shows that Bluetooth is off or missing, it looks again after 5, 10, 20 and then every
+  30 seconds. When the radio is back, the free remembered phones connect. A hidden page can be later,
+  because the browser slows its timers.
+- A search for a paired phone tries the found devices itself, newest first, each once per search and
+  one at a time, until that phone authenticates. Devices at the address of another phone are passed
+  over. A failed try marks only its entry ("Did not connect"); the user can choose any device, which
+  runs after the current try. A pairing code waits for the current try. An unfinished pairing is not
+  tried. See [the RFC amendment of 2026-12-26](rfcs/2026-08-21-otp-external-devices.md).
+- A search ends when the phone connects, when the user closes it, or when its scan ends by itself; the
+  row then says to choose Connect. A search for another paired phone that was waiting starts after a
+  phone connected or after the pairing panel closed. An open pairing panel, finished or not, holds it
+  back; the user's Connect closes a finished panel.
 - Validated unsolicited host errors (for example a mid-scan
   `scan_failed`/`access_denied` followed by `scan_state: stopped`) are surfaced
   as typed visible failures with macOS permission guidance. They are not
