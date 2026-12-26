@@ -98,6 +98,7 @@ Source: criteria
 - Apply: two low findings were fixed with the important ones, because one blocks a device case and one stores part of a label.
 - Apply, whole-branch review, low findings left: `hold()` does not hold the end of a port; the log has the driver's and the page's clock; `stopWorkers` accepts any stopped version; some `foundEarlier` calls are redundant; after `closeTab` the 250 ms rule of a crossed post uses the driver's clock; `noPort` does not require that no port opened; a first wait may match an earlier event of that type; a picture does not cover a pairing code typed and not yet sent.
 - Apply: tests that connect to a phone without playing the search tell the auditor about the device (`foundEarlier`); no audit rule was changed for a test, and no unit-test port is exempt.
+- Apply, device runs: the Windows run showed "Connected without codes" on a row while the user's disconnect closed its link (older than this change). Fixed test-first in `connector.ts`, as the plan says for a defect that a run shows; the commit under test moved from 72aa368 to 02d10a1.
 
 ## Questions to the owner
 

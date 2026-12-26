@@ -16,7 +16,7 @@
 
 ## 4. Review and frozen commit
 
-- [x] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test. (evidence: whole-branch review 3 rounds clean, verify task-end PASS and push; frozen commit 72aa368)
+- [x] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test. (evidence: whole-branch review 3 rounds clean, verify task-end PASS and push; frozen commit 72aa368; a Windows run then found a row that read "Connected without codes" during Disconnect, fixed test-first in 02d10a1, and the device runs use 02d10a1)
 
 ## 5. Runs on Windows
 
