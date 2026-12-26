@@ -1,0 +1,42 @@
+## 1. The second tab finds the owner
+
+- [ ] 1.1 After a worker restart, and when the owner tab moved to another window, a second connector page focuses the owner; it says "focused" only when Chrome confirmed it; without Web Locks a restarted worker grants no second owner. Unit tests prove each.
+- [ ] 1.2 The packaged-browser check stops the real service worker and moves the owner tab, and passes in Chrome for Testing.
+
+## 2. Every message is checked
+
+- [ ] 2.1 `OutgoingAudit` enforces the rules of design D2; its own tests prove one violation for each rule and none for each of the seven requests, the connect by address and the error variants.
+- [ ] 2.2 Every fake native port of the unit tests is audited, a violation fails its test, and each exempt port names its reason; the full unit test run passes.
+
+## 3. The device tool
+
+- [ ] 3.1 The tap records, closes, holds and replays as design D3 says; unit tests with a fake port prove that it passes everything through unchanged when no control is used.
+- [ ] 3.2 The judge and the redaction are proven by unit tests with good and bad logs; no raw handle, address, label or record is left in a redacted log.
+- [ ] 3.3 The driver runs a session with the built extension in a local Chrome for Testing against a fake host, and writes a log that the judge passes; no built package contains the tool.
+
+## 4. Review and frozen commit
+
+- [ ] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test.
+
+## 5. Runs on Windows
+
+- [ ] 5.1 Setup: production host, development extension, two paired phones, a session without the tap equal to one with it, and the manifest with all identities.
+- [ ] 5.2 F2 errors: every Windows row has a result with page text, codes and recovery.
+- [ ] 5.3 F3 closing: five endings, each twice, with page outcomes, exit code and time, and link release at both phones.
+- [ ] 5.4 F4 loss and F5 late events: every row has a result; the judge finds no replayed send and no crossed record.
+- [ ] 5.5 F6 toolbar: real clicks; every row has one owner, one host process and the right window in front.
+
+## 6. Runs on macOS
+
+- [ ] 6.1 Setup as in 5.1 with the canonical signed test app.
+- [ ] 6.2 F1 permission denied and restored, with exact text and screenshots, without a reset and with the same profile, extension and phones.
+- [ ] 6.3 F2 errors, except the two approved exceptions.
+- [ ] 6.4 F3 closing, F4 loss, F5 late events and F6 toolbar, as on Windows.
+
+## 7. Ledger and closing
+
+- [ ] 7.1 The ledger has a line for each item of the issue and platform with its result; the evidence has a manifest and checksums and holds no private data; failed attempts are kept.
+- [ ] 7.2 An agent that ran no case adjudicated the raw records, and the ledger agrees with it.
+- [ ] 7.3 `docs/otp-07-connector.md` and the RFC paragraph point to the ledger and say what is not shown; #88, #102 and #125 have a comment with the link; both computers and both phones are as before.
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
