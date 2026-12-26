@@ -22,7 +22,7 @@ pub async fn round_trip() -> Result<(), BLEError> {
         .interval(100)
         .window(99)
         .start(device, SCAN_MS, |peer, data| {
-            data.is_advertising_service(&SERVICE).then(|| *peer)
+            data.is_advertising_service(&SERVICE).then_some(*peer)
         })
         .await?;
     let Some(peer) = found else {
@@ -34,8 +34,6 @@ pub async fn round_trip() -> Result<(), BLEError> {
     let notify = service.get_characteristic(NOTIFY).await?;
     notify.on_notify(|_| {}).subscribe_notify(false).await?;
     let write = service.get_characteristic(WRITE).await?;
-    write
-        .write_value(&[0; MTU as usize - 3], false)
-        .await?;
+    write.write_value(&[0; MTU as usize - 3], false).await?;
     client.disconnect()
 }
