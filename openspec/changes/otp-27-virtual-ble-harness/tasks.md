@@ -1,7 +1,7 @@
 ## 1. Pure modules
 
 - [x] 1.1 Add paths, pins, scrubbing, the trace writer and `judge_run`. Outcome: `python3 -m unittest discover -s tests -t .` in `spikes/otp-27` passes, with a failing case for every rule of the trace table in `design.md`. (evidence: unittest discover in spikes/otp-27, 24 pass, at 19b274f)
-- [ ] 1.2 Add reliability figures, the adoption rule, the summary and the offline check. Outcome: unit tests cover each recommendation, an altered log and a leaked secret.
+- [x] 1.2 Add reliability figures, the adoption rule, the summary and the offline check. Outcome: unit tests cover each recommendation, an altered log and a leaked secret. (evidence: unittest discover, 37 pass, at 239ec56)
 
 ## 2. Emulated phone
 
