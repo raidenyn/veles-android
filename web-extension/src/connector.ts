@@ -1871,7 +1871,14 @@ export class ConnectorApp {
         const result = await this.startScan();
         if (token !== this.session || this.disposed) return;
         if (result.ok) await this.useCheckScan(result.event.scan_handle);
-        else if (isRadioFailure(result.error)) this.applyFailure(result.error);
+        else this.noteRadio(result.error);
+    }
+
+    private noteRadio(failure: FailureLike): void {
+        if (!isRadioFailure(failure)) return;
+        // The phones were not doubted for their addresses: the radio was off.
+        this.doubtedAddresses.clear();
+        this.applyFailure(failure);
     }
 
     /** True while no search may start by itself; an open pairing panel counts in every step. */
@@ -2038,7 +2045,7 @@ export class ConnectorApp {
             this.listScan = handle ?? null;
             return;
         }
-        if (this.pairingFlow.view.step === 'choose') {
+        if (this.pairingFlow.view.step === 'choose' && !this.searchStopped) {
             this.searchTarget = { kind: 'pair' };
             this.searchByUser = true;
             this.listScan = handle ?? null;
@@ -2672,6 +2679,8 @@ export class ConnectorApp {
         const result = await this.controller.shutdown();
         if (token !== this.session || this.disposed) return;
         if (!result.ok) {
+            // No close may follow: the port can be lost already. Reconnect must stay usable.
+            this.shuttingDown = false;
             this.applyFailure(result.error);
             return;
         }

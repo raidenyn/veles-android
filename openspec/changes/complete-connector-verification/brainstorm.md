@@ -101,6 +101,7 @@ Source: criteria
 - Apply, device runs: the Windows run showed "Connected without codes" on a row while the user's disconnect closed its link (older than this change). Fixed test-first in `connector.ts`, as the plan says for a defect that a run shows; the commit under test moved from 72aa368 to 02d10a1.
 - Apply, device runs: radio off while a pairing search ran showed no "Turn Bluetooth on" and left both phones disconnected, because the bridge ends that scan without a failure and an open pairing panel starts no search. Fixed test-first in `connector.ts`: after the automatic attempts the page looks at the radio once.
 - Apply, device runs: after "Shut down" on macOS the Reconnect button stayed disabled until a reload, because the host's exit reached the page before the page closed its port. Fixed test-first in `connector.ts`: a port lost during a shutdown ends the shutdown.
+- Apply, review of the device-run fixes: a shutdown that fails on a lost or broken port left Reconnect disabled; a pairing search that the user stopped was taken up again by the radio check; the check's radio failure left the doubt about a phone's address. Each fixed test-first. Not changed: the finished pairing panel gets no radio check, because the spec says that no search starts behind it; Connect shows the radio then.
 
 ## Questions to the owner
 

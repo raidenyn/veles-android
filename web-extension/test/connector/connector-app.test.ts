@@ -460,6 +460,29 @@ describe('connector app shutdown and stale work', () => {
         expect(context.view.last.controls.reconnect.enabled).toBe(true);
     });
 
+    it('keeps Reconnect usable after Shut down on a port that is already lost', async () => {
+        const context = await startReady(await setup());
+        await context.currentPort().disconnect();
+        await flush();
+
+        await context.app.handleAction({ type: 'shutdown' });
+        await flush();
+
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
+    });
+
+    it('keeps Reconnect usable when the host breaks the protocol during a shutdown', async () => {
+        const context = await startReady(await setup());
+        const shut = context.app.handleAction({ type: 'shutdown' });
+        await context.currentPort().nextPosted();
+
+        await context.currentPort().emit({ type: 'nonsense' });
+        await shut;
+        await flush();
+
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
+    });
+
     it('cancels a scheduled reconnect on tab close and ignores a stale hello', async () => {
         const context = await startReady(await setup());
         await context.currentPort().disconnect();
@@ -877,6 +900,24 @@ describe('connector app removal delivery hold', () => {
         await disconnect;
         await flush();
         expect(context.app.phoneFacts()[0]?.connectionHandle).toBeNull();
+    });
+
+    it('drops the connected reading of a row when the disconnect times out', async () => {
+        const context = await startReady(await setup());
+        await connectPhone(context);
+        const disconnect = context.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        await context.currentPort().nextPosted();
+        await flush();
+
+        context.clock.advance(120_000);
+        await disconnect;
+        await flush();
+
+        expect(context.app.phoneFacts()[0]?.connectionHandle).toBe(HANDLE_CONNECTION);
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(false);
     });
 
     it('prunes a mark whose handle already left the tracked connections', async () => {
