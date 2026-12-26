@@ -77,6 +77,10 @@ Batched review: 2 rounds, clean
 - New research dependencies, all named by the RFC section and used only under `spikes/otp-26/`: `esp-idf-svc` and `esp32-nimble` (with `embuild`, the esp-rs build helper), Bumble, and Espressif's QEMU. They enter no product manifest.
 - `libc` and `rustix` are held one release back in the harness lockfile, because `esp-idf-sys` 0.39.0 does not build with the newest `libc`.
 - The QEMU image replaces one ADC calibration function, because QEMU's ESP32-S3 has no working ADC. Without it no image that links `esp-idf-svc`'s ADC driver boots.
+- Reviewer: claude-opus-5-6 (medium effort) for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply, whole-branch review: 2 rounds, no critical or high finding open. Round 1's three high findings (a failed leg's log lost, no exit 2 for an unusable tool on a single leg, a hung `linux` application reported as a missing tool) are fixed.
+- Deferred low findings: an interrupt ends in a traceback; an unusable cache path gives a traceback; the download has no timeout; the firmware subscribes with an unacknowledged CCCD write; the report does not state the opt-level; two stream tests use the real clock; `all` loses leg logs when a later leg stops with a tool error; `ble` has no pre-check for a half-installed or stale Bumble environment.
+- The evidence was recorded before the last source edits (firmware format and lint, harness failure handling). The legs passed again and the report says so; the evidence was not re-recorded.
 
 ## Open Questions
 
