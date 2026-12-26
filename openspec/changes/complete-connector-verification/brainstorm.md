@@ -100,6 +100,7 @@ Source: criteria
 - Apply: tests that connect to a phone without playing the search tell the auditor about the device (`foundEarlier`); no audit rule was changed for a test, and no unit-test port is exempt.
 - Apply, device runs: the Windows run showed "Connected without codes" on a row while the user's disconnect closed its link (older than this change). Fixed test-first in `connector.ts`, as the plan says for a defect that a run shows; the commit under test moved from 72aa368 to 02d10a1.
 - Apply, device runs: radio off while a pairing search ran showed no "Turn Bluetooth on" and left both phones disconnected, because the bridge ends that scan without a failure and an open pairing panel starts no search. Fixed test-first in `connector.ts`: after the automatic attempts the page looks at the radio once.
+- Apply, device runs: after "Shut down" on macOS the Reconnect button stayed disabled until a reload, because the host's exit reached the page before the page closed its port. Fixed test-first in `connector.ts`: a port lost during a shutdown ends the shutdown.
 
 ## Questions to the owner
 

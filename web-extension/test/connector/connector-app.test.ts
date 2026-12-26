@@ -443,6 +443,23 @@ describe('connector app shutdown and stale work', () => {
         expect(context.currentPort().posted).toHaveLength(postedBefore);
     });
 
+    it('offers Reconnect when the host is gone before the shutdown closed its port', async () => {
+        const context = await startReady(await setup());
+        const shut = context.app.handleAction({ type: 'shutdown' });
+        const port = context.currentPort();
+        const posted = await port.nextPosted();
+        // The host exits right after its last message; macOS Chrome reports that first.
+        await port.emitThenDisconnect(
+            shutdownCompleteEvent({ request_id: posted.request_id as string }),
+            'Native host has exited.',
+        );
+        await shut;
+        await flush();
+
+        expect(context.view.last.phase).toBe('shut_down');
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
+    });
+
     it('cancels a scheduled reconnect on tab close and ignores a stale hello', async () => {
         const context = await startReady(await setup());
         await context.currentPort().disconnect();

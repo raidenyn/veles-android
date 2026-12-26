@@ -2779,7 +2779,7 @@ export class ConnectorApp {
             this.render();
             return;
         }
-        if (close.reason === 'shutdown') {
+        if (this.endsShutdown(close)) {
             this.reconnect.suppress('shutdown');
             this.shuttingDown = false;
             this.phase = 'shut_down';
@@ -2813,6 +2813,14 @@ export class ConnectorApp {
         this.trackedConnections = new Map();
         this.applyFailure(synthesizePortClosed('hello'), 'disconnected');
         if (!this.shuttingDown) void this.scheduleAutomaticRecovery('host', { kind: 'host' });
+    }
+
+    /**
+     * The host exits right after `shutdown_complete`, and Chrome can report that before this
+     * page closes the port: the lost port is then the end of the shutdown the user asked for.
+     */
+    private endsShutdown(close: ConnectorClose): boolean {
+        return close.reason === 'shutdown' || (this.shuttingDown && close.reason === 'port_lost');
     }
 
     /** A link that left the snapshot gets a recovery cycle, unless its loss was expected. */

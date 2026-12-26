@@ -107,6 +107,14 @@ export class MockNativePort implements NativePortLike {
         return this.delivery;
     }
 
+    /** A last message and the end in one turn, so that no promise continuation runs between them. */
+    emitThenDisconnect(value: unknown, lastErrorMessage: string): Promise<void> {
+        const sent = this.emit(value);
+        this.delivery = Promise.resolve();
+        const ended = this.disconnect(lastErrorMessage);
+        return Promise.all([sent, ended]).then(() => undefined);
+    }
+
     drain(): Promise<void> {
         return this.delivery;
     }

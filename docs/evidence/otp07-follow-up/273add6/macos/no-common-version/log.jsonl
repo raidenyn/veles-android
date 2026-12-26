@@ -1,0 +1,10 @@
+{"at":1798293379566,"port":0,"dir":"action","by":"driver","data":{"step":1,"command":"pause"}}
+{"at":1798293379763,"port":0,"dir":"action","by":"driver","data":{"step":2,"command":"open"}}
+{"at":1798293379839,"port":0,"dir":"action","by":"driver","data":{"step":3,"command":"text"}}
+{"at":1798293379811,"port":1,"dir":"open","by":"page","data":"me.nagaev.veles.bridge"}
+{"at":1798293379813,"port":1,"dir":"out","by":"page","data":{"envelope_version":1,"type":"hello","request_id":"c1","api_versions":[2]}}
+{"at":1798293379817,"port":1,"dir":"in","by":"chrome","data":{"code":"incompatible_api","envelope_version":1,"recoverability":"fatal","request_id":"c1","stage":"negotiation","type":"error"}}
+{"at":1798293379817,"port":1,"dir":"end","by":"chrome","data":"Native host has exited."}
+{"at":1798293379878,"port":0,"dir":"action","by":"driver","data":{"step":4,"command":"pause"}}
+{"at":1798293379973,"port":0,"dir":"page","by":"driver","data":["Veles OTP","Update required","Native bridge incompatible","Update the Veles Native Bridge package for macOS, or this extension, then choose Retry. Your phones stay paired. Download the Veles Native Bridge","The Veles Native Bridge API version is incompatible with this extension.","Recent codes","No recent codes.","Automatic copy","Automatic copy is off.","When this is on, each new code that a phone sends is copied to the clipboard at once, also while this tab is in the background. Each time a phone answers a request for its codes, for example after it connects, its newest code is copied again. This replaces what is on the clipboard, and other apps on this computer can read it. It applies to all phones.","Turn on automatic copy","[redacted]s","[redacted]","[redacted]","Not connected","Connect","Remove","[redacted]","[redacted]","Not connected","Connect","Remove","Pair a phone","Retry","Shut down","Diagnostics (Latest 50 entries)","[hidden]"]}
+{"at":1798293400016,"port":0,"dir":"action","by":"driver","data":{"cleanup":true}}
