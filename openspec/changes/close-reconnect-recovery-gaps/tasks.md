@@ -11,7 +11,7 @@
 
 ## 3. No dead end
 
-- [ ] 3.1 A search whose scan ended closes and the row says to choose Connect; the waiting phone's search starts after a connect or after the pairing panel closed; a finished pairing panel never hides a search list; unit tests prove each.
+- [x] 3.1 A search whose scan ended closes and the row says to choose Connect; the waiting phone's search starts after a connect or after the pairing panel closed; a finished pairing panel never hides a search list; unit tests prove each. (evidence: npm test, typecheck, lint, format, complexity at 30cf255)
 
 ## 4. Documents
 
