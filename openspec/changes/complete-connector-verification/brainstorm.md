@@ -103,6 +103,9 @@ Source: criteria
 - Apply, device runs: after "Shut down" on macOS the Reconnect button stayed disabled until a reload, because the host's exit reached the page before the page closed its port. Fixed test-first in `connector.ts`: a port lost during a shutdown ends the shutdown.
 - Apply, review of the device-run fixes: a shutdown that fails on a lost or broken port left Reconnect disabled; a pairing search that the user stopped was taken up again by the radio check; the check's radio failure left the doubt about a phone's address. Each fixed test-first. Not changed: the finished pairing panel gets no radio check, because the spec says that no search starts behind it; Connect shows the radio then.
 
+- Apply, rounds 4 and 5 of the whole-branch review: the fixes of the device runs; 3 findings, all fixed; round 5 clean.
+- Apply, after the adjudication: the kill, late-event and radio-search rows that did not show their claim were run again on 34c2a40 rather than downgraded.
+
 ## Questions to the owner
 
 ### 2026-12-26: The Bluetooth permission on the Mac
