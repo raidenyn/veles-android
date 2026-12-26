@@ -83,6 +83,7 @@ server drops what is queued, as before.
   answers and closes at once, covers the real path.
 - [The behaviour comes from the Android stack, not from its documentation] → the hardware run is the proof for the two phones used. The document
   names them and claims no other model.
+- A CCCD write that arrives before the main looper has admitted or refused its central is dropped, so a refused central could then stay linked. This needs a looper stall longer than the central's setup up to that write.
 
 ## Migration Plan
 

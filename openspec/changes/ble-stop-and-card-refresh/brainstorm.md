@@ -135,6 +135,10 @@ Source: criteria
 - The second point of the issue was already fixed by #211. This change adds only the missing test and the evidence.
 - The planning review found that a hold on every link would cut centrals of other apps. The design was changed and probed again.
 - The issue has no Start section, so there was no reconcile step to follow.
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply, whole-branch review: round 1 had 5 low findings, four fixed; round 2 had none.
+- Deferred low finding: a CCCD write that arrives before the main looper has admitted or refused its central is dropped. It needs a looper stall longer than the central's discovery and MTU exchange, and the same stall already drops the write of a central that would be admitted.
+- On Windows the page did not reconnect by itself after sharing restarted; the phone had to be picked from the list again (#241). No run of the same steps without this change exists.
 
 ## Open Questions
 
