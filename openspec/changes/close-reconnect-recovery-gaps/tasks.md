@@ -15,7 +15,7 @@
 
 ## 4. Documents
 
-- [ ] 4.1 The RFC has the dated amendment of the owner's decision, and `docs/otp-07-connector.md` and `docs/otp-19-multi-peer.md` state the behaviour, the limits and the user's step.
+- [x] 4.1 The RFC has the dated amendment of the owner's decision, and `docs/otp-07-connector.md` and `docs/otp-19-multi-peer.md` state the behaviour, the limits and the user's step. (evidence: verify gate turn-end at 042c7e1)
 
 ## 5. Proof on devices
 
