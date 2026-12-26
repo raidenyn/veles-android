@@ -26,8 +26,8 @@ holds every run.
 | Measure | Value |
 | --- | --- |
 | Measured runs that passed | 15 of 15, over 3 boots |
-| Boot, median (range) | 34.3 s (34.1 to 36.1) |
-| Run including the app reset, median (range) | 36.3 s (36.0 to 39.6) |
+| Boot, median (range) | 34.7 s (34.6 to 35.3) |
+| Run including the app reset, median (range) | 32.2 s (32.0 to 37.1) |
 
 `python3 spikes/otp-27/harness.py check` computes the verdict, the figures and the recommendation
 again from the committed logs.
@@ -60,8 +60,9 @@ Injecting a fixed code would need a product change.
   the `kvm` group.
 - The phone allows 5 pairing attempts in 300 s and 5 fresh points in 60 s, counted in its process.
   Each run starts from cleared app data.
-- After enrollment the phone cancels its GATT connection, but the virtual link stays up because
-  system services of the image hold it. The watch side must disconnect by itself.
+- The phone ends the link itself after a wrong code and after enrollment. An earlier recording,
+  made before the app's [link release](otp-06-transport.md#link-release-208), showed the link
+  staying up until the watch side disconnected. A client must handle either side ending it.
 - The phone sends an unprompted `phone_policy_state` record when a session opens. A client must open
   every record in order.
 - A central that dies without disconnecting leaves the link up until the supervision timeout, and a

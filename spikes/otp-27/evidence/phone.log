@@ -1,8 +1,8 @@
 --------- beginning of main
-12-26 04:38:51.373 D/VelesProbe( 2481): elapsed=70846 seeded count=5 markers=<5> events=35650296828fa40261f5fdaf3642b5ab,c65e5e463c8f3a94e57745d9751649fd,edb7f68eccfeb7aab91181f82b3be0bb,31fe152c9134630c5ff1cfe52eb5fe65,c7d6974f985c884fc8e41bfec4b84f08
-12-26 04:38:51.486 D/VelesProbe( 2481): pull answered=fixture
-12-26 04:38:51.487 D/VelesProbe( 2481): elapsed=70960 pull count=5 expired-omitted count=0 markers=<5> events=35650296828fa40261f5fdaf3642b5ab,c65e5e463c8f3a94e57745d9751649fd,edb7f68eccfeb7aab91181f82b3be0bb,31fe152c9134630c5ff1cfe52eb5fe65,c7d6974f985c884fc8e41bfec4b84f08
-12-26 04:38:51.641 D/VelesProbe( 2481): elapsed=71115 scheduled delay=1 deadline=72114 pid=2481
-12-26 04:38:52.642 D/VelesProbe( 2481): elapsed=72115 fired gen=4 session=9baee5b835090602 pid=2481
-12-26 04:38:52.665 D/VelesProbe( 2481): elapsed=72139 ack event=b88f69eb7fdc89af8e5b520adfa14ff9
-12-26 04:38:52.911 D/VelesProbe( 2481): revoked peer=<peer>
+12-26 04:58:22.933 D/VelesProbe( 2680): elapsed=63382 seeded count=5 markers=<5> events=b177d85ddcb376181be8d2a88dc3fe2d,81414dc3b76ab34e12a4cd2fb86745b2,0bffaa8c5a38ef2c4bc68ab93ec4e5c0,c18341f6a7c3f04727128e785f58a9eb,33402d46019110bf1250b12db9708cee
+12-26 04:58:23.037 D/VelesProbe( 2680): pull answered=fixture
+12-26 04:58:23.038 D/VelesProbe( 2680): elapsed=63487 pull count=5 expired-omitted count=0 markers=<5> events=b177d85ddcb376181be8d2a88dc3fe2d,81414dc3b76ab34e12a4cd2fb86745b2,0bffaa8c5a38ef2c4bc68ab93ec4e5c0,c18341f6a7c3f04727128e785f58a9eb,33402d46019110bf1250b12db9708cee
+12-26 04:58:23.193 D/VelesProbe( 2680): elapsed=63643 scheduled delay=1 deadline=64643 pid=2680
+12-26 04:58:24.195 D/VelesProbe( 2680): elapsed=64645 fired gen=4 session=5dd49b4c0a713afd pid=2680
+12-26 04:58:24.218 D/VelesProbe( 2680): elapsed=64668 ack event=6114b39737fc08c4a3d1a80db96d3817
+12-26 04:58:24.463 D/VelesProbe( 2680): revoked peer=<peer>

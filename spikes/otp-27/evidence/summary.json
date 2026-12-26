@@ -1,8 +1,8 @@
 {
   "apk": {
-    "commit": "78d0c1c851f08557c69e7c5e99ce31dc29f69613",
+    "commit": "1ebc898d85fc11a6c764d585ec04a5a1a4825db4",
     "dirty": false,
-    "sha256": "554083618e3465e5ea318d16a04126e84aeca48f3133dcf7885736f29e8c0d60"
+    "sha256": "16cdfb7d6b7291836e59a1af2b63c4c793ec5e9d84a8aa5cff0413365b22d477"
   },
   "host": {
     "cores": 16,
@@ -12,25 +12,25 @@
     "os": "Ubuntu 26.04.1 LTS"
   },
   "logs": {
-    "link": "0af8e5f1270d5a8f234190fd616824e05e34b5cc012782d1fc7e524c8bc5ff89",
-    "phone": "81a52f31c742615c9bdeb973ba41574c0d63a73e03795b7fa3c5b8c51409beb5",
-    "reliability": "5599f60ff477b48a06806f51b810b240e10e97f8b0282bb583c3d5e8d351cb2f",
-    "run": "4ba01a1dd4cae1f667e00792b323a5d338837f08da4e0850544393d8419c8454"
+    "link": "514fad508a9731432448c72a7f34191b21cff6ae2a37b47b4cd86d7ca7e4cc5b",
+    "phone": "6d95719aa72d91ff322bcab109bc013e0c91b76f65afbf66a7f18760947cdb51",
+    "reliability": "7802fdb0231fb147c46478d0461668c532ea3e752b83e23e01eb9e649f8a62c6",
+    "run": "913501e9d17e2ff75d7ddd6249a82ace7afeb1cd2f5aebffd2caed0bafd4f203"
   },
   "recommendation": "ADOPT",
   "reliability": {
     "boot_seconds": {
-      "max": 36.1,
-      "median": 34.3,
-      "min": 34.1
+      "max": 35.3,
+      "median": 34.7,
+      "min": 34.6
     },
     "boots": 3,
     "failed_steps": {},
     "passed": 15,
     "run_seconds": {
-      "max": 39.6,
-      "median": 36.3,
-      "min": 36.0
+      "max": 37.1,
+      "median": 32.2,
+      "min": 32.0
     },
     "runs": 15
   },
