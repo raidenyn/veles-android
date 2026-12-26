@@ -145,7 +145,8 @@
                   "docs/dev/specs/superspec-workflow",
                   "docs/dev/specs/project-board",
                   "docs/dev/specs/real-device-testing",
-                  "docs/dev/specs/hooked-rule-delivery"
+                  "docs/dev/specs/hooked-rule-delivery",
+                  "docs/dev/specs/watch-feasibility-harness"
                 ]
               }
             ]
