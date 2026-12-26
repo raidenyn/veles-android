@@ -70,6 +70,7 @@ Source: criteria
 - No staged review required: holds — the RFC names the emulator, the virtual controller and Bumble, so no Ask or Stop row applies to the planned work.
 Re-check: holds
 Batched review: 1 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
@@ -81,6 +82,8 @@ Batched review: 1 rounds, clean
 - Research dependencies used only under `spikes/otp-27/`, all covered by the RFC section: the Android emulator with a system image, and Bumble with its `android` extra (gRPC and protobuf). They enter no product manifest.
 - The watch's protocol side reuses `web-extension/test/gate-b/` instead of a new client.
 - The pairing code is the one the phone generates, not an injected constant.
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 (medium effort) for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 
 ## Open Questions
 
