@@ -182,3 +182,223 @@ export function assertOutgoingEnvelope(value: unknown, options: { postReady: boo
             fail(`unexpected outgoing type ${type}`);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The auditor follows one port in both directions and keeps its own state.
+
+export type AuditKind = 'shape' | 'negotiation' | 'version' | 'request-id' | 'handle' | 'end';
+
+/** Never holds a value of the message: only what was wrong. */
+export interface AuditViolation {
+    kind: AuditKind;
+    type: string;
+    detail: string;
+}
+
+export type HandleKind = 'scan' | 'device' | 'connection';
+
+const ERROR_CODES = new Set([
+    'incompatible_api',
+    'invalid_request',
+    'unknown_handle',
+    'unknown_request',
+    'invalid_base64',
+    'oversize_record',
+    'cap_exceeded',
+    'busy',
+    'scan_failed',
+    'connect_failed',
+    'send_failed',
+    'timeout',
+    'internal',
+]);
+const STAGE = /^[a-z0-9_]{1,32}$/;
+const CAPABILITY = 'veles_record_v1';
+
+const isObject = (value: unknown): value is Message =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+const isHandle = (value: unknown): value is string =>
+    typeof value === 'string' && HANDLE.test(value);
+const isId = (value: unknown): value is string =>
+    typeof value === 'string' && REQUEST_ID.test(value);
+
+function usableReady(message: Message, helloId: string | null): boolean {
+    const { capabilities, bridge_version: bridge, platform } = message;
+    return (
+        message.envelope_version === 1 &&
+        message.api_version === 1 &&
+        message.request_id === helloId &&
+        typeof bridge === 'string' &&
+        bridge.length > 0 &&
+        (platform === 'windows' || platform === 'macos') &&
+        Array.isArray(capabilities) &&
+        capabilities.every((each) => each === CAPABILITY) &&
+        capabilities.length <= 1
+    );
+}
+
+type Phase = 'new' | 'hello' | 'ready' | 'refused';
+
+export class OutgoingAudit {
+    readonly violations: AuditViolation[] = [];
+    private phase: Phase = 'new';
+    private helloId: string | null = null;
+    private shutDown = false;
+    private portEnded = false;
+    private readonly outstanding = new Set<string>();
+    /** A handle maps to false once it ended. */
+    private readonly handles = {
+        scan: new Map<string, boolean>(),
+        device: new Map<string, boolean>(),
+        connection: new Map<string, boolean>(),
+    };
+
+    posted(message: unknown): void {
+        const type = isObject(message) && typeof message.type === 'string' ? message.type : '';
+        const violation = this.check(isObject(message) ? message : {});
+        if (violation !== null) {
+            this.violations.push({ kind: violation[0], type, detail: violation[1] });
+        }
+        if (isObject(message)) this.track(message);
+    }
+
+    received(event: unknown): void {
+        if (!isObject(event) || event.envelope_version !== 1) return;
+        if (this.phase === 'hello') this.negotiate(event);
+        else if (this.phase === 'ready' && event.api_version === 1) this.apply(event);
+    }
+
+    ended(): void {
+        this.portEnded = true;
+    }
+
+    /** For a test or a log that starts in the middle of a session. */
+    issue(kind: HandleKind, handle: string): void {
+        this.handles[kind].set(handle, true);
+    }
+
+    private check(message: Message): [AuditKind, string] | null {
+        if (this.shutDown || this.portEnded) return ['end', 'posted after the end'];
+        return (
+            this.checkPhase(message) ??
+            this.checkVersion(message) ??
+            this.checkShape(message) ??
+            this.checkRequestId(message) ??
+            this.checkHandle(message)
+        );
+    }
+
+    private checkPhase(message: Message): [AuditKind, string] | null {
+        const isHello = message.type === 'hello';
+        if (this.phase === 'refused') return ['negotiation', 'posted after a refused ready'];
+        if (this.phase === 'ready') {
+            return isHello ? ['negotiation', 'second hello'] : null;
+        }
+        return isHello && this.phase === 'new' ? null : ['negotiation', 'posted before ready'];
+    }
+
+    private checkVersion(message: Message): [AuditKind, string] | null {
+        if (this.phase !== 'ready' || message.api_version === 1) return null;
+        return ['version', 'api_version is not the negotiated one'];
+    }
+
+    private checkShape(message: Message): [AuditKind, string] | null {
+        try {
+            assertOutgoingEnvelope(message, { postReady: this.phase === 'ready' });
+        } catch (error) {
+            return ['shape', error instanceof Error ? error.message : 'unreadable'];
+        }
+        return null;
+    }
+
+    private checkRequestId(message: Message): [AuditKind, string] | null {
+        if (!this.outstanding.has(message.request_id as string)) return null;
+        return ['request-id', 'the id is still outstanding'];
+    }
+
+    private checkHandle(message: Message): [AuditKind, string] | null {
+        const [kind, value] = this.handleUse(message);
+        if (kind === null || this.handles[kind].get(value) === true) return null;
+        return ['handle', `${kind} handle is unknown or ended`];
+    }
+
+    private handleUse(message: Message): [HandleKind | null, string] {
+        switch (message.type) {
+            case 'stop_scan':
+                return ['scan', message.scan_handle as string];
+            case 'connect':
+                return message.device_handle === undefined
+                    ? [null, '']
+                    : ['device', message.device_handle as string];
+            case 'disconnect':
+            case 'send':
+                return ['connection', message.connection_handle as string];
+            default:
+                return [null, ''];
+        }
+    }
+
+    private track(message: Message): void {
+        if (message.type === 'hello' && this.phase === 'new') {
+            this.phase = 'hello';
+            this.helloId = isId(message.request_id) ? message.request_id : null;
+        }
+        if (isId(message.request_id)) this.outstanding.add(message.request_id);
+        if (message.type === 'shutdown') this.shutDown = true;
+    }
+
+    private negotiate(event: Message): void {
+        if (event.type === 'ready') {
+            this.phase = usableReady(event, this.helloId) ? 'ready' : 'refused';
+        } else if (event.type === 'error' && event.request_id === this.helloId) {
+            this.phase = 'refused';
+        }
+        if (isId(event.request_id)) this.outstanding.delete(event.request_id);
+    }
+
+    private apply(event: Message): void {
+        if (!this.validEvent(event)) return;
+        if (isId(event.request_id)) this.outstanding.delete(event.request_id);
+        this.applyHandles(event);
+    }
+
+    private validEvent(event: Message): boolean {
+        switch (event.type) {
+            case 'device_found':
+                return isHandle(event.scan_handle) && isHandle(event.device_handle);
+            case 'scan_state':
+                return (
+                    isHandle(event.scan_handle) &&
+                    (event.status === 'started' || event.status === 'stopped')
+                );
+            case 'connected':
+            case 'disconnected':
+            case 'sent':
+            case 'message':
+                return isHandle(event.connection_handle);
+            case 'shutdown_complete':
+                return isId(event.request_id);
+            case 'error':
+                return (
+                    ERROR_CODES.has(event.code as string) &&
+                    (event.recoverability === 'retryable' || event.recoverability === 'fatal') &&
+                    typeof event.stage === 'string' &&
+                    STAGE.test(event.stage)
+                );
+            default:
+                return false;
+        }
+    }
+
+    private applyHandles(event: Message): void {
+        const { type } = event;
+        if (type === 'device_found') this.issue('device', event.device_handle as string);
+        if (type === 'connected') this.issue('connection', event.connection_handle as string);
+        if (type === 'disconnected') {
+            this.handles.connection.set(event.connection_handle as string, false);
+        }
+        if (type === 'scan_state') {
+            this.handles.scan.set(event.scan_handle as string, event.status === 'started');
+        }
+    }
+}

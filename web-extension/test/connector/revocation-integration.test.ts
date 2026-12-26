@@ -46,6 +46,7 @@ import {
 } from './fixtures';
 import type { MockNativePort } from './mock-port';
 import {
+    foundEarlier,
     SessionClock,
     ackSend,
     answerHandshake,
@@ -1481,6 +1482,7 @@ async function connectThroughApp(
     deviceHandle: string = HANDLE_DEVICE,
 ): Promise<void> {
     const port = fixture.controller.currentPort();
+    foundEarlier(fixture.controller, deviceHandle);
     const action = fixture.app.handleAction({ type: 'connect', deviceHandle, peerId });
     const posted = await port.nextPosted();
     await port.emit(
@@ -1503,6 +1505,7 @@ async function pairThroughApp(
     options: { close?: boolean } = {},
 ): Promise<void> {
     const port = fixture.controller.currentPort();
+    foundEarlier(fixture.controller, deviceHandle);
     const pairing = fixture.app.startPairing(deviceHandle, CODE);
     const connect = await port.nextPosted();
     await port.emit(
@@ -1557,6 +1560,7 @@ describe('revocation integration: connector wiring', () => {
         const repository = requireRepository(fixture);
         const existing = await addAppPeer(fixture, await TestPhone.create(), { state: 'pending' });
 
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         const pairing = fixture.app.startPairing(PAIR_DEVICE, CODE);
         await microFlush();
         const port = fixture.controller.currentPort();
@@ -1599,6 +1603,7 @@ describe('revocation integration: connector wiring', () => {
         const repository = requireRepository(fixture);
         const port = fixture.controller.currentPort();
 
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         const pairing = fixture.app.startPairing(PAIR_DEVICE, CODE);
         const connect = await port.nextPosted();
         await port.emit(
@@ -1634,6 +1639,7 @@ describe('revocation integration: connector wiring', () => {
         const existing = await addAppPeer(fixture, await TestPhone.create(), { state: 'pending' });
         const port = fixture.controller.currentPort();
 
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         const pairing = fixture.app.startPairing(PAIR_DEVICE, CODE);
         const connect = await port.nextPosted();
         await port.emit(
@@ -1675,6 +1681,7 @@ describe('revocation integration: connector wiring', () => {
         const repository = requireRepository(fixture);
         const port = fixture.controller.currentPort();
 
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         const pairing = fixture.app.startPairing(PAIR_DEVICE, CODE);
         await microFlush();
         const connect = await port.nextPosted();
@@ -1714,6 +1721,7 @@ describe('revocation integration: connector wiring', () => {
         const oldIdentity = requireValue(fixture.keys.value).installationId;
         const port = fixture.controller.currentPort();
 
+        foundEarlier(fixture.controller, HANDLE_DEVICE);
         const action = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1805,6 +1813,7 @@ describe('revocation integration: connector wiring', () => {
         expect((await repository.peers()).map((peer) => peer.installationId)).toEqual([peerId]);
         expect(requireValue(fixture.keys.value).installationId).toBe(oldIdentity);
 
+        foundEarlier(fixture.controller, HANDLE_DEVICE);
         const action = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1871,6 +1880,7 @@ describe('revocation integration: connector wiring', () => {
 
         // Admission stayed closed: the completion delivered now builds no engine and opens no
         // session, even though the store still holds the identity the reset never discarded.
+        foundEarlier(fixture.controller, HANDLE_DEVICE);
         const action = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1906,6 +1916,7 @@ describe('revocation integration: connector wiring', () => {
         const port = fixture.controller.currentPort();
 
         // A connect whose transport completion is delivered between the two resets.
+        foundEarlier(fixture.controller, HANDLE_DEVICE);
         const action = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1978,6 +1989,7 @@ describe('revocation integration: connector wiring', () => {
         // A pairing begun during the reset must not install a link or reach the transport: it
         // would otherwise be absent from `closeAll()`'s snapshot and persist enrollment state
         // after the reset completed.
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         const pairing = fixture.app.startPairing(PAIR_DEVICE, CODE);
         await microFlush();
         expect(postsOf(port, 'connect')).toHaveLength(0);
@@ -2055,6 +2067,7 @@ describe('revocation integration: connector wiring', () => {
         fixture.local.writeFaultAt = fixture.local.writeCount + 1;
         await expect(fixture.app.resetTrust()).rejects.toThrow('re-pair');
 
+        foundEarlier(fixture.controller, PAIR_DEVICE);
         await expect(fixture.app.startPairing(PAIR_DEVICE, CODE)).resolves.toBe(false);
         expect(postsOf(port, 'connect')).toHaveLength(0);
         expect(fixture.app.pairingState).toEqual({ phase: 'idle', finished: true });

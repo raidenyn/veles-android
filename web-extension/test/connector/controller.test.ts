@@ -98,6 +98,8 @@ async function connect(
     deviceHandle: string,
     connectionHandle: string,
 ) {
+    // Starts mid-session: the scan that found the device is not part of it.
+    context.mock.audit.issue('device', deviceHandle);
     const request = context.controller.connect({ deviceHandle });
     const posted = await context.mock.nextPosted();
     expect(posted).toMatchObject({ type: 'connect', device_handle: deviceHandle });

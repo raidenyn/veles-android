@@ -1,4 +1,17 @@
 import type { NativePortLike } from '../../src/connector/port';
+import { OutgoingAudit, type AuditViolation } from './contract-oracle';
+
+export interface MockPortOptions {
+    /** Why this port posts no envelopes; it is not audited. */
+    unaudited?: string;
+}
+
+const audited: OutgoingAudit[] = [];
+
+/** The violations of all ports since the last call. */
+export function takeViolations(): AuditViolation[] {
+    return audited.flatMap((audit) => audit.violations.splice(0));
+}
 
 /**
  * Asynchronous Native Messaging port double.
@@ -20,6 +33,14 @@ export class MockNativePort implements NativePortLike {
     private delivered = 0;
     private delivery: Promise<void> = Promise.resolve();
 
+    readonly audit = new OutgoingAudit();
+    private readonly unaudited: boolean;
+
+    constructor(options: MockPortOptions = {}) {
+        this.unaudited = options.unaudited !== undefined;
+        if (!this.unaudited) audited.push(this.audit);
+    }
+
     readonly onMessage = {
         addListener: (listener: (message: unknown) => void): void => {
             this.messageListeners.push(listener);
@@ -33,6 +54,7 @@ export class MockNativePort implements NativePortLike {
     };
 
     postMessage(message: unknown): void {
+        if (!this.unaudited) this.audit.posted(message);
         this.posted.push(message);
         this.flushPostedWaiters();
     }
@@ -50,6 +72,7 @@ export class MockNativePort implements NativePortLike {
 
     emit(value: unknown): Promise<void> {
         this.delivery = this.delivery.then(() => {
+            this.audit.received(value);
             for (const listener of [...this.messageListeners]) listener(value);
         });
         return this.delivery;
@@ -57,6 +80,7 @@ export class MockNativePort implements NativePortLike {
 
     disconnect(lastErrorMessage?: string): Promise<void> {
         this.delivery = this.delivery.then(() => {
+            this.audit.ended();
             this.lastError =
                 lastErrorMessage === undefined ? undefined : { message: lastErrorMessage };
             try {

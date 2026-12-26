@@ -23,6 +23,7 @@ import {
 } from './fixtures';
 import type { MockNativePort } from './mock-port';
 import {
+    foundEarlier,
     type PhoneSide,
     type PostedSend,
     ackSend,
@@ -257,6 +258,7 @@ describe('connector app unsolicited host failures', () => {
             .emit(scanStartedEvent({ request_id: scanPosted.request_id as string }));
         await scan;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -354,6 +356,7 @@ describe('connector app search and connection actions', () => {
         });
         expect(context.view.last.scanStatusText).toContain('Searching');
 
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         const connectPosted = await context.currentPort().nextPosted();
         expect(connectPosted).toMatchObject({ type: 'connect', device_handle: HANDLE_DEVICE });
@@ -618,6 +621,7 @@ async function connectPhone(
 ): Promise<PhoneSide> {
     const connectionHandle = options.connectionHandle ?? HANDLE_CONNECTION;
     const deviceHandle = options.deviceHandle ?? HANDLE_DEVICE;
+    foundEarlier(context, deviceHandle);
     const connect = context.app.handleAction({
         type: 'connect',
         deviceHandle,
@@ -883,6 +887,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -962,6 +967,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connectB = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1125,6 +1131,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connectB = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1189,6 +1196,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1238,6 +1246,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,

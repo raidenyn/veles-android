@@ -17,6 +17,7 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    foundEarlier,
     PhoneSide,
     ackDisconnect,
     ackSend,
@@ -371,6 +372,7 @@ describe('remembered phones', () => {
         await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
         await disconnect;
 
+        foundEarlier(fixture, HANDLE_DEVICE);
         const connect = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -399,6 +401,7 @@ describe('remembered phones', () => {
         await revive(fixture, 1_000);
         expect(posted(fixture, 'connect').map((each) => each.platform_hint)).toEqual([HINT_B]);
 
+        foundEarlier(fixture, HANDLE_DEVICE);
         const connect = fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,

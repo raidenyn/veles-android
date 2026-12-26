@@ -19,6 +19,7 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    foundEarlier,
     ackSend,
     answerHandshake,
     answerPull,
@@ -117,6 +118,7 @@ async function open(fixture: AppFixture, scanHandle = HANDLE_SCAN): Promise<void
 }
 
 async function choose(fixture: AppFixture): Promise<void> {
+    foundEarlier(fixture, PAIR_DEVICE);
     await fixture.app.handleAction({ type: 'connect', deviceHandle: PAIR_DEVICE });
 }
 

@@ -16,6 +16,7 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    foundEarlier,
     ackSend,
     answerHandshake,
     emitRecord,
@@ -138,6 +139,7 @@ describe('connect from a phone row', () => {
         await impostor(fixture, await triedDevice(fixture));
         // The user chooses the same device again.
         skipPosted(fixture);
+        foundEarlier(fixture, HANDLE_DEVICE);
         void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         await tick(fixture, RELEASE_DELAY_MS);
         const port = fixture.currentPort();
@@ -400,6 +402,7 @@ describe('search that the page starts', () => {
 
     it('searches for a lost phone without an address', async () => {
         const fixture = await started({ hint: undefined });
+        foundEarlier(fixture, HANDLE_DEVICE);
         void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         await flush();
         await accept(fixture, last(fixture, 'connect'));
