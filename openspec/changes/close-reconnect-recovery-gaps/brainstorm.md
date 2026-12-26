@@ -76,6 +76,7 @@ Source: criteria
 - No staged review required: holds — no new dependency, no contract change without the owner's answer, no owner instruction for staged review.
 - Re-check: holds
 - Batched review: 5 rounds, capped
+- Re-check: holds (apply)
 
 ## Decided without you
 
@@ -94,6 +95,8 @@ Source: criteria
   - Task 2, `openSearch`: a refused start for phone A clears the target of a newer search for phone B. Suggested: clear the target only when it is still the own one.
   - Task 2, `settleScans`: two callers that wait for the same stop can both start a scan. Suggested: check again for a start in flight in the same step as the own start.
   - Task 4, `handleClose`: a device choice that waits for a try survives the loss of the port. Suggested: `handleClose` cancels the choice and resets the tries.
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 at medium effort for apply reviews, head review (conductor instruction: "Use claudeAgent/claude-opus-5-6#medium for review.").
 
 ## Questions to the owner
 
