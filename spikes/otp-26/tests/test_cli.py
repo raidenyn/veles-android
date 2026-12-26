@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import harness
@@ -58,3 +59,10 @@ class CliTest(unittest.TestCase):
             os.environ.pop("TMPDIR", None)
             self.run_main(["setup"], stop)
         self.assertEqual(seen, [os.path.join(os.environ["VELES_OTP26_CACHE"], "tmp")])
+
+    def test_check_without_evidence_exits_1(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(harness, "EVIDENCE", Path(folder)):
+            self.assertEqual(self.run_main(["check"])[0], 1)
+
+    def test_record_belongs_to_all(self):
+        self.assertEqual(self.run_main(["ble", "--record"])[0], 2)
