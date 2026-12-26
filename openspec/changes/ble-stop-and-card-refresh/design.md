@@ -61,6 +61,8 @@ the entry posts the hold and the cancel. So one dismissal causes at most one pos
 therefore be a concurrent one; `held` is used on the main looper only. The work queued by `postValue` checks the set once more before it holds the
 link, because the setup deadline can drop the central while its write waits in the queue.
 
+A write can also arrive before the looper has admitted or refused its central. The callback then queues one check per address behind that decision, and the check ends the link when the central was refused.
+
 ### D4: The existing calls stay
 
 `cancelConnection` is still called where it is called today, also for links without a hold. It does nothing there on the tested Android versions,
@@ -83,7 +85,6 @@ server drops what is queued, as before.
   answers and closes at once, covers the real path.
 - [The behaviour comes from the Android stack, not from its documentation] → the hardware run is the proof for the two phones used. The document
   names them and claims no other model.
-- A CCCD write that arrives before the main looper has admitted or refused its central is dropped, so a refused central could then stay linked. This needs a looper stall longer than the central's setup up to that write.
 
 ## Migration Plan
 

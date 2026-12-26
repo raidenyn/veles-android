@@ -687,6 +687,18 @@ class SharingGattServerTest {
         subject.close()
     }
 
+    @Test fun aRefusedCentralThatWritesBeforeTheRefusalIsHandledIsDisconnected() {
+        eightClients()
+        val ninth = device("ninth")
+        callback.captured.onConnectionStateChange(ninth, 0, BluetoothProfile.STATE_CONNECTED)
+        writeNotificationsOn(ninth) // The looper has not refused the central yet.
+        writeNotificationsOn(ninth)
+        flush()
+        verify(exactly = 1) { platform.connect(ninth, false) }
+        verify(exactly = 2) { platform.cancelConnection(ninth) } // At the refusal and after the hold.
+        subject.close()
+    }
+
     @Test fun aHeldLinkThatWasReleasedIsNotHeldAgain() {
         val a = device("a")
         subscribe(a)

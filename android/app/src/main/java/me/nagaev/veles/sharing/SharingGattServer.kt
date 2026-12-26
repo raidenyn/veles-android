@@ -53,6 +53,9 @@ internal class SharingGattServer(
     /** Links given up without a hold while they are still up; a CCCD write from one of them ends it. */
     private val dismissed = ConcurrentHashMap.newKeySet<String>()
 
+    /** Addresses with a write that waits for the looper to admit or refuse them. */
+    private val undecided = ConcurrentHashMap.newKeySet<String>()
+
     /**
      * One boundary for generation transitions, send-queue admission and completion metadata:
      * [generations], [closing], [pending] and the transport's per-address state are only changed
@@ -261,6 +264,10 @@ internal class SharingGattServer(
                 post { endDismissed(device) }
                 return
             }
+            if (device.address !in admitted) {
+                endIfRefusedLater(device)
+                return
+            }
             // A value too long for this descriptor is not copied; it is still a use of the link and is rejected.
             postValue(device, value.takeIf { it.size <= 2 } ?: ByteArray(0)) { copy, _ ->
                 if (!holdUnlessDismissed(device)) return@postValue false
@@ -411,6 +418,18 @@ internal class SharingGattServer(
     private fun endDismissed(device: BluetoothDevice) {
         server?.connect(device, false)
         server?.cancelConnection(device)
+    }
+
+    /**
+     * A CCCD write can arrive before the looper has admitted or refused its central. The work queued here runs
+     * after that decision; [undecided] keeps it to one entry per address, however often the central writes.
+     */
+    private fun endIfRefusedLater(device: BluetoothDevice) {
+        if (!undecided.add(device.address)) return
+        post {
+            undecided.remove(device.address)
+            if (dismissed.remove(device.address)) endDismissed(device)
+        }
     }
 
     /** Holds the link for a CCCD write that is about to be handled; false when the link was given up meanwhile. */
@@ -855,6 +874,7 @@ internal class SharingGattServer(
             } catch (_: SecurityException) { /* Local state already erased. */ }
         }
         dismissed.clear()
+        undecided.clear()
         synchronized(stateLock) {
             pending.clear()
             inflight.clear()
