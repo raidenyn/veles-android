@@ -1,0 +1,43 @@
+-- no page, five clicks: before: connector tabs=0 
+-- no page, five clicks: clicked Veles OTP at 1073,115 | click at=1798303386973 | click at=1798303387148 | click at=1798303387322 | click at=1798303387506 | click at=1798303387685 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- no page, five clicks: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- page in background, five clicks: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- page in background, five clicks: clicked Veles OTP at 1073,115 | click at=1798303406722 | click at=1798303406906 | click at=1798303407085 | click at=1798303407278 | click at=1798303407450 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- page in background, five clicks: after: connector tabs=1 [active tab, ready, connected phones 2]
+extension worker before stop: running; after: stopped
+-- after stopping the worker, page in background: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- after stopping the worker, page in background: clicked Veles OTP at 1073,115 | click at=1798303431002 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- after stopping the worker, page in background: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- owner in a second window, another window in front: before: connector tabs=1 [active tab, ready, connected phones 2]
+-- owner in a second window, another window in front: clicked Veles OTP at 1117,93 | click at=1798303477065 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- owner in a second window, another window in front: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- open for duplicate: before: connector tabs=0 
+-- open for duplicate: clicked Veles OTP at 1073,115 | click at=1798303504412 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- open for duplicate: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- tab duplicated: foreground=Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- tab duplicated: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- tab duplicated, then one click: before: connector tabs=2 [inactive tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- tab duplicated, then one click: clicked Veles OTP at 1073,115 | click at=1798303548327 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- tab duplicated, then one click: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- one tab before closing the browser: before: connector tabs=0 
+-- one tab before closing the browser: clicked Veles OTP at 1073,115 | click at=1798303578925 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- one tab before closing the browser: after: connector tabs=1 [active tab, ready, connected phones 2]
+chrome left=0 hosts=0
+restarted
+-- restored with one connector tab: foreground=about:blank - Google Chrome for Testing | hosts=1
+-- restored with one connector tab: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- restored with one connector tab, one click: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- restored with one connector tab, one click: clicked Veles OTP at 1073,115 | click at=1798303654125 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- restored with one connector tab, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- open before duplicate: before: connector tabs=0 
+-- open before duplicate: clicked Veles OTP at 1073,115 | click at=1798303681763 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- open before duplicate: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- two tabs before closing the browser: foreground=Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- two tabs before closing the browser: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+chrome left=0 hosts=0
+restarted
+-- restored with two connector tabs: foreground=Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- restored with two connector tabs: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- restored with two connector tabs, one click: before: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- restored with two connector tabs, one click: clicked Veles OTP at 1117,93 | click at=1798303779210 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- restored with two connector tabs, one click: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]

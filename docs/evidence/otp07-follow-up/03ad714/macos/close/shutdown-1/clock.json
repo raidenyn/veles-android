@@ -1,0 +1,1 @@
+{"before": {"phone A": {"offset_ms": 46180, "round_trip_ms": 53}, "phone B": {"offset_ms": -1783, "round_trip_ms": 28}, "mac": {"offset_ms": 63, "round_trip_ms": 196}}, "after": {"phone A": {"offset_ms": 46176, "round_trip_ms": 46}, "phone B": {"offset_ms": -1786, "round_trip_ms": 28}, "mac": {"offset_ms": 30, "round_trip_ms": 193}}}

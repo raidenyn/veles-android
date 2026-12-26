@@ -41,5 +41,23 @@
   "extension_version_name": "0.1.0-92-g273add6",
   "extension_tar_gz_sha256": "9d4dd1ac70c57617dd744e3e556068171f25c363a2987c0be890008949364f35",
   "extension_dist_tree_sha256": "7f54249e0c38a0b9c4842a5e36ce2b811f11e3ee3a192c0eca2fcd5f60d2bef6",
-  "use": "the frozen commit; the other rows"
+  "use": "the frozen commit; the Windows rows and the first macOS rows",
+  "macos": {
+    "os": "macOS 26.5.2 (25F84), arm64",
+    "chrome": "Chrome for Testing 159.0.8154.112, a profile of its own",
+    "extension_id": "bkhdbmjpmmpplimlpmldcejjcnlpngio (from the folder path, --load-extension)",
+    "host": {
+      "build": "cargo build --release --locked --bin veles-native-host on the Mac from 273add6 sources, with the extension id as VELES_ALLOWED_ORIGINS; native-bridge and rust are unchanged in 03ad714 and 34c2a40",
+      "bundle": "VelesOtpDebug.app, packaged by native-bridge/host/scripts/macos-test-bundle.sh in the logged-in session",
+      "reports": "veles-native-host/0.1.0 · macOS · API 1",
+      "source_sha256": "609621f6548a9b3abd808c6e7c5c9152e2f1cf15ff36784e0c8d925ccb8a8fd4",
+      "signed_sha256": "b12888a1f352b3c4646014665b0049c6367490b6231e8aefbd440d068f58e818",
+      "cdhash": "dbf8162b04e1ffbdca08122e20a6287b2fc81d33",
+      "designated_requirement": "equals the accepted baseline (identifier me.nagaev.veles.debug, the approved Apple Development identity)",
+      "registration": "NativeMessagingHosts inside the test profile only",
+      "bluetooth_permission": "an earlier grant was reused; no prompt appeared"
+    },
+    "driven_by": "the device-matrix tool over CDP from the dev container, adb for the phones through the PC, scripts over SSH and in the logged-in session on the Mac",
+    "owner_actions": "2026-12-26, at the Mac: unlocked it; allowed zsh to control System Events (Automation) and enabled zsh under Accessibility"
+  }
 }

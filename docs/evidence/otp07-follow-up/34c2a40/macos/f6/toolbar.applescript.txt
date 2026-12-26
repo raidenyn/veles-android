@@ -1,0 +1,76 @@
+-- usage: tb.applescript list|click N : buttons of the test browser's toolbar
+on walk(e, depth, out)
+  tell application "System Events"
+    set kids to {}
+    try
+      set kids to UI elements of e
+    end try
+    repeat with k in kids
+      try
+        set r to role of k
+        if r is in {"AXButton", "AXPopUpButton", "AXMenuButton"} then
+          set d to ""
+          try
+            set d to description of k as string
+          end try
+          set n to ""
+          try
+            set n to name of k as string
+          end try
+          set p to position of k
+          set z to size of k
+          set out to out & r & " | " & n & " | " & d & " | " & (item 1 of p) & "," & (item 2 of p) & " | " & ((item 1 of p) + (item 1 of z) div 2) & "," & ((item 2 of p) + (item 2 of z) div 2) & linefeed
+        else if r is not "AXWebArea" and depth < 9 then
+          set out to my walk(k, depth + 1, out)
+        end if
+      end try
+    end repeat
+  end tell
+  return out
+end walk
+-- list | press NAME COUNT : press is a real click at the button's centre
+on run argv
+  tell application "System Events"
+    set p to first process whose name is "Google Chrome for Testing"
+    set frontmost of p to true
+    delay 1
+    set out to "front_window=" & (name of window 1 of p) & linefeed
+    repeat with w in windows of p
+      set out to out & my walk(w, 0, "")
+    end repeat
+  end tell
+  if item 1 of argv is "list" then return out
+  if item 1 of argv is "at" then
+    tell application "System Events" to click at {(item 2 of argv) as integer, (item 3 of argv) as integer}
+    delay 2
+    return "clicked at " & (item 2 of argv) & "," & (item 3 of argv)
+  end if
+  set want to item 2 of argv
+  set n to (item 3 of argv) as integer
+  set AppleScript's text item delimiters to " | "
+  repeat with l in paragraphs of out
+    set parts to text items of l
+    if (count of parts) is 5 then
+      if item 2 of parts is want or item 3 of parts is want then
+        set AppleScript's text item delimiters to ","
+        set xy to text items of (item 5 of parts)
+        set px to (item 1 of xy) as integer
+        set py to (item 2 of xy) as integer
+        set stamps to ""
+        repeat n times
+          tell application "System Events" to click at {px, py}
+          set stamps to stamps & " | click at=" & (do shell script "perl -MTime::HiRes=time -e 'printf q(%d), time*1000'")
+          delay 0.1
+        end repeat
+        delay 2
+        tell application "System Events"
+          set q to first process whose frontmost is true
+          set fg to (name of q) & ": " & (name of window 1 of q)
+        end tell
+        return "clicked " & want & " at " & px & "," & py & stamps & " | foreground=" & fg
+      end if
+      set AppleScript's text item delimiters to " | "
+    end if
+  end repeat
+  return "not found: " & want
+end run

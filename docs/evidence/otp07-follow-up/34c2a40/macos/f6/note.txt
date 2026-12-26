@@ -1,0 +1,8 @@
+F6 on macOS: the pinned toolbar button of the test Chrome was clicked with a System Events click
+(Accessibility) at the button's centre, from a script in the logged-in session (toolbar.applescript.txt).
+
+Reading the lines: "click at=" is the time of each click in ms; "foreground" is read after the clicks.
+"connector tabs" lists each tab as Chrome reports it (active or not).
+
+Differences from the plan: the browser was restored by --restore-last-session, not "Restore pages"; the
+tab was duplicated by chrome.tabs.duplicate. The extension was loaded by --load-extension.

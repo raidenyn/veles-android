@@ -27,7 +27,7 @@ between two sessions without the tool.
 | Row | Runs on | Result | What the page showed, and recovery |
 |---|---|---|---|
 | No host registered | `83d35ae/windows/no-host` | PASS | "Native bridge not installed"; Retry after registration reaches ready and both phones return |
-| No common API version | `83d35ae/windows/no-common-version` | PASS | "Update required"; `incompatible_api`, fatal, stage `negotiation`; host exit 3; no Bluetooth request. The only shape violation is the `api_versions` value the run sends on purpose |
+| No common API version | `83d35ae/windows/no-common-version` | PASS | "Update required"; `incompatible_api`, fatal, stage `negotiation`; host exit 3; no Bluetooth request. The only shape violation is the `api_versions` value the run sends on purpose. The extension of this row is a scratch build that offers only API 2 |
 | Radio off, two links | `83d35ae/windows/radio-off-links`, `273add6/windows/radio-off-links` | PASS | Bluetooth banner; `connect_failed` then `scan_failed/radio_off`, retryable; both phones return |
 | Radio off during a pairing search | `83d35ae/windows/radio-off-search-failed` | FAIL | No banner, and the phones did not come back |
 | The same, after the fix | `273add6/windows/radio-off-search` | PASS | Banner; after radio on, the phones return without a click |
@@ -92,8 +92,15 @@ Differences from the plan are in `windows/f6/note.txt`: restore by `--restore-la
 2. Radio off while a pairing search was open showed nothing and the phones did not return (seen on
    83d35ae). Fixed in 273add6.
 
-Rows run before a fix were not all repeated: the fixes change `connector.ts` only in the disconnect
-row and in the radio check behind an open pairing panel.
+3. "Reconnect" stayed disabled after "Shut down" when the host exited before the page closed its port
+   (seen on macOS). Fixed in 03ad714.
+4. A review of the fixes found, from the code, that "Reconnect" could stay disabled after other failures
+   of a shutdown and that a pairing search the user had stopped could start again. Fixed in 34c2a40.
+
+The rows that the last two fixes touch were repeated on 34c2a40: `../34c2a40/windows/` holds radio off
+during a search and with two links, Shut down twice (`close/shutdown-3, -4`) and the F4 `shutdown` row.
+All PASS. Other rows were not repeated: the fixes change `connector.ts` only in the disconnect row, in the
+radio check behind an open pairing panel and in the handling of a failed shutdown.
 
 ## Attempts that do not count
 
