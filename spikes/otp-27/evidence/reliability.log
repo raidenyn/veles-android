@@ -1,0 +1,18 @@
+{"boot": 1, "seconds": 35.3, "ok": true}
+{"boot": 1, "run": 1, "passed": true, "seconds": 37.1, "failed_step": null}
+{"boot": 1, "run": 2, "passed": true, "seconds": 32.3, "failed_step": null}
+{"boot": 1, "run": 3, "passed": true, "seconds": 32.2, "failed_step": null}
+{"boot": 1, "run": 4, "passed": true, "seconds": 32.2, "failed_step": null}
+{"boot": 1, "run": 5, "passed": true, "seconds": 34.6, "failed_step": null}
+{"boot": 2, "seconds": 34.6, "ok": true}
+{"boot": 2, "run": 1, "passed": true, "seconds": 36.1, "failed_step": null}
+{"boot": 2, "run": 2, "passed": true, "seconds": 32.3, "failed_step": null}
+{"boot": 2, "run": 3, "passed": true, "seconds": 32.0, "failed_step": null}
+{"boot": 2, "run": 4, "passed": true, "seconds": 32.1, "failed_step": null}
+{"boot": 2, "run": 5, "passed": true, "seconds": 32.1, "failed_step": null}
+{"boot": 3, "seconds": 34.7, "ok": true}
+{"boot": 3, "run": 1, "passed": true, "seconds": 34.7, "failed_step": null}
+{"boot": 3, "run": 2, "passed": true, "seconds": 32.0, "failed_step": null}
+{"boot": 3, "run": 3, "passed": true, "seconds": 32.2, "failed_step": null}
+{"boot": 3, "run": 4, "passed": true, "seconds": 32.9, "failed_step": null}
+{"boot": 3, "run": 5, "passed": true, "seconds": 32.2, "failed_step": null}

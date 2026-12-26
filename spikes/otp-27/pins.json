@@ -1,0 +1,28 @@
+{
+  "api": 36,
+  "bumble": "0.0.236",
+  "container_base": "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+  "archives": [
+    {
+      "name": "emulator",
+      "url": "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
+      "sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+      "unpack_to": "emulator",
+      "revision": "37.3.10"
+    },
+    {
+      "name": "platform-tools",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-linux.zip",
+      "sha256": "dc3b78d8707b2163a510bc6a4715315e7735df71282d5112544fceeb96ad9ec8",
+      "unpack_to": "platform-tools",
+      "revision": "37.0.4"
+    },
+    {
+      "name": "system-image",
+      "url": "https://dl.google.com/android/repository/sys-img/google_apis/x86_64-36_r07.zip",
+      "sha256": "b1bb0769d0bed7698e61f203d7dc9bf6e7c37cd01a39d0d8788a11186bc78160",
+      "unpack_to": "system-images/android-36/google_apis/x86_64",
+      "revision": "7"
+    }
+  ]
+}

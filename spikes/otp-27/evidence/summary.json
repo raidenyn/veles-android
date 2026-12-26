@@ -1,0 +1,51 @@
+{
+  "apk": {
+    "commit": "1ebc898d85fc11a6c764d585ec04a5a1a4825db4",
+    "dirty": false,
+    "sha256": "16cdfb7d6b7291836e59a1af2b63c4c793ec5e9d84a8aa5cff0413365b22d477"
+  },
+  "host": {
+    "cores": 16,
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "memory_gib": 30.1,
+    "os": "Ubuntu 26.04.1 LTS"
+  },
+  "logs": {
+    "link": "514fad508a9731432448c72a7f34191b21cff6ae2a37b47b4cd86d7ca7e4cc5b",
+    "phone": "6d95719aa72d91ff322bcab109bc013e0c91b76f65afbf66a7f18760947cdb51",
+    "reliability": "7802fdb0231fb147c46478d0461668c532ea3e752b83e23e01eb9e649f8a62c6",
+    "run": "913501e9d17e2ff75d7ddd6249a82ace7afeb1cd2f5aebffd2caed0bafd4f203"
+  },
+  "recommendation": "ADOPT",
+  "reliability": {
+    "boot_seconds": {
+      "max": 35.3,
+      "median": 34.7,
+      "min": 34.6
+    },
+    "boots": 3,
+    "failed_steps": {},
+    "passed": 15,
+    "run_seconds": {
+      "max": 37.1,
+      "median": 32.2,
+      "min": 32.0
+    },
+    "runs": 15
+  },
+  "tools": {
+    "bumble": "0.0.236",
+    "container_base": "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+    "docker": "29.10.2",
+    "emulator": "37.3.10",
+    "node": "v26.15.1",
+    "platform-tools": "37.0.4",
+    "python": "3.14.4",
+    "system-image": "7"
+  },
+  "verdict": {
+    "passed": true,
+    "problems": []
+  }
+}
