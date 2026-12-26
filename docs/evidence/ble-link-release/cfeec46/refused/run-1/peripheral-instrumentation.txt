@@ -1,0 +1,8 @@
+
+me.nagaev.veles.sharing.SharingLifecyclePhysicalTest:.
+
+Time: 5.667
+
+OK (1 test)
+
+
