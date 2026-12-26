@@ -174,6 +174,18 @@ describe('focus of the panels', () => {
         expect(document.activeElement).toBe(connect);
     });
 
+    it('goes back to the pair button when the closed panel stays for a moment', () => {
+        const { document, render, get } = page();
+        render();
+        document.click(get('pair-button'));
+        render({ pairing: { step: 'choose' } });
+        document.click(get('close-search-button'));
+        // The pairing is closed and its scan is not stopped yet.
+        render({ searchTarget: { kind: 'pair' }, searchByUser: true });
+        render();
+        expect(document.activeElement).toBe(get('pair-button'));
+    });
+
     it('goes back to the pair button after a pairing', () => {
         const { document, render, get } = page();
         render();

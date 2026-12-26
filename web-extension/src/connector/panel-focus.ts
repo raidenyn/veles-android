@@ -56,7 +56,7 @@ export class PanelFocus {
         const codeStep = pairing.step === 'code' ? `code ${pairing.invalid}` : null;
         const asks = codeStep !== null && codeStep !== this.codeStep;
         this.codeStep = codeStep;
-        const panel = pairing.step === 'closed' ? 'search' : 'pairing';
+        const panel = view.search.phone === null ? 'pairing' : 'search';
         // A phone's search that takes the place of the pairing panel is a new panel.
         if (this.entered === null || (this.entered === 'pairing' && panel === 'search')) {
             this.entered = panel;
