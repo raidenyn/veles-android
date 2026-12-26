@@ -1,0 +1,32 @@
+## 1. Pure modules
+
+- [ ] 1.1 Add paths, pins, scrubbing, the trace writer and `judge_run`. Outcome: `python3 -m unittest discover -s tests -t .` in `spikes/otp-27` passes, with a failing case for every rule of the trace table in `design.md`.
+- [ ] 1.2 Add reliability figures, the adoption rule, the summary and the offline check. Outcome: unit tests cover each recommendation, an altered log and a leaked secret.
+
+## 2. Emulated phone
+
+- [ ] 2.1 Add `setup` and `build`: licence, downloads, container image, APK and client packages. Outcome: `setup` succeeds from an empty cache; a wrong digest, a missing tool and a missing acceptance each exit 2.
+- [ ] 2.2 Add the emulator and phone control. Outcome: from a cold boot the driver turns sharing on and reads a pairing code without fixed coordinates; unit tests run on recorded UI dumps.
+
+## 3. Simulated watch
+
+- [ ] 3.1 Add the Bumble link with fragmentation. Outcome: unit tests cover the size rules at MTU 185, 515 and 517 and each malformed fragment; the link connects to the running app.
+- [ ] 3.2 Add the protocol client with the step protocol. Outcome: it type-checks, and `enroll`, `session`, `pull`, `push`, `ack` and `rejected` work against the emulated phone.
+
+## 4. Runs and evidence
+
+- [ ] 4.1 Add the scenario and the `run` command. Outcome: `harness.py run` passes all 13 steps from a cold boot, and a failed step ends the run with its name and leaves no container.
+- [ ] 4.2 Add `reliability` and `all --record`, and commit the evidence of a recorded run. Outcome: 3 boots with 5 runs each are recorded, and `harness.py check` passes on the committed files.
+
+## 5. Report
+
+- [ ] 5.1 Write `spikes/otp-27/README.md` with reproduction steps for a second machine and the real and emulated layers. Outcome: the steps, followed from an empty cache, give a passing run.
+- [ ] 5.2 Write `docs/otp-27-virtual-ble-harness.md`: results, layers, findings, limits, the Gate B and C classification and the recommendation by the rule. Outcome: every acceptance criterion of RFC section OTP-27 links to its evidence, and the test over the Gate B journeys passes.
+
+## 6. Repository checks
+
+- [ ] 6.1 Run the full checks. Outcome: the verify gate's `turn-end` level passes, and `git diff origin/master --stat` shows no file under `rust/`, `protocol/`, `android/`, `web-extension/` or `native-bridge/`.
+
+The documentation-site page of the new capability belongs to the archive commit, because it imports the specification that archive creates.
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
