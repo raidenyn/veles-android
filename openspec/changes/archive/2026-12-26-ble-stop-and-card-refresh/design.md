@@ -61,7 +61,7 @@ the entry posts the hold and the cancel. So one dismissal causes at most one pos
 therefore be a concurrent one; `held` is used on the main looper only. The work queued by `postValue` checks the set once more before it holds the
 link, because the setup deadline can drop the central while its write waits in the queue.
 
-A write can also arrive before the looper has admitted or refused its central. The callback then queues one check per address behind that decision, and the check ends the link when the central was refused.
+A write can also arrive before the looper has admitted or refused its central, or be dropped by the ingress limit. So the callback queues one hold per address ahead of the write itself: it runs after that decision and before the disconnect of the limit, and it ends the link instead when the central was turned away.
 
 ### D4: The existing calls stay
 

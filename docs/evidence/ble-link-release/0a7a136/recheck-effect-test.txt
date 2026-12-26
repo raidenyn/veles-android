@@ -1,0 +1,8 @@
+
+me.nagaev.veles.sharing.RecheckEffectTest:...
+
+Time: 6.095
+
+OK (3 tests)
+
+

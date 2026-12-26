@@ -139,6 +139,7 @@ Source: criteria
 - Apply, whole-branch review: round 1 had 5 low findings, all fixed; round 2 had none. The write that arrives before its refusal was first deferred, then fixed, because it broke a requirement; round 3 had none.
 - The planned unit test of the queued re-check let the write run first; it now runs the overdue sweep alone before the write.
 - The phones still held the planning probe, which had a higher version code; the builds were installed with `adb install -r -d`, which keeps the app data.
+- Head review: no critical or high finding. All three low findings were fixed: a first write before the admission or over the ingress limit now holds the link, the output of the card test is kept, and two links in `verify.md` work from the archive.
 - On Windows the page did not reconnect by itself after sharing restarted; the phone had to be picked from the list again (#241). No run of the same steps without this change exists.
 
 ## Open Questions

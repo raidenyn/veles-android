@@ -80,10 +80,14 @@ Requirement mapping: all three are in `SharingGattServer.kt` (`holdLink`, `endDi
 |---|---|---|---|
 | verify gate `turn-end` | `repo-ship-flow.md` | passed | run after the record |
 | Unit tests, `spotlessCheck`, `detekt` | `android/AGENTS.md` | passed | `./gradlew testDebugUnitTest spotlessCheck detekt`, run after the record |
-| Device run | `repo-real-device-testing.md` | passed | the four two-phone cases and `RecheckEffectTest` (3 of 3) on a OnePlus 6T and a OnePlus 10 Pro, from the `android/` sources of `cfeec46`, which the checked tree holds unchanged; [evidence](../../../docs/evidence/ble-link-release/cfeec46/) |
-| Desktop run | `tasks.md` 3.2 | passed | Windows with Chrome, from `f9c01af`; [evidence](../../../docs/evidence/ble-link-release/f9c01af/desktop.md). The later changes are in the handling of CCCD writes longer than 2 bytes or ahead of a refusal, which this run does not send |
+| Device run | `repo-real-device-testing.md` | passed | the four two-phone cases and `RecheckEffectTest` (3 of 3) on a OnePlus 6T and a OnePlus 10 Pro, from the `android/` sources of `cfeec46`, which the checked tree holds unchanged; the records of this run were replaced by those of `0a7a136`, below |
+| Desktop run | `tasks.md` 3.2 | passed | Windows with Chrome, from `f9c01af`; [evidence](../../../../docs/evidence/ble-link-release/f9c01af/desktop.md). The later changes are in the handling of CCCD writes longer than 2 bytes or ahead of a refusal, which this run does not send |
 
 ---
+
+After the head review, which is outside this iteration, `SharingGattServer` changed once more (`0a7a136`). The unit tests,
+`spotlessCheck`, `detekt`, the four two-phone cases and `RecheckEffectTest` passed on it:
+[evidence](../../../../docs/evidence/ble-link-release/0a7a136/).
 
 ## Overall Decision
 
