@@ -42,6 +42,7 @@ import {
     type ConnectAttempt,
     type ConnectOutcome,
 } from './connector/phone-connects';
+import { LinkReleases } from './connector/link-releases';
 import { isActiveFamily, PhoneDirectory, shortFingerprint } from './connector/phone-directory';
 import { PhoneStates, type PhoneFacts, type SearchTarget } from './connector/phones';
 import { browserSystem, type System } from './connector/page-text';
@@ -560,6 +561,8 @@ export class ConnectorApp {
     /** Links whose connect has not finished: their loss is that connect's outcome. */
     private readonly openingHandles = new Set<string>();
     private readonly clockTimers: PullTimers;
+    /** A connect to an address waits here for a link that this side closed. */
+    private readonly releases: LinkReleases;
     private searchTarget: SearchTarget | null = null;
     private searchByUser = false;
     private userFailure: UserFailure | null = null;
@@ -632,6 +635,10 @@ export class ConnectorApp {
         const pullTimers = timersOrGlobal(deps);
         this.clockTimers = pullTimers;
         this.connects = new PhoneConnects(pullTimers);
+        this.releases = new LinkReleases({
+            now: deps.monotonic ?? (() => performance.now()),
+            setTimeout: pullTimers.setTimeout,
+        });
         this.history = createHistory(deps, pullTimers, () => this.historyChanged());
         this.copyText = deps.copyText ?? ((text) => navigator.clipboard.writeText(text));
         this.mirror = createMirror(deps, this.history);
@@ -1280,6 +1287,12 @@ export class ConnectorApp {
         this.render();
         if (!accepted || deviceHandle === null) return;
         const run = ++this.pairingRun;
+        const address = this.addressOf({ deviceHandle });
+        if (!this.releases.isFree(address)) {
+            await this.releases.free(address);
+            // A cancel or a lost port during the wait already said what happened.
+            if (run !== this.pairingRun || this.pairingFlow.view.step !== 'running') return;
+        }
         const started = await this.runPairing(deviceHandle, code, true);
         if (!started && run === this.pairingRun) this.failPairing();
     }
@@ -1312,7 +1325,8 @@ export class ConnectorApp {
         this.render();
         void this.closeSearch();
         // Pairing stands when this fails: the phone's row says why and offers Connect.
-        await this.connectAt(phone.installationId, { deviceHandle }, RELEASE_DELAY_MS);
+        const after = { afterMs: RELEASE_DELAY_MS };
+        await this.connectAt(phone.installationId, { deviceHandle }, after);
     }
 
     private async pairedPhone(peerId: string): Promise<PeerSummary | undefined> {
@@ -1977,20 +1991,21 @@ export class ConnectorApp {
 
     /**
      * One connect in flight for each phone, for automatic and user connects alike. With
-     * [afterMs] it first waits for a link that this side closed to go down.
+     * `afterMs` the first attempt waits that long; every attempt waits for a link that this side
+     * closed to go down.
      */
     private async connectAt(
         peerId: string,
         target: ConnectTarget,
-        afterMs = 0,
+        options: { afterMs?: number } = {},
     ): Promise<ConnectOutcome> {
         const joined = this.connects.inFlight(peerId);
-        // Only the first attempt waits: an occupied link has its own retries.
-        let wait = afterMs;
+        // Only the first attempt waits for `afterMs`: an occupied link has its own retries.
+        let delay = options.afterMs ?? 0;
         const attempt = (): ReturnType<ConnectAttempt> => {
-            const ms = wait;
-            wait = 0;
-            return ms === 0
+            const ms = delay;
+            delay = 0;
+            return ms === 0 && this.releases.isFree(this.addressOf(target))
                 ? this.attemptConnect(peerId, target)
                 : this.attemptAfter(ms, peerId, target);
         };
@@ -2001,6 +2016,13 @@ export class ConnectorApp {
         return outcome;
     }
 
+    /** The address a connect goes to; a device handle stands for its device's hint. */
+    private addressOf(target: ConnectTarget): string | undefined {
+        if ('platformHint' in target) return target.platformHint;
+        const devices = this.controller.snapshot().devices;
+        return devices.find((device) => device.handle === target.deviceHandle)?.platformHint;
+    }
+
     /** Nothing is connected when the port or the page went during the wait. */
     private async attemptAfter(
         ms: number,
@@ -2009,9 +2031,13 @@ export class ConnectorApp {
     ): ReturnType<ConnectAttempt> {
         const epoch = this.portGeneration;
         const token = this.session;
-        await new Promise<void>((resolve) => this.clockTimers.setTimeout?.(resolve, ms));
-        const gone = this.disposed || epoch !== this.portGeneration || token !== this.session;
-        return gone ? { kind: 'stale' } : this.attemptConnect(peerId, target);
+        const gone = (): boolean =>
+            this.disposed || epoch !== this.portGeneration || token !== this.session;
+        if (ms > 0) {
+            await new Promise<void>((resolve) => this.clockTimers.setTimeout?.(resolve, ms));
+        }
+        if (!gone()) await this.releases.free(this.addressOf(target));
+        return gone() ? { kind: 'stale' } : this.attemptConnect(peerId, target);
     }
 
     private async attemptConnect(
@@ -2470,8 +2496,22 @@ export class ConnectorApp {
         }
     }
 
+    /** Tells which links this side is closing, before their phones are forgotten. */
+    private noteReleases(snapshot: ConnectorSnapshot): void {
+        const closing = snapshot.connections
+            .filter((connection) => connection.status === 'disconnecting')
+            .map(
+                (connection) =>
+                    connection.platformHint ??
+                    this.connectionPeerTargets.get(connection.handle)?.hint ??
+                    '',
+            );
+        this.releases.update(new Set(closing));
+    }
+
     private handleChange(snapshot: ConnectorSnapshot): void {
         if (this.disposed) return;
+        this.noteReleases(snapshot);
         this.devices = snapshot.devices.map((device) => ({
             handle: device.handle,
             label: device.label,

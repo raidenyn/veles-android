@@ -482,6 +482,80 @@ describe('pairing that fails', () => {
     });
 });
 
+describe('pairing after a link that the page closed', () => {
+    const HINT = 'winrt:pair-device';
+
+    async function codeOnHintedDevice(fixture: AppFixture, scanHandle: string) {
+        await open(fixture, scanHandle);
+        await port(fixture).emit(
+            deviceFoundEvent({
+                scan_handle: scanHandle,
+                device_handle: PAIR_DEVICE,
+                label: DEVICE_LABEL,
+                platform_hint: HINT,
+            }),
+        );
+        await flush();
+        await choose(fixture);
+        skipPosted(fixture);
+    }
+
+    /** A wrong code: the page closes the link itself. */
+    async function failedOnce(fixture: AppFixture): Promise<void> {
+        const { peer } = await newPhone('111111');
+        await codeOnHintedDevice(fixture, HANDLE_SCAN);
+        const submitted = fixture.app.submitPairingCode(CODE);
+        await flush();
+        const connect = last(fixture, 'connect');
+        skipPosted(fixture);
+        await port(fixture).emit(
+            connectedEvent({
+                request_id: connect.request_id,
+                connection_handle: pairHandle,
+                platform_hint: HINT,
+            }),
+        );
+        await flush();
+        await exchangeToConfirm(fixture, peer);
+        await flush();
+        await release(fixture);
+        await submitted;
+        expect(step(fixture)).toBe('failed');
+    }
+
+    it('pairs only after the closed link to the device is down', async () => {
+        const fixture = await started();
+        await failedOnce(fixture);
+        const connects = posted(fixture, 'connect').length;
+
+        await codeOnHintedDevice(fixture, HANDLE_SCAN_2);
+        const submitted = fixture.app.submitPairingCode(CODE);
+        await flush();
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(connects);
+        await tick(fixture, 1);
+        expect(posted(fixture, 'connect')).toHaveLength(connects + 1);
+        await refuse(fixture, 'connect_failed');
+        await submitted;
+    });
+
+    it('posts no connect when the pairing was closed during the wait', async () => {
+        const fixture = await started();
+        await failedOnce(fixture);
+        const connects = posted(fixture, 'connect').length;
+
+        await codeOnHintedDevice(fixture, HANDLE_SCAN_2);
+        const submitted = fixture.app.submitPairingCode(CODE);
+        await flush();
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await flush();
+        await tick(fixture, RELEASE_DELAY_MS);
+        await submitted;
+
+        expect(posted(fixture, 'connect')).toHaveLength(connects);
+    });
+});
+
 describe('pairing that the user or the port ends', () => {
     async function expectClosed(fixture: AppFixture): Promise<void> {
         skipPosted(fixture);

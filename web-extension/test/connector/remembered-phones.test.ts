@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import type { LinkReleases } from '../../src/connector/link-releases';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
+import { decodeFrame } from '../../src/session/frames';
 import { RecordType } from '../../src/session/wire';
 import {
     HANDLE_CONNECTION,
@@ -15,17 +17,20 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    PhoneSide,
     ackDisconnect,
+    ackSend,
     answerHandshake,
     answerPull,
     createAppFixture,
+    emitRecord,
     flush,
+    nextSend,
     startApp,
     type AppFixture,
     type AppFixtureOptions,
-    type PhoneSide,
 } from './session-harness';
-import type { TestPhone } from '../session/client-harness';
+import { TestPhone } from '../session/client-harness';
 
 const HINT_A = 'winrt:phone-a';
 const HINT_B = 'winrt:phone-b';
@@ -677,5 +682,134 @@ describe('a disconnect that fails', () => {
         await unanswered(fixture);
 
         expect(fixture.view.last.error).toMatchObject({ code: 'timeout' });
+    });
+});
+
+describe('a connect after a link that the page closed', () => {
+    async function connectedPair(): Promise<AppFixture> {
+        const fixture = await opened();
+        await bothConnected(fixture);
+        return fixture;
+    }
+
+    async function userDisconnect(fixture: AppFixture, handle = HANDLE_CONNECTION) {
+        const disconnect = fixture.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: handle,
+        });
+        await flush();
+        await ackDisconnect(fixture.currentPort(), handle);
+        await disconnect;
+    }
+
+    async function connectPhone(fixture: AppFixture, peerId = fixture.peerId): Promise<void> {
+        void fixture.app.handleAction({ type: 'connect_phone', peerId });
+        await flush();
+    }
+
+    function hints(fixture: AppFixture): (string | undefined)[] {
+        return posted(fixture, 'connect').map((each) => each.platform_hint);
+    }
+
+    it('waits for the rest of 5 s after a Disconnect', async () => {
+        const fixture = await connectedPair();
+        await userDisconnect(fixture);
+        await tick(fixture, 1_000);
+
+        await connectPhone(fixture);
+        expect(hints(fixture)).toEqual([HINT_A, HINT_B]);
+        expect(facts(fixture).connecting).toBe(true);
+        await tick(fixture, 3_999);
+        expect(hints(fixture)).toHaveLength(2);
+        await tick(fixture, 1);
+        expect(hints(fixture)).toEqual([HINT_A, HINT_B, HINT_A]);
+    });
+
+    /** The phone proves another identity: the failed link stays closing until it is answered. */
+    async function failToAuthenticate(fixture: AppFixture, request: Posted): Promise<void> {
+        const port = fixture.currentPort() as unknown as { delivered: number; posted: unknown[] };
+        port.delivered = port.posted.length;
+        await fixture.currentPort().emit(
+            connectedEvent({
+                request_id: request.request_id,
+                connection_handle: HANDLE_CONNECTION,
+                platform_hint: HINT_A,
+            }),
+        );
+        const hello = await nextSend(fixture.currentPort());
+        await ackSend(fixture.currentPort(), hello);
+        const side = new PhoneSide(await TestPhone.create());
+        await emitRecord(
+            fixture.currentPort(),
+            HANDLE_CONNECTION,
+            await side.acceptClientHello(decodeFrame(hello.bytes).payload),
+        );
+        await flush();
+    }
+
+    it('waits while the link is still closing', async () => {
+        const fixture = await opened({ extraPhones: 0 });
+        await failToAuthenticate(fixture, await nextConnect(fixture));
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        await tick(fixture, 10_000);
+        expect(hints(fixture)).toEqual([HINT_A]);
+
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+        await flush();
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(1);
+        await tick(fixture, 1);
+        expect(posted(fixture, 'connect')).toHaveLength(2);
+    });
+
+    it('waits before the repeat of an occupied connect too', async () => {
+        const fixture = await connectedPair();
+        await userDisconnect(fixture);
+        await tick(fixture, RELEASE_DELAY_MS);
+        await connectPhone(fixture);
+        const request = posted(fixture, 'connect').at(-1) as Posted;
+        const releases = (fixture.app as unknown as { releases: LinkReleases }).releases;
+        releases.update(new Set([HINT_A]));
+        await refuse(fixture, request, 'already_connected', 'busy');
+        releases.update(new Set());
+
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(3);
+        await tick(fixture, 1);
+        expect(posted(fixture, 'connect')).toHaveLength(4);
+    });
+
+    it('does not hold back another phone', async () => {
+        const fixture = await connectedPair();
+        await userDisconnect(fixture);
+        await tick(fixture, RELEASE_DELAY_MS);
+        await userDisconnect(fixture, HANDLE_CONNECTION_2);
+
+        await connectPhone(fixture);
+
+        expect(hints(fixture)).toEqual([HINT_A, HINT_B, HINT_A]);
+    });
+
+    it('does not wait after a loss', async () => {
+        const fixture = await connectedPair();
+        await lose(fixture);
+        await tick(fixture, 1_000);
+
+        expect(hints(fixture)).toEqual([HINT_A, HINT_B, HINT_A]);
+    });
+
+    it('drops the wait with its port', async () => {
+        const fixture = await connectedPair();
+        await userDisconnect(fixture);
+        const old = fixture.currentPort();
+        await connectPhone(fixture);
+        await die(fixture);
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        const connects = [...old.posted, ...fixture.currentPort().posted].filter(
+            (message) => (message as Posted).platform_hint === HINT_A,
+        );
+        expect(connects).toHaveLength(1);
     });
 });
