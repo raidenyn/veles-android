@@ -544,6 +544,8 @@ export class ConnectorApp {
     private resetChain: Promise<void> = Promise.resolve();
     private readonly unsubscribers: (() => void)[] = [];
     private readonly userDisconnectHandles = new Set<string>();
+    /** Full links that the user's disconnect is closing: their session ends before the link does. */
+    private readonly leavingFull = new Set<string>();
     private readonly sessionFailedHandles = new Set<string>();
     /**
      * Handles the session manager holds open after a `removal_response` (design D4). Their
@@ -857,7 +859,8 @@ export class ConnectorApp {
             const cycle = this.reconnect.statusFor(`peer:${peerId}`);
             return {
                 connectionHandle: handle,
-                sessionFull: handle !== null && sessions.has(handle),
+                sessionFull:
+                    handle !== null && (sessions.has(handle) || this.leavingFull.has(handle)),
                 // A try is part of the search: the row keeps saying that it searches.
                 connecting:
                     this.connects.inFlight(peerId) &&
@@ -2609,6 +2612,7 @@ export class ConnectorApp {
         const peer = this.connectionPeerTargets.get(connectionHandle);
         if (peer !== undefined) this.phoneStates.heldBack.add(peer.peerId);
         this.userDisconnectHandles.add(connectionHandle);
+        if (this.pullSessions().has(connectionHandle)) this.leavingFull.add(connectionHandle);
         this.reconnect.cancel(
             peer === undefined ? `connection:${connectionHandle}` : `peer:${peer.peerId}`,
             'user_disconnect',
@@ -2622,6 +2626,7 @@ export class ConnectorApp {
         }
 
         const result = await this.controller.disconnect(connectionHandle);
+        this.leavingFull.delete(connectionHandle);
         if (token !== this.session || this.disposed) return;
         if (result.ok) this.connectionPeerTargets.delete(connectionHandle);
         else this.disconnectFailed(connectionHandle, peer?.peerId, result.error);

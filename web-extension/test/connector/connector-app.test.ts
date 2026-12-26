@@ -837,6 +837,31 @@ describe('connector app removal delivery hold', () => {
         ).toEqual([]);
     });
 
+    it('keeps the row of a link that the user disconnects as connected until it is gone', async () => {
+        const context = await startReady(await setup());
+        await connectPhone(context);
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(true);
+
+        const disconnect = context.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        const disconnectPosted = await context.currentPort().nextPosted();
+        await flush();
+        expect(context.controller.snapshot().connections[0]?.status).toBe('disconnecting');
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(true);
+
+        await context.currentPort().emit(
+            disconnectedEvent({
+                request_id: disconnectPosted.request_id as string,
+                connection_handle: HANDLE_CONNECTION,
+            }),
+        );
+        await disconnect;
+        await flush();
+        expect(context.app.phoneFacts()[0]?.connectionHandle).toBeNull();
+    });
+
     it('prunes a mark whose handle already left the tracked connections', async () => {
         const context = await startReady(await setup());
         await connectPhone(context);
