@@ -11,8 +11,10 @@ The harness is [`spikes/otp-26/`](../spikes/otp-26/README.md); the recorded run 
 from the logs. It takes the host, tool versions and image sizes as recorded.
 
 The evidence was recorded before the last edits to the sources: a formatting and lint change to
-`firmware/src/central.rs`, and failure handling in the harness, which now streams the `linux` application.
-The `linux`, `ble`, `firmware` and `qemu` legs passed again after them; the evidence was not re-recorded.
+`firmware/src/central.rs`, and changes to the harness: failure handling, streaming the `linux` application,
+and tool and Python package checks. The constraints file lists the package versions of the environments
+that the recorded run used. The `linux`, `ble`, `firmware` and `qemu` legs passed again, in environments
+rebuilt from that file; the evidence was not re-recorded.
 
 ## Recommendation: GO, on conditions
 
@@ -84,7 +86,10 @@ kernel 6.18.58.1. The emulator is Espressif's QEMU 9.2.2 (`esp_develop_9.2.2_202
 
 ## Pins
 
-All pins are in [`pins.json`](../spikes/otp-26/pins.json) and the lockfiles.
+The pins are in [`pins.json`](../spikes/otp-26/pins.json), the lockfiles,
+[`ble/requirements.txt`](../spikes/otp-26/ble/requirements.txt) (with hashes) and
+[`idf-python.constraints.txt`](../spikes/otp-26/idf-python.constraints.txt) (versions of the ESP-IDF
+Python packages, without hashes). The `apt` packages of the container are not pinned.
 
 | Item | Version |
 |---|---|

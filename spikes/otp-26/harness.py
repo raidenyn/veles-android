@@ -52,10 +52,15 @@ def _context(context):
 def _needs_linux(leg):
     tools.require_container(leg.run)
     tools.check_versions(leg.pins, leg.run, tools.HOST_TOOLS)
+    tools.require_idf(leg.pins, leg.cache, leg.run)
+    tools.require_idf_python(tools.idf_tools_dir(leg.cache))
 
 
 def _needs_firmware(leg):
     tools.check_versions(leg.pins, leg.run, tools.FIRMWARE_TOOLS)
+    tools.require_idf(leg.pins, leg.cache, leg.run)
+    # Without the environment the build creates it; the leg judges it afterwards.
+    tools.require_idf_python(leg.cache / "espressif")
 
 
 def _needs_qemu(leg):

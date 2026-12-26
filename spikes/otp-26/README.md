@@ -48,7 +48,7 @@ Each leg writes its log to `<cache>/logs/`; a failed leg prints the end of it an
 Downloads and builds go to `$VELES_OTP26_CACHE` (an absolute path), else `~/.cache/veles-otp26`.
 Temporary files go below it too, unless `TMPDIR` is set.
 
-The unit tests need no toolchain:
+The Python unit tests need no toolchain; the crate tests need Rust 1.98.0:
 
 ```sh
 cd spikes/otp-26 && python3 -m unittest discover -s tests -t .

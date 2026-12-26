@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import harness
+from otp26.paths import ROOT
 from otp26.pins import load
 
 PINS = load()
@@ -17,10 +18,13 @@ VERSIONS = {
     ("cargo", "install", "--list"): f"ldproxy v{PINS.ldproxy}:\n",
     ("espflash", "--version"): f"espflash {PINS.espflash}\n",
 }
+PINNED = (ROOT / "idf-python.constraints.txt").read_text().split()
 
 
 def healthy(command):
     """Every tool answers with its pinned version; any other program fails."""
+    if command.argv[0] == "git":
+        return subprocess.CompletedProcess(command.argv, 0, f"{PINS.idf_commit}\n", "")
     if command.argv[0] == "docker":
         return subprocess.CompletedProcess(command.argv, 0, "ok\n", "")
     if command.argv in VERSIONS:
@@ -35,6 +39,15 @@ class CliTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"VELES_OTP26_CACHE": folder.name})
         patch.start()
         self.addCleanup(patch.stop)
+
+    def install_idf(self, packages=None):
+        """What `setup` leaves in the cache: the checkout and the two Python environments."""
+        cache = Path(os.environ["VELES_OTP26_CACHE"])
+        (cache / "espressif/esp-idf" / PINS.idf_version).mkdir(parents=True)
+        for tools_folder in ("idf-linux-tools", "espressif"):
+            site = cache / tools_folder / "python_env/idf5.5_py3_env/lib/python3/site-packages"
+            for line in packages or PINNED:
+                (site / f"{line.replace('==', '-')}.dist-info").mkdir(parents=True)
 
     def run_captured(self, argv, runner=None):
         errors, output = io.StringIO(), io.StringIO()
@@ -89,6 +102,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.run_main(["ble", "--record"])[0], 2)
 
     def test_a_failed_leg_keeps_its_log_and_says_where(self):
+        self.install_idf()
         code, _, output = self.run_captured(["linux"], healthy)
         kept = Path(os.environ["VELES_OTP26_CACHE"], "logs", "linux.log")
         self.assertEqual(code, 1)
@@ -124,3 +138,31 @@ class CliTest(unittest.TestCase):
         code, errors, _ = self.run_captured(["qemu"], healthy)
         self.assertEqual(code, 2)
         self.assertIn("setup", errors)
+
+    def test_a_missing_idf_checkout_stops_a_single_leg_with_exit_2(self):
+        for leg in ("linux", "firmware"):
+            with self.subTest(leg=leg):
+                code, errors, _ = self.run_captured([leg], healthy)
+                self.assertEqual(code, 2)
+                self.assertIn("ESP-IDF", errors)
+
+    def test_an_idf_checkout_at_another_commit_exits_2(self):
+        def moved(command):
+            if command.argv[0] == "git":
+                return subprocess.CompletedProcess(command.argv, 0, "f" * 40 + "\n", "")
+            return healthy(command)
+
+        self.install_idf()
+        for leg in ("linux", "firmware"):
+            with self.subTest(leg=leg):
+                code, errors, _ = self.run_captured([leg], moved)
+                self.assertEqual(code, 2)
+                self.assertIn(PINS.idf_commit, errors)
+
+    def test_another_idf_python_package_version_exits_2(self):
+        self.install_idf(["esptool==0.0.1"])
+        for leg in ("linux", "firmware"):
+            with self.subTest(leg=leg):
+                code, errors, _ = self.run_captured([leg], healthy)
+                self.assertEqual(code, 2)
+                self.assertIn("esptool 0.0.1", errors)

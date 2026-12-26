@@ -73,6 +73,33 @@ class VersionTest(unittest.TestCase):
             tools.check_version("espflash", "espflash 4.6.01\n", "espflash 4.6.0")
 
 
+class PythonEnvTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.pinned = self.root / "constraints.txt"
+        self.pinned.write_text("esptool==4.14.0\nesp-idf-diag==0.2.0\n")
+        self.env = self.root / "env"
+
+    def install(self, *names):
+        for name in names:
+            (self.env / "lib/python3.12/site-packages" / f"{name}.dist-info").mkdir(parents=True)
+
+    def problems(self):
+        return tools.python_env_problems(self.env, self.pinned)
+
+    def test_the_pinned_versions_pass_under_either_spelling(self):
+        self.install("esptool-4.14.0", "esp_idf_diag-0.2.0")
+        self.assertEqual(self.problems(), [])
+
+    def test_another_version_and_an_unpinned_package_are_named(self):
+        self.install("esptool-4.15.0", "extra-1.0")
+        text = " ".join(self.problems())
+        for part in ("esptool 4.15.0", "4.14.0", "extra 1.0"):
+            self.assertIn(part, text)
+
+
 class CommandTest(unittest.TestCase):
     def test_run_passes_folder_environment_and_limit(self):
         command = tools.Command(("true",), Path("/tmp"), {"X": "1"}, 7.0)

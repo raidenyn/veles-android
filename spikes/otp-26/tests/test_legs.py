@@ -31,6 +31,10 @@ class BleLegTest(unittest.TestCase):
         self.assertIn("reason: 19", result.log)
         self.assertNotIn("\x1b", result.log)
 
+    def test_the_log_of_a_failed_run_does_not_pass_when_it_is_judged_again(self):
+        result = legs.run_ble(context(answering(1, logs.ble_trace())))
+        self.assertFalse(verdict.judge_ble(result.log).passed)
+
     def test_a_non_zero_exit_fails_although_the_trace_is_whole(self):
         result = legs.run_ble(context(answering(1, logs.ble_trace(), "Traceback")))
         self.assertFalse(result.verdict.passed)
@@ -102,6 +106,12 @@ class LinuxLegTest(Sandbox):
     def test_a_failed_application_fails_although_its_output_is_whole(self):
         result = self.run_app(tools.Streamed(logs.good_log("linux"), "exit", 134))
         self.assertIn("exit 134", " ".join(result.verdict.problems))
+
+    def test_the_log_of_a_failed_application_does_not_pass_when_it_is_judged_again(self):
+        for ran in (("limit", 0), ("exit", 134)):
+            with self.subTest(ran=ran):
+                result = self.run_app(tools.Streamed(logs.good_log("linux"), *ran))
+                self.assertFalse(verdict.judge_spake2(result.log, "linux", logs.IDS).passed)
 
     def test_an_interrupted_application_leaves_no_container(self):
         with self.assertRaises(KeyboardInterrupt):

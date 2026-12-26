@@ -18,6 +18,8 @@ from otp26.paths import ROOT
 from otp26.pins import load
 
 MINUTE = 60.0
+# The versions of every package in the two ESP-IDF Python environments.
+CONSTRAINTS = ROOT / "idf-python.constraints.txt"
 
 
 Runner = Callable[["Command"], subprocess.CompletedProcess]
@@ -251,6 +253,45 @@ def require_container(runner):
         raise ToolError(f"no {image_tag()} image; run `harness.py setup` first")
 
 
+def require_idf(pins, cache, runner):
+    """The checkout is there and is the pinned commit; this never clones."""
+    target = idf_dir(pins, cache)
+    if not target.is_dir():
+        raise ToolError(f"no ESP-IDF at {target}; run `harness.py setup` first")
+    head = checked(runner, Command(("git", "-C", str(target), "rev-parse", "HEAD"), cache)).strip()
+    if head != pins.idf_commit:
+        raise ToolError(f"ESP-IDF at {target} is commit {head}, the pin is {pins.idf_commit}; remove it")
+
+
+def _distribution(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def python_env_problems(env, constraints=CONSTRAINTS):
+    """Every package installed below `env` that is not the pinned version; none without `env`."""
+    pinned = dict(line.split("==") for line in constraints.read_text().split())
+    wanted = {_distribution(name): version for name, version in pinned.items()}
+    problems = []
+    for found in sorted(env.glob("lib/python*/site-packages/*.dist-info")):
+        name, version = found.name.removesuffix(".dist-info").rsplit("-", 1)
+        want = wanted.get(_distribution(name))
+        if version != want:
+            problems.append(f"Python package {name} {version}, the pin is {want or 'none'}")
+    return problems
+
+
+def idf_python_problems(tools_folder):
+    envs = sorted((tools_folder / "python_env").glob("*"))
+    return [problem for env in envs for problem in python_env_problems(env)]
+
+
+def require_idf_python(tools_folder):
+    problems = idf_python_problems(tools_folder)
+    if problems:
+        listed = "; ".join(problems[:5])
+        raise ToolError(f"{listed}. Remove {tools_folder / 'python_env'} and run `harness.py setup`")
+
+
 def require_emulator(pins, cache):
     if not qemu_binary(pins, cache).is_file():
         raise ToolError(f"no QEMU at {qemu_binary(pins, cache)}; run `harness.py setup` first")
@@ -268,9 +309,7 @@ def _clone_idf(pins, cache, runner):
         )
         checked(runner, Command(argv, cache, timeout=60 * MINUTE))
         os.replace(part, target)
-    head = checked(runner, Command(("git", "-C", str(target), "rev-parse", "HEAD"), cache)).strip()
-    if head != pins.idf_commit:
-        raise ToolError(f"ESP-IDF at {target} is commit {head}, the pin is {pins.idf_commit}; remove it")
+    require_idf(pins, cache, runner)
 
 
 def _unpack_qemu(pins, cache, runner):
@@ -305,16 +344,17 @@ def in_container(pins, cache, repo, name, script: Sequence, env=(), network=Fals
 def _install_idf_python(pins, cache, runner, repo):
     """The one container step that needs the network."""
     marker = idf_tools_dir(cache) / "python-env-ready"
-    if marker.is_file():
+    if marker.is_file() and marker.read_text() == _digest(CONSTRAINTS):
         return
     script = ["python3", str(idf_dir(pins, cache) / "tools/idf_tools.py"), "install-python-env"]
     command = in_container(
         pins, cache, repo, f"veles-otp26-setup-{os.getpid()}", script,
-        env=idf_environment(pins, cache), network=True, timeout=30 * MINUTE,
+        env={**idf_environment(pins, cache), "PIP_CONSTRAINT": str(CONSTRAINTS)}, network=True, timeout=30 * MINUTE,
     )
     checked(runner, command)
+    require_idf_python(idf_tools_dir(cache))
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("ok\n")
+    marker.write_text(_digest(CONSTRAINTS))
 
 
 def _install_bumble(cache, runner):

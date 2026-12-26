@@ -81,6 +81,7 @@ Batched review: 2 rounds, clean
 - Apply, whole-branch review: 2 rounds, no critical or high finding open. Round 1's three high findings (a failed leg's log lost, no exit 2 for an unusable tool on a single leg, a hung `linux` application reported as a missing tool) are fixed.
 - Deferred low findings: an interrupt ends in a traceback; an unusable cache path gives a traceback; the download has no timeout; the firmware subscribes with an unacknowledged CCCD write; the report does not state the opt-level; two stream tests use the real clock; `all` loses leg logs when a later leg stops with a tool error; `ble` has no pre-check for a half-installed or stale Bumble environment.
 - The evidence was recorded before the last source edits (firmware format and lint, harness failure handling). The legs passed again and the report says so; the evidence was not re-recorded.
+- Head review round 1: the ESP-IDF Python packages are pinned by version, not by hash, in `spikes/otp-26/idf-python.constraints.txt`, applied through `PIP_CONSTRAINT`.
 
 ## Open Questions
 

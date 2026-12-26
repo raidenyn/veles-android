@@ -42,10 +42,17 @@ def _with_exit(verdict, code):
     return replace(verdict, passed=False, problems=(*verdict.problems, f"exit {code}"))
 
 
+def _note(event):
+    """A line that no judge accepts, so that judging the log again cannot pass a failed run."""
+    return json.dumps(event) + "\n"
+
+
 def run_ble(context):
     argv = (str(tools.bumble_python(context.cache)), str(ROOT / "ble/roundtrip.py"))
     result = tools.call(context.run, tools.Command(argv, context.cache, timeout=2 * tools.MINUTE))
     log = result.stdout + _COLOUR.sub("", result.stderr)
+    if result.returncode:
+        log = _note({"step": "leg-failed", "exit": result.returncode}) + log
     return LegResult("ble", log, _with_exit(judge_ble(result.stdout), result.returncode))
 
 
@@ -146,7 +153,10 @@ def run_linux(context):
         return _build_failed("linux", log)
     ran = _run_app(context, elf)
     verdict = judge_spake2(ran.log, "linux", _expected(context))
-    return LegResult("linux", log + ran.log, _with_end(verdict, ran))
+    log += ran.log
+    if ran.ended == "limit" or ran.code:
+        log = PREFIX + _note({"event": "leg-failed", "ended": ran.ended, "exit": ran.code}) + log
+    return LegResult("linux", log, _with_end(verdict, ran))
 
 
 VARIANTS = ("plain", "qemu")
@@ -167,6 +177,8 @@ def _build_environment(context):
         "LIBCLANG_PATH": str(tools.libclang_dir(context.rustup)),
         # The build finds `sdkconfig.defaults` here although the target folder is elsewhere.
         "CARGO_WORKSPACE_DIR": str(ROOT / "firmware"),
+        # `embuild` installs the ESP-IDF Python packages with pip, which reads this.
+        "PIP_CONSTRAINT": str(tools.CONSTRAINTS),
     }
 
 
@@ -210,6 +222,7 @@ def run_firmware(context):
         log += saved.stdout + saved.stderr
         if saved.returncode:
             problems.append(f"saving the {variant} image failed")
+    problems += tools.idf_python_problems(context.cache / "espressif")
     return LegResult("firmware", log, Verdict(not problems, tuple(problems)))
 
 
