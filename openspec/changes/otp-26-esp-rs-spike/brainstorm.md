@@ -65,13 +65,13 @@ Source: criteria
 - Downstream cost: holds — every assumption that could change the approach was tested by the probe before planning.
 - Reversible: holds — it adds a disposable folder, a report and one path-map entry; nothing is removed, renamed or migrated.
 - No staged review required: holds — the RFC names the toolchain, `esp32-nimble`, Bumble and QEMU, so no Ask or Stop row applies to the planned work.
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - Review mode: `batch`, by the criteria.
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 (medium effort) for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - New research dependencies, all named by the RFC section and used only under `spikes/otp-26/`: `esp-idf-svc` and `esp32-nimble` (with `embuild`, the esp-rs build helper), Bumble, and Espressif's QEMU. They enter no product manifest.
