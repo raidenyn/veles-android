@@ -1,0 +1,8 @@
+closeport-1 {'clockRoundTripMs': {'phones': 45, 'pc': 330}, 'phone A link ended after ms': 3064, 'phone B link ended after ms': 3066, 'host exited after ms': -137, 'host exit code': 0, 'send repeated': 0}
+closeport-2 {'clockRoundTripMs': {'phones': 49, 'pc': 323}, 'phone A link ended after ms': 3076, 'phone B link ended after ms': 3067, 'host exited after ms': -133, 'host exit code': 0, 'send repeated': 0}
+killhost-1 {'clockRoundTripMs': {'phones': 46, 'pc': 311}, 'phone A link ended after ms': 3212, 'phone B link ended after ms': 3200, 'host exited after ms': -2, 'host exit code': 4294967295, 'send repeated': 0}
+killhost-2 {'clockRoundTripMs': {'phones': 43, 'pc': 313}, 'phone A link ended after ms': 3170, 'phone B link ended after ms': 3234, 'host exited after ms': -2, 'host exit code': 4294967295, 'send repeated': 0}
+closetab-1 {'clockRoundTripMs': {'phones': 46, 'pc': 308}, 'phone A link ended after ms': 3148, 'phone B link ended after ms': 3151, 'host exited after ms': -126, 'host exit code': 0, 'send repeated': 0}
+closetab-2 {'clockRoundTripMs': {'phones': 49, 'pc': 308}, 'phone A link ended after ms': 3137, 'phone B link ended after ms': 3147, 'host exited after ms': -126, 'host exit code': 0, 'send repeated': 0}
+shutdown-1 {'clockRoundTripMs': {'phones': 43, 'pc': 311}, 'phone A link ended after ms': 3063, 'phone B link ended after ms': 3059, 'host exited after ms': -129, 'host exit code': 0, 'send repeated': 0}
+shutdown-2 {'clockRoundTripMs': {'phones': 47, 'pc': 306}, 'phone A link ended after ms': 3120, 'phone B link ended after ms': 3133, 'host exited after ms': -128, 'host exit code': 0, 'send repeated': 0}

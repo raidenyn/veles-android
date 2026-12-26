@@ -1,0 +1,12 @@
+Runs that do not count, kept so that no failed attempt is hidden. All are faults of the driver
+scripts, not of the product.
+
+- kill-host-failed, kill-host-failed2, kill-open-failed, kill-open-failed2, kill-scheduled-failed,
+  stop-app-failed, stop-app-failed2: the phone-side script did not switch sharing back on (a
+  force-stopped app needs the switch off and on again), or a made-up debug peer of an aborted run
+  was still stored.
+- stop-app.picture-failed: the page behaved as expected up to the search, then the screenshot step
+  ran while the search still wrote phone names, so the tool took no picture and ended the run. The
+  step was removed for the rerun.
+- stale.no-probe: phone A had no stored address when the page opened, so the run does not show a
+  stale address. The counted stale run is ../stale.

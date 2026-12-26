@@ -1,0 +1,2 @@
+Attempts that do not count. closeport-invalid: phone A's sharing was not turned off and on (the script did not find the screen), so the made-up connect was refused at once.
+killhost-2-failed: the made-up test peer left in the page connected after the restart and failed verification, and the case then found one link instead of two. It was not removed, which made the four runs after it fail to find phone A.
