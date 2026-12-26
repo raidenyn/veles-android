@@ -17,9 +17,15 @@ automatic restart: reopen Home and retry. When the process later starts again
 with the preference still on and no service running, the card says that the
 Bluetooth service is not running and how to start it again; the restart stays
 manual. Disable clears intent and closes all advertising, links, queues and
-reassembly state. For each link that means closing the GATT server and asking for a
-disconnect; the radio link to a central can outlive it while Bluetooth or its
-scan-only mode stays on (#208). Capability/permission failures are explicit. There is no scan,
+reassembly state. The server
+registers its use of a link when the central turns on notifications, because
+Android otherwise ignores its disconnect. Disable therefore ends the radio link
+of every central that finished setup, also when Bluetooth goes off and its
+scan-only mode stays on. A link can stay when its central never turned on
+notifications, because the phone cannot tell it from a client of another app,
+and when another app on the phone registered it too. No Veles service or data
+path remains on such a link. A link that another app uses without registering it
+ends together with Veles. Capability/permission failures are explicit. There is no scan,
 location, bonding, or network requirement.
 
 ## GATT contract
@@ -139,9 +145,31 @@ The physical desktop runs found one transport defect (the 514-byte notification 
 | M8 dependency boundary | `TransportBoundaryTest` holds the exact references between the transport packages and the rest of the app | JVM unit tests | the reviewed protected-delivery task edits its lists |
 | Native-central interop | Evidenced in OTP-23 (#123) | OTP-23 matrix | production host: #94, #102 |
 | Ninth-client refusal under real radio load | Not run | unit test of the refusal | #102, #101 |
-| Lifecycle and radio cases | Bluetooth off, permission loss, stop while starting and restoration ran on two phones and were accepted within the limits of the [adjudication](evidence/otp06-hardening/adjudication.md) | [evidence](evidence/otp06-hardening/) | the central's link surviving: #208; stale callbacks on hardware and repeats under protected load: #102 |
+| Lifecycle and radio cases | Bluetooth off, permission loss, stop while starting and restoration ran on two phones and were accepted within the limits of the [adjudication](evidence/otp06-hardening/adjudication.md) | [evidence](evidence/otp06-hardening/) | the central's link: ended, see [Link release](#link-release-208); stale callbacks on hardware and repeats under protected load: #102 |
 
 **Changing the release permission list:** `releasePermissions` in `android/app/build.gradle.kts`
 names every permission of the merged release manifest. A library update that adds one fails the
 guard; find the declaring library in the manifest merger report before adding the name. Scan,
 location and internet permissions are never added.
+
+## Link release (#208)
+
+Closing the GATT server does not end a link that the central opened: Android's
+`GATT_Disconnect` drops a link only for an app that holds it, and
+`gatt_update_app_use_link_flag` records that hold for a server only when the app
+calls `connect`. The server now calls `connect(device, false)` at the central's
+first CCCD write, and not at the connection, because a hold on a link that has no
+Veles use would let Stop cut another app's central.
+
+| Run | Result | Evidence |
+| --- | --- | --- |
+| Stop, two phones, twice | the central saw the disconnect after 2.1 s and 1.4 s | [stop](evidence/ble-link-release/f9c01af/stop/) |
+| Bluetooth off with scan-only mode on, twice | disconnect after 2.1 s and 2.2 s, adapter in `BLE_ON` | [bluetooth-off](evidence/ble-link-release/f9c01af/bluetooth-off/) |
+| A refused central, twice | disconnected within 20 ms of its CCCD write callback | [refused](evidence/ble-link-release/f9c01af/refused/) |
+| A central without Veles use, twice | stayed connected for 15 s | [other-central](evidence/ble-link-release/f9c01af/other-central/) |
+| Windows with Chrome | Stop shows as a lost connection, a new connect works, a removal completes from either side | [desktop](evidence/ble-link-release/f9c01af/desktop.md) |
+
+Not shown: other phone models, a real second app that serves a central, a link
+that such an app shares with Veles, and macOS. The text of the sharing card was
+fixed by #211; its states are recorded in
+[card.txt](evidence/ble-link-release/f9c01af/card.txt).
