@@ -96,3 +96,9 @@ class BootTest(unittest.TestCase):
         self.assertEqual(run.calls[0][0], ["docker", "exec", "veles-otp27-1", "/sdk/platform-tools/adb", "shell", "true"])
         self.assertEqual(phone.link_argv(),
                          ["docker", "exec", "-i", "veles-otp27-1", "/opt/link/bin/python", "/link/link.py"])
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_netsim_and_bumble_use_the_same_folder(self):
+        # netsimd writes netsim.ini to TMPDIR; Bumble looks in XDG_RUNTIME_DIR first.
+        self.assertEqual(emulator._ENVIRONMENT["XDG_RUNTIME_DIR"], emulator._ENVIRONMENT["TMPDIR"])

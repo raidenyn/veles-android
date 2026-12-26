@@ -19,7 +19,7 @@ _CONFIG = {
     "image.sysdir.1": "system-images/android-36/google_apis/x86_64/", "tag.id": "google_apis",
 }
 _ENVIRONMENT = {
-    "HOME": "/work/home", "TMPDIR": "/work/tmp", "XDG_RUNTIME_DIR": "/work/xdg",
+    "HOME": "/work/home", "TMPDIR": "/work/tmp", "XDG_RUNTIME_DIR": "/work/tmp",
     "ANDROID_SDK_ROOT": "/sdk", "ANDROID_HOME": "/sdk", "ANDROID_AVD_HOME": "/work/avd",
     "ANDROID_EMULATOR_HOME": "/work/emulator-home",
 }
@@ -52,7 +52,7 @@ def _write_avd(folder, api):
     ini = f"avd.ini.encoding=UTF-8\npath=/work/avd/veles.avd\ntarget=android-{api}\n"
     (folder / "avd" / "veles.ini").write_text(ini)
     (avd / "config.ini").write_text("".join(f"{key}={value}\n" for key, value in _CONFIG.items()))
-    for name in ("home", "tmp", "xdg", "emulator-home"):
+    for name in ("home", "tmp", "emulator-home"):
         (folder / name).mkdir()
 
 
