@@ -97,6 +97,8 @@ Source: criteria
   - Task 4, `handleClose`: a device choice that waits for a try survives the loss of the port. Suggested: `handleClose` cancels the choice and resets the tries.
 - Re-check: holds (apply)
 - Reviewer: claude-opus-5-6 at medium effort for apply reviews, head review (conductor instruction: "Use claudeAgent/claude-opus-5-6#medium for review.").
+- Apply: all four low findings of the planning check round above are fixed in the code.
+- Apply: the panel focus enters a new panel only for a phone's search; the real browser check found that the plan's rule took the pairing's last render as one.
 
 ## Questions to the owner
 
