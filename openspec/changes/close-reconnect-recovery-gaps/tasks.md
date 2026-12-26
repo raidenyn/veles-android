@@ -20,8 +20,8 @@
 ## 5. Proof on devices
 
 - [x] 5.1 The whole branch is reviewed and the verify gate passes on the commit that is tested. (evidence: whole-branch review 0 critical, 0 high, 5 low; verify gate task-end at a5cd33e)
-- [ ] 5.2 On a real Windows computer with two phones: Connect about 1 s after Disconnect, Bluetooth off and on, sharing off and on, app restart, and the same with a finished pairing panel; each reconnects or shows the documented step, and a second connected phone keeps its link.
-- [ ] 5.3 On a Mac with a phone: sharing off and on, and app restart, reconnect without a choice.
+- [x] 5.2 On a real Windows computer with two phones: Connect about 1 s after Disconnect, Bluetooth off and on, sharing off and on, app restart, and the same with a finished pairing panel; each reconnects or shows the documented step, and a second connected phone keeps its link. (evidence: docs/evidence/reconnect-recovery/a5cd33e/windows.md: every row passed; after an app restart the phone needs its own "Start again" step)
+- [x] 5.3 On a Mac with a phone: sharing off and on, and app restart, reconnect without a choice. (evidence: docs/evidence/reconnect-recovery/a5cd33e/macos.md: both rows passed, permission grant reused)
 - [ ] 5.4 The results are in `docs/evidence/reconnect-recovery/<commit>/` with a manifest and checksums and without private data, the retests are linked from issue #102, and the devices are restored.
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
