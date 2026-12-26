@@ -89,6 +89,7 @@ Re-check: holds (apply)
 - Ruling: `pushed` and `acked` are judged from the one new acknowledgement line, so a missing acknowledgement fails at `pushed`.
 - Ruling: the README and the report test were added after the evidence recording without a new one; they are not harness sources.
 - Deferred low findings: a lost link also passes `wrong-code`; `rejected` stops reading at the rejection frame; `reliability --runs 0` or `--boots 0` exits 0; a stalled or cut download has no timeout or clear reason; a failed container removal is silent; two `setup` runs on one cache can corrupt it; the Gate C rows for fuzzing and sensitive values read `physical` although they need no device; `summary.json` does not record that the run started from an empty cache; a SIGTERM followed by a SIGHUP can still cut the cleanup short.
+- Head review: round 1 found 1 high (a newer base commit made the link-ownership finding stale); fixed by merging the base, recording again and rewriting the finding. Round 2 clean.
 
 ## Open Questions
 
