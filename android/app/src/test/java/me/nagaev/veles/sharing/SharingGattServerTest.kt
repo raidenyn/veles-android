@@ -123,7 +123,10 @@ class SharingGattServerTest {
     }
 
     /** The Binder callback alone: its work stays queued on the main looper. */
-    private fun writeNotificationsOn(device: BluetoothDevice) {
+    private fun writeNotificationsOn(
+        device: BluetoothDevice,
+        value: ByteArray = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
+    ) {
         val descriptor = service.captured.getCharacteristic(SharingGattServer.NOTIFY_UUID)
             .getDescriptor(SharingGattServer.CCCD_UUID)
         callback.captured.onDescriptorWriteRequest(
@@ -133,7 +136,7 @@ class SharingGattServerTest {
             false,
             true,
             0,
-            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
+            value,
         )
     }
 
@@ -635,6 +638,52 @@ class SharingGattServerTest {
             platform.connect(a, false)
             platform.cancelConnection(a)
         }
+        subject.close()
+    }
+
+    @Test fun anOversizedSubscriptionStillHoldsTheLinkAndIsRejected() {
+        val a = device("a")
+        connectOnly(a)
+        writeNotificationsOn(a, ByteArray(3))
+        flush()
+        verify(exactly = 1) { platform.connect(a, false) }
+        verify(exactly = 1) { platform.sendResponse(a, 9, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null) }
+        subject.close()
+    }
+
+    @Test fun aRefusedCentralThatWritesAnOversizedValueIsDisconnected() {
+        val devices = eightClients()
+        val ninth = device("ninth")
+        connectOnly(ninth)
+        writeNotificationsOn(ninth, ByteArray(3))
+        flush()
+        verify(exactly = 1) { platform.connect(ninth, false) }
+        verify(exactly = 2) { platform.cancelConnection(ninth) } // At the refusal and after the hold.
+        devices.forEach { verify(exactly = 0) { platform.cancelConnection(it) } }
+        subject.close()
+    }
+
+    @Test fun aRefusedCentralThatWritesTwiceBeforeTheLooperRunsIsEndedOnce() {
+        eightClients()
+        val ninth = device("ninth")
+        connectOnly(ninth)
+        writeNotificationsOn(ninth)
+        writeNotificationsOn(ninth)
+        flush()
+        verify(exactly = 1) { platform.connect(ninth, false) }
+        subject.close()
+    }
+
+    @Test fun aNewLinkQueuedBehindADropIsNotEndedByItsFirstWrite() {
+        val a = device("a")
+        connectOnly(a)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        io.mockk.clearMocks(platform, answers = false)
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_DISCONNECTED)
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_CONNECTED)
+        writeNotificationsOn(a)
+        flush()
+        verify(exactly = 0) { platform.cancelConnection(a) }
         subject.close()
     }
 

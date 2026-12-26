@@ -256,13 +256,13 @@ internal class SharingGattServer(
             offset: Int,
             value: ByteArray,
         ) {
-            if (value.size > 2) return
             // A central that was turned away is no longer admitted, so postValue would ignore it.
             if (dismissed.remove(device.address)) {
                 post { endDismissed(device) }
                 return
             }
-            postValue(device, value) { copy, _ ->
+            // A value too long for this descriptor is not copied; it is still a use of the link and is rejected.
+            postValue(device, value.takeIf { it.size <= 2 } ?: ByteArray(0)) { copy, _ ->
                 if (!holdUnlessDismissed(device)) return@postValue false
                 val valid = descriptor.uuid == CCCD_UUID &&
                     descriptor.characteristic.uuid == NOTIFY_UUID &&
