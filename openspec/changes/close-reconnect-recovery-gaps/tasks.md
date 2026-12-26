@@ -5,7 +5,7 @@
 
 ## 2. Search that finds the phone
 
-- [ ] 2.1 The search list shows only unconnected devices of the latest scan of that search, newest first; unit tests prove it for repeats and for a phone connected by its address.
+- [x] 2.1 The search list shows only unconnected devices of the latest scan of that search, newest first; unit tests prove it for repeats and for a phone connected by its address. (evidence: npm test, typecheck, lint, format, complexity at c3ec07f)
 - [ ] 2.2 A search tries the found devices one at a time until the known phone authenticates; unit tests prove order, once per search, passing over, the failure rules, the user's choice and a pairing code during a try.
 - [ ] 2.3 The list and its text show the tries; the view tests and the connector browser check pass.
 
