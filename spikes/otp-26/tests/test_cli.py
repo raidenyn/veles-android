@@ -46,3 +46,15 @@ class CliTest(unittest.TestCase):
     def test_a_relative_cache_exits_2(self):
         with mock.patch.dict(os.environ, {"VELES_OTP26_CACHE": "relative"}):
             self.assertEqual(self.run_main(["setup"])[0], 2)
+
+    def test_temporary_files_go_below_the_cache(self):
+        seen = []
+
+        def stop(command):
+            seen.append(os.environ.get("TMPDIR"))
+            raise FileNotFoundError(command.argv[0])
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TMPDIR", None)
+            self.run_main(["setup"], stop)
+        self.assertEqual(seen, [os.path.join(os.environ["VELES_OTP26_CACHE"], "tmp")])

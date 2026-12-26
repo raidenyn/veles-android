@@ -104,3 +104,25 @@ class DockerArgvTest(unittest.TestCase):
     def test_setup_can_ask_for_the_network(self):
         argv = tools.docker_argv("img", "n", Path("/c"), Path("/r"), ["ls"], network=True)
         self.assertNotIn("none", argv)
+
+
+def shell(script, limit=3600.0):
+    return tools.Command(("sh", "-c", script), Path("/"), {}, limit)
+
+
+class StreamTest(unittest.TestCase):
+    def test_reading_stops_at_a_stop_text_although_the_program_runs_on(self):
+        result = tools.stream(shell("echo one; echo STOP; exec tail -f /dev/null"), ("STOP",))
+        self.assertEqual(result.ended, "stop-text")
+        self.assertIn("one\nSTOP", result.log)
+
+    def test_the_end_of_the_program_ends_the_stream(self):
+        result = tools.stream(shell("echo out; echo err >&2"), ("never",))
+        self.assertEqual(result.ended, "exit")
+        self.assertIn("out", result.log)
+        self.assertIn("err", result.log)
+
+    def test_the_limit_is_read_from_the_clock(self):
+        ticks = iter([0.0, 10.0])
+        result = tools.stream(shell("exec tail -f /dev/null", 5.0), ("never",), clock=lambda: next(ticks))
+        self.assertEqual(result.ended, "limit")

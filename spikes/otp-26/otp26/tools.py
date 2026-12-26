@@ -3,9 +3,11 @@
 import hashlib
 import os
 import re
+import selectors
 import shutil
 import subprocess
 import tarfile
+import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -58,6 +60,61 @@ def checked(runner, command):
         detail = (result.stderr or result.stdout).strip()[-2000:]
         raise ToolError(f"{' '.join(command.argv[:3])} failed with {result.returncode}: {detail}")
     return result.stdout
+
+
+@dataclass(frozen=True)
+class Streamed:
+    log: str
+    ended: str  # "stop-text" | "exit" | "limit"
+
+
+Streamer = Callable[[Command, tuple], Streamed]
+
+
+def _read_until(pipe, stop_texts, deadline, clock):
+    data = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(pipe, selectors.EVENT_READ)
+        while (left := deadline - clock()) > 0:
+            if not selector.select(left):
+                continue
+            chunk = os.read(pipe.fileno(), 65536)
+            if not chunk:
+                return data, "exit"
+            data += chunk
+            if any(text.encode() in data for text in stop_texts):
+                return data, "stop-text"
+    return data, "limit"
+
+
+def stream(command, stop_texts, clock=time.monotonic):
+    """Reads stdout and stderr until a stop text, the end of the program or its limit."""
+    deadline = clock() + command.timeout
+    try:
+        process = subprocess.Popen(
+            list(command.argv),
+            cwd=command.cwd,
+            env={**os.environ, **command.env},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except OSError as error:
+        raise ToolError(f"{command.argv[0]} did not run: {error}") from error
+    try:
+        data, ended = _read_until(process.stdout, stop_texts, deadline, clock)
+    finally:
+        process.kill()
+        process.wait()
+        process.stdout.close()
+    return Streamed(data.decode(errors="replace"), ended)
+
+
+def libclang_dir(rustup):
+    found = sorted(rustup.glob("toolchains/esp/xtensa-esp32-elf-clang/*/esp-clang/lib"))
+    if not found:
+        raise ToolError(f"no esp clang below {rustup}; run `espup install`")
+    return found[-1]
 
 
 def _install_hint(name):
