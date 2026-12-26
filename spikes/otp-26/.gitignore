@@ -1,0 +1,5 @@
+target/
+.embuild/
+__pycache__/
+sdkconfig
+sdkconfig.old
