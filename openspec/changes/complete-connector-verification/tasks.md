@@ -10,9 +10,9 @@
 
 ## 3. The device tool
 
-- [ ] 3.1 The tap records, closes, holds and replays as design D3 says; unit tests with a fake port prove that it passes everything through unchanged when no control is used.
-- [ ] 3.2 The judge and the redaction are proven by unit tests with good and bad logs; no raw handle, address, label or record is left in a redacted log.
-- [ ] 3.3 The driver runs a session with the built extension in a local Chrome for Testing against a fake host, and writes a log that the judge passes; no built package contains the tool.
+- [x] 3.1 The tap records, closes, holds and replays as design D3 says; unit tests with a fake port prove that it passes everything through unchanged when no control is used. (evidence: tap.test.ts in npm test 1717 passed at 3e3d5c0)
+- [x] 3.2 The judge and the redaction are proven by unit tests with good and bad logs; no raw handle, address, label or record is left in a redacted log. (evidence: judge.test.ts in npm test 1717 passed at 3e3d5c0)
+- [x] 3.3 The driver runs a session with the built extension in a local Chrome for Testing against a fake host, and writes a log that the judge passes; no built package contains the tool. (evidence: close, tab, reconnect and no-tap cases clean in Chrome for Testing 159 with the fake host; build and test:bundle output holds no device-matrix, at 3e3d5c0)
 
 ## 4. Review and frozen commit
 
