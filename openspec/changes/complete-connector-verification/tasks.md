@@ -16,15 +16,15 @@
 
 ## 4. Review and frozen commit
 
-- [x] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test. (evidence: whole-branch review 3 rounds clean, verify task-end PASS and push; frozen commit 72aa368; a Windows run then found a row that read "Connected without codes" during Disconnect, fixed test-first in 02d10a1, and the device runs use 02d10a1)
+- [x] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test. (evidence: whole-branch review 3 rounds clean, verify task-end PASS and push; frozen commit 72aa368; a Windows run then found a row that read "Connected without codes" during Disconnect, fixed test-first in 02d10a1; a later run found that radio off during an open pairing search showed nothing, fixed test-first in 273add6, the commit that most device rows use; the earlier rows use 83d35ae, whose product code is that of 02d10a1)
 
 ## 5. Runs on Windows
 
-- [ ] 5.1 Setup: production host, development extension, two paired phones, a session without the tap equal to one with it, and the manifest with all identities.
-- [ ] 5.2 F2 errors: every Windows row has a result with page text, codes and recovery.
-- [ ] 5.3 F3 closing: five endings, each twice, with page outcomes, exit code and time, and link release at both phones.
-- [ ] 5.4 F4 loss and F5 late events: every row has a result; the judge finds no replayed send and no crossed record.
-- [ ] 5.5 F6 toolbar: real clicks; every row has one owner, one host process and the right window in front.
+- [x] 5.1 Setup: production host, development extension, two paired phones, a session without the tap equal to one with it, and the manifest with all identities. (evidence: windows.md setup: page texts and phone trace kinds equal with and without the tool; 273add6/manifest.json)
+- [x] 5.2 F2 errors: every Windows row has a result with page text, codes and recovery. (evidence: windows.md F2: every row has a result; no adapter NOT RUN)
+- [x] 5.3 F3 closing: five endings, each twice, with page outcomes, exit code and time, and link release at both phones. (evidence: windows.md F3: all counted runs clean, exit codes and link release recorded)
+- [x] 5.4 F4 loss and F5 late events: every row has a result; the judge finds no replayed send and no crossed record. (evidence: windows.md F4 and F5: every row has a result, judgements clean)
+- [x] 5.5 F6 toolbar: real clicks; every row has one owner, one host process and the right window in front. (evidence: windows.md F6: real clicks, one owner and one host in every row)
 
 ## 6. Runs on macOS
 
