@@ -20,12 +20,12 @@
 
 ## 5. Report
 
-- [ ] 5.1 Write `spikes/otp-27/README.md` with reproduction steps for a second machine and the real and emulated layers. Outcome: the steps, followed from an empty cache, give a passing run.
-- [ ] 5.2 Write `docs/otp-27-virtual-ble-harness.md`: results, layers, findings, limits, the Gate B and C classification and the recommendation by the rule. Outcome: every acceptance criterion of RFC section OTP-27 links to its evidence, and the test over the Gate B journeys passes.
+- [x] 5.1 Write `spikes/otp-27/README.md` with reproduction steps for a second machine and the real and emulated layers. Outcome: the steps, followed from an empty cache, give a passing run. (evidence: unit tests OK, README followed on a fresh cache to run: PASS)
+- [x] 5.2 Write `docs/otp-27-virtual-ble-harness.md`: results, layers, findings, limits, the Gate B and C classification and the recommendation by the rule. Outcome: every acceptance criterion of RFC section OTP-27 links to its evidence, and the test over the Gate B journeys passes. (evidence: unit tests OK, README followed on a fresh cache to run: PASS)
 
 ## 6. Repository checks
 
-- [ ] 6.1 Run the full checks. Outcome: the verify gate's `turn-end` level passes, and `git diff origin/master --stat` shows no file under `rust/`, `protocol/`, `android/`, `web-extension/` or `native-bridge/`.
+- [x] 6.1 Run the full checks. Outcome: the verify gate's `turn-end` level passes, and `git diff origin/master --stat` shows no file under `rust/`, `protocol/`, `android/`, `web-extension/` or `native-bridge/`. (evidence: verify gate turn-end passed, no product file changed since the merge base, at 0c6ddaf)
 
 The documentation-site page of the new capability belongs to the archive commit, because it imports the specification that archive creates.
 
