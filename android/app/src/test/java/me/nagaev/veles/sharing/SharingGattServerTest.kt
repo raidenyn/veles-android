@@ -43,6 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 @Suppress("LargeClass") // One GATT server harness: transport, admission, fragmentation and session adapter.
@@ -113,6 +114,16 @@ class SharingGattServerTest {
         callback.captured.onConnectionStateChange(device, 0, BluetoothProfile.STATE_CONNECTED)
         callback.captured.onMtuChanged(device, mtu)
         flush()
+        enableNotifications(device)
+    }
+
+    private fun enableNotifications(device: BluetoothDevice) {
+        writeNotificationsOn(device)
+        flush()
+    }
+
+    /** The Binder callback alone: its work stays queued on the main looper. */
+    private fun writeNotificationsOn(device: BluetoothDevice) {
         val descriptor = service.captured.getCharacteristic(SharingGattServer.NOTIFY_UUID)
             .getDescriptor(SharingGattServer.CCCD_UUID)
         callback.captured.onDescriptorWriteRequest(
@@ -124,7 +135,6 @@ class SharingGattServerTest {
             0,
             BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
         )
-        flush()
     }
 
     @Test fun inboundEvidenceRecordsReceiptCompletionAndReplyQueue() {
@@ -530,6 +540,121 @@ class SharingGattServerTest {
         callback.captured.onCharacteristicWriteRequest(a, 0, write, false, false, 0, byteArrayOf(0x80.toByte(), 1, 0, 1, 5))
         flush()
         assertEquals("the duplicate must not reset MTU/subscription state", 1, records)
+        subject.close()
+    }
+
+    @Test fun aSubscribedLinkIsHeldOnceBeforeItIsReleased() {
+        val a = device("a")
+        subscribe(a)
+        enableNotifications(a)
+        subject.close()
+        verify(exactly = 1) { platform.connect(a, false) }
+        verifyOrder {
+            platform.connect(a, false)
+            platform.cancelConnection(a)
+            platform.close()
+        }
+    }
+
+    @Test fun aCentralThatNeverSubscribesIsNeverHeld() {
+        val a = device("a")
+        connectOnly(a)
+        callback.captured.onMtuChanged(a, 185)
+        flush()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        subject.close()
+        verify(exactly = 0) { platform.connect(any(), any()) }
+    }
+
+    @Test fun aNewLinkOfTheSameCentralIsHeldAgain() {
+        val a = device("a")
+        subscribe(a)
+        drop(a)
+        subscribe(a)
+        verify(exactly = 2) { platform.connect(a, false) }
+        subject.close()
+    }
+
+    @Test fun aRefusedCentralIsDisconnectedOnceWhenItSubscribes() {
+        eightClients()
+        val ninth = device("8")
+        connectOnly(ninth)
+        callback.captured.onMtuChanged(ninth, 185)
+        flush()
+        verify(exactly = 0) { platform.connect(ninth, any()) }
+        enableNotifications(ninth)
+        enableNotifications(ninth)
+        verify(exactly = 1) { platform.connect(ninth, false) }
+        verifyOrder {
+            platform.connect(ninth, false)
+            platform.cancelConnection(ninth)
+        }
+        subject.close()
+    }
+
+    @Test fun aCentralDroppedByTheDeadlineIsDisconnectedWhenItSubscribes() {
+        val a = device("a")
+        connectOnly(a)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        callback.captured.onMtuChanged(a, 185)
+        flush()
+        enableNotifications(a)
+        verifyOrder {
+            platform.connect(a, false)
+            platform.cancelConnection(a)
+        }
+        subject.close()
+    }
+
+    @Test fun aDismissedCentralThatLeftIsAdmittedAsANewOne() {
+        val a = device("a")
+        connectOnly(a)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        drop(a)
+        connections.clear()
+        subscribe(a)
+        sendRecord(a)
+        assertEquals(1, connections.size)
+        assertEquals(1, records)
+        verify(exactly = 1) { platform.connect(a, false) }
+        subject.close()
+    }
+
+    @Test fun aCentralDroppedWhileItsSubscriptionWaitsIsDisconnected() {
+        val a = device("a")
+        connectOnly(a)
+        callback.captured.onMtuChanged(a, 185)
+        flush()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        // The overdue sweep runs and queues its drop; the write arrives and queues behind it.
+        shadowOf(Looper.getMainLooper()).runOneTask()
+        writeNotificationsOn(a)
+        flush()
+        verify(exactly = 1) { platform.connect(a, false) }
+        verifyOrder {
+            platform.connect(a, false)
+            platform.cancelConnection(a)
+        }
+        subject.close()
+    }
+
+    @Test fun aHeldLinkThatWasReleasedIsNotHeldAgain() {
+        val a = device("a")
+        subscribe(a)
+        val descriptor = service.captured.getCharacteristic(SharingGattServer.NOTIFY_UUID)
+            .getDescriptor(SharingGattServer.CCCD_UUID)
+        callback.captured.onDescriptorWriteRequest(a, 9, descriptor, false, true, 0, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+        flush()
+        enableNotifications(a)
+        verify(exactly = 1) { platform.connect(a, false) }
+        subject.close()
+    }
+
+    @Test fun aRevokedPermissionDuringSetupIsReported() {
+        val a = device("a")
+        every { platform.connect(a, false) } throws SecurityException()
+        subscribe(a)
+        assertEquals(SharingAvailability.PermissionRequired, states.last())
         subject.close()
     }
 

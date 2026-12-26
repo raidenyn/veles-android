@@ -47,6 +47,12 @@ internal class SharingGattServer(
     private val pendingIngress = PendingIngress(ingress)
     private val admitted = ConcurrentHashMap.newKeySet<String>()
 
+    /** Links for which this server registered its own use; main looper only. */
+    private val held = mutableSetOf<String>()
+
+    /** Links given up without a hold while they are still up; a CCCD write from one of them ends it. */
+    private val dismissed = ConcurrentHashMap.newKeySet<String>()
+
     /**
      * One boundary for generation transitions, send-queue admission and completion metadata:
      * [generations], [closing], [pending] and the transport's per-address state are only changed
@@ -160,11 +166,18 @@ internal class SharingGattServer(
                 startAdvertising()
             }
         }
-        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = post {
-            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                remove(device.address)
-            } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                admitLink(device)
+        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+            val gone = status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED
+            // Also here, ahead of the looper: an old entry must not end the next link while the looper is late.
+            if (gone) dismissed.remove(device.address)
+            post {
+                if (gone) {
+                    // Again: a refusal that was still queued may have added the entry.
+                    dismissed.remove(device.address)
+                    remove(device.address)
+                } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    admitLink(device)
+                }
             }
         }
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = post {
@@ -244,7 +257,13 @@ internal class SharingGattServer(
             value: ByteArray,
         ) {
             if (value.size > 2) return
+            // A central that was turned away is no longer admitted, so postValue would ignore it.
+            if (dismissed.remove(device.address)) {
+                post { endDismissed(device) }
+                return
+            }
             postValue(device, value) { copy, _ ->
+                if (!holdUnlessDismissed(device)) return@postValue false
                 val valid = descriptor.uuid == CCCD_UUID &&
                     descriptor.characteristic.uuid == NOTIFY_UUID &&
                     !preparedWrite &&
@@ -364,9 +383,11 @@ internal class SharingGattServer(
         val occupied = if (BuildConfig.DEBUG) SyntheticTransportFixture.occupiedSlots else 0
         if (!transport.connect(id, occupied)) {
             server?.cancelConnection(device)
+            dismissed.add(id)
             onRefused(true)
             return
         }
+        dismissed.remove(id)
         devices[id] = device
         admitted.add(id)
         if (BuildConfig.DEBUG) SyntheticTransportFixture.telemetry?.connected(id)
@@ -374,6 +395,32 @@ internal class SharingGattServer(
         val gen = ConnectionGeneration(id, serial)
         synchronized(stateLock) { generations[id] = gen }
         listener.onConnected(gen)
+    }
+
+    /**
+     * Registers this server's use of the link. The central opened it, so Android ignores `cancelConnection` and
+     * `close` until the server registers its own use. Centrals of other apps reach this server too, so nothing
+     * may call this before the central used the Veles service.
+     */
+    private fun holdLink(device: BluetoothDevice) {
+        val id = device.address
+        if (id in admitted && held.add(id)) server?.connect(device, false)
+    }
+
+    /** Ends a central that was turned away before it had a hold, so the cancel reaches it. */
+    private fun endDismissed(device: BluetoothDevice) {
+        server?.connect(device, false)
+        server?.cancelConnection(device)
+    }
+
+    /** Holds the link for a CCCD write that is about to be handled; false when the link was given up meanwhile. */
+    private fun holdUnlessDismissed(device: BluetoothDevice): Boolean {
+        if (dismissed.remove(device.address)) {
+            endDismissed(device)
+            return false
+        }
+        holdLink(device)
+        return true
     }
 
     /** Applies a validated CCCD value: a repeated enable changes nothing, a disable ends the link. */
@@ -767,6 +814,7 @@ internal class SharingGattServer(
         }
         // Pending tokens are reported below, after the transport state is gone.
         if (admitted.remove(id)) onRefused(false)
+        held.remove(id)
         overflowed.remove(id)
         devices.remove(id)
         subscribed.remove(id)
@@ -780,8 +828,12 @@ internal class SharingGattServer(
     }
     private fun disconnect(id: String) {
         val device = devices[id]
+        val wasHeld = id in held
         remove(id)
-        if (device != null) server?.cancelConnection(device)
+        if (device != null) {
+            server?.cancelConnection(device)
+            if (!wasHeld) dismissed.add(id)
+        }
     }
     fun close() {
         closed = true
@@ -802,6 +854,7 @@ internal class SharingGattServer(
                 disconnect(id)
             } catch (_: SecurityException) { /* Local state already erased. */ }
         }
+        dismissed.clear()
         synchronized(stateLock) {
             pending.clear()
             inflight.clear()
