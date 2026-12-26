@@ -1,0 +1,1 @@
+{"steps": [{"do": "setHint", "row": 0, "shape": "windows"}, {"do": "open"}, {"do": "text", "text": "Connector ready."}, {"do": "pause", "text": "wait30"}, {"do": "pause", "text": "wait30"}, {"do": "pause", "text": "send_b"}, {"do": "click", "action": "disconnect"}, {"do": "pause", "text": "settle"}, {"do": "click", "action": "disconnect"}, {"do": "pause", "text": "settle"}]}

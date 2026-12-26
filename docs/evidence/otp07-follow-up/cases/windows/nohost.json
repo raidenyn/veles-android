@@ -1,0 +1,12 @@
+{"steps":[
+ {"do":"pause","text":"remove_host"},
+ {"do":"open"},{"do":"text","text":"Native bridge not installed"},
+ {"do":"pause","text":"restore_host"},
+ {"do":"click","action":"retry"},
+ {"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"connected"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"}
+]}

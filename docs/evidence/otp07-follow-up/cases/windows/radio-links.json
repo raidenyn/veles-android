@@ -1,0 +1,13 @@
+{"steps":[
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"connected"},
+ {"do":"pause","text":"radio_off"},
+ {"do":"text","text":"Turn Bluetooth on"},
+ {"do":"screenshot","name":"radio-off"},
+ {"do":"pause","text":"radio_on"},
+ {"do":"screenshot","name":"radio-on"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"}
+]}

@@ -1,3 +1,9 @@
+-- no page, one click: before: connector tabs=0
+-- no page, one click: clicked Veles OTP at 1073,115 | click at=1798303337845 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- no page, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- page in background, one click: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- page in background, one click: clicked Veles OTP at 1073,115 | click at=1798303357587 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- page in background, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
 -- no page, five clicks: before: connector tabs=0 
 -- no page, five clicks: clicked Veles OTP at 1073,115 | click at=1798303386973 | click at=1798303387148 | click at=1798303387322 | click at=1798303387506 | click at=1798303387685 | foreground=Google Chrome for Testing: Veles OTP Connector - Google Chrome for Testing | hosts=1
 -- no page, five clicks: after: connector tabs=1 [active tab, ready, connected phones 2]

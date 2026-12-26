@@ -1,0 +1,65 @@
+{
+ "steps": [
+  {
+   "do": "open"
+  },
+  {
+   "do": "text",
+   "text": "Connector ready."
+  },
+  {
+   "do": "pause",
+   "text": "connected"
+  },
+  {
+   "do": "pause",
+   "text": "off"
+  },
+  {
+   "do": "screenshot",
+   "name": "denied"
+  },
+  {
+   "do": "click",
+   "action": "retry"
+  },
+  {
+   "do": "event",
+   "type": "ready",
+   "port": 2
+  },
+  {
+   "do": "pause",
+   "text": "wait20"
+  },
+  {
+   "do": "screenshot",
+   "name": "denied-after-reconnect"
+  },
+  {
+   "do": "pause",
+   "text": "on"
+  },
+  {
+   "do": "screenshot",
+   "name": "switched-on"
+  },
+  {
+   "do": "click",
+   "action": "retry"
+  },
+  {
+   "do": "event",
+   "type": "ready",
+   "port": 3
+  },
+  {
+   "do": "pause",
+   "text": "wait40"
+  },
+  {
+   "do": "screenshot",
+   "name": "recovered"
+  }
+ ]
+}

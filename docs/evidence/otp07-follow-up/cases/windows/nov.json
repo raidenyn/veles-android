@@ -1,0 +1,6 @@
+{"steps":[
+ {"do":"pause","text":"observe"},
+ {"do":"open"},{"do":"text","text":"Update required"},
+ {"do":"pause","text":"observed"},
+ {"do":"screenshot","name":"update-required"}
+]}
