@@ -36,7 +36,7 @@ what is still open then must be ended by the case, or it is `unfinished`.
 | `event`, `posted` | `type`, `port`, `timeout`             | waits for the next host event, or post of the page, of that type on that port or later                             |
 | `control`         | `name`, `oldPort`, `events`, `target` | `closePort`, `hold`, `release` or `replay` of the tap; `events` is `"all"` or a list of `{ "type", "occurrence" }` |
 | `stopWorkers`     |                                       | stops the service worker                                                                                           |
-| `screenshot`      | `name`                                | a picture, with names and ids overwritten and codes covered                                                        |
+| `screenshot`      | `name`                                | a picture, with names and ids overwritten and the lists of names and codes hidden                                  |
 | `pause`           | `text`                                | waits for Enter, for an action outside the browser                                                                 |
 | `mark`            | `text`                                | writes a note into the log                                                                                         |
 | `keepDevice`      | `name`, `row`                         | remembers the device of that phone row, or the newest one found                                                    |

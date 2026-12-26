@@ -12,6 +12,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright-core';
 
 import { judge, redact, replayIndexes, verdict, withHint, type Selection } from './judge.ts';
 import { hideTexts, readShown, shownIsHidden } from './page.ts';
+import { takePicture, type PictureTarget } from './picture.ts';
 import { installTap, type LogEntry, type TapControls } from './tap.ts';
 
 const HOST_NAME = 'me.nagaev.veles.bridge';
@@ -220,32 +221,27 @@ class Run {
         await session.detach();
     }
 
-    /** Takes the picture with names and ids overwritten and codes covered, or takes none. */
+    private pictureTarget(page: Page): PictureTarget {
+        return {
+            readNames: async () => (await page.evaluate(readShown)).names,
+            hide: async (secrets) => {
+                const restore = await page.evaluateHandle(hideTexts, secrets);
+                return () => restore.evaluate((undo) => undo());
+            },
+            capture: (style) => page.screenshot({ fullPage: true, style }),
+            isHidden: async (secrets, covered) => {
+                const args = `${JSON.stringify(secrets)}, ${JSON.stringify(covered)}`;
+                const call = `(${shownIsHidden.toString()})(${args})`;
+                return (await page.evaluate(call)) === true;
+            },
+        };
+    }
+
+    /** Takes the picture without names, ids and codes, or takes none. */
     private async screenshot(step: Step): Promise<void> {
-        const covered = [
-            '#code-list, [data-testid^="veles-"]',
-            '#device-list li, #phone-list li > :nth-child(-n+2)',
-        ].join(', ');
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-            await this.readPage();
-            const secrets = [...this.secrets];
-            const restore = await this.page.evaluateHandle(hideTexts, secrets);
-            try {
-                const picture = await this.page.screenshot({
-                    fullPage: true,
-                    mask: [this.page.locator(covered)],
-                });
-                const hidden = await this.page.evaluate(
-                    `(${shownIsHidden.toString()})(${JSON.stringify(secrets)}, ${JSON.stringify(covered)})`,
-                );
-                if (hidden !== true) continue;
-                await writeFile(join(this.options.output, `${step.name}.png`), picture);
-                return;
-            } finally {
-                await restore.evaluate((undo) => undo());
-            }
-        }
-        throw new Error('the page kept writing names: no picture was taken');
+        const picture = await takePicture(this.pictureTarget(this.page), this.secrets);
+        if (picture === null) throw new Error('the page kept writing names: no picture was taken');
+        await writeFile(join(this.options.output, `${step.name}.png`), picture);
     }
 
     private async pause(step: Step): Promise<void> {
@@ -409,7 +405,7 @@ async function store(run: Run, options: Options, test: Case): Promise<boolean> {
     if (!options.tap) return run.completed;
     const judgement = judge(run.entries);
     const sources: Record<string, string> = {};
-    for (const file of ['tap.ts', 'judge.ts', 'page.ts', 'run.ts']) {
+    for (const file of ['tap.ts', 'judge.ts', 'page.ts', 'picture.ts', 'run.ts']) {
         sources[file] = sha256(await readFile(join(HERE, file)));
     }
     const facts = {
