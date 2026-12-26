@@ -1,0 +1,36 @@
+{
+  "run_id": "other-central-1",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255650204,
+      "elapsed_ms": 198431403,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255651274,
+      "elapsed_ms": 198432472,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255651304,
+      "elapsed_ms": 198432502,
+      "value": "Advertising"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798255669224,
+      "elapsed_ms": 198450422,
+      "service_running": true
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255669263,
+      "elapsed_ms": 198450461,
+      "value": "Disabled"
+    }
+  ]
+}

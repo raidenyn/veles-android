@@ -1,0 +1,3 @@
+host=2026-12-26T03:25:42.410Z peripheral started holdRealService 
+host=2026-12-26T03:25:45.130Z central started holdCentralLink
+host=2026-12-26T03:25:50.799Z central_ms=1798255549287 action=stop sharing on the peripheral

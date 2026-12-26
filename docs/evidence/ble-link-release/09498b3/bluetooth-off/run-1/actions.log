@@ -1,0 +1,4 @@
+host=2026-12-26T03:26:01.243Z peripheral started holdRealService 
+host=2026-12-26T03:26:03.737Z central started holdCentralLink
+host=2026-12-26T03:26:09.306Z central_ms=1798255567784 action=cmd bluetooth_manager disable on the peripheral
+host=2026-12-26T03:26:18.535Z peripheral Bluetooth on again

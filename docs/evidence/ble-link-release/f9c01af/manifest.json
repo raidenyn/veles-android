@@ -50,13 +50,13 @@
       "case": "refused",
       "run": "run-1",
       "status": "PASS",
-      "disconnect_after_cccd_callback_ms": 19
+      "disconnect_after_mtu_callback_ms": 1110
     },
     {
       "case": "refused",
       "run": "run-2",
       "status": "PASS",
-      "disconnect_after_cccd_callback_ms": 15
+      "disconnect_after_mtu_callback_ms": 1107
     },
     {
       "case": "stop",

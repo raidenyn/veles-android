@@ -1,0 +1,58 @@
+{
+  "task": "#208: the central's BLE link ends with the transport",
+  "commit": "09498b3",
+  "why": "one run of each two-phone case after the change to the handling of CCCD writes longer than 2 bytes; the card and the desktop check are in ../f9c01af",
+  "android": {
+    "package": "me.nagaev.veles.otp23",
+    "signer_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9 (test fixture key)",
+    "apk_sha256": {
+      "peripheral_app": "7672637c65fadd88b7ce82b3e31307cf8cbdc72ec6490235ec5f06e6af6b1a17",
+      "central_app": "94fa31f6cc3502c2db8d106be3a949d508d068c27ec1ba9eb7bbb609606d30a3",
+      "test": "62a54603e6f82582dbc297b5efc8f87bfd68296f40388c950a7102d3ad96f708"
+    },
+    "central_only": "the central's app APK declares BLUETOOTH_SCAN through an init script outside the repository"
+  },
+  "phones": {
+    "peripheral": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005"
+    },
+    "central": {
+      "model": "NE2215",
+      "android": "15",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    }
+  },
+  "runs": [
+    {
+      "case": "bluetooth-off",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_action_ms": 2129
+    },
+    {
+      "case": "other-central",
+      "run": "run-1",
+      "status": "PASS"
+    },
+    {
+      "case": "refused",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_mtu_callback_ms": 1130
+    },
+    {
+      "case": "stop",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_action_ms": 1381
+    }
+  ],
+  "restored_settings": "Bluetooth on, sharing off, BLUETOOTH_CONNECT granted",
+  "not_covered": [
+    "a CCCD write longer than 2 bytes: unit tests only",
+    "other Android versions and vendors",
+    "a second app's central link sharing the radio with a held Veles link"
+  ]
+}

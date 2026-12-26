@@ -24,10 +24,11 @@ Times and page or screen texts are in [desktop.log](desktop.log).
 
 ## The reconnect after sharing restarted
 
-The page did not reconnect by itself, and "Reconnect" did not help while the finished pairing panel was open: the row read
-"Searching…" and "Phone did not answer." The phone advertised a new address after the restart. After the panel was closed,
-"Reconnect" listed it, and a click on that entry connected. This is items 3 and 4 of #241, not this change. The phone's
-log showed no connection attempt from the computer between the restart and that click.
+The page did not reconnect by itself, and "Reconnect" did not help: the row read "Searching…" and "Phone did not answer."
+The phone advertised a new address after the restart, and [the phone's log](desktop-phone-log.txt) reports no connection
+in that time. The finished pairing panel was then closed, "Reconnect" listed the phone, and a click on that entry
+connected. The close of the panel is observed only: it is not a line of the log. This matches items 3 and 4 of #241.
+There is no run of the same steps without this change.
 
 ## Not covered
 

@@ -1,0 +1,36 @@
+{
+  "run_id": "stop-1",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255590132,
+      "elapsed_ms": 198371330,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255591201,
+      "elapsed_ms": 198372399,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255591249,
+      "elapsed_ms": 198372447,
+      "value": "Advertising"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798255597054,
+      "elapsed_ms": 198378252,
+      "service_running": true
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798255597092,
+      "elapsed_ms": 198378290,
+      "value": "Disabled"
+    }
+  ]
+}

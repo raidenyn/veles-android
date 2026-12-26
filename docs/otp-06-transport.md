@@ -165,9 +165,11 @@ Veles use would let Stop cut another app's central.
 | --- | --- | --- |
 | Stop, two phones, twice | the central saw the disconnect after 2.1 s and 1.4 s | [stop](evidence/ble-link-release/f9c01af/stop/) |
 | Bluetooth off with scan-only mode on, twice | disconnect after 2.1 s and 2.2 s, adapter in `BLE_ON` | [bluetooth-off](evidence/ble-link-release/f9c01af/bluetooth-off/) |
-| A refused central, twice | disconnected within 20 ms of its CCCD write callback | [refused](evidence/ble-link-release/f9c01af/refused/) |
+| A refused central, twice | disconnected about 1.1 s after the MTU exchange, on its CCCD write, which failed with status 133 | [refused](evidence/ble-link-release/f9c01af/refused/) |
 | A central without Veles use, twice | stayed connected for 15 s | [other-central](evidence/ble-link-release/f9c01af/other-central/) |
 | Windows with Chrome | Stop shows as a lost connection, a new connect works, a removal completes from either side | [desktop](evidence/ble-link-release/f9c01af/desktop.md) |
+
+One run of each two-phone case was repeated at the final code ([09498b3](evidence/ble-link-release/09498b3/)).
 
 Not shown: other phone models, a real second app that serves a central, a link
 that such an app shares with Veles, and macOS. The text of the sharing card was
