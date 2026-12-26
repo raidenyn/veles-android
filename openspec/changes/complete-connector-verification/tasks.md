@@ -1,7 +1,7 @@
 ## 1. The second tab finds the owner
 
-- [ ] 1.1 After a worker restart, and when the owner tab moved to another window, a second connector page focuses the owner; it says "focused" only when Chrome confirmed it; without Web Locks a restarted worker grants no second owner. Unit tests prove each.
-- [ ] 1.2 The packaged-browser check stops the real service worker and moves the owner tab, and passes in Chrome for Testing.
+- [x] 1.1 After a worker restart, and when the owner tab moved to another window, a second connector page focuses the owner; it says "focused" only when Chrome confirmed it; without Web Locks a restarted worker grants no second owner. Unit tests prove each. (evidence: npm test 1644 passed, typecheck, lint, format, complexity at d52aba4)
+- [x] 1.2 The packaged-browser check stops the real service worker and moves the owner tab, and passes in Chrome for Testing. (evidence: test:connector-browser with Chrome for Testing 159; fails without the owner query, at d52aba4)
 
 ## 2. Every message is checked
 
