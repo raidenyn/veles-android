@@ -60,17 +60,9 @@ class Sandbox(unittest.TestCase):
         return context(runner, repo=self.repo, cache=self.cache, **changes)
 
 
-def executing(command):
-    return command.argv[-1].endswith(".elf")
-
-
 class LinuxLegTest(Sandbox):
     def test_a_good_run_passes(self):
-        def answer(command):
-            out = logs.good_log("linux") if executing(command) else "built\n"
-            return subprocess.CompletedProcess(command.argv, 0, out, "")
-
-        result = legs.run_linux(self.context(answer))
+        result = self.run_app(tools.Streamed(logs.good_log("linux"), "exit"))
         self.assertEqual(result.verdict.problems, ())
         self.assertIn("built", result.log)
         self.assertEqual(self.commands[0].argv[:2], ("cargo", "build"))
@@ -86,16 +78,35 @@ class LinuxLegTest(Sandbox):
         self.assertIn("undefined reference", result.log)
         self.assertEqual(len(self.commands), 1)
 
-    def test_a_container_over_its_limit_is_removed(self):
+    def run_app(self, ran):
         def answer(command):
-            if executing(command):
-                raise subprocess.TimeoutExpired(command.argv[0], 60)
-            return subprocess.CompletedProcess(command.argv, 0, "", "")
+            return subprocess.CompletedProcess(command.argv, 0, "built\n", "")
 
-        with self.assertRaises(tools.ToolError):
-            legs.run_linux(self.context(answer))
-        name = self.commands[-2].argv[self.commands[-2].argv.index("--name") + 1]
-        self.assertEqual(self.commands[-1].argv, ("docker", "rm", "-f", name))
+        def stream(command, stop_texts):
+            if isinstance(ran, BaseException):
+                raise ran
+            return ran
+
+        return legs.run_linux(self.context(answer, stream=stream))
+
+    def removed_last(self):
+        return self.commands[-1].argv[:3] == ("docker", "rm", "-f")
+
+    def test_a_hung_application_fails_the_leg_and_keeps_its_output(self):
+        result = self.run_app(tools.Streamed(logs.good_log("linux"), "limit"))
+        self.assertFalse(result.verdict.passed)
+        self.assertIn("limit", " ".join(result.verdict.problems))
+        self.assertIn(logs.good_log("linux"), result.log)
+        self.assertTrue(self.removed_last())
+
+    def test_a_failed_application_fails_although_its_output_is_whole(self):
+        result = self.run_app(tools.Streamed(logs.good_log("linux"), "exit", 134))
+        self.assertIn("exit 134", " ".join(result.verdict.problems))
+
+    def test_an_interrupted_application_leaves_no_container(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_app(KeyboardInterrupt())
+        self.assertTrue(self.removed_last())
 
     def test_a_cache_without_setup_is_a_tool_error(self):
         leg = self.context(lambda command: subprocess.CompletedProcess(command.argv, 0, "", ""))

@@ -110,6 +110,31 @@ def _build_app(context, archive):
     return result, build / "otp26_linux.elf"
 
 
+def _stream_contained(context, name, command, stop_texts):
+    """The container is removed however the stream ends, `docker run` alone would leave it."""
+    try:
+        return context.stream(command, stop_texts)
+    finally:
+        remove = tools.Command(("docker", "rm", "-f", name), context.cache)
+        tools.call(context.run, remove)
+
+
+def _run_app(context, elf):
+    """Streamed, so that an application that hangs keeps what it printed."""
+    name = f"veles-otp26-linux-run-{os.getpid()}"
+    command = tools.in_container(
+        context.pins, context.cache, context.repo, name, [str(elf)], timeout=tools.MINUTE
+    )
+    return _stream_contained(context, name, command, ())
+
+
+def _with_end(verdict, ran):
+    if ran.ended == "limit":
+        problems = (*verdict.problems, "stopped at its limit")
+        return replace(verdict, passed=False, problems=problems)
+    return _with_exit(verdict, ran.code)
+
+
 def run_linux(context):
     built, archive = _build_shim(context)
     log = built.stdout + built.stderr
@@ -119,9 +144,9 @@ def run_linux(context):
     log += built.stdout + built.stderr
     if built.returncode:
         return _build_failed("linux", log)
-    ran = _in_linux_container(context, "run", [str(elf)], {}, tools.MINUTE)
-    verdict = judge_spake2(ran.stdout, "linux", _expected(context))
-    return LegResult("linux", log + ran.stdout + ran.stderr, _with_exit(verdict, ran.returncode))
+    ran = _run_app(context, elf)
+    verdict = judge_spake2(ran.log, "linux", _expected(context))
+    return LegResult("linux", log + ran.log, _with_end(verdict, ran))
 
 
 VARIANTS = ("plain", "qemu")
@@ -207,15 +232,6 @@ def _qemu_command(context, kind, variant):
     return name, command
 
 
-def _boot(context, kind, name, command):
-    """The container is removed however the stream ends, `docker run` alone would leave it."""
-    try:
-        return context.stream(command, STOP_TEXTS)
-    finally:
-        remove = tools.Command(("docker", "rm", "-f", name), context.cache)
-        tools.call(context.run, remove)
-
-
 def _judged(context, leg, streamed):
     verdict = judge_spake2(streamed.log, "esp32s3", _expected(context))
     return LegResult(leg, streamed.log, verdict)
@@ -227,10 +243,11 @@ def run_qemu(context):
     commands = {kind: _qemu_command(context, *run) for kind, run in runs.items()}
     with ThreadPoolExecutor(max_workers=2) as pool:
         counted = {
-            kind: pool.submit(_boot, context, kind, *commands[kind]) for kind in ("qemu", "plain")
+            kind: pool.submit(_stream_contained, context, *commands[kind], STOP_TEXTS)
+            for kind in ("qemu", "plain")
         }
         booted = {kind: future.result() for kind, future in counted.items()}
     # Alone, so that the other emulator does not change the host time.
-    wall = _boot(context, "wall", *commands["wall"])
+    wall = _stream_contained(context, *commands["wall"], STOP_TEXTS)
     plain = LegResult("qemu-plain", booted["plain"].log, Verdict(True, ()))
     return _judged(context, "qemu", booted["qemu"]), plain, _judged(context, "qemu-wall", wall)

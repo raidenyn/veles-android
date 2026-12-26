@@ -43,6 +43,8 @@ ESP-IDF, so it takes a long time. The single steps are:
 
 Exit codes: 0 pass, 1 a failed check, 2 a missing tool or a usage error.
 
+Each leg writes its log to `<cache>/logs/`; a failed leg prints the end of it and the path.
+
 Downloads and builds go to `$VELES_OTP26_CACHE` (an absolute path), else `~/.cache/veles-otp26`.
 Temporary files go below it too, unless `TMPDIR` is set.
 

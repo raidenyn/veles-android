@@ -25,7 +25,20 @@ def _setup(context):
     return 0
 
 
-def _report(result):
+def _keep_log(cache, result):
+    kept = cache / "logs" / f"{result.name}.log"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(result.log)
+    return kept
+
+
+def _report(result, cache):
+    """The log is kept either way; a failed leg also shows where and how it ended."""
+    kept = _keep_log(cache, result)
+    if not result.verdict.passed:
+        for line in result.log.strip().splitlines()[-20:]:
+            print(f"  {line}")
+        print(f"{result.name}: log kept in {kept}")
     for problem in result.verdict.problems:
         print(f"{result.name}: {problem}")
     print(f"{result.name}: {'PASS' if result.verdict.passed else 'FAIL'}")
@@ -36,22 +49,41 @@ def _context(context):
     return legs.Context(context.cache, REPO, load(), context.run)
 
 
-def _leg(run_leg):
+def _needs_linux(leg):
+    tools.require_container(leg.run)
+    tools.check_versions(leg.pins, leg.run, tools.HOST_TOOLS)
+
+
+def _needs_firmware(leg):
+    tools.check_versions(leg.pins, leg.run, tools.FIRMWARE_TOOLS)
+
+
+def _needs_qemu(leg):
+    tools.require_container(leg.run)
+    tools.require_emulator(leg.pins, leg.cache)
+
+
+def _leg(run_leg, needs=lambda leg: None):
     def command(context):
-        return 0 if _report(run_leg(_context(context))) else 1
+        leg = _context(context)
+        needs(leg)
+        return 0 if _report(run_leg(leg), context.cache) else 1
 
     return command
 
 
-def _report_qemu(judged, plain, wall):
-    passed = [_report(judged), _report(wall)]
+def _report_qemu(judged, plain, wall, cache):
+    passed = [_report(judged, cache), _report(wall, cache)]
+    _keep_log(cache, plain)
     print(f"controller start: {radio_outcome(judged.log)}")
     print(f"plain image, not judged, last line: {(plain.log.strip().splitlines() or ['none'])[-1]}")
     return all(passed)
 
 
 def _qemu(context):
-    return 0 if _report_qemu(*legs.run_qemu(_context(context))) else 1
+    leg = _context(context)
+    _needs_qemu(leg)
+    return 0 if _report_qemu(*legs.run_qemu(leg), context.cache) else 1
 
 
 def _crypto():
@@ -97,7 +129,8 @@ def _all(context):
     tools.setup(load(), context.cache, context.run, REPO)
     leg = _context(context)
     linux, ble, firmware, emulated = _run_all(leg)
-    passed = [_report(linux), _report(ble), _report(firmware), _report_qemu(*emulated)]
+    passed = [_report(result, context.cache) for result in (linux, ble, firmware)]
+    passed.append(_report_qemu(*emulated, context.cache))
     if context.arguments.record:
         _record(context, leg, [linux, ble, firmware, *emulated])
         print(f"recorded in {EVIDENCE}")
@@ -114,9 +147,9 @@ def _check(context):
 
 COMMANDS = {
     "setup": _setup,
-    "linux": _leg(legs.run_linux),
+    "linux": _leg(legs.run_linux, _needs_linux),
     "ble": _leg(legs.run_ble),
-    "firmware": _leg(legs.run_firmware),
+    "firmware": _leg(legs.run_firmware, _needs_firmware),
     "qemu": _qemu,
     "all": _all,
     "check": _check,

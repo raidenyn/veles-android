@@ -6,8 +6,13 @@ repository's SPAKE2 core)? Everything here was run on emulators. No watch, radio
 
 The harness is [`spikes/otp-26/`](../spikes/otp-26/README.md); the recorded run is in
 [`spikes/otp-26/evidence/`](../spikes/otp-26/evidence).
-[`summary.json`](../spikes/otp-26/evidence/summary.json) holds every figure below, and
-`python3 spikes/otp-26/harness.py check` recomputes it from the logs.
+[`summary.json`](../spikes/otp-26/evidence/summary.json) holds the figures below.
+`python3 spikes/otp-26/harness.py check` recomputes the verdicts, measurements and recommendation in it
+from the logs. It takes the host, tool versions and image sizes as recorded.
+
+The evidence was recorded before the last edits to the sources: a formatting and lint change to
+`firmware/src/central.rs`, and failure handling in the harness, which now streams the `linux` application.
+The `linux`, `ble`, `firmware` and `qemu` legs passed again after them; the evidence was not re-recorded.
 
 ## Recommendation: GO, on conditions
 

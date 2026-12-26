@@ -8,6 +8,24 @@ from pathlib import Path
 from unittest import mock
 
 import harness
+from otp26.pins import load
+
+PINS = load()
+VERSIONS = {
+    ("rustc", "+esp", "--version"): f"{PINS.esp_rustc}\n",
+    ("rustc", f"+{PINS.rustc}", "--version"): f"rustc {PINS.rustc}\n",
+    ("cargo", "install", "--list"): f"ldproxy v{PINS.ldproxy}:\n",
+    ("espflash", "--version"): f"espflash {PINS.espflash}\n",
+}
+
+
+def healthy(command):
+    """Every tool answers with its pinned version; any other program fails."""
+    if command.argv[0] == "docker":
+        return subprocess.CompletedProcess(command.argv, 0, "ok\n", "")
+    if command.argv in VERSIONS:
+        return subprocess.CompletedProcess(command.argv, 0, VERSIONS[command.argv], "")
+    return subprocess.CompletedProcess(command.argv, 101, "", "error[E0425]: no such value\n")
 
 
 class CliTest(unittest.TestCase):
@@ -18,11 +36,14 @@ class CliTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def run_main(self, argv, runner=None):
-        errors = io.StringIO()
-        with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+    def run_captured(self, argv, runner=None):
+        errors, output = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(output):
             code = harness.main(argv, **({"run": runner} if runner else {}))
-        return code, errors.getvalue()
+        return code, errors.getvalue(), output.getvalue()
+
+    def run_main(self, argv, runner=None):
+        return self.run_captured(argv, runner)[:2]
 
     def test_missing_docker_exits_2_without_a_traceback(self):
         def missing(command):
@@ -66,3 +87,40 @@ class CliTest(unittest.TestCase):
 
     def test_record_belongs_to_all(self):
         self.assertEqual(self.run_main(["ble", "--record"])[0], 2)
+
+    def test_a_failed_leg_keeps_its_log_and_says_where(self):
+        code, _, output = self.run_captured(["linux"], healthy)
+        kept = Path(os.environ["VELES_OTP26_CACHE"], "logs", "linux.log")
+        self.assertEqual(code, 1)
+        self.assertIn("error[E0425]", kept.read_text())
+        self.assertIn(str(kept), output)
+        self.assertIn("error[E0425]", output)
+
+    def test_docker_without_permission_stops_a_single_leg_with_exit_2(self):
+        def denied(command):
+            code = 1 if command.argv[0] == "docker" else 0
+            return subprocess.CompletedProcess(command.argv, code, "", "permission denied on the socket")
+
+        for leg in ("linux", "qemu"):
+            with self.subTest(leg=leg):
+                code, errors, output = self.run_captured([leg], denied)
+                self.assertEqual(code, 2)
+                self.assertIn("permission denied", errors)
+                self.assertNotIn("missing", output)
+
+    def test_another_tool_version_stops_a_single_leg_with_exit_2(self):
+        def old(command):
+            if command.argv[0] == "docker":
+                return healthy(command)
+            return subprocess.CompletedProcess(command.argv, 0, "version 0.0.1\n", "")
+
+        for leg in ("linux", "firmware"):
+            with self.subTest(leg=leg):
+                code, errors, _ = self.run_captured([leg], old)
+                self.assertEqual(code, 2)
+                self.assertIn("0.0.1", errors)
+
+    def test_qemu_without_the_emulator_exits_2(self):
+        code, errors, _ = self.run_captured(["qemu"], healthy)
+        self.assertEqual(code, 2)
+        self.assertIn("setup", errors)

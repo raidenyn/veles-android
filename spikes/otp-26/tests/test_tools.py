@@ -122,6 +122,9 @@ class StreamTest(unittest.TestCase):
         self.assertIn("out", result.log)
         self.assertIn("err", result.log)
 
+    def test_the_exit_code_of_an_ended_program_is_kept(self):
+        self.assertEqual(tools.stream(shell("exit 3"), ("never",)).code, 3)
+
     def test_the_limit_is_read_from_the_clock(self):
         ticks = iter([0.0, 10.0])
         result = tools.stream(shell("exec tail -f /dev/null", 5.0), ("never",), clock=lambda: next(ticks))

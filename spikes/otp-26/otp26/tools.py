@@ -1,5 +1,6 @@
 """Everything that leaves the process: programs, downloads and containers, plus `setup`."""
 
+import contextlib
 import hashlib
 import os
 import re
@@ -66,6 +67,7 @@ def checked(runner, command):
 class Streamed:
     log: str
     ended: str  # "stop-text" | "exit" | "limit"
+    code: int = 0  # the program's own exit code, meaningful when it ended by itself
 
 
 Streamer = Callable[[Command, tuple], Streamed]
@@ -87,6 +89,15 @@ def _read_until(pipe, stop_texts, deadline, clock):
     return data, "limit"
 
 
+def _finish(process, ended):
+    """Ends the program; one that closed its output gets a moment to report its exit code."""
+    if ended == "exit":
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(MINUTE)
+    process.kill()
+    return process.wait()
+
+
 def stream(command, stop_texts, clock=time.monotonic):
     """Reads stdout and stderr until a stop text, the end of the program or its limit."""
     deadline = clock() + command.timeout
@@ -101,13 +112,13 @@ def stream(command, stop_texts, clock=time.monotonic):
         )
     except OSError as error:
         raise ToolError(f"{command.argv[0]} did not run: {error}") from error
+    ended = "interrupted"
     try:
         data, ended = _read_until(process.stdout, stop_texts, deadline, clock)
     finally:
-        process.kill()
-        process.wait()
+        code = _finish(process, ended)
         process.stdout.close()
-    return Streamed(data.decode(errors="replace"), ended)
+    return Streamed(data.decode(errors="replace"), ended, code)
 
 
 def libclang_dir(rustup):
@@ -211,20 +222,38 @@ def _check_docker(runner):
     checked(runner, Command(("docker", "version", "--format", "{{.Server.Version}}"), ROOT))
 
 
-def _installed_crates(runner):
-    return checked(runner, Command(("cargo", "install", "--list"), ROOT))
+HOST_TOOLS = ("rustc +1.98.0",)
+FIRMWARE_TOOLS = ("rustc +esp", "ldproxy", "espflash")
 
 
-def _check_versions(pins, runner):
-    for name, toolchain, wanted in (
-        ("rustc +esp", "+esp", pins.esp_rustc),
-        ("rustc +1.98.0", f"+{pins.rustc}", f"rustc {pins.rustc}"),
-    ):
-        check_version(name, checked(runner, Command(("rustc", toolchain, "--version"), ROOT)), wanted)
-    # ldproxy has no version option, so cargo's install record is asked.
-    check_version("ldproxy", _installed_crates(runner), f"ldproxy v{pins.ldproxy}")
-    output = checked(runner, Command(("espflash", "--version"), ROOT))
-    check_version("espflash", output, f"espflash {pins.espflash}")
+def _version_probes(pins):
+    """Per tool: the command that names its version, and the text that must be in the answer."""
+    return {
+        "rustc +esp": (("rustc", "+esp", "--version"), pins.esp_rustc),
+        "rustc +1.98.0": (("rustc", f"+{pins.rustc}", "--version"), f"rustc {pins.rustc}"),
+        # ldproxy has no version option, so cargo's install record is asked.
+        "ldproxy": (("cargo", "install", "--list"), f"ldproxy v{pins.ldproxy}"),
+        "espflash": (("espflash", "--version"), f"espflash {pins.espflash}"),
+    }
+
+
+def check_versions(pins, runner, names):
+    probes = _version_probes(pins)
+    for name in names:
+        argv, wanted = probes[name]
+        check_version(name, checked(runner, Command(argv, ROOT)), wanted)
+
+
+def require_container(runner):
+    """Docker answers this user and `setup` has built the harness image."""
+    _check_docker(runner)
+    if call(runner, Command(("docker", "image", "inspect", image_tag()), ROOT)).returncode:
+        raise ToolError(f"no {image_tag()} image; run `harness.py setup` first")
+
+
+def require_emulator(pins, cache):
+    if not qemu_binary(pins, cache).is_file():
+        raise ToolError(f"no QEMU at {qemu_binary(pins, cache)}; run `harness.py setup` first")
 
 
 def _clone_idf(pins, cache, runner):
@@ -303,7 +332,7 @@ def _install_bumble(cache, runner):
 def setup(pins, cache, runner, repo):
     """Checks the host tools, then downloads and builds what the legs need."""
     _check_docker(runner)
-    _check_versions(pins, runner)
+    check_versions(pins, runner, HOST_TOOLS + FIRMWARE_TOOLS)
     (cache / "home").mkdir(parents=True, exist_ok=True)
     _clone_idf(pins, cache, runner)
     _unpack_qemu(pins, cache, runner)
