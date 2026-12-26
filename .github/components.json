@@ -409,6 +409,7 @@
         "rust/",
         "protocol/",
         "scripts/",
+        "spikes/",
         ".githooks/",
         "verify/complexity/",
         "verify/test/",

@@ -441,6 +441,12 @@ class SelectionTest(unittest.TestCase):
         path = "native-bridge/feasibility/src/main.rs"
         self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, set())
 
+    def test_spike_files_select_only_complexity(self):
+        for path in ("spikes/otp-26/harness.py", "spikes/otp-26/evidence/qemu.log"):
+            with self.subTest(path=path):
+                self.assertEqual({n for n, v in affected([path], CMAP).items() if v}, {"complexity"})
+                self.assertEqual(unaccounted([path], CMAP), [])
+
     def test_installer_boundary_suite_selects_tooling(self):
         path = "native-bridge/installer/scripts/test_build_contract.py"
         self.assertEqual(
