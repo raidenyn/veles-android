@@ -7,8 +7,12 @@ import {
     HANDLE_CONNECTION,
     HANDLE_CONNECTION_2,
     HANDLE_DEVICE,
+    HANDLE_SCAN,
+    HANDLE_SCAN_2,
+    deviceFoundEvent,
     disconnectedEvent,
     scanStoppedEvent,
+    wireErrorEvent,
 } from './fixtures';
 import {
     ackSend,
@@ -180,6 +184,73 @@ describe('connect from a phone row', () => {
         await accept(fixture, await chooseDevice(fixture), other.phone);
 
         expect(facts(fixture, other.peerId).connectionHandle).toBe(HANDLE_CONNECTION);
+    });
+});
+
+describe('the list of a search', () => {
+    const SECOND = 'b000000000000002';
+
+    const listed = (fixture: AppFixture) =>
+        fixture.view.last.search.devices.map((each) => each.handle);
+
+    async function searched(options = {}): Promise<AppFixture> {
+        const fixture = await started({ hint: undefined, ...options });
+        await connectPhone(fixture);
+        await scanStarted(fixture);
+        await fixture.currentPort().emit(deviceFoundEvent());
+        await flush();
+        return fixture;
+    }
+
+    async function stopScan(fixture: AppFixture): Promise<void> {
+        void fixture.app.handleAction({ type: 'stop_scan', handle: HANDLE_SCAN });
+        await flush();
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await flush();
+    }
+
+    it('shows only the devices of the second search', async () => {
+        const fixture = await searched();
+        await stopScan(fixture);
+        void fixture.app.handleAction({ type: 'search' });
+        await flush();
+        await scanStarted(fixture, HANDLE_SCAN_2);
+        expect(listed(fixture)).toEqual([]);
+
+        await fixture
+            .currentPort()
+            .emit(deviceFoundEvent({ scan_handle: HANDLE_SCAN_2, device_handle: SECOND }));
+        await flush();
+
+        expect(listed(fixture)).toEqual([SECOND]);
+    });
+
+    it('keeps the list after Stop search, also while a check runs its scan', async () => {
+        const fixture = await searched();
+        await stopScan(fixture);
+        expect(listed(fixture)).toEqual([HANDLE_DEVICE]);
+        await fixture.currentPort().emit(
+            wireErrorEvent({
+                request_id: undefined,
+                code: 'scan_failed',
+                recoverability: 'retryable',
+                stage: 'radio_off',
+            }),
+        );
+        await tick(fixture, 5_000);
+        await scanStarted(fixture, HANDLE_SCAN_2);
+
+        expect(listed(fixture)).toEqual([HANDLE_DEVICE]);
+    });
+
+    it('keeps the list of the running scan for another phone', async () => {
+        const fixture = await searched({ extraPhones: 1 });
+        await connectPhone(fixture, fixture.extra[0].peerId);
+
+        expect(listed(fixture)).toEqual([HANDLE_DEVICE]);
     });
 });
 

@@ -117,11 +117,11 @@ export async function connectPhone(fixture: AppFixture, peerId = fixture.peerId)
     await flush();
 }
 
-export async function scanStarted(fixture: AppFixture): Promise<void> {
+export async function scanStarted(fixture: AppFixture, handle = HANDLE_SCAN): Promise<void> {
     const request = last(fixture, 'start_scan');
     await fixture
         .currentPort()
-        .emit(scanStartedEvent({ request_id: request.request_id, scan_handle: HANDLE_SCAN }));
+        .emit(scanStartedEvent({ request_id: request.request_id, scan_handle: handle }));
     await flush();
 }
 

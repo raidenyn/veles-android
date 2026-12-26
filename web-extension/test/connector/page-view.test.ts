@@ -263,7 +263,7 @@ describe('connector page view', () => {
     it('shows the label of a found device and not its address', () => {
         const { document, render, get } = page();
         render(
-            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, phones: [PHONE] },
+            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, phones: [PHONE], listScan: 'a1' },
             { devices: [DEVICE] },
         );
         expect(get('search-panel').hidden).toBe(false);
@@ -339,7 +339,7 @@ describe('connector page view', () => {
         expect(click(get('shutdown-button'))).toEqual({ type: 'shutdown' });
 
         render(
-            { searchTarget: { kind: 'phone', peerId: 'peer-1' } },
+            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, listScan: 'a1' },
             {
                 devices: [DEVICE],
                 scans: [

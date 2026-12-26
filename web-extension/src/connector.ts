@@ -578,6 +578,8 @@ export class ConnectorApp {
     private resuming = false;
     private searchTarget: SearchTarget | null = null;
     private searchByUser = false;
+    /** The scan that the list of a search shows, also after it stopped (design D3). */
+    private listScan: string | null = null;
     /** Set by Stop search: the open list is then left as it is. */
     private searchStopped = false;
     private userFailure: UserFailure | null = null;
@@ -1107,6 +1109,7 @@ export class ConnectorApp {
         switch (action.type) {
             case 'search':
                 this.searchStopped = false;
+                this.forgetStoppedList();
                 await this.runScan();
                 return;
             case 'stop_scan':
@@ -1820,12 +1823,16 @@ export class ConnectorApp {
         this.searchTarget = target;
         this.searchByUser = byUser;
         this.searchStopped = false;
+        this.forgetStoppedList();
         if (target.kind === 'phone') this.phoneStates.stopWaiting(target.peerId);
         this.render();
         const token = this.session;
         await this.scansFree();
         if (token !== this.session || this.disposed || this.searchTarget !== target) return;
-        if (this.hasStartedScan()) {
+        const running = this.startedScan();
+        if (running !== undefined) {
+            this.listScan = running.handle ?? null;
+            this.render();
             await this.dropDoubtedAddresses();
             return;
         }
@@ -1848,12 +1855,21 @@ export class ConnectorApp {
             if (handle !== undefined) await this.stopScan(handle);
             return;
         }
+        this.listScan = handle ?? null;
         this.markReady();
         await this.dropDoubtedAddresses();
     }
 
-    private hasStartedScan(): boolean {
-        return this.controller.snapshot().scans.some((scan) => scan.status === 'started');
+    private startedScan(): ConnectorSnapshot['scans'][number] | undefined {
+        return this.controller.snapshot().scans.find((scan) => scan.status === 'started');
+    }
+
+    /** A list of a scan that no longer runs is not the list of the next search. */
+    private forgetStoppedList(): void {
+        const shown = this.controller
+            .snapshot()
+            .scans.find((scan) => scan.handle === this.listScan);
+        if (shown?.status !== 'started') this.listScan = null;
     }
 
     /** The only callers of `controller.startScan` and `stopScan`: they remember the open call. */
@@ -1936,10 +1952,14 @@ export class ConnectorApp {
 
     /** A search or a waiting pairing keeps the scan of a check; else it is stopped. */
     private async useCheckScan(handle: string | undefined): Promise<void> {
-        if (this.searchTarget !== null && !this.searchStopped) return;
+        if (this.searchTarget !== null && !this.searchStopped) {
+            this.listScan = handle ?? null;
+            return;
+        }
         if (this.pairingFlow.view.step === 'choose') {
             this.searchTarget = { kind: 'pair' };
             this.searchByUser = true;
+            this.listScan = handle ?? null;
             return;
         }
         await this.stopUnused(handle);
@@ -2128,7 +2148,7 @@ export class ConnectorApp {
     ): Promise<boolean> {
         await this.scansFree();
         if (!this.isAttemptLive(attempt, epoch, token)) return false;
-        if (!this.hasStartedScan()) {
+        if (this.startedScan() === undefined) {
             const result = await this.startScan();
             if (!this.isAttemptLive(attempt, epoch, token)) return false;
             if (!result.ok) {
@@ -2331,7 +2351,9 @@ export class ConnectorApp {
         // The search that this call began with was closed meanwhile.
         const closed = (): boolean => target !== null && this.searchTarget === null;
         if (closed()) return;
-        if (!this.hasStartedScan()) {
+        const running = this.startedScan();
+        if (running !== undefined) this.listScan = running.handle ?? null;
+        else {
             const result = await this.startScan();
             if (token !== this.session || this.disposed) return;
             if (!result.ok) {
@@ -2340,6 +2362,7 @@ export class ConnectorApp {
                 return;
             }
             if (closed()) return this.stopUnused(result.event.scan_handle);
+            this.listScan = result.event.scan_handle;
         }
         this.proveHost();
         this.markReady();
@@ -2559,6 +2582,7 @@ export class ConnectorApp {
         this.wakeScanWaiters();
         this.openingHandles.clear();
         this.searchTarget = null;
+        this.listScan = null;
         this.userFailure = null;
         this.phoneStates.forgetPort();
         this.doubtedAddresses.clear();
@@ -2750,6 +2774,7 @@ export class ConnectorApp {
                 pullSessions: this.pullSessions(),
                 searchTarget: this.searchTarget,
                 searchByUser: this.searchByUser,
+                listScan: this.listScan,
                 userFailure: this.userFailure,
                 codes: this.history.live(),
                 copy: this.copyState,

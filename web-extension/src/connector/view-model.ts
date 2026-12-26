@@ -19,8 +19,16 @@ import {
     type PhoneRow,
     type SearchTarget,
 } from './phones';
-import { resetPanel, searchPanel, noticeText, type ResetPanel, type SearchPanel } from './panels';
+import {
+    type FoundDevice,
+    resetPanel,
+    searchPanel,
+    noticeText,
+    type ResetPanel,
+    type SearchPanel,
+} from './panels';
 import type { TrustStatus } from './revocation';
+import { searchDevices } from './search-devices';
 import type { PullState } from '../delivery/pull';
 import type { ConnectorFailure } from './errors';
 import type { WireEvent } from './protocol';
@@ -71,6 +79,8 @@ export interface ViewModelContext {
     trustStatus?: TrustStatus;
     phones?: readonly PhoneFacts[];
     searchTarget?: SearchTarget | null;
+    /** The scan whose devices the search list shows, also after it stopped. */
+    listScan?: string | null;
     searchByUser?: boolean;
     /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
     userFailure?: UserFailure | null;
@@ -358,7 +368,7 @@ function automaticCopyParts(
 /** The parts of the page that are about phones and their codes. */
 function pageParts(
     context: ViewModelContext,
-    devices: readonly DeviceRow[],
+    snapshot: ConnectorSnapshot,
     connections: readonly ConnectionRow[],
     ble: boolean,
 ): Pick<
@@ -382,17 +392,31 @@ function pageParts(
         phones: rows(context, ble, platform === 'windows', connections),
         search: searchPanel(context.searchTarget ?? null, context.searchByUser === true, {
             pairing: pairingView(context),
-            devices: devices.map(({ handle, label, canConnect }) => ({
-                handle,
-                label,
-                canConnect,
-            })),
+            devices: listedDevices(context, snapshot, ble),
             names,
         }),
         reset: resetPanel(context.trustStatus),
         notice: noticeText(context.notice ?? null),
         pairing: pairingView(context),
     };
+}
+
+/** A device that a phone's link uses is not offered again. */
+function listedDevices(
+    context: ViewModelContext,
+    snapshot: ConnectorSnapshot,
+    ble: boolean,
+): FoundDevice[] {
+    const linked = new Set(
+        (context.phones ?? []).flatMap((phone) =>
+            phone.connectionHandle === null ? [] : [phone.connectionHandle],
+        ),
+    );
+    return searchDevices(snapshot, context.listScan ?? null, linked).map(({ handle, label }) => ({
+        handle,
+        label,
+        canConnect: ble,
+    }));
 }
 
 type Scan = ConnectorSnapshot['scans'][number];
@@ -596,7 +620,7 @@ export function buildViewModel(
         }),
         devices,
         connections,
-        ...pageParts(context, devices, connections, ble),
+        ...pageParts(context, snapshot, connections, ble),
         scanHandle: scanHandle(snapshot),
         diagnostics: snapshot.diagnostics
             .slice(-UI_DIAGNOSTICS_MAX)
