@@ -225,9 +225,20 @@ def main(argv, run=tools.run):
         return 2
 
 
+def _interrupt(number, frame):
+    signal.signal(number, signal.SIG_IGN)  # a second one must not cut the cleanup short
+    raise KeyboardInterrupt
+
+
+def unwind_on_signals(install=signal.signal, current=signal.getsignal):
+    """A termination or a closed terminal unwinds like Ctrl-C: container and client are stopped."""
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if current(number) != signal.SIG_IGN:  # `nohup` keeps its meaning
+            install(number, _interrupt)
+
+
 if __name__ == "__main__":
-    # A termination unwinds like Ctrl-C, so that the container and the client are stopped.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    unwind_on_signals()
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:
