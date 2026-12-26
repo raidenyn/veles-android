@@ -1,0 +1,255 @@
+"""Everything that leaves the process: programs, downloads and containers, plus `setup`."""
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from otp26.paths import ROOT
+from otp26.pins import load
+
+MINUTE = 60.0
+
+
+Runner = Callable[["Command"], subprocess.CompletedProcess]
+
+
+class ToolError(Exception):
+    """A missing or different tool, or a failed download; the CLI exits 2."""
+
+
+@dataclass(frozen=True)
+class Command:
+    argv: tuple
+    cwd: Path
+    env: Mapping = field(default_factory=dict)
+    timeout: float = MINUTE
+
+
+def run(command):
+    """`env` is added to the process environment."""
+    return subprocess.run(
+        list(command.argv),
+        cwd=command.cwd,
+        env={**os.environ, **command.env},
+        timeout=command.timeout,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+
+
+def call(runner, command):
+    try:
+        return runner(command)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ToolError(f"{command.argv[0]} did not run: {error}") from error
+
+
+def checked(runner, command):
+    result = call(runner, command)
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()[-2000:]
+        raise ToolError(f"{' '.join(command.argv[:3])} failed with {result.returncode}: {detail}")
+    return result.stdout
+
+
+def _install_hint(name):
+    pins = load()
+    return {
+        "rustc +esp": f"cargo install espup@{pins.espup} --locked && espup install --toolchain-version {pins.esp_toolchain}",
+        "rustc +1.98.0": f"rustup toolchain install {pins.rustc}",
+        "ldproxy": f"cargo install ldproxy@{pins.ldproxy} --locked",
+        "espflash": f"cargo install espflash@{pins.espflash} --locked",
+    }[name]
+
+
+def check_version(name, output, wanted):
+    if not re.search(rf"(?<![\w.]){re.escape(wanted)}(?![\w.])", output):
+        found = output.strip()[:200]
+        raise ToolError(f"{name}: found {found!r}, need {wanted!r}. Install: {_install_hint(name)}")
+
+
+def _digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _download(url, part, open_url):
+    try:
+        with open_url(url) as stream, part.open("wb") as out:
+            shutil.copyfileobj(stream, out)
+    except OSError as error:
+        raise ToolError(f"download of {url} failed: {error}") from error
+
+
+def fetch(url, sha256, target, open_url=urllib.request.urlopen):
+    """The target appears only when the whole download has the pinned digest."""
+    if target.is_file() and _digest(target) == sha256:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    try:
+        _download(url, part, open_url)
+        found = _digest(part)
+        if found != sha256:
+            raise ToolError(f"{url}: SHA-256 is {found}, the pin is {sha256}")
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def docker_argv(image, name, cache, repo, command, network=False):
+    """A container as the calling user, with the cache writable and the repository read-only."""
+    offline = [] if network else ["--network", "none"]
+    return [
+        "docker", "run", "--rm", "--init", "--name", name, *offline,
+        "--user", f"{os.getuid()}:{os.getgid()}",
+        "-v", f"{cache}:{cache}", "-v", f"{repo}:{repo}:ro",
+        "-e", f"HOME={cache}/home",
+        image, *command,
+    ]
+
+
+def image_tag():
+    return f"veles-otp26:{_digest(ROOT / 'container/Dockerfile')[:12]}"
+
+
+def idf_dir(pins, cache):
+    return cache / "espressif" / "esp-idf" / pins.idf_version
+
+
+def qemu_binary(pins, cache):
+    return cache / "qemu" / pins.qemu_release / "qemu" / "bin" / "qemu-system-xtensa"
+
+
+def idf_tools_dir(cache):
+    return cache / "idf-linux-tools"
+
+
+def bumble_python(cache):
+    return cache / "bumble-venv" / "bin" / "python"
+
+
+def idf_environment(pins, cache):
+    """The variables `idf.py` needs inside the container."""
+    idf = idf_dir(pins, cache)
+    return {
+        "IDF_PATH": str(idf),
+        "IDF_TOOLS_PATH": str(idf_tools_dir(cache)),
+        "ESP_IDF_VERSION": pins.idf_version.removeprefix("v").rsplit(".", 1)[0],
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.directory",
+        "GIT_CONFIG_VALUE_0": "*",
+    }
+
+
+def _check_docker(runner):
+    checked(runner, Command(("docker", "version", "--format", "{{.Server.Version}}"), ROOT))
+
+
+def _installed_crates(runner):
+    return checked(runner, Command(("cargo", "install", "--list"), ROOT))
+
+
+def _check_versions(pins, runner):
+    for name, toolchain, wanted in (
+        ("rustc +esp", "+esp", pins.esp_rustc),
+        ("rustc +1.98.0", f"+{pins.rustc}", f"rustc {pins.rustc}"),
+    ):
+        check_version(name, checked(runner, Command(("rustc", toolchain, "--version"), ROOT)), wanted)
+    # ldproxy has no version option, so cargo's install record is asked.
+    check_version("ldproxy", _installed_crates(runner), f"ldproxy v{pins.ldproxy}")
+    output = checked(runner, Command(("espflash", "--version"), ROOT))
+    check_version("espflash", output, f"espflash {pins.espflash}")
+
+
+def _clone_idf(pins, cache, runner):
+    target = idf_dir(pins, cache)
+    if not target.is_dir():
+        part = target.with_name(target.name + ".part")
+        shutil.rmtree(part, ignore_errors=True)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        argv = (
+            "git", "clone", "--recursive", "--shallow-submodules", "--depth", "1",
+            "--branch", pins.idf_version, pins.idf_url, str(part),
+        )
+        checked(runner, Command(argv, cache, timeout=60 * MINUTE))
+        os.replace(part, target)
+    head = checked(runner, Command(("git", "-C", str(target), "rev-parse", "HEAD"), cache)).strip()
+    if head != pins.idf_commit:
+        raise ToolError(f"ESP-IDF at {target} is commit {head}, the pin is {pins.idf_commit}; remove it")
+
+
+def _unpack_qemu(pins, cache, runner):
+    archive = cache / "downloads" / pins.qemu_url.rsplit("/", 1)[1]
+    fetch(pins.qemu_url, pins.qemu_sha256, archive)
+    if qemu_binary(pins, cache).is_file():
+        return
+    target = cache / "qemu" / pins.qemu_release
+    part = target.with_name(target.name + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    shutil.rmtree(target, ignore_errors=True)
+    with tarfile.open(archive) as tar:
+        tar.extractall(part, filter="data")
+    os.replace(part, target)
+
+
+def _build_image(pins, cache, runner):
+    if call(runner, Command(("docker", "image", "inspect", pins.container_base), ROOT)).returncode:
+        checked(runner, Command(("docker", "pull", pins.container_base), ROOT, timeout=20 * MINUTE))
+    if call(runner, Command(("docker", "image", "inspect", image_tag()), ROOT)).returncode:
+        argv = ("docker", "build", "-t", image_tag(), str(ROOT / "container"))
+        checked(runner, Command(argv, ROOT, timeout=30 * MINUTE))
+
+
+def in_container(pins, cache, repo, name, script: Sequence, env=(), network=False, timeout=10 * MINUTE):
+    """A `Command` that runs `script` in the harness image."""
+    settings = [f"{key}={value}" for key, value in dict(env).items()]
+    argv = docker_argv(image_tag(), name, cache, repo, ["env", *settings, *script], network)
+    return Command(tuple(argv), cache, timeout=timeout)
+
+
+def _install_idf_python(pins, cache, runner, repo):
+    """The one container step that needs the network."""
+    marker = idf_tools_dir(cache) / "python-env-ready"
+    if marker.is_file():
+        return
+    script = ["python3", str(idf_dir(pins, cache) / "tools/idf_tools.py"), "install-python-env"]
+    command = in_container(
+        pins, cache, repo, f"veles-otp26-setup-{os.getpid()}", script,
+        env=idf_environment(pins, cache), network=True, timeout=30 * MINUTE,
+    )
+    checked(runner, command)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("ok\n")
+
+
+def _install_bumble(cache, runner):
+    requirements = ROOT / "ble/requirements.txt"
+    marker = cache / "bumble-venv" / "requirements.sha256"
+    if marker.is_file() and marker.read_text() == _digest(requirements):
+        return
+    venv = ("python3", "-m", "venv", "--clear", str(cache / "bumble-venv"))
+    checked(runner, Command(venv, cache, timeout=5 * MINUTE))
+    pip = (str(bumble_python(cache)), "-m", "pip", "install", "--require-hashes", "-r", str(requirements))
+    checked(runner, Command(pip, cache, timeout=15 * MINUTE))
+    marker.write_text(_digest(requirements))
+
+
+def setup(pins, cache, runner, repo):
+    """Checks the host tools, then downloads and builds what the legs need."""
+    _check_docker(runner)
+    _check_versions(pins, runner)
+    (cache / "home").mkdir(parents=True, exist_ok=True)
+    _clone_idf(pins, cache, runner)
+    _unpack_qemu(pins, cache, runner)
+    _build_image(pins, cache, runner)
+    _install_idf_python(pins, cache, runner, repo)
+    _install_bumble(cache, runner)
