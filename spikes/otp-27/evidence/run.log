@@ -1,13 +1,13 @@
-{"step": "booted", "ms": 84, "api": 36, "seconds": 33.1}
-{"step": "sharing", "ms": 15849}
-{"step": "connected", "ms": 19502, "mtu": 517, "found_ms": 30}
-{"step": "wrong-code", "ms": 22613, "failed": true, "client_peers": 0, "phone_peer": false}
-{"step": "enrolled", "ms": 35482, "client": "active", "phone": "ACTIVE", "same_fingerprint": true, "ended_by": "client"}
-{"step": "session", "ms": 36102, "class": "FULL", "mtu": 517, "prefix_changed": null}
-{"step": "session", "ms": 36776, "class": "FULL", "mtu": 185, "prefix_changed": true}
-{"step": "pulled", "ms": 37055, "count": 5, "same_events": true, "bytes": 445, "fragments": 3}
-{"step": "pushed", "ms": 38306, "same_event": true, "lifetime": 600}
-{"step": "acked", "ms": 38306, "phone_logged": true}
-{"step": "revoked", "ms": 38550, "phone_logged": true}
-{"step": "rejected", "ms": 39123, "frame_type": 15, "protected_records": 0, "closed": true}
-{"step": "done", "ms": 39123}
+{"step": "booted", "ms": 83, "api": 36, "seconds": 35.2}
+{"step": "sharing", "ms": 15652}
+{"step": "connected", "ms": 19389, "mtu": 517, "found_ms": 120}
+{"step": "wrong-code", "ms": 22498, "failed": true, "client_peers": 0, "phone_peer": false}
+{"step": "enrolled", "ms": 34293, "client": "active", "phone": "ACTIVE", "same_fingerprint": true, "ended_by": "client"}
+{"step": "session", "ms": 34889, "class": "FULL", "mtu": 517, "prefix_changed": null}
+{"step": "session", "ms": 35561, "class": "FULL", "mtu": 185, "prefix_changed": true}
+{"step": "pulled", "ms": 35832, "count": 5, "same_events": true, "bytes": 445, "fragments": 3}
+{"step": "pushed", "ms": 37080, "same_event": true, "lifetime": 600}
+{"step": "acked", "ms": 37080, "phone_logged": true}
+{"step": "revoked", "ms": 37342, "phone_logged": true}
+{"step": "rejected", "ms": 37989, "frame_type": 15, "protected_records": 0, "closed": true}
+{"step": "done", "ms": 37989}

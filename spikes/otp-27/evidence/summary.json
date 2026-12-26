@@ -1,6 +1,6 @@
 {
   "apk": {
-    "commit": "a6e300aa244e3a197cb61cb08e31b1b80b07b7ba",
+    "commit": "78d0c1c851f08557c69e7c5e99ce31dc29f69613",
     "dirty": false,
     "sha256": "554083618e3465e5ea318d16a04126e84aeca48f3133dcf7885736f29e8c0d60"
   },
@@ -13,22 +13,22 @@
   },
   "logs": {
     "link": "0af8e5f1270d5a8f234190fd616824e05e34b5cc012782d1fc7e524c8bc5ff89",
-    "phone": "f5d48c70727ebc432c8857c9a492e9a30340ffbbab4b8da6b837578f2831e1ee",
-    "reliability": "24320a5773ade5cd31444d3353c07e08da17afdb983e0e31ba3d99e3b74d5325",
-    "run": "fb2e34fc9c3a3e496a0822c4e81a8419d287fdc8a80571a630ed4b579143383f"
+    "phone": "81a52f31c742615c9bdeb973ba41574c0d63a73e03795b7fa3c5b8c51409beb5",
+    "reliability": "5599f60ff477b48a06806f51b810b240e10e97f8b0282bb583c3d5e8d351cb2f",
+    "run": "4ba01a1dd4cae1f667e00792b323a5d338837f08da4e0850544393d8419c8454"
   },
   "recommendation": "ADOPT",
   "reliability": {
     "boot_seconds": {
       "max": 36.1,
-      "median": 36.0,
-      "min": 35.0
+      "median": 34.3,
+      "min": 34.1
     },
     "boots": 3,
     "failed_steps": {},
     "passed": 15,
     "run_seconds": {
-      "max": 41.0,
+      "max": 39.6,
       "median": 36.3,
       "min": 36.0
     },

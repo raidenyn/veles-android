@@ -26,8 +26,8 @@ holds every run.
 | Measure | Value |
 | --- | --- |
 | Measured runs that passed | 15 of 15, over 3 boots |
-| Boot, median (range) | 36.0 s (35.0 to 36.1) |
-| Run including the app reset, median (range) | 36.3 s (36.0 to 41.0) |
+| Boot, median (range) | 34.3 s (34.1 to 36.1) |
+| Run including the app reset, median (range) | 36.3 s (36.0 to 39.6) |
 
 `python3 spikes/otp-27/harness.py check` computes the verdict, the figures and the recommendation
 again from the committed logs.
