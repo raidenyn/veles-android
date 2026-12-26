@@ -31,6 +31,7 @@ import {
     type AppFixtureOptions,
 } from './session-harness';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
+import { impostor } from './search-harness';
 
 const CODE = '000042';
 const FIRST_PAIR_HANDLE = 'c0000000000000f1';
@@ -550,6 +551,73 @@ describe('pairing after a link that the page closed', () => {
         void fixture.app.handleAction({ type: 'close_pairing' });
         await flush();
         await tick(fixture, RELEASE_DELAY_MS);
+        await submitted;
+
+        expect(posted(fixture, 'connect')).toHaveLength(connects);
+    });
+});
+
+describe('pairing while the page tries a found device', () => {
+    const HINT = 'winrt:pair-device';
+
+    /** The search for a remembered phone tries the device; then the user pairs on it. */
+    async function codeDuringTry() {
+        const fixture = await started({ hint: 'winrt:old-address' });
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+        await refuse(fixture, 'connect_failed', 'unreachable');
+        const scan = last(fixture, 'start_scan');
+        await port(fixture).emit(
+            scanStartedEvent({ request_id: scan.request_id, scan_handle: HANDLE_SCAN }),
+        );
+        await port(fixture).emit(
+            deviceFoundEvent({
+                device_handle: PAIR_DEVICE,
+                label: DEVICE_LABEL,
+                platform_hint: HINT,
+            }),
+        );
+        await flush();
+        const tried = last(fixture, 'connect');
+        void fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await choose(fixture);
+        skipPosted(fixture);
+        const submitted = fixture.app.submitPairingCode(CODE);
+        await flush();
+        return { fixture, tried, submitted, connects: posted(fixture, 'connect').length };
+    }
+
+    it('waits with the enrollment for a running try', async () => {
+        const { fixture, tried, submitted, connects } = await codeDuringTry();
+        expect(last(fixture, 'connect')).toBe(tried);
+
+        await refuse(fixture, 'connect_failed', 'unreachable');
+
+        expect(posted(fixture, 'connect')).toHaveLength(connects + 1);
+        await refuse(fixture, 'connect_failed');
+        await submitted;
+    });
+
+    it('waits for the link of a failed try on the same device', async () => {
+        const { fixture, tried, submitted, connects } = await codeDuringTry();
+
+        await impostor(fixture, tried, HINT);
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(posted(fixture, 'connect')).toHaveLength(connects);
+        await tick(fixture, 1);
+
+        expect(posted(fixture, 'connect')).toHaveLength(connects + 1);
+        await refuse(fixture, 'connect_failed');
+        await submitted;
+    });
+
+    it('does not enroll when the pairing was closed meanwhile', async () => {
+        const { fixture, submitted, connects } = await codeDuringTry();
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await flush();
+
+        await refuse(fixture, 'connect_failed', 'unreachable');
         await submitted;
 
         expect(posted(fixture, 'connect')).toHaveLength(connects);

@@ -217,10 +217,16 @@ function windowsHint(phone: PhoneFacts, name: string, context: RowContext): stri
     return `If this keeps happening, remove ${name} from the Bluetooth devices in Windows settings.`;
 }
 
+/** No link and nothing under way: the row offers Connect. */
+function isIdle(phone: PhoneFacts): boolean {
+    return phone.connectionHandle === null && !phone.connecting && !phone.searching;
+}
+
 function rowNote(phone: PhoneFacts, name: string, context: RowContext): string | null {
     const parts = [
         failureNote(phone, name, context),
-        phone.chooseConnect ? 'Choose Connect to search for this phone.' : null,
+        // Only while the row offers Connect.
+        phone.chooseConnect && isIdle(phone) ? 'Choose Connect to search for this phone.' : null,
         windowsHint(phone, name, context),
     ].filter((part) => part !== null);
     return parts.length === 0 ? null : parts.join(' ');
@@ -233,7 +239,7 @@ function rowActions(
 ): Pick<PhoneRow, 'connect' | 'disconnect' | 'refresh' | 'remove'> {
     const handle = phone.connectionHandle;
     const free = !phone.removing;
-    const idle = handle === null && !phone.connecting && !phone.searching;
+    const idle = isIdle(phone);
     return {
         connect: {
             visible: idle,

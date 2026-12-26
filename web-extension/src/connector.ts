@@ -15,6 +15,8 @@ import { AutomaticCopy, type AutomaticCopyPorts } from './connector/automatic-co
 import { BluetoothWatch } from './connector/bluetooth-watch';
 import { readAutomaticCopy, writeAutomaticCopy } from './delivery/copy-setting';
 import { ConnectorController } from './connector/controller';
+import { searchDevices } from './connector/search-devices';
+import { SearchTrials } from './connector/search-trials';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
 import { wireSyntheticCopy } from './connector/synthetic-copy';
@@ -582,6 +584,10 @@ export class ConnectorApp {
     private listScan: string | null = null;
     /** Set by Stop search: the open list is then left as it is. */
     private searchStopped = false;
+    /** Tries the devices of a search itself, one at a time (design D4). */
+    private readonly trials: SearchTrials;
+    /** The address of each connect that runs, so that no other phone is tried there. */
+    private readonly connectingTo = new Map<string, string>();
     private userFailure: UserFailure | null = null;
     private mirror: HistoryMirror | null = null;
     private codesLoaded = false;
@@ -655,6 +661,19 @@ export class ConnectorApp {
         this.releases = new LinkReleases({
             now: deps.monotonic ?? (() => performance.now()),
             setTimeout: pullTimers.setTimeout,
+        });
+        this.trials = new SearchTrials({
+            wanted: () => this.wantedPhone(),
+            devices: () =>
+                searchDevices(
+                    this.controller.snapshot(),
+                    this.listScan,
+                    new Set(this.connectionPeerTargets.keys()),
+                ),
+            taken: (peerId) => this.takenAddresses(peerId),
+            connect: (peerId, deviceHandle) =>
+                this.connectAt(peerId, { deviceHandle }, { trial: true }),
+            onChange: () => this.render(),
         });
         this.bluetooth = new BluetoothWatch({
             ...pullTimers,
@@ -836,7 +855,10 @@ export class ConnectorApp {
             return {
                 connectionHandle: handle,
                 sessionFull: handle !== null && sessions.has(handle),
-                connecting: this.connects.inFlight(peerId),
+                // A try is part of the search: the row keeps saying that it searches.
+                connecting:
+                    this.connects.inFlight(peerId) &&
+                    !(this.trials.peerId === peerId && this.isSearchedFor(peerId)),
                 reconnecting: cycle.scheduled || cycle.inFlight,
                 searching: this.isSearchedFor(peerId),
                 removing:
@@ -849,6 +871,32 @@ export class ConnectorApp {
 
     private isSearchedFor(peerId: string): boolean {
         return this.searchTarget?.kind === 'phone' && this.searchTarget.peerId === peerId;
+    }
+
+    /** The phone whose open search may try a device now, else null. */
+    private wantedPhone(): string | null {
+        const target = this.searchTarget;
+        if (target?.kind !== 'phone' || this.searchStopped) return null;
+        if (!this.canRunBleAction() || this.isPairing() || !this.startedScan()) return null;
+        return this.canTry(target.peerId) ? target.peerId : null;
+    }
+
+    /** True for a paired phone with no link and no connect. */
+    private canTry(peerId: string): boolean {
+        const phone = this.directory?.phones.find((each) => each.installationId === peerId);
+        if (phone === undefined || !isActiveFamily(phone.state)) return false;
+        if (this.removedPeers.has(peerId) || this.connects.inFlight(peerId)) return false;
+        return this.handleOf(peerId) === null;
+    }
+
+    /** The saved, linked and connecting addresses of the other phones. */
+    private async takenAddresses(peerId: string): Promise<ReadonlySet<string>> {
+        const owned = [
+            ...(await this.savedAddresses()),
+            ...this.connectionPeerTargets.values(),
+            ...[...this.connectingTo].map(([other, hint]) => ({ peerId: other, hint })),
+        ];
+        return new Set(owned.filter((each) => each.peerId !== peerId).map((each) => each.hint));
     }
 
     private handleOf(peerId: string): string | null {
@@ -1110,6 +1158,7 @@ export class ConnectorApp {
             case 'search':
                 this.searchStopped = false;
                 this.forgetStoppedList();
+                this.trials.reset();
                 await this.runScan();
                 return;
             case 'stop_scan':
@@ -1295,6 +1344,7 @@ export class ConnectorApp {
 
     private async openPairing(): Promise<void> {
         if (!this.canRunBleAction() || this.pairingFlow.view.step === 'running') return;
+        this.trials.cancelChoice();
         this.pairingFlow.start();
         await this.openSearch({ kind: 'pair' }, true);
     }
@@ -1312,12 +1362,11 @@ export class ConnectorApp {
         this.render();
         if (!accepted || deviceHandle === null) return;
         const run = ++this.pairingRun;
-        const address = this.addressOf({ deviceHandle });
-        if (!this.releases.isFree(address)) {
-            await this.releases.free(address);
-            // A cancel or a lost port during the wait already said what happened.
-            if (run !== this.pairingRun || this.pairingFlow.view.step !== 'running') return;
-        }
+        // A try or a choice may hold the link that the enrollment needs.
+        await this.trials.idle();
+        await this.releases.free(this.addressOf({ deviceHandle }));
+        // A cancel or a lost port during the wait already said what happened.
+        if (run !== this.pairingRun || this.pairingFlow.view.step !== 'running') return;
         const started = await this.runPairing(deviceHandle, code, true);
         if (!started && run === this.pairingRun) this.failPairing();
     }
@@ -1820,6 +1869,12 @@ export class ConnectorApp {
 
     /** A running scan is reused when the target changes. */
     private async openSearch(target: SearchTarget, byUser: boolean): Promise<void> {
+        if (target.kind !== 'phone' || !this.isSearchedFor(target.peerId)) this.trials.reset();
+        await this.showSearch(target, byUser);
+        this.trials.poke();
+    }
+
+    private async showSearch(target: SearchTarget, byUser: boolean): Promise<void> {
         this.searchTarget = target;
         this.searchByUser = byUser;
         this.searchStopped = false;
@@ -2001,6 +2056,7 @@ export class ConnectorApp {
 
     /** Closing the search that pairing uses closes the pairing with it. */
     private async closeUserSearch(): Promise<void> {
+        this.trials.cancelChoice();
         if (this.pairingFlow.open) await this.closePairing();
         else await this.closeSearch();
     }
@@ -2133,12 +2189,28 @@ export class ConnectorApp {
             return;
         }
         if (!this.canRunBleAction()) return;
-        this.takeOver(target.peerId);
-        const outcome = await this.connectAt(target.peerId, { deviceHandle });
-        if (outcome.kind !== 'failed') return;
-        if (outcome.scope !== 'address' && outcome.scope !== 'phone') return;
-        this.userFailure = { peerId: target.peerId, failure: outcome.failure, chosen: true };
-        this.render();
+        await this.trials.choose(
+            deviceHandle,
+            () => this.stillChosen(target.peerId),
+            () => this.connectChosen(target.peerId, deviceHandle),
+        );
+    }
+
+    /** A choice that waited for a try is dropped when its search or its phone moved on. */
+    private stillChosen(peerId: string): boolean {
+        if (this.searchTarget !== null && !this.isSearchedFor(peerId)) return false;
+        if (this.pairingFlow.open || this.removedPeers.has(peerId)) return false;
+        return this.handleOf(peerId) === null;
+    }
+
+    private async connectChosen(peerId: string, deviceHandle: string): Promise<ConnectOutcome> {
+        this.takeOver(peerId);
+        const outcome = await this.connectAt(peerId, { deviceHandle });
+        if (isPhoneOrAddressFailure(outcome)) {
+            this.userFailure = { peerId, failure: outcome.failure, chosen: true };
+            this.render();
+        }
+        return outcome;
     }
 
     private async recoverBySearch(
@@ -2169,7 +2241,7 @@ export class ConnectorApp {
     private async connectAt(
         peerId: string,
         target: ConnectTarget,
-        options: { afterMs?: number } = {},
+        options: { afterMs?: number; trial?: boolean } = {},
     ): Promise<ConnectOutcome> {
         const joined = this.connects.inFlight(peerId);
         // Only the first attempt waits for `afterMs`: an occupied link has its own retries.
@@ -2181,11 +2253,19 @@ export class ConnectorApp {
                 ? this.attemptConnect(peerId, target)
                 : this.attemptAfter(ms, peerId, target);
         };
+        if (!joined) this.connectingTo.set(peerId, this.addressOf(target) ?? '');
         const result = this.connects.run(peerId, attempt);
         this.render();
         const outcome = await result;
-        if (!joined) this.noteOutcome(peerId, outcome);
+        if (!joined) this.noteRun(peerId, outcome, options.trial === true);
         return outcome;
+    }
+
+    /** A try that did not reach the phone says nothing about the phone or its saved address. */
+    private noteRun(peerId: string, outcome: ConnectOutcome, trial: boolean): void {
+        this.connectingTo.delete(peerId);
+        if (trial && isPhoneOrAddressFailure(outcome)) return;
+        this.noteOutcome(peerId, outcome);
     }
 
     /** The address a connect goes to; a device handle stands for its device's hint. */
@@ -2587,6 +2667,9 @@ export class ConnectorApp {
         this.phoneStates.forgetPort();
         this.doubtedAddresses.clear();
         this.connectionPeerTargets.clear();
+        this.connectingTo.clear();
+        this.trials.cancelChoice();
+        this.trials.reset();
         this.sessionFailedHandles.clear();
         this.removalHoldHandles.clear();
         this.brokenRecordHandles.clear();
@@ -2741,6 +2824,7 @@ export class ConnectorApp {
         }
         this.trackedConnections = next;
         this.render();
+        this.trials.poke();
     }
 
     private pullSessions(): ReadonlyMap<string, PullSessionView> {
@@ -2775,6 +2859,7 @@ export class ConnectorApp {
                 searchTarget: this.searchTarget,
                 searchByUser: this.searchByUser,
                 listScan: this.listScan,
+                trials: this.trials.states(),
                 userFailure: this.userFailure,
                 codes: this.history.live(),
                 copy: this.copyState,
@@ -2796,6 +2881,12 @@ export class ConnectorApp {
 // ---------------------------------------------------------------------------
 // Production DOM view
 // ---------------------------------------------------------------------------
+
+type FailedOutcome = Extract<ConnectOutcome, { kind: 'failed' }>;
+
+function isPhoneOrAddressFailure(outcome: ConnectOutcome): outcome is FailedOutcome {
+    return outcome.kind === 'failed' && (outcome.scope === 'address' || outcome.scope === 'phone');
+}
 
 function connectFailed(
     failure: FailureLike,

@@ -1,3 +1,5 @@
+import type { HistoryPorts } from '../../src/delivery/history-mirror';
+import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { describe, expect, it } from 'vitest';
 
 import { concat, hmacSha256 } from '../../src/session/schedule';
@@ -51,6 +53,26 @@ const ET = new Uint8Array(32).fill(0xab);
 const STAGE_PREPARE = 0;
 const STAGE_COMPLETE = 2;
 
+/** An empty stored history: the page reads its phones for it at the start, as in the extension. */
+function noCodes(): HistoryPorts {
+    const done = (): Promise<void> => Promise.resolve();
+    return {
+        area: { get: () => Promise.resolve({}), set: done, remove: done },
+        lock: (operation) => operation(),
+        notify: () => undefined,
+    };
+}
+
+/** A found device that the page connects to by itself. */
+async function triedDevice(fixture: AppFixture): Promise<Posted> {
+    skipPosted(fixture);
+    const port = fixture.currentPort();
+    await port.emit(deviceFoundEvent());
+    // The page reads the saved addresses and its identity first: wait for the post itself.
+    while ((await port.nextPosted()).type !== 'connect');
+    return last(fixture, 'connect');
+}
+
 describe('connect from a phone row', () => {
     it('connects at the saved address and lifts the failure', async () => {
         const fixture = await started();
@@ -76,9 +98,9 @@ describe('connect from a phone row', () => {
         expect(facts(fixture).searching).toBe(true);
         await scanStarted(fixture);
         expect(await savedHint(fixture)).toBeUndefined();
-        const chosen = await chooseDevice(fixture);
-        expect(chosen.device_handle).toBe(HANDLE_DEVICE);
-        await accept(fixture, chosen, fixture.phone, HANDLE_CONNECTION, NEW_HINT);
+        const tried = await triedDevice(fixture);
+        expect(tried.device_handle).toBe(HANDLE_DEVICE);
+        await accept(fixture, tried, fixture.phone, HANDLE_CONNECTION, NEW_HINT);
         await flush();
 
         expect(await savedHint(fixture)).toBe(NEW_HINT);
@@ -120,10 +142,18 @@ describe('connect from a phone row', () => {
     });
 
     it('names the phone for a wrong device and keeps searching', async () => {
-        const fixture = await started({ hint: undefined });
+        const fixture = await started({ hint: undefined, codes: noCodes() });
         await connectPhone(fixture);
         await scanStarted(fixture);
-        await impostor(fixture, await chooseDevice(fixture));
+        await impostor(fixture, await triedDevice(fixture));
+        // The user chooses the same device again.
+        skipPosted(fixture);
+        void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
+        await tick(fixture, RELEASE_DELAY_MS);
+        const port = fixture.currentPort();
+        while ((await port.nextPosted()).type !== 'connect');
+        const chosen = last(fixture, 'connect');
+        await impostor(fixture, chosen, undefined, HANDLE_CONNECTION_2);
 
         expect(userFailure(fixture)).toMatchObject({ peerId: fixture.peerId, chosen: true });
         expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
@@ -173,7 +203,8 @@ describe('connect from a phone row', () => {
     });
 
     it('turns to another phone without a second scan', async () => {
-        const fixture = await started({ hint: undefined, extraPhones: 1 });
+        const options = { hint: undefined, extraPhones: 1, codes: noCodes() };
+        const fixture = await started(options);
         const other = fixture.extra[0];
         await connectPhone(fixture);
         await scanStarted(fixture);
@@ -181,7 +212,7 @@ describe('connect from a phone row', () => {
         expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: other.peerId });
         expect(posted(fixture, 'start_scan')).toHaveLength(1);
 
-        await accept(fixture, await chooseDevice(fixture), other.phone);
+        await accept(fixture, await triedDevice(fixture), other.phone);
 
         expect(facts(fixture, other.peerId).connectionHandle).toBe(HANDLE_CONNECTION);
     });

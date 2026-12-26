@@ -167,18 +167,23 @@ export async function accept(
 }
 
 /** The phone proves another identity: authentication fails and the link is closed. */
-export async function impostor(fixture: AppFixture, request: Posted): Promise<void> {
+export async function impostor(
+    fixture: AppFixture,
+    request: Posted,
+    hint?: string,
+    handle = HANDLE_CONNECTION,
+): Promise<void> {
     skipPosted(fixture);
-    await fixture.currentPort().emit(connected(request, HANDLE_CONNECTION));
+    await fixture.currentPort().emit(connected(request, handle, hint));
     const hello = await nextSend(fixture.currentPort());
     await ackSend(fixture.currentPort(), hello);
     const side = new PhoneSide(await TestPhone.create());
     await emitRecord(
         fixture.currentPort(),
-        HANDLE_CONNECTION,
+        handle,
         await side.acceptClientHello(decodeFrame(hello.bytes).payload),
     );
     await flush();
-    await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
+    await ackDisconnect(fixture.currentPort(), handle);
     await flush();
 }

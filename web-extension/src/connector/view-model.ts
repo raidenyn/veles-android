@@ -28,6 +28,7 @@ import {
     type SearchPanel,
 } from './panels';
 import type { TrustStatus } from './revocation';
+import type { TrialState } from './search-trials';
 import { searchDevices } from './search-devices';
 import type { PullState } from '../delivery/pull';
 import type { ConnectorFailure } from './errors';
@@ -81,6 +82,8 @@ export interface ViewModelContext {
     searchTarget?: SearchTarget | null;
     /** The scan whose devices the search list shows, also after it stopped. */
     listScan?: string | null;
+    /** What the page itself does with the devices of a search. */
+    trials?: ReadonlyMap<string, TrialState>;
     searchByUser?: boolean;
     /** A failure that a user action caused; `chosen` when its device was chosen in a search. */
     userFailure?: UserFailure | null;
@@ -412,10 +415,13 @@ function listedDevices(
             phone.connectionHandle === null ? [] : [phone.connectionHandle],
         ),
     );
+    // The list of a pairing shows no tries.
+    const trials = context.searchTarget?.kind === 'phone' ? context.trials : undefined;
     return searchDevices(snapshot, context.listScan ?? null, linked).map(({ handle, label }) => ({
         handle,
         label,
         canConnect: ble,
+        trial: trials?.get(handle) ?? null,
     }));
 }
 

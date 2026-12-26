@@ -118,7 +118,7 @@ describe('bridge guidance', () => {
 
 describe('panels and notices', () => {
     const names = new Map([['peer-1', { label: 'Pixel 8', fingerprint: null }]]);
-    const device: FoundDevice = { handle: 'b1', label: 'Pixel', canConnect: true };
+    const device: FoundDevice = { handle: 'b1', label: 'Pixel', canConnect: true, trial: null };
     const closed = { step: 'closed' } as const;
     const nothing =
         'No phone found yet. Open Veles on the phone, turn sharing on and keep the phone near.';
@@ -143,6 +143,22 @@ describe('panels and notices', () => {
         expect(panel([device])).toMatchObject({
             text: 'Choose Pixel 8 from the list.',
             devices: [device],
+        });
+    });
+
+    it.each([
+        [['trying'], 'Trying the phones nearby to find Pixel 8…'],
+        [['failed', 'next'], 'Trying the phones nearby to find Pixel 8…'],
+        [
+            ['failed', 'failed'],
+            'Pixel 8 was not among these phones. Check that sharing is on in Veles, or choose a phone to try it again.',
+        ],
+        [['failed', null], 'Choose Pixel 8 from the list.'],
+    ] as const)('words a search with the tries %o', (trials, text) => {
+        const devices = trials.map((trial) => ({ ...device, trial }));
+        const target = { kind: 'phone', peerId: 'peer-1' } as const;
+        expect(searchPanel(target, true, { pairing: closed, devices, names })).toMatchObject({
+            text,
         });
     });
 
