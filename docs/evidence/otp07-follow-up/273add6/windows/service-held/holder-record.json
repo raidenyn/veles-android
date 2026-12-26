@@ -1,0 +1,13 @@
+{
+    "pid":  88396,
+    "started_utc":  "2026-12-26T10:38:15.4819759Z",
+    "scope":  "Exclusive access to only the synthetic Veles GATT service; not a Windows privacy-setting denial",
+    "release_method":  "Dedicated process exit releases the held SDK objects; verified separately by process exit and successful native reconnect",
+    "services_status":  "Success",
+    "open_status":  "Success",
+    "sharing_mode":  "Exclusive",
+    "subscription_status":  "Success",
+    "status":  "RELEASING_BY_PROCESS_EXIT",
+    "held_utc":  "2026-12-26T10:38:16.9342273Z",
+    "finished_utc":  "2026-12-26T10:39:04.5354575Z"
+}

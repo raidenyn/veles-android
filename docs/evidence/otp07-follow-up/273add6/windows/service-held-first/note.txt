@@ -1,0 +1,1 @@
+First attempt: the user Connect about 36 s after the hold began succeeded while the holder process still ran, so the hold did not last that long. The case then found no button to click. The repeated run clicks Connect about 10 s after the hold.
