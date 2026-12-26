@@ -1,0 +1,18 @@
+[package]
+name = "spike-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = "=1.0.154"
+veles-crypto = { path = "../../../rust/veles-crypto", features = ["conformance"] }
+
+# A login in a debug build needs about 28 KiB of stack; the measured thread has 32 KiB.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
+
+[workspace]
