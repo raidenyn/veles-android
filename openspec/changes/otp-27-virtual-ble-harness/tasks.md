@@ -5,7 +5,7 @@
 
 ## 2. Emulated phone
 
-- [ ] 2.1 Add `setup` and `build`: licence, downloads, container image, APK and client packages. Outcome: `setup` succeeds from an empty cache; a wrong digest, a missing tool and a missing acceptance each exit 2.
+- [x] 2.1 Add `setup` and `build`: licence, downloads, container image, APK and client packages. Outcome: `setup` succeeds from an empty cache; a wrong digest, a missing tool and a missing acceptance each exit 2. (evidence: unittest 56 pass; setup from an empty cache and build ran, at 2377a11)
 - [ ] 2.2 Add the emulator and phone control. Outcome: from a cold boot the driver turns sharing on and reads a pairing code without fixed coordinates; unit tests run on recorded UI dumps.
 
 ## 3. Simulated watch
