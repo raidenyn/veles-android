@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `fix/208-ble-sharing-the-central-s-link-survives`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/254`
+- **Archive**: `openspec/changes/archive/2026-12-26-ble-stop-and-card-refresh/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `the session checkout`
