@@ -94,6 +94,10 @@ Source: criteria
 - The wrong window after the owner tab was moved is fixed together with the lost record: both are the same focus request.
 - The second tab says that the other tab was focused only when Chrome confirmed it.
 - Results of #101, #208 and #241 are reused by link where they cover the same case; the ledger names their commit.
+- Apply, whole-branch review: 3 rounds, clean (8 important findings, then 1; all fixed).
+- Apply: two low findings were fixed with the important ones, because one blocks a device case and one stores part of a label.
+- Apply, whole-branch review, low findings left: `hold()` does not hold the end of a port; the log has the driver's and the page's clock; `stopWorkers` accepts any stopped version; some `foundEarlier` calls are redundant; after `closeTab` the 250 ms rule of a crossed post uses the driver's clock; `noPort` does not require that no port opened; a first wait may match an earlier event of that type; a picture does not cover a pairing code typed and not yet sent.
+- Apply: tests that connect to a phone without playing the search tell the auditor about the device (`foundEarlier`); no audit rule was changed for a test, and no unit-test port is exempt.
 
 ## Questions to the owner
 
