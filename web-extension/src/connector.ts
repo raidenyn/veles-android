@@ -3037,6 +3037,7 @@ function createChromeConnectorOwnership(): ConnectorOwnership {
             onMessage: chrome.runtime
                 .onMessage as unknown as ConnectorOwnershipApi['runtime']['onMessage'],
         },
+        currentTab: () => chrome.tabs.getCurrent(),
     });
 }
 
