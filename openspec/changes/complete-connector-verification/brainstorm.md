@@ -80,13 +80,16 @@ Source: criteria
 - No staged review required: holds — no new dependency, no contract change, the permission and the disruption are already answered, no owner instruction for staged review.
 - Re-check: holds
 - Batched review: 2 rounds, clean
+- Re-check: holds (apply)
 
 ## Decided without you
 
 - Review mode: batch, by the criteria.
 - Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The issue has no Start section and no task file, so there was no reconcile step. Its checklist is the task. All issues it depends on (#88, #89, #90, #101) are closed.
 - The wrong window after the owner tab was moved is fixed together with the lost record: both are the same focus request.
 - The second tab says that the other tab was focused only when Chrome confirmed it.
