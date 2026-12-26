@@ -1,0 +1,23 @@
+[package]
+name = "otp26-firmware"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+esp-idf-svc = "=0.54.2"
+esp32-nimble = "=0.14.0"
+serde_json = "=1.0.154"
+spike-core = { path = "../core" }
+
+[build-dependencies]
+embuild = "=0.33.8"
+
+[features]
+# For QEMU only: its ESP32-S3 has no working ADC, and the calibration at boot never ends.
+qemu = []
+
+[profile.release]
+opt-level = "s"
+
+[workspace]
