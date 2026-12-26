@@ -1,0 +1,86 @@
+{
+  "task": "#208: the central's BLE link ends with the transport",
+  "commit": "f9c01af",
+  "android": {
+    "package": "me.nagaev.veles.otp23",
+    "signer_certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9 (test fixture key)",
+    "apk_sha256": {
+      "peripheral_app": "0f5006f085c5e28dfb55eab5d998db795a7818a32a0fdff2fb15e811cbcc2167",
+      "central_app": "851d100093095bbb18d2e02a460ec847c19e24aaaa933a98daea409afa703785",
+      "test": "62a54603e6f82582dbc297b5efc8f87bfd68296f40388c950a7102d3ad96f708"
+    },
+    "central_only": "the central's app APK declares BLUETOOTH_SCAN through an init script outside the repository"
+  },
+  "phones": {
+    "peripheral": {
+      "model": "ONEPLUS A6013",
+      "android": "15",
+      "build": "lineage_fajita-userdebug 15 BP1A.250505.005"
+    },
+    "central": {
+      "model": "NE2215",
+      "android": "15",
+      "build": "NE2215_15.0.0.1302(EX01)"
+    }
+  },
+  "runs": [
+    {
+      "case": "bluetooth-off",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_action_ms": 2135
+    },
+    {
+      "case": "bluetooth-off",
+      "run": "run-2",
+      "status": "PASS",
+      "disconnect_after_action_ms": 2163
+    },
+    {
+      "case": "other-central",
+      "run": "run-1",
+      "status": "PASS"
+    },
+    {
+      "case": "other-central",
+      "run": "run-2",
+      "status": "PASS"
+    },
+    {
+      "case": "refused",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_cccd_callback_ms": 19
+    },
+    {
+      "case": "refused",
+      "run": "run-2",
+      "status": "PASS",
+      "disconnect_after_cccd_callback_ms": 15
+    },
+    {
+      "case": "stop",
+      "run": "run-1",
+      "status": "PASS",
+      "disconnect_after_action_ms": 2058
+    },
+    {
+      "case": "stop",
+      "run": "run-2",
+      "status": "PASS",
+      "disconnect_after_action_ms": 1351
+    }
+  ],
+  "found_settings": {
+    "bluetooth": "on on both phones",
+    "ble_scan_always_enabled": 1,
+    "sharing": "off",
+    "BLUETOOTH_CONNECT": "granted"
+  },
+  "restored_settings": "Bluetooth on, sharing off, BLUETOOTH_CONNECT granted",
+  "not_covered": [
+    "a central that is not an Android phone (see desktop.md)",
+    "other Android versions and vendors",
+    "a second app's central link sharing the radio with a held Veles link"
+  ]
+}

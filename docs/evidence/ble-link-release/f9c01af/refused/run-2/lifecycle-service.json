@@ -1,0 +1,36 @@
+{
+  "run_id": "refused-2",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254295149,
+      "elapsed_ms": 197076347,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254296220,
+      "elapsed_ms": 197077418,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254296252,
+      "elapsed_ms": 197077450,
+      "value": "Advertising"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798254300409,
+      "elapsed_ms": 197081607,
+      "service_running": true
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254300438,
+      "elapsed_ms": 197081636,
+      "value": "Disabled"
+    }
+  ]
+}
