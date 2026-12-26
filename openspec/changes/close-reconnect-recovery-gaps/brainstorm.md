@@ -99,6 +99,7 @@ Source: criteria
 - Reviewer: claude-opus-5-6 at medium effort for apply reviews, head review (conductor instruction: "Use claudeAgent/claude-opus-5-6#medium for review.").
 - Apply: all four low findings of the planning check round above are fixed in the code.
 - Apply: the panel focus enters a new panel only for a phone's search; the real browser check found that the plan's rule took the pairing's last render as one.
+- Apply: a connected phone that changed its Bluetooth address can be listed and tried once by another phone's search; the page knows a phone's device only by handle and address, so this is a documented limit, as is the "Start again" tap after the phone app stopped (plan, Task 9 Step 9).
 
 ## Questions to the owner
 

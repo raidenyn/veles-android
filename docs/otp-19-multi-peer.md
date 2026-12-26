@@ -36,6 +36,8 @@ the computer's Bluetooth, of a scan or of the first `hello` is shown for the who
 | An answer arrives after its request timed out | The port closes and the page starts a new host. |
 | A foreign Bluetooth device connects to the phone | It takes one of the eight slots for up to 5 seconds. |
 | Another Veles phone nearby is tried before the right one | Up to about 25 seconds per phone. Choose the right one in the list, and it is next. |
+| A connected phone changed its Bluetooth address | A search for another phone can list it and try it once; the entry says "Did not connect". Its link and codes are not affected. |
+| The phone app was stopped (force stop, app update or phone restart) | Opening the app is not enough: sharing runs again after "Start again" on its Desktop Sharing screen. The page connects by itself if it still searches; if not, choose Connect on the row. |
 | A finished pairing panel is open | No search starts by itself. Choose Connect on the row, or close the panel. |
 | A search ended without the phone | The row says to choose Connect to search again. |
 | The connector page is hidden | The check for Bluetooth can be later. Bring the page to the front. |

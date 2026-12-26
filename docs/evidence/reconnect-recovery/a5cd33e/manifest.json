@@ -41,7 +41,7 @@
     "the page text was read about five times a second and logged when it changed",
     "phone taps and the app stop and start were sent with adb",
     "Windows Bluetooth was turned off and on with the Windows radio API",
-    "codes are synthetic six-digit numbers sent from the app's Test tab"
+    "codes are synthetic six-digit numbers sent from the app's Test tab; two earlier adb notifications did not reach the page"
   ],
   "removed_from_the_records": [
     "pairing fingerprints (now [phone-A], [phone-B], [fingerprint])",
