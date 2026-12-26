@@ -1,0 +1,13 @@
+{"step": "booted", "ms": 89, "api": 36, "seconds": 32.0}
+{"step": "sharing", "ms": 14799}
+{"step": "connected", "ms": 18539, "mtu": 517, "found_ms": 113}
+{"step": "wrong-code", "ms": 21645, "failed": true, "client_peers": 0, "phone_peer": false}
+{"step": "enrolled", "ms": 29482, "client": "active", "phone": "ACTIVE", "same_fingerprint": true, "ended_by": "phone"}
+{"step": "session", "ms": 30109, "class": "FULL", "mtu": 517, "prefix_changed": null}
+{"step": "session", "ms": 30782, "class": "FULL", "mtu": 185, "prefix_changed": true}
+{"step": "pulled", "ms": 31052, "count": 5, "same_events": true, "bytes": 445, "fragments": 3}
+{"step": "pushed", "ms": 32304, "same_event": true, "lifetime": 600}
+{"step": "acked", "ms": 32304, "phone_logged": true}
+{"step": "revoked", "ms": 32556, "phone_logged": true}
+{"step": "rejected", "ms": 33219, "frame_type": 15, "protected_records": 0, "closed": true}
+{"step": "done", "ms": 33219}

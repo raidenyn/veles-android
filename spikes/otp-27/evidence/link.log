@@ -1,0 +1,52 @@
+{"event": "ready"}
+{"event": "found"}
+{"event": "connected", "mtu": 517}
+{"event": "sent", "bytes": 25, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 106, "fragments": 1}
+{"event": "sent", "bytes": 68, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 35, "fragments": 1}
+{"event": "sent", "bytes": 3, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 3, "fragments": 1}
+{"event": "disconnected", "reason": 19}
+{"event": "found"}
+{"event": "connected", "mtu": 517}
+{"event": "sent", "bytes": 25, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 106, "fragments": 1}
+{"event": "sent", "bytes": 68, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 35, "fragments": 1}
+{"event": "sent", "bytes": 35, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 176, "fragments": 1}
+{"event": "sent", "bytes": 176, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 71, "fragments": 1}
+{"event": "sent", "bytes": 71, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 71, "fragments": 1}
+{"event": "sent", "bytes": 71, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "disconnected", "reason": 19}
+{"event": "found"}
+{"event": "connected", "mtu": 517}
+{"event": "sent", "bytes": 106, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 106, "fragments": 1}
+{"event": "record", "direction": "phone-to-watch", "bytes": 68, "fragments": 1}
+{"event": "sent", "bytes": 68, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "sent", "bytes": 72, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 72, "fragments": 1}
+{"event": "disconnected", "reason": 22}
+{"event": "found"}
+{"event": "connected", "mtu": 185}
+{"event": "sent", "bytes": 106, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 106, "fragments": 1}
+{"event": "record", "direction": "phone-to-watch", "bytes": 68, "fragments": 1}
+{"event": "sent", "bytes": 68, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "sent", "bytes": 72, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 72, "fragments": 1}
+{"event": "record", "direction": "phone-to-watch", "bytes": 41, "fragments": 1}
+{"event": "sent", "bytes": 39, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 445, "fragments": 3}
+{"event": "record", "direction": "phone-to-watch", "bytes": 120, "fragments": 1}
+{"event": "sent", "bytes": 71, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "disconnected", "reason": 22}
+{"event": "found"}
+{"event": "connected", "mtu": 517}
+{"event": "sent", "bytes": 106, "fragments": 1, "direction": "watch-to-phone"}
+{"event": "record", "direction": "phone-to-watch", "bytes": 3, "fragments": 1}
+{"event": "disconnected", "reason": 22}

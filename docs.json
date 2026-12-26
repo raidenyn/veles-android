@@ -146,7 +146,8 @@
                   "docs/dev/specs/project-board",
                   "docs/dev/specs/real-device-testing",
                   "docs/dev/specs/hooked-rule-delivery",
-                  "docs/dev/specs/watch-feasibility-harness"
+                  "docs/dev/specs/watch-feasibility-harness",
+                  "docs/dev/specs/virtual-ble-harness"
                 ]
               }
             ]

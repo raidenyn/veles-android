@@ -1,0 +1,7 @@
+{
+    "extends": "../../../web-extension/tsconfig.json",
+    "compilerOptions": {
+        "typeRoots": ["../../../web-extension/node_modules/@types"]
+    },
+    "include": ["*.ts", "../../../web-extension/src/globals.d.ts"]
+}
