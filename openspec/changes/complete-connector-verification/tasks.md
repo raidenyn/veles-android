@@ -16,7 +16,7 @@
 
 ## 4. Review and frozen commit
 
-- [ ] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test.
+- [x] 4.1 The whole branch is reviewed and the verify gate passes on the commit that the devices test. (evidence: whole-branch review 3 rounds clean, verify task-end PASS and push; frozen commit 72aa368)
 
 ## 5. Runs on Windows
 
