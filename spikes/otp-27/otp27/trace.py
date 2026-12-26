@@ -73,6 +73,12 @@ class Trace:
         self._write(json.dumps({"step": step, "ms": elapsed, **fields}) + "\n")
 
 
+def problems_of(position, fields):
+    """What is wrong with the fields of the step at this position in the table."""
+    step, rules = _RULES[position]
+    return [f"{step}: {name} is {fields.get(name)!r}" for name, holds in rules.items() if not holds(fields.get(name))]
+
+
 @dataclass(frozen=True)
 class Verdict:
     passed: bool

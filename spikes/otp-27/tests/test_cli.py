@@ -38,3 +38,8 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--accept-android-sdk-license", err)
         self.assertEqual(run.calls, [])
+
+    def test_run_before_setup_names_setup(self):
+        code, err = self.run_captured(["run"])
+        self.assertEqual(code, 2)
+        self.assertIn("harness.py setup", err)

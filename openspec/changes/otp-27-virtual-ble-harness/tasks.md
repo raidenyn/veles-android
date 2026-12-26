@@ -11,7 +11,7 @@
 ## 3. Simulated watch
 
 - [x] 3.1 Add the Bumble link with fragmentation. Outcome: unit tests cover the size rules at MTU 185, 515 and 517 and each malformed fragment; the link connects to the running app. (evidence: unittest pass; link connected at MTU 517 and 185 in the emulator, at 7c8fb7a)
-- [ ] 3.2 Add the protocol client with the step protocol. Outcome: it type-checks, and `enroll`, `session`, `pull`, `push`, `ack` and `rejected` work against the emulated phone.
+- [x] 3.2 Add the protocol client with the step protocol. Outcome: it type-checks, and `enroll`, `session`, `pull`, `push`, `ack` and `rejected` work against the emulated phone. (evidence: tsc passes; every request returned the trace values in the emulator, at 493890f)
 
 ## 4. Runs and evidence
 
