@@ -53,7 +53,7 @@ internal class SharingGattServer(
     /** Links given up without a hold while they are still up; a CCCD write from one of them ends it. */
     private val dismissed = ConcurrentHashMap.newKeySet<String>()
 
-    /** Addresses with a write that waits for the looper to admit or refuse them. */
+    /** Addresses with a queued hold. */
     private val undecided = ConcurrentHashMap.newKeySet<String>()
 
     /**
@@ -264,10 +264,7 @@ internal class SharingGattServer(
                 post { endDismissed(device) }
                 return
             }
-            if (device.address !in admitted) {
-                endIfRefusedLater(device)
-                return
-            }
+            holdLater(device)
             // A value too long for this descriptor is not copied; it is still a use of the link and is rejected.
             postValue(device, value.takeIf { it.size <= 2 } ?: ByteArray(0)) { copy, _ ->
                 if (!holdUnlessDismissed(device)) return@postValue false
@@ -421,14 +418,15 @@ internal class SharingGattServer(
     }
 
     /**
-     * A CCCD write can arrive before the looper has admitted or refused its central. The work queued here runs
-     * after that decision; [undecided] keeps it to one entry per address, however often the central writes.
+     * Queues the hold ahead of the write itself. It runs after an admission or refusal that the looper still owes,
+     * and before a disconnect that the ingress limit queues, also when the write is then dropped. [undecided]
+     * keeps it to one entry per address, however often the central writes.
      */
-    private fun endIfRefusedLater(device: BluetoothDevice) {
+    private fun holdLater(device: BluetoothDevice) {
         if (!undecided.add(device.address)) return
         post {
             undecided.remove(device.address)
-            if (dismissed.remove(device.address)) endDismissed(device)
+            holdUnlessDismissed(device)
         }
     }
 

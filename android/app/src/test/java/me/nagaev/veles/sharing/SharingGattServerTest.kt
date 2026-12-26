@@ -699,6 +699,28 @@ class SharingGattServerTest {
         subject.close()
     }
 
+    @Test fun anAdmittedCentralThatWritesBeforeItsAdmissionIsHandledIsHeld() {
+        val a = device("a")
+        callback.captured.onConnectionStateChange(a, 0, BluetoothProfile.STATE_CONNECTED)
+        writeNotificationsOn(a) // The looper has not admitted the central yet.
+        flush()
+        verify(exactly = 1) { platform.connect(a, false) }
+        subject.close()
+    }
+
+    @Test fun aSubscriptionRefusedByTheIngressLimitHoldsTheLinkBeforeTheDisconnect() {
+        val a = device("a")
+        connectOnly(a)
+        repeat(16) { write(a, byteArrayOf(0x80.toByte(), 1, 0, 1, 5)) } // Fills the peer's slots.
+        writeNotificationsOn(a)
+        flush()
+        verifyOrder {
+            platform.connect(a, false)
+            platform.cancelConnection(a)
+        }
+        subject.close()
+    }
+
     @Test fun aHeldLinkThatWasReleasedIsNotHeldAgain() {
         val a = device("a")
         subscribe(a)
