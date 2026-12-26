@@ -1,0 +1,30 @@
+{
+  "run_id": "other-central-2",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798254294899,
+      "elapsed_ms": 660750420
+    },
+    {
+      "kind": "discovered",
+      "epoch_ms": 1798254295026,
+      "elapsed_ms": 660750548
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798254295332,
+      "elapsed_ms": 660750854,
+      "status": 0,
+      "extra": 2
+    },
+    {
+      "kind": "mtu",
+      "epoch_ms": 1798254296109,
+      "elapsed_ms": 660751631,
+      "status": 0,
+      "extra": 517
+    }
+  ]
+}

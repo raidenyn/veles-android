@@ -1,0 +1,77 @@
+{
+  "run_id": "bluetooth-off-1",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798254180316,
+      "elapsed_ms": 660635837
+    },
+    {
+      "kind": "discovered",
+      "epoch_ms": 1798254180424,
+      "elapsed_ms": 660635946
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798254180872,
+      "elapsed_ms": 660636393,
+      "status": 0,
+      "extra": 2
+    },
+    {
+      "kind": "services",
+      "epoch_ms": 1798254181684,
+      "elapsed_ms": 660637205,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "mtu",
+      "epoch_ms": 1798254181717,
+      "elapsed_ms": 660637238,
+      "status": 0,
+      "extra": 517
+    },
+    {
+      "kind": "cccd",
+      "epoch_ms": 1798254181779,
+      "elapsed_ms": 660637301,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "write",
+      "epoch_ms": 1798254181785,
+      "elapsed_ms": 660637307,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "notification",
+      "epoch_ms": 1798254181868,
+      "elapsed_ms": 660637390,
+      "status": 0,
+      "extra": 0,
+      "bytes": 8,
+      "sha256": "889650c096efd4fae457ca822f1712ca748cf1733c062c0b5e8c18b73c82afb1"
+    },
+    {
+      "kind": "exchanged",
+      "epoch_ms": 1798254181876,
+      "elapsed_ms": 660637398
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798254187284,
+      "elapsed_ms": 660642806,
+      "status": 19,
+      "extra": 0
+    },
+    {
+      "kind": "disconnected",
+      "epoch_ms": 1798254187285,
+      "elapsed_ms": 660642806
+    }
+  ]
+}

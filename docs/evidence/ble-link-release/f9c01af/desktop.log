@@ -1,0 +1,27 @@
+03:15:11.538 connected: chrome=[Phones|Phone|Connected|No recent codes on this phone.|Disconnect|Refresh codes|Remove|Pair a phone|] phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Paired. Check that the other device shows [fingerprint]. If it doesn't, remove it. | Pair another device | Connected | Chrome]
+03:15:11.686 phone: sharing switched off
+03:15:13.891 chrome row left Connected after 2204 ms: [Phones|Phone|Reconnecting…|Connect|Remove|Pair a phone|]
+03:15:22.499 6s later: chrome=[Phones|Phone|Connecting…|Remove|Pair a phone|] phone=[Share with paired devices | Off | Pair a device | Pair device | Turn on sharing first. | Not connected | Chrome]
+03:15:25.517 phone: sharing switched on
+03:15:49.554 without a click after 24036 ms: chrome=[Phones|Phone|Searching…|Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings.|Remove|Pair a phone|]
+03:15:49.655 chrome: Connect clicked
+03:16:02.325 after: chrome=[Phones|Phone|Searching…|Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings.|Remove|Pair a phone|] phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Pair device | Not connected | Chrome]
+03:16:36.890 30s later: [Phones|Phone|Searching…|Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings.|Remove|Pair a phone|]
+03:16:39.799 chrome: Reconnect clicked
+03:17:45.846 chrome=[Phones|Phone|Searching…|Phone did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone from the Bluetooth devices in Windows settings.|Remove|Pair a phone|]
+03:17:48.405 phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Pair device | Not connected | Chrome]
+03:18:16.435 chrome: phone picked from the list (stale address, #241)
+03:18:19.848 chrome=[Phones|Phone|Connected|No recent codes on this phone.|Disconnect|Refresh codes|Remove|Pair a phone|]
+03:18:22.421 phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Pair device | Connected | Chrome]
+03:18:28.243 chrome confirm dialog: Remove Cancel 
+03:18:28.343 chrome: removal confirmed
+03:18:34.448 chrome page: Phones|No phone is paired yet.|Pair a phone|Reconnect|Shut down|Searching for Phone |Diagnostics (Latest 50 entries)|
+03:18:34.551 may-still-list warnings on page: 0
+03:18:37.806 phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Pair device | No paired devices yet.]
+03:19:23.551 paired again: chrome=[Phones|No phone is paired yet.|Pair a phone|] phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | [pairing code] | Enter this code in Veles on the other device. Only pair a device that is yours. | Expires in 4:23 | Cancel | No paired devices yet.]
+03:19:46.189 paired again: chrome=[Phones|Phone|Connected|No recent codes on this phone.|Disconnect|Refresh codes|Remove|Pair a phone|] phone=[Share with paired devices | On. Paired devices nearby can connect. | Pair a device | Paired. Check that the other device shows [fingerprint]. If it doesn't, remove it. | Pair another device | Connected | Chrome]
+03:20:09.389 phone: Remove device confirmed
+03:20:17.896 phone=[Pairing removed on both devices. No paired devices yet. ]
+03:20:18.479 chrome=[Phones|No phone is paired yet.|Pair a phone|Pair a phone|Phone is paired. Check that the phone shows the same fingerprint: [fingerprint]|Close|Reconnect|Shut down|Phone is paired. Check that the phone shows the same fingerprint: [fingerprint]|Diagnostics (Latest 50 entries)|]
+03:20:29.157 restore: sharing off: 
+03:20:54.884 restore: sharing off on the phone

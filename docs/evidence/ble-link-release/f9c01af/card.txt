@@ -1,0 +1,5 @@
+2026-12-26T03:07:06Z sharing running: On. Paired devices nearby can connect.
+2026-12-26T03:07:12Z Bluetooth off: Turned on, but not running. | Bluetooth is off.
+2026-12-26T03:07:21Z Bluetooth on, Home in front all the time: Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.
+2026-12-26T03:07:32Z BLUETOOTH_CONNECT revoked, app opened: Turned on, but not running. | The Nearby devices permission is missing.
+2026-12-26T03:07:43Z permission granted, Home button, app opened: Turned on, but not running. This can happen after an app update, a restart or the system stopping the app.

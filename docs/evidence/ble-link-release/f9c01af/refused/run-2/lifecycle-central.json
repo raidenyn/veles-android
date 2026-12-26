@@ -1,0 +1,51 @@
+{
+  "run_id": "refused-2",
+  "status": "PASS",
+  "events": [
+    {
+      "kind": "scan_started",
+      "epoch_ms": 1798254249888,
+      "elapsed_ms": 660705410
+    },
+    {
+      "kind": "discovered",
+      "epoch_ms": 1798254250120,
+      "elapsed_ms": 660705642
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798254250479,
+      "elapsed_ms": 660706001,
+      "status": 0,
+      "extra": 2
+    },
+    {
+      "kind": "services",
+      "epoch_ms": 1798254251221,
+      "elapsed_ms": 660706743,
+      "status": 0,
+      "extra": 0
+    },
+    {
+      "kind": "mtu",
+      "epoch_ms": 1798254251264,
+      "elapsed_ms": 660706786,
+      "status": 0,
+      "extra": 517
+    },
+    {
+      "kind": "cccd",
+      "epoch_ms": 1798254252356,
+      "elapsed_ms": 660707878,
+      "status": 133,
+      "extra": 0
+    },
+    {
+      "kind": "connection",
+      "epoch_ms": 1798254252371,
+      "elapsed_ms": 660707893,
+      "status": 19,
+      "extra": 0
+    }
+  ]
+}
