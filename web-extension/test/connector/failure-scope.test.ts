@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     connectFailureScope,
+    isRadioFailure,
     isBluetoothFailure,
     linkFailure,
 } from '../../src/connector/failure-scope';
@@ -100,5 +101,28 @@ describe('linkFailure', () => {
         const given = failure(code as ConnectorFailureCode, stage);
 
         expect(linkFailure(given, platform)).toBe(given);
+    });
+});
+
+describe('isRadioFailure', () => {
+    it.each(['radio_off', 'radio_disabled', 'radio_unknown', 'no_adapter', 'adapter_unavailable'])(
+        'is true for a failed scan or connect at %s',
+        (stage) => {
+            expect(isRadioFailure(failure('scan_failed', stage))).toBe(true);
+            expect(isRadioFailure(failure('connect_failed', stage))).toBe(true);
+        },
+    );
+
+    it.each([
+        ['scan_failed', 'access_denied'],
+        ['connect_failed', 'permission_pending'],
+        ['connect_failed', 'le_unsupported'],
+        ['busy', 'radio_off'],
+    ] as const)('is false for %s at %s', (code, stage) => {
+        expect(isRadioFailure(failure(code, stage))).toBe(false);
+    });
+
+    it('is false for no failure', () => {
+        expect(isRadioFailure(null)).toBe(false);
     });
 });

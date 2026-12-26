@@ -1,195 +1,51 @@
 import { describe, expect, it } from 'vitest';
 
-import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
-import { decodeFrame } from '../../src/session/frames';
 import { concat, hmacSha256 } from '../../src/session/schedule';
 import { RecordType } from '../../src/session/wire';
-import { TestPhone } from '../session/client-harness';
+
 import {
     HANDLE_CONNECTION,
     HANDLE_CONNECTION_2,
     HANDLE_DEVICE,
-    HANDLE_SCAN,
-    connectedEvent,
-    deviceFoundEvent,
     disconnectedEvent,
-    scanStartedEvent,
     scanStoppedEvent,
-    wireErrorEvent,
 } from './fixtures';
 import {
-    PhoneSide,
-    ackDisconnect,
     ackSend,
     answerHandshake,
-    answerPull,
-    createAppFixture,
     emitRecord,
     flush,
     nextSend,
-    startApp,
     type AppFixture,
-    type AppFixtureOptions,
 } from './session-harness';
+import {
+    HINT_A,
+    HINT_B,
+    NEW_HINT,
+    type Posted,
+    tick,
+    posted,
+    last,
+    started,
+    automatic,
+    facts,
+    userFailure,
+    searchTarget,
+    savedHint,
+    refuse,
+    connectPhone,
+    scanStarted,
+    chooseDevice,
+    connected,
+    skipPosted,
+    skipStopScan,
+    accept,
+    impostor,
+} from './search-harness';
 
-const HINT_A = 'winrt:phone-a';
-const HINT_B = 'winrt:phone-b';
-const NEW_HINT = 'winrt:phone-a-new';
 const ET = new Uint8Array(32).fill(0xab);
 const STAGE_PREPARE = 0;
 const STAGE_COMPLETE = 2;
-
-interface Posted {
-    type: string;
-    request_id: string;
-    platform_hint?: string;
-    device_handle?: string;
-}
-
-async function tick(fixture: AppFixture, ms = 0): Promise<void> {
-    fixture.clock.advance(ms);
-    await flush();
-}
-
-async function settle(fixture: AppFixture): Promise<void> {
-    await tick(fixture);
-    await tick(fixture, RELEASE_DELAY_MS);
-}
-
-function posted(fixture: AppFixture, type: string): Posted[] {
-    return (fixture.currentPort().posted as Posted[]).filter((message) => message.type === type);
-}
-
-/** The latest post of this type, which must exist. */
-function last(fixture: AppFixture, type: string): Posted {
-    const found = posted(fixture, type).at(-1);
-    if (found === undefined) throw new Error(`no ${type} was posted`);
-    return found;
-}
-
-async function started(options: AppFixtureOptions = {}): Promise<AppFixture> {
-    const fixture = await createAppFixture({ hint: HINT_A, ...options });
-    await startApp(fixture);
-    return fixture;
-}
-
-/** A page whose remembered phones connect by themselves. */
-async function automatic(options: AppFixtureOptions = {}): Promise<AppFixture> {
-    const fixture = await started({ automatic: true, ...options });
-    await settle(fixture);
-    return fixture;
-}
-
-function facts(fixture: AppFixture, peerId = fixture.peerId) {
-    const found = fixture.app.phoneFacts().find((each) => each.peerId === peerId);
-    if (found === undefined) throw new Error('no facts for this phone');
-    return found;
-}
-
-function userFailure(fixture: AppFixture) {
-    return (
-        fixture.app as unknown as {
-            userFailure: { peerId: string; chosen: boolean } | null;
-        }
-    ).userFailure;
-}
-
-function searchTarget(fixture: AppFixture): unknown {
-    return (fixture.app as unknown as { searchTarget: unknown }).searchTarget;
-}
-
-async function savedHint(fixture: AppFixture, peerId = fixture.peerId): Promise<unknown> {
-    return (await fixture.trust.peers()).find((peer) => peer.installationId === peerId)
-        ?.platformHint;
-}
-
-async function refuse(
-    fixture: AppFixture,
-    request: Posted,
-    stage: string,
-    code = 'connect_failed',
-): Promise<void> {
-    await fixture.currentPort().emit(
-        wireErrorEvent({
-            request_id: request.request_id,
-            code,
-            recoverability: 'retryable',
-            stage,
-        }),
-    );
-    await flush();
-}
-
-async function connectPhone(fixture: AppFixture, peerId = fixture.peerId): Promise<void> {
-    void fixture.app.handleAction({ type: 'connect_phone', peerId });
-    await flush();
-}
-
-async function scanStarted(fixture: AppFixture): Promise<void> {
-    const request = last(fixture, 'start_scan');
-    await fixture
-        .currentPort()
-        .emit(scanStartedEvent({ request_id: request.request_id, scan_handle: HANDLE_SCAN }));
-    await flush();
-}
-
-async function chooseDevice(fixture: AppFixture): Promise<Posted> {
-    await fixture.currentPort().emit(deviceFoundEvent());
-    void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
-    await flush();
-    return last(fixture, 'connect');
-}
-
-function connected(request: Posted, handle: string, hint?: string): Record<string, unknown> {
-    return connectedEvent({
-        request_id: request.request_id,
-        connection_handle: handle,
-        ...(hint === undefined ? {} : { platform_hint: hint }),
-    });
-}
-
-/** The posts so far were read from `posted`: the handshake helpers start after them. */
-function skipPosted(fixture: AppFixture): void {
-    const port = fixture.currentPort() as unknown as { delivered: number; posted: unknown[] };
-    port.delivered = port.posted.length;
-}
-
-/** A successful connect closes the search; its post can come before the first pull. */
-function skipStopScan(fixture: AppFixture): void {
-    const port = fixture.currentPort() as unknown as { delivered: number; posted: Posted[] };
-    while (port.posted[port.delivered]?.type === 'stop_scan') port.delivered += 1;
-}
-
-async function accept(
-    fixture: AppFixture,
-    request: Posted,
-    phone = fixture.phone,
-    handle = HANDLE_CONNECTION,
-    hint = request.platform_hint,
-): Promise<void> {
-    skipPosted(fixture);
-    await fixture.currentPort().emit(connected(request, handle, hint));
-    const side = await answerHandshake(fixture, { phone, connectionHandle: handle });
-    skipStopScan(fixture);
-    await answerPull(fixture, side, { connectionHandle: handle });
-}
-
-/** The phone proves another identity: authentication fails and the link is closed. */
-async function impostor(fixture: AppFixture, request: Posted): Promise<void> {
-    skipPosted(fixture);
-    await fixture.currentPort().emit(connected(request, HANDLE_CONNECTION));
-    const hello = await nextSend(fixture.currentPort());
-    await ackSend(fixture.currentPort(), hello);
-    const side = new PhoneSide(await TestPhone.create());
-    await emitRecord(
-        fixture.currentPort(),
-        HANDLE_CONNECTION,
-        await side.acceptClientHello(decodeFrame(hello.bytes).payload),
-    );
-    await flush();
-    await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION);
-    await flush();
-}
 
 describe('connect from a phone row', () => {
     it('connects at the saved address and lifts the failure', async () => {
@@ -403,7 +259,8 @@ describe('search that the page starts', () => {
         await threeFailures(fixture, ['radio_off', 'radio_off', 'radio_off']);
 
         expect(await savedHint(fixture)).toBe(HINT_A);
-        expect(posted(fixture, 'start_scan')).toEqual([]);
+        // The one scan is the check that looks for the radio, not a search.
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
         expect(searchTarget(fixture)).toBeNull();
     });
 

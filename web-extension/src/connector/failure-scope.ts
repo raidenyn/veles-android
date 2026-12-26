@@ -13,12 +13,17 @@ const ADDRESS_STAGES: ReadonlySet<string> = new Set([
     'setup_timeout',
 ]);
 
-const BLUETOOTH_STAGES: ReadonlySet<string> = new Set([
+/** A radio that is off or missing: time, or the user, can bring it back. */
+const RADIO_STAGES: ReadonlySet<string> = new Set([
     'radio_off',
     'radio_disabled',
     'radio_unknown',
     'no_adapter',
     'adapter_unavailable',
+]);
+
+const BLUETOOTH_STAGES: ReadonlySet<string> = new Set([
+    ...RADIO_STAGES,
     'le_unsupported',
     'unsupported',
     'access_denied',
@@ -47,6 +52,11 @@ export function isBluetoothFailure(failure: FailureLike | null): boolean {
     if (failure === null) return false;
     const { code, stage } = failure;
     return (code === 'connect_failed' || code === 'scan_failed') && BLUETOOTH_STAGES.has(stage);
+}
+
+/** A Bluetooth failure that may end by itself, so the page looks again. */
+export function isRadioFailure(failure: FailureLike | null): boolean {
+    return isBluetoothFailure(failure) && RADIO_STAGES.has(failure?.stage ?? '');
 }
 
 function connectFailedScope(failure: FailureLike): FailureScope {

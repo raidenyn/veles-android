@@ -32,7 +32,7 @@ const SYSTEM_NAMES: ReadonlyMap<System, string> = new Map([
 
 const BRIDGE_STOPPED = 'The Veles Native Bridge stopped. Choose Reconnect to start it again.';
 const UNKNOWN_PROBLEM = 'The bridge reported a problem. Choose Reconnect to start it again.';
-const BLUETOOTH_OFF = 'Turn Bluetooth on, then try again.';
+const BLUETOOTH_OFF = 'Turn Bluetooth on. This page notices it and connects again.';
 const NO_ADAPTER = 'This computer has no Bluetooth adapter that Chrome can use.';
 const NO_LOW_ENERGY =
     'The Bluetooth adapter of this computer does not support Bluetooth Low Energy.';

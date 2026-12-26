@@ -12,6 +12,7 @@
 // stage-bound verifier can write successful-authentication metadata.
 
 import { AutomaticCopy, type AutomaticCopyPorts } from './connector/automatic-copy';
+import { BluetoothWatch } from './connector/bluetooth-watch';
 import { readAutomaticCopy, writeAutomaticCopy } from './delivery/copy-setting';
 import { ConnectorController } from './connector/controller';
 import { gateNativePort } from './connector/lifecycle';
@@ -25,7 +26,12 @@ import {
     synthesizePullFailed,
     type ConnectorFailure,
 } from './connector/errors';
-import { connectFailureScope, isBluetoothFailure, linkFailure } from './connector/failure-scope';
+import {
+    connectFailureScope,
+    isBluetoothFailure,
+    isRadioFailure,
+    linkFailure,
+} from './connector/failure-scope';
 import {
     createChromeTrustHintSource,
     type PeerHint,
@@ -563,8 +569,17 @@ export class ConnectorApp {
     private readonly clockTimers: PullTimers;
     /** A connect to an address waits here for a link that this side closed. */
     private readonly releases: LinkReleases;
+    /** Looks for the radio again while the page says that it is off. */
+    private readonly bluetooth: BluetoothWatch;
+    /** Scan starts and stops of the page that wait for their answer. */
+    private scanCalls = 0;
+    private scanWaiters: (() => void)[] = [];
+    /** True while the phones get their new round after Bluetooth came back. */
+    private resuming = false;
     private searchTarget: SearchTarget | null = null;
     private searchByUser = false;
+    /** Set by Stop search: the open list is then left as it is. */
+    private searchStopped = false;
     private userFailure: UserFailure | null = null;
     private mirror: HistoryMirror | null = null;
     private codesLoaded = false;
@@ -638,6 +653,10 @@ export class ConnectorApp {
         this.releases = new LinkReleases({
             now: deps.monotonic ?? (() => performance.now()),
             setTimeout: pullTimers.setTimeout,
+        });
+        this.bluetooth = new BluetoothWatch({
+            ...pullTimers,
+            check: () => this.checkBluetooth(),
         });
         this.history = createHistory(deps, pullTimers, () => this.historyChanged());
         this.copyText = deps.copyText ?? ((text) => navigator.clipboard.writeText(text));
@@ -919,13 +938,14 @@ export class ConnectorApp {
 
     private scheduleRemembered(peer: PeerHint, epoch: number): void {
         const { peerId, hint } = peer;
-        if (!this.isFreeToConnect(peerId)) return;
+        if (!this.isFreeToConnect(peerId) || this.isSearchedFor(peerId)) return;
         const key = `peer:${peerId}`;
         const target: ReconnectTarget = { kind: 'hint', peerId, hint };
         // A reload or a host restart leaves the old links up for a few seconds.
         if (this.reconnect.schedule(key, target, { firstDelayMs: RELEASE_DELAY_MS })) {
             this.recoveryEpochs.set(key, epoch);
             this.phoneStates.endCycle(peerId);
+            this.phoneStates.stopWaiting(peerId);
         }
     }
 
@@ -1086,9 +1106,11 @@ export class ConnectorApp {
         if (action.type !== 'refresh_codes') this.userFailure = null;
         switch (action.type) {
             case 'search':
+                this.searchStopped = false;
                 await this.runScan();
                 return;
             case 'stop_scan':
+                this.searchStopped = true;
                 await this.runStopScan(action.handle);
                 return;
             case 'connect':
@@ -1597,6 +1619,7 @@ export class ConnectorApp {
         this.cancelRemembered();
         this.cancelProof();
         this.connects.stop();
+        this.bluetooth.stop();
         this.ageTimer = this.cancelTimer(this.ageTimer);
         this.copyTimer = this.cancelTimer(this.copyTimer);
         this.noticeTimer = this.cancelTimer(this.noticeTimer);
@@ -1765,10 +1788,11 @@ export class ConnectorApp {
     /** Starts the search for a phone, unless one is running or Bluetooth cannot be used. */
     private offerSearch(peerId: string): void {
         if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return;
-        if (this.removedPeers.has(peerId)) return;
+        // Its row reads "Searching…" already.
+        if (this.removedPeers.has(peerId) || this.isSearchedFor(peerId)) return;
         if (isBluetoothFailure(this.failure)) this.doubtedAddresses.delete(peerId);
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
-            this.phoneStates.chooseConnect.add(peerId);
+            this.phoneStates.wait(peerId);
             this.render();
             return;
         }
@@ -1795,21 +1819,150 @@ export class ConnectorApp {
     private async openSearch(target: SearchTarget, byUser: boolean): Promise<void> {
         this.searchTarget = target;
         this.searchByUser = byUser;
-        if (target.kind === 'phone') this.phoneStates.chooseConnect.delete(target.peerId);
+        this.searchStopped = false;
+        if (target.kind === 'phone') this.phoneStates.stopWaiting(target.peerId);
         this.render();
-        if (this.scanHandles().length > 0) return;
         const token = this.session;
-        const result = await this.controller.startScan();
-        if (token !== this.session || this.disposed) return;
-        if (result.ok) {
-            if (byUser) this.proveHost();
-            this.markReady();
+        await this.scansFree();
+        if (token !== this.session || this.disposed || this.searchTarget !== target) return;
+        if (this.hasStartedScan()) {
             await this.dropDoubtedAddresses();
             return;
         }
+        const result = await this.startScan();
+        if (token !== this.session || this.disposed) return;
+        if (result.ok) {
+            if (byUser) this.proveHost();
+            await this.keepOrStopScan(result.event.scan_handle);
+            return;
+        }
         this.doubtedAddresses.clear();
-        this.searchTarget = null;
+        // A newer search, started while this one waited, keeps its target.
+        if (this.searchTarget === target) this.searchTarget = null;
         this.applyFailure(result.error);
+    }
+
+    /** A scan whose search was closed during its start is stopped. */
+    private async keepOrStopScan(handle: string | undefined): Promise<void> {
+        if (this.searchTarget === null) {
+            if (handle !== undefined) await this.stopScan(handle);
+            return;
+        }
+        this.markReady();
+        await this.dropDoubtedAddresses();
+    }
+
+    private hasStartedScan(): boolean {
+        return this.controller.snapshot().scans.some((scan) => scan.status === 'started');
+    }
+
+    /** The only callers of `controller.startScan` and `stopScan`: they remember the open call. */
+    private async startScan(): Promise<ConnectorResult<ScanStateEvent>> {
+        this.scanCalls += 1;
+        try {
+            return await this.controller.startScan();
+        } finally {
+            this.scanCalls -= 1;
+            this.wakeScanWaiters();
+        }
+    }
+
+    private async stopScan(handle: string): Promise<ConnectorResult<ScanStateEvent>> {
+        this.scanCalls += 1;
+        try {
+            return await this.controller.stopScan(handle);
+        } finally {
+            this.scanCalls -= 1;
+            this.wakeScanWaiters();
+        }
+    }
+
+    private wakeScanWaiters(): void {
+        const waiters = this.scanWaiters;
+        this.scanWaiters = [];
+        for (const wake of waiters) wake();
+    }
+
+    /**
+     * No check, start or stop in flight and no scan on its way out. It also settles when the port
+     * ends.
+     */
+    private async settleScans(): Promise<void> {
+        const epoch = this.portGeneration;
+        while (epoch === this.portGeneration && !this.disposed) {
+            await this.bluetooth.idle();
+            const scans = this.controller.snapshot().scans;
+            if (this.scanCalls === 0 && !scans.some((scan) => scan.status === 'stopping')) return;
+            await new Promise<void>((resolve) => this.scanWaiters.push(resolve));
+        }
+    }
+
+    /**
+     * [settleScans], and then no start of another caller is open either: what the caller starts in
+     * the same step is the only one.
+     */
+    private async scansFree(): Promise<void> {
+        do await this.settleScans();
+        while (this.scanCalls > 0);
+    }
+
+    /** One look for a radio that came back (design D2). True ends the watch. */
+    private async checkBluetooth(): Promise<boolean> {
+        if (!this.controller.isOpen()) return true;
+        if (this.scanCalls > 0 || this.scanHandles().length > 0) return false;
+        const epoch = this.portGeneration;
+        const token = this.session;
+        const result = await this.startScan();
+        const stale = epoch !== this.portGeneration || token !== this.session || this.disposed;
+        if (stale) {
+            if (result.ok && epoch === this.portGeneration) {
+                await this.stopUnused(result.event.scan_handle);
+            }
+            return true;
+        }
+        if (!result.ok) return this.noteCheckFailure(result.error);
+        await this.useCheckScan(result.event.scan_handle);
+        if (epoch !== this.portGeneration || token !== this.session || this.disposed) return true;
+        if (isBluetoothFailure(this.failure)) this.markReady();
+        else if (this.bluetooth.stop()) void this.resumeAfterBluetooth();
+        return true;
+    }
+
+    private noteCheckFailure(failure: FailureLike): boolean {
+        if (isRadioFailure(failure) || !isBluetoothFailure(failure)) return false;
+        this.applyFailure(failure);
+        return true;
+    }
+
+    /** A search or a waiting pairing keeps the scan of a check; else it is stopped. */
+    private async useCheckScan(handle: string | undefined): Promise<void> {
+        if (this.searchTarget !== null && !this.searchStopped) return;
+        if (this.pairingFlow.view.step === 'choose') {
+            this.searchTarget = { kind: 'pair' };
+            this.searchByUser = true;
+            return;
+        }
+        await this.stopUnused(handle);
+    }
+
+    /** A refused stop is ignored: the scan ends at its limit. */
+    private async stopUnused(handle: string | undefined): Promise<void> {
+        if (handle !== undefined) await this.stopScan(handle);
+    }
+
+    /** The phones whose attempts ran out while the radio was off get a new round. */
+    private async resumeAfterBluetooth(): Promise<void> {
+        for (const key of this.reconnect.keys()) {
+            if (!key.startsWith('peer:') || !this.reconnect.isExhausted(key)) continue;
+            this.reconnect.discard(key);
+            this.recoveryEpochs.delete(key);
+        }
+        this.resuming = true;
+        try {
+            await this.connectRemembered();
+        } finally {
+            this.resuming = false;
+        }
     }
 
     /** Clears the target and stops the scan it used. */
@@ -1932,7 +2085,7 @@ export class ConnectorApp {
             await this.openSearch({ kind: 'phone', peerId }, true);
             return;
         }
-        this.phoneStates.chooseConnect.add(peerId);
+        this.phoneStates.wait(peerId);
         this.render();
     }
 
@@ -1941,7 +2094,7 @@ export class ConnectorApp {
         this.brokenRecordCounts.delete(peerId);
         this.doubtedAddresses.delete(peerId);
         this.phoneStates.heldBack.delete(peerId);
-        this.phoneStates.chooseConnect.delete(peerId);
+        this.phoneStates.stopWaiting(peerId);
         this.phoneStates.endCycle(peerId);
         // Not `discard`: the choice also lifts the suppression that a Disconnect recorded.
         this.reconnect.noteSuccess(`peer:${peerId}`);
@@ -1973,11 +2126,10 @@ export class ConnectorApp {
         epoch: number,
         token: number,
     ): Promise<boolean> {
-        const searching = this.controller
-            .snapshot()
-            .scans.some((scan) => ['starting', 'started', 'stopping'].includes(scan.status));
-        if (!searching) {
-            const result = await this.controller.startScan();
+        await this.scansFree();
+        if (!this.isAttemptLive(attempt, epoch, token)) return false;
+        if (!this.hasStartedScan()) {
+            const result = await this.startScan();
             if (!this.isAttemptLive(attempt, epoch, token)) return false;
             if (!result.ok) {
                 this.applyFailure(result.error);
@@ -2102,6 +2254,7 @@ export class ConnectorApp {
 
     private notePhoneConnected(peerId: string): void {
         this.phoneStates.succeeded(peerId);
+        this.phoneStates.stopWaiting(peerId);
         // Whoever started the connect, the phone's cycle is over.
         this.reconnect.noteSuccess(`peer:${peerId}`);
         this.doubtedAddresses.delete(peerId);
@@ -2160,6 +2313,7 @@ export class ConnectorApp {
         this.phase = 'ready';
         this.macPermissionDenied = false;
         this.render();
+        if (this.bluetooth.stop()) void this.resumeAfterBluetooth();
     }
 
     private canRunBleAction(): boolean {
@@ -2171,21 +2325,30 @@ export class ConnectorApp {
     private async runScan(): Promise<void> {
         if (!this.canRunBleAction()) return;
         const token = this.session;
-        const result = await this.controller.startScan();
+        const target = this.searchTarget;
+        await this.scansFree();
         if (token !== this.session || this.disposed) return;
-        if (result.ok) {
-            this.proveHost();
-            this.markReady();
-            return;
+        // The search that this call began with was closed meanwhile.
+        const closed = (): boolean => target !== null && this.searchTarget === null;
+        if (closed()) return;
+        if (!this.hasStartedScan()) {
+            const result = await this.startScan();
+            if (token !== this.session || this.disposed) return;
+            if (!result.ok) {
+                this.applyFailure(result.error);
+                this.render();
+                return;
+            }
+            if (closed()) return this.stopUnused(result.event.scan_handle);
         }
-        this.applyFailure(result.error);
-        this.render();
+        this.proveHost();
+        this.markReady();
     }
 
     private async runStopScan(handle: string): Promise<void> {
         if (!this.canRunBleAction()) return;
         const token = this.session;
-        const result = await this.controller.stopScan(handle);
+        const result = await this.stopScan(handle);
         if (token !== this.session || this.disposed) return;
         if (result.ok) {
             this.markReady();
@@ -2316,6 +2479,7 @@ export class ConnectorApp {
         const token = ++this.session;
         this.shuttingDown = true;
         this.reconnect.suppress('shutdown');
+        this.bluetooth.stop();
         this.render();
 
         const result = await this.controller.shutdown();
@@ -2345,6 +2509,7 @@ export class ConnectorApp {
     private applyFailure(failure: FailureLike, phase: ConnectorPhase = 'failed'): void {
         this.failure = failure;
         this.phase = phase;
+        if (isRadioFailure(failure)) this.bluetooth.start();
         if (failure.code === 'missing_host') this.reconnect.suppress('missing_host');
         if (failure.code === 'incompatible_api') this.reconnect.suppress('incompatible_api');
         if (
@@ -2390,6 +2555,8 @@ export class ConnectorApp {
         this.cancelRemembered();
         this.cancelProof();
         this.connects.stop();
+        this.bluetooth.stop();
+        this.wakeScanWaiters();
         this.openingHandles.clear();
         this.searchTarget = null;
         this.userFailure = null;
@@ -2512,6 +2679,7 @@ export class ConnectorApp {
     private handleChange(snapshot: ConnectorSnapshot): void {
         if (this.disposed) return;
         this.noteReleases(snapshot);
+        this.wakeScanWaiters();
         this.devices = snapshot.devices.map((device) => ({
             handle: device.handle,
             label: device.label,

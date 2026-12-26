@@ -60,7 +60,10 @@ describe('bridge guidance', () => {
     });
 
     it.each([
-        [['radio_off', 'radio_disabled', 'radio_unknown'], 'Turn Bluetooth on, then try again.'],
+        [
+            ['radio_off', 'radio_disabled', 'radio_unknown'],
+            'Turn Bluetooth on. This page notices it and connects again.',
+        ],
         [
             ['no_adapter', 'adapter_unavailable'],
             'This computer has no Bluetooth adapter that Chrome can use.',
