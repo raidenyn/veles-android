@@ -1,6 +1,6 @@
 ## 1. The link ends with the transport
 
-- [ ] 1.1 The GATT server holds the link of an admitted central from its first Veles CCCD write, ends the link of a central that was turned away when that central writes the CCCD, and never holds any other link; `SharingGattServerTest` proves each case.
+- [x] 1.1 The GATT server holds the link of an admitted central from its first Veles CCCD write, ends the link of a central that was turned away when that central writes the CCCD, and never holds any other link; `SharingGattServerTest` proves each case. (evidence: `SharingGattServerTest`, 72 tests, at 4397c38)
 - [ ] 1.2 `SharingLifecyclePhysicalTest` can fill the slots of the peripheral, and has one central case that passes only when a refused central is disconnected at setup and one that passes only when a central without Veles use stays connected; the instrumented test APK builds.
 
 ## 2. The card's refresh is guarded

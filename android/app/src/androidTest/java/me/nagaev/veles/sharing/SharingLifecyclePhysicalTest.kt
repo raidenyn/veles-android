@@ -49,6 +49,7 @@ import java.util.concurrent.TimeUnit
  * peripheral with the real [SharingService] in echo mode, the other is the central. The central needs
  * `BLUETOOTH_SCAN`, which only an external fixture manifest declares. Each role writes hashes and
  * events, never payloads, into `filesDir` and ends at the `lifecycle-stop` file or after 180 s.
+ * `-e occupied N` fills N of the peripheral's eight central slots, so that a central is refused.
  */
 @RunWith(AndroidJUnit4::class)
 class SharingLifecyclePhysicalTest {
@@ -97,12 +98,18 @@ class SharingLifecyclePhysicalTest {
         }
     }
 
+    private fun occupiedArgument(): Int {
+        val value = InstrumentationRegistry.getArguments().getString("occupied") ?: "0"
+        return value.toInt().also { require(it in 0..MAX_CENTRALS) }
+    }
+
     @Test fun holdRealService() {
         val id = runId()
         val events = CopyOnWriteArrayList<JSONObject>()
         ready.delete()
         stop.delete()
         TransportMode.instrumentationEcho = true
+        SyntheticTransportFixture.occupiedSlots = occupiedArgument()
         val recording = recordAvailability(events)
         var status = "ERROR"
         try {
@@ -129,6 +136,7 @@ class SharingLifecyclePhysicalTest {
             context.stopService(Intent(context, SharingService::class.java))
             SharingState.setEnabled(context, false)
             TransportMode.instrumentationEcho = false
+            SyntheticTransportFixture.occupiedSlots = 0
             ready.delete()
         }
     }
@@ -331,6 +339,98 @@ class SharingLifecyclePhysicalTest {
         }
     }
 
+    private fun findPeripheral(events: MutableList<JSONObject>): BluetoothDevice {
+        val discovery = CountDownLatch(1)
+        var peripheral: BluetoothDevice? = null
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (peripheral == null) {
+                    peripheral = result.device
+                    discovery.countDown()
+                }
+            }
+        }
+        val scanner = requireScanner()
+        scanner.startScan(scanFilter(), scanSettings(), callback)
+        events.add(stamped("scan_started"))
+        val discovered = discovery.await(20, TimeUnit.SECONDS)
+        scanner.stopScan(callback)
+        assertTrue("No own-service advertiser", discovered)
+        events.add(stamped("discovered"))
+        return requireNotNull(peripheral)
+    }
+
+    /** The GATT callbacks of one central link, recorded as events and awaited by kind. */
+    private inner class CentralLink(private val events: MutableList<JSONObject>) {
+        private val queue = LinkedBlockingQueue<Signal>()
+
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = emit(Signal("connection", status, newState))
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = emit(Signal("services", status))
+            override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) = emit(Signal("mtu", status, mtu))
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = emit(Signal("cccd", status))
+        }
+
+        private fun emit(signal: Signal) {
+            events.add(stamped(signal.kind).put("status", signal.status).put("extra", signal.extra))
+            queue.offer(signal)
+        }
+
+        /** Null on a timeout, or when the link ends before a callback of another kind arrives. */
+        fun await(kind: String, millis: Long = 10_000): Signal? {
+            val deadline = SystemClock.elapsedRealtime() + millis
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val signal = queue.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                if (signal.kind == kind) return signal
+                if (signal.kind == "connection" && signal.extra == BluetoothProfile.STATE_DISCONNECTED) return null
+            }
+            return null
+        }
+    }
+
+    /** Connects to the peripheral, runs [steps] and records `PASS` when they return true. */
+    private fun centralCase(steps: (BluetoothGatt, CentralLink) -> Boolean) {
+        val id = runId()
+        val events = CopyOnWriteArrayList<JSONObject>()
+        var gatt: BluetoothGatt? = null
+        var status = "FAIL"
+        try {
+            ActivityScenario.launch(PermissionsActivity::class.java).use {
+                val central = CentralLink(events)
+                val link = requireNotNull(findPeripheral(events).connectGatt(context, false, central.callback, BluetoothDevice.TRANSPORT_LE))
+                gatt = link
+                assertEquals(BluetoothProfile.STATE_CONNECTED, requireNotNull(central.await("connection")).extra)
+                if (steps(link, central)) status = "PASS"
+            }
+        } finally {
+            write("lifecycle-central.json", output(id, status, events.toList()))
+            gatt?.disconnect()
+            gatt?.close()
+        }
+        assertEquals("PASS", status)
+    }
+
+    private fun requestLargeMtu(link: BluetoothGatt, central: CentralLink) {
+        assertTrue(link.requestMtu(517))
+        assertEquals(BluetoothGatt.GATT_SUCCESS, requireNotNull(central.await("mtu")).status)
+    }
+
+    @Test fun refusedCentralIsDisconnected() = centralCase { link, central ->
+        assertTrue(link.discoverServices())
+        assertEquals(BluetoothGatt.GATT_SUCCESS, requireNotNull(central.await("services")).status)
+        val notify = requireNotNull(requireNotNull(link.getService(SERVICE)).getCharacteristic(NOTIFY))
+        requestLargeMtu(link, central)
+        assertTrue(link.setCharacteristicNotification(notify, true))
+        val cccd = requireNotNull(notify.getDescriptor(CCCD))
+        assertEquals(BluetoothStatusCodes.SUCCESS, link.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE))
+        central.await("connection", REFUSAL_MILLIS)?.extra == BluetoothProfile.STATE_DISCONNECTED
+    }
+
+    @Test fun otherCentralStaysConnected() = centralCase { link, central ->
+        requestLargeMtu(link, central)
+        central.await("connection", OTHER_CENTRAL_MILLIS) == null
+    }
+
     private companion object {
         val RUN_ID = Regex("[A-Za-z0-9._-]{1,64}")
         val SERVICE: UUID = SharingGattServer.SERVICE_UUID
@@ -341,5 +441,8 @@ class SharingLifecyclePhysicalTest {
         const val SCAN_SECONDS = 10L
         const val SCAN_AFTER_START_MILLIS = 20_000L
         const val PAIRS = 20
+        const val MAX_CENTRALS = 8
+        const val REFUSAL_MILLIS = 5_000L
+        const val OTHER_CENTRAL_MILLIS = 15_000L
     }
 }
