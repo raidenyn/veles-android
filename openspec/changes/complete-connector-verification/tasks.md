@@ -5,8 +5,8 @@
 
 ## 2. Every message is checked
 
-- [ ] 2.1 `OutgoingAudit` enforces the rules of design D2; its own tests prove one violation for each rule and none for each of the seven requests, the connect by address and the error variants.
-- [ ] 2.2 Every fake native port of the unit tests is audited, a violation fails its test, and each exempt port names its reason; the full unit test run passes.
+- [x] 2.1 `OutgoingAudit` enforces the rules of design D2; its own tests prove one violation for each rule and none for each of the seven requests, the connect by address and the error variants. (evidence: outgoing-audit.test.ts in npm test 1691 passed at 7d34295)
+- [x] 2.2 Every fake native port of the unit tests is audited, a violation fails its test, and each exempt port names its reason; the full unit test run passes. (evidence: npm test 1691 passed, typecheck, lint, format at 7d34295; no unit-test port is exempt)
 
 ## 3. The device tool
 
