@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isClean, judge, redact, withHint } from './judge';
+import { isClean, judge, redact, replayIndexes, verdict, withHint } from './judge';
 import type { LogEntry } from './tap';
 
 const H = 'c000000000000001';
@@ -309,5 +309,87 @@ describe('device-matrix redaction', () => {
             ],
         });
         expect(stored.peers[0].platformHint).toBe('winrt:old');
+    });
+});
+
+describe('device-matrix judge of a run', () => {
+    const CLEANUP: Step = [50, 'action', { cleanup: true }, 'driver', 0];
+    const hung = post(1, 'connect', 'c', { platform_hint: HINT });
+
+    it('judges nothing that the driver did while it cleaned up', () => {
+        const judgement = judge(log(...ready(), hung, CLEANUP, [51, 'end', null, 'driver']));
+
+        expect(judgement.unfinished).toEqual([2]);
+        expect(judgement.openAtEnd).toEqual([]);
+    });
+
+    it('takes a post as crossed only when the port ended soon after it', () => {
+        const judgement = judge(
+            log(
+                ...ready(),
+                ...link(1, 'c'),
+                event(100, 'disconnected', { connection_handle: H }),
+                send(200, 's'),
+                [5000, 'end', null],
+            ),
+        );
+
+        expect(judgement.crossed).toEqual([]);
+        expect(judgement.violations).toHaveLength(1);
+    });
+
+    it('takes a phone found by a search and reached again by its address as one target', () => {
+        const device = 'b'.repeat(16);
+        const judgement = judge(
+            log(
+                ...ready(),
+                event(1, 'device_found', {
+                    scan_handle: 'a'.repeat(16),
+                    device_handle: device,
+                    label: 'x',
+                }),
+                post(2, 'connect', 'c', { device_handle: device }),
+                event(3, 'connected', {
+                    request_id: 'c',
+                    connection_handle: H,
+                    platform_hint: HINT,
+                }),
+                event(100, 'disconnected', { connection_handle: H }),
+                post(150, 'connect', 'r', { platform_hint: HINT }),
+            ),
+        );
+
+        expect(judgement.connectWaits).toEqual([{ target: 'target-1', waits: [50] }]);
+    });
+
+    it('is clean only for a run that did every step and saw a port', () => {
+        const good = judge(log(...ready()));
+        const run = { completed: true, ports: 1, expectsNoPort: false };
+
+        expect(verdict(good, run)).toBe(true);
+        expect(verdict(good, { ...run, completed: false })).toBe(false);
+        expect(verdict(good, { ...run, ports: 0 })).toBe(false);
+        expect(verdict(good, { ...run, ports: 0, expectsNoPort: true })).toBe(true);
+    });
+
+    it('picks the events to replay by their type, and refuses one that is not there', () => {
+        const entries = log(
+            event(1, 'scan_state'),
+            event(2, 'message', { n: 1 }),
+            event(3, 'message', { n: 2 }),
+        );
+
+        expect(replayIndexes(entries, 1, 'all')).toEqual([0, 1, 2]);
+        expect(replayIndexes(entries, 1, [{ type: 'message', occurrence: 1 }])).toEqual([2]);
+        expect(() => replayIndexes(entries, 1, [{ type: 'sent' }])).toThrow('no sent event');
+        expect(() => replayIndexes(entries, 2, 'all')).toThrow('no event');
+    });
+
+    it('removes the longest of two overlapping names first', () => {
+        const text = JSON.stringify(
+            redact(log([0, 'page', ['Max Mustermann and Max']]), ['Max', 'Max Mustermann']),
+        );
+
+        expect(text).not.toContain('Mustermann');
     });
 });

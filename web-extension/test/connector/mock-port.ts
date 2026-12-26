@@ -1,3 +1,5 @@
+import { expect } from 'vitest';
+
 import type { NativePortLike } from '../../src/connector/port';
 import { OutgoingAudit, type AuditViolation } from './contract-oracle';
 
@@ -6,11 +8,22 @@ export interface MockPortOptions {
     unaudited?: string;
 }
 
-const audited: OutgoingAudit[] = [];
+const audited: { port: MockNativePort; test: string }[] = [];
+// Taken when the module loads, so that a test with fake timers cannot replace it.
+const nextTurn = globalThis.setImmediate;
 
-/** The violations of all ports since the last call. */
-export function takeViolations(): AuditViolation[] {
-    return audited.flatMap((audit) => audit.violations.splice(0));
+/** The violations of all ports since the last call, each with the test that made the port. */
+export function takeViolations(): (AuditViolation & { test: string })[] {
+    return audited.flatMap(({ port, test }) =>
+        port.audit.violations.splice(0).map((violation) => ({ ...violation, test })),
+    );
+}
+
+/** Like `takeViolations`, after the events and posts that are still on their way. */
+export async function settledViolations(): Promise<ReturnType<typeof takeViolations>> {
+    await Promise.all(audited.map(({ port }) => port.drain()));
+    await new Promise((resolve) => nextTurn(resolve));
+    return takeViolations();
 }
 
 /**
@@ -38,7 +51,9 @@ export class MockNativePort implements NativePortLike {
 
     constructor(options: MockPortOptions = {}) {
         this.unaudited = options.unaudited !== undefined;
-        if (!this.unaudited) audited.push(this.audit);
+        if (!this.unaudited) {
+            audited.push({ port: this, test: expect.getState().currentTestName ?? '' });
+        }
     }
 
     readonly onMessage = {

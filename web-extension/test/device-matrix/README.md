@@ -17,7 +17,9 @@ npm run device-matrix -- <case.json> <output folder> [--fake-host] [--no-tap]
 - `--no-tap` runs the same case without the tap and stores only page texts. Such a case waits with
   `text` steps, because there is no port log to wait on.
 
-The exit code is 0 only when the judgement is clean and every step ran.
+The exit code is 0 only when every step ran, a port was opened (unless the case says
+`"noPort": true`) and the judgement is clean. The judgement is of the state after the last step:
+what is still open then must be ended by the case, or it is `unfinished`.
 
 ## A case
 
@@ -25,22 +27,22 @@ The exit code is 0 only when the judgement is clean and every step ran.
 { "steps": [{ "do": "open" }, { "do": "text", "text": "Connector ready." }], "secrets": [] }
 ```
 
-| `do`              | Fields                                 | What it does                                                                   |
-| ----------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| `open`, `newTab`  |                                        | opens a connector page                                                         |
-| `closeTab`        |                                        | closes the present page                                                        |
-| `click`           | `action`, `row`                        | clicks the visible button with that `data-action`, the `row`th of them         |
-| `text`            | `text`, `timeout`                      | waits until the page shows the text                                            |
-| `event`, `posted` | `type`, `port`, `timeout`              | waits for a host event, or a post of the page, on that port or later           |
-| `control`         | `name`, `oldPort`, `indexes`, `target` | `closePort`, `hold`, `release` or `replay` of the tap                          |
-| `stopWorkers`     |                                        | stops the service worker                                                       |
-| `screenshot`      | `name`                                 | a picture, with names and ids overwritten and codes covered                    |
-| `pause`           | `text`                                 | waits for Enter, for an action outside the browser                             |
-| `mark`            | `text`                                 | writes a note into the log                                                     |
-| `keepDevice`      | `name`, `row`                          | remembers the device of that phone row, or the newest one found                |
-| `debugConnect`    | `device`                               | connects a made-up peer to a kept device through `velesDebug`, without waiting |
-| `removeDebugPeer` | `row`                                  | removes it with the row's Remove button                                        |
-| `setHint`         | `row`, `shape`                         | with no page open, stores a made-up `windows` or `macos` address for a phone   |
+| `do`              | Fields                                | What it does                                                                                                       |
+| ----------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `open`, `newTab`  |                                       | opens a connector page                                                                                             |
+| `closeTab`        |                                       | closes the present page                                                                                            |
+| `click`           | `action`, `row`                       | clicks the visible button with that `data-action`, the `row`th of them                                             |
+| `text`            | `text`, `timeout`                     | waits until the page shows the text                                                                                |
+| `event`, `posted` | `type`, `port`, `timeout`             | waits for the next host event, or post of the page, of that type on that port or later                             |
+| `control`         | `name`, `oldPort`, `events`, `target` | `closePort`, `hold`, `release` or `replay` of the tap; `events` is `"all"` or a list of `{ "type", "occurrence" }` |
+| `stopWorkers`     |                                       | stops the service worker                                                                                           |
+| `screenshot`      | `name`                                | a picture, with names and ids overwritten and codes covered                                                        |
+| `pause`           | `text`                                | waits for Enter, for an action outside the browser                                                                 |
+| `mark`            | `text`                                | writes a note into the log                                                                                         |
+| `keepDevice`      | `name`, `row`                         | remembers the device of that phone row, or the newest one found                                                    |
+| `debugConnect`    | `device`                              | connects a made-up peer to a kept device through `velesDebug`, without waiting                                     |
+| `removeDebugPeer` | `row`                                 | removes it with the row's Remove button                                                                            |
+| `setHint`         | `row`, `shape`                        | with no page open, stores a made-up `windows` or `macos` address for a phone                                       |
 
 ## Output
 

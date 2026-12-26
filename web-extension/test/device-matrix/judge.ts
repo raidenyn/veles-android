@@ -47,7 +47,8 @@ interface Request {
 interface PortState {
     requests: Map<string, Request>;
     ready: boolean;
-    ended: boolean;
+    /** When the port ended; null while it lives. */
+    endedAt: number | null;
     /** Handle to the time its end was delivered. */
     gone: Map<unknown, number>;
 }
@@ -57,6 +58,19 @@ interface Target {
     /** When the loss or the last attempt ended; null while nothing waits. */
     since: number | null;
     waits: number[];
+}
+
+interface Crossing {
+    request: Request;
+    state: PortState;
+    at: number;
+    violation: AuditViolation;
+}
+
+/** The host refused the post, or the port ended before it could answer. */
+function wasCrossed({ request, state, at }: Crossing): boolean {
+    if (request.end !== null) return request.end.event.type === 'error';
+    return state.endedAt !== null && state.endedAt - at < CROSSING_MS;
 }
 
 class Judging {
@@ -73,10 +87,11 @@ class Judging {
     private readonly ports = new Map<number, { audit: OutgoingAudit; state: PortState }>();
     private readonly sent = new Set<string>();
     private readonly targets = new Map<unknown, Target>();
+    /** Handles and addresses that name the same phone as another key. */
+    private readonly aliases = new Map<unknown, unknown>();
     private readonly links = new Map<string, Target>();
     /** Handle violations of posts that may turn out to have crossed. */
-    private readonly crossing: { request: Request; state: PortState; violation: AuditViolation }[] =
-        [];
+    private readonly crossing: Crossing[] = [];
 
     take(entry: LogEntry, index: number): void {
         if (entry.port === 0) return;
@@ -87,10 +102,9 @@ class Judging {
 
     finish(): Judgement {
         for (const { state } of this.ports.values()) this.openRequests(state);
-        for (const { request, state, violation } of this.crossing) {
-            const refused = request.end?.event.type === 'error' || (!request.end && state.ended);
-            if (refused) this.result.crossed.push(request.index);
-            else this.result.violations.push(violation);
+        for (const post of this.crossing) {
+            if (wasCrossed(post)) this.result.crossed.push(post.request.index);
+            else this.result.violations.push(post.violation);
         }
         this.result.connectWaits = [...this.targets.values()]
             .filter((target) => target.waits.length > 0)
@@ -101,7 +115,7 @@ class Judging {
     }
 
     private openRequests(state: PortState): void {
-        const list = state.ended ? this.result.openAtEnd : this.result.unfinished;
+        const list = state.endedAt !== null ? this.result.openAtEnd : this.result.unfinished;
         for (const request of state.requests.values()) {
             if (request.end === null) list.push(request.index);
         }
@@ -110,7 +124,7 @@ class Judging {
     private port(id: number): { audit: OutgoingAudit; state: PortState } {
         let port = this.ports.get(id);
         if (port === undefined) {
-            const state = { requests: new Map(), ready: false, ended: false, gone: new Map() };
+            const state = { requests: new Map(), ready: false, endedAt: null, gone: new Map() };
             port = { audit: new OutgoingAudit(), state };
             this.ports.set(id, port);
         }
@@ -127,7 +141,7 @@ class Judging {
         audit.posted(entry.data);
         for (const violation of audit.violations.splice(0)) {
             if (violation.kind === 'handle' && this.justGone(state, message, entry.at)) {
-                this.crossing.push({ request, state, violation });
+                this.crossing.push({ request, state, at: entry.at, violation });
             } else this.result.violations.push(violation);
         }
         if (message.type !== 'hello' && !state.ready) this.result.beforeReady.push(index);
@@ -149,13 +163,28 @@ class Judging {
     }
 
     private target(message: Message): Target {
-        const key = message.platform_hint ?? message.device_handle;
+        const key = this.resolve(message.platform_hint ?? message.device_handle);
         let target = this.targets.get(key);
         if (target === undefined) {
             target = { name: `target-${this.targets.size + 1}`, since: null, waits: [] };
             this.targets.set(key, target);
         }
         return target;
+    }
+
+    private resolve(key: unknown): unknown {
+        let current = key;
+        while (this.aliases.has(current)) current = this.aliases.get(current);
+        return current;
+    }
+
+    /** Two keys name one phone: a device of a search, and its address. */
+    private same(one: unknown, other: unknown): void {
+        if (one === undefined || other === undefined) return;
+        const [a, b] = [this.resolve(one), this.resolve(other)];
+        if (a === b) return;
+        if (this.targets.has(a) && !this.targets.has(b)) this.aliases.set(b, a);
+        else this.aliases.set(a, b);
     }
 
     private attempt(message: Message, at: number): void {
@@ -169,6 +198,7 @@ class Judging {
         const event = fields(entry.data);
         audit.received(entry.data);
         if (event.type === 'ready') state.ready = true;
+        if (event.type === 'device_found') this.same(event.device_handle, event.platform_hint);
         this.gone(entry, state, event);
         const request = state.requests.get(event.request_id as string);
         if (request === undefined || !TERMINAL.has(event.type as string)) return;
@@ -196,6 +226,7 @@ class Judging {
     private connectEnded(entry: LogEntry, message: Message, event: Message): void {
         const target = this.target(message);
         if (event.type === 'connected') {
+            this.same(event.platform_hint, message.platform_hint ?? message.device_handle);
             this.links.set(`${entry.port} ${String(event.connection_handle)}`, target);
         } else if (event.code !== 'busy') {
             // A repeat after `busy` belongs to the same attempt.
@@ -206,7 +237,7 @@ class Judging {
     private end(entry: LogEntry): void {
         const { audit, state } = this.port(entry.port);
         audit.ended();
-        state.ended = true;
+        state.endedAt = entry.at;
         for (const request of state.requests.values()) {
             if (request.end === null && request.message.type === 'connect') {
                 this.target(request.message).since = entry.at;
@@ -220,9 +251,15 @@ class Judging {
     }
 }
 
+/** The driver writes this before it closes what is still open; nothing after it is judged. */
+const isCleanup = (entry: LogEntry): boolean =>
+    entry.dir === 'action' && fields(entry.data).cleanup === true;
+
 export function judge(entries: readonly LogEntry[]): Judgement {
     const judging = new Judging();
-    entries.forEach((entry, index) => judging.take(entry, index));
+    const cleanup = entries.findIndex(isCleanup);
+    const judged = cleanup < 0 ? entries : entries.slice(0, cleanup);
+    judged.forEach((entry, index) => judging.take(entry, index));
     return judging.finish();
 }
 
@@ -234,6 +271,37 @@ export function isClean(judgement: Judgement): boolean {
         judgement.repeatedSends,
         judgement.beforeReady,
     ].every((list) => list.length === 0);
+}
+
+export interface RunFacts {
+    /** Every step of the case ran. */
+    completed: boolean;
+    ports: number;
+    expectsNoPort: boolean;
+}
+
+/** A run is clean only when it did what its case says and the judge found nothing. */
+export function verdict(judgement: Judgement, run: RunFacts): boolean {
+    return run.completed && (run.ports > 0 || run.expectsNoPort) && isClean(judgement);
+}
+
+export type Selection = 'all' | { type: string; occurrence?: number }[];
+
+/** The places of events among those that a port received, as the tap counts them. */
+export function replayIndexes(
+    entries: readonly LogEntry[],
+    port: number,
+    selection: Selection,
+): number[] {
+    const received = entries.filter((entry) => entry.dir === 'in' && entry.port === port);
+    if (received.length === 0) throw new Error(`no event on port ${port}`);
+    if (selection === 'all') return received.map((_, index) => index);
+    const types = received.map((entry) => fields(entry.data).type);
+    return selection.map(({ type, occurrence = 0 }) => {
+        const found = types.flatMap((each, index) => (each === type ? [index] : []))[occurrence];
+        if (found === undefined) throw new Error(`no ${type} event of that number`);
+        return found;
+    });
 }
 
 const ALIASED: Record<string, string> = {
@@ -293,7 +361,8 @@ class Redaction {
         if (HASHED.has(key)) return digest(value);
         let text = value.replace(LONG_HEX, '[hex]');
         for (const [raw, alias] of this.aliases) text = text.replaceAll(raw, alias);
-        for (const secret of this.secrets) text = text.replaceAll(secret, '[redacted]');
+        const longestFirst = [...this.secrets].sort((a, b) => b.length - a.length);
+        for (const secret of longestFirst) text = text.replaceAll(secret, '[redacted]');
         return text;
     }
 }

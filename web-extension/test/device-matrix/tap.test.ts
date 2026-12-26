@@ -154,6 +154,14 @@ describe('device-matrix tap', () => {
         expect(of(log, 'control')).toHaveLength(2);
     });
 
+    it('refuses to replay an event that the port never had', () => {
+        const { open, controls } = setup();
+        const { events } = open();
+
+        expect(() => controls.replay(1, [99], 'current')).toThrow('no such event');
+        expect(events).toEqual([]);
+    });
+
     it('wraps the runtime only once when installed twice', () => {
         const { runtime, open, log, controls } = setup();
 

@@ -10,7 +10,8 @@ import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 
-import { isClean, judge, redact, withHint } from './judge.ts';
+import { judge, redact, replayIndexes, verdict, withHint, type Selection } from './judge.ts';
+import { hideTexts, readShown, shownIsHidden } from './page.ts';
 import { installTap, type LogEntry, type TapControls } from './tap.ts';
 
 const HOST_NAME = 'me.nagaev.veles.bridge';
@@ -28,7 +29,7 @@ interface Step {
     port?: number;
     shape?: 'windows' | 'macos';
     device?: string;
-    indexes?: number[];
+    events?: Selection;
     target?: 'old' | 'current';
     oldPort?: number;
     timeout?: number;
@@ -38,6 +39,8 @@ interface Case {
     steps: Step[];
     /** Texts that must not be stored, beside the ones the driver sees itself. */
     secrets?: string[];
+    /** The case opens no port on purpose. */
+    noPort?: boolean;
 }
 
 interface Options {
@@ -57,23 +60,6 @@ type TapWindow = Window & {
     __velesTapReport(entry: LogEntry): Promise<void>;
 };
 
-/** Runs in the page: overwrites the texts, and returns what puts them back. */
-function hideTexts(secrets: string[]): () => void {
-    const changed: [Node, string][] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const before = node.textContent ?? '';
-        let after = before.replace(/[0-9a-f]{32,}/gi, '[hex]');
-        for (const secret of secrets) after = after.replaceAll(secret, '[redacted]');
-        if (after === before) continue;
-        changed.push([node, before]);
-        node.textContent = after;
-    }
-    return () => {
-        for (const [node, before] of changed) node.textContent = before;
-    };
-}
-
 class Run {
     readonly entries: LogEntry[] = [];
     readonly secrets = new Set<string>();
@@ -83,6 +69,9 @@ class Run {
     private readonly ports = new Map<Page, Map<number, number>>();
     private opened = 0;
     private lastText = '';
+    /** For each wait: the place in the log behind its last match. */
+    private readonly cursors = new Map<string, number>();
+    completed = false;
     private readonly browser: Browser;
     private readonly options: Options;
 
@@ -135,18 +124,7 @@ class Run {
     async readPage(): Promise<void> {
         const page = this.pages.at(-1);
         if (page === undefined || page.isClosed()) return;
-        const seen = await page
-            .evaluate(() => {
-                const all = (selector: string): string[] =>
-                    [...document.querySelectorAll<HTMLElement>(selector)].map((e) => e.innerText);
-                let text = document.body.innerText;
-                for (const codes of all('#code-list')) {
-                    if (codes !== '') text = text.replace(codes, '[codes]');
-                }
-                const names = '#phone-list li > :nth-child(-n+2), #device-list li > :first-child';
-                return { text, names: all(names) };
-            })
-            .catch(() => null);
+        const seen = await page.evaluate(readShown).catch(() => null);
         if (seen === null) return;
         for (const name of seen.names) if (name !== '') this.secrets.add(name);
         if (seen.text === this.lastText) return;
@@ -173,27 +151,41 @@ class Run {
     /** Waits for a message of the given type and direction on the given port or a later one. */
     private async waitMessage(dir: 'in' | 'out', step: Step): Promise<void> {
         const limit = Date.now() + (step.timeout ?? 30_000);
-        const found = (entry: LogEntry): boolean =>
+        const key = `${dir} ${step.type} ${step.port ?? 1}`;
+        const found = (entry: LogEntry, index: number): boolean =>
+            index >= (this.cursors.get(key) ?? 0) &&
             entry.dir === dir &&
             entry.port >= (step.port ?? 1) &&
             (entry.data as { type?: string }).type === step.type;
-        while (!this.entries.some(found)) {
+        let at = this.entries.findIndex(found);
+        while (at < 0) {
             if (Date.now() > limit) throw new Error(`no ${step.type} message (${dir})`);
             await delay(50);
+            at = this.entries.findIndex(found);
         }
+        this.cursors.set(key, at + 1);
     }
 
     private async control(step: Step): Promise<void> {
-        const call = {
-            name: step.name as keyof TapControls,
-            args: [step.oldPort ?? 1, step.indexes ?? [], step.target ?? 'current'] as const,
-        };
-        await this.page.evaluate(({ name, args }) => {
-            const tap = (window as unknown as TapWindow).__velesTap;
-            if (tap === undefined) throw new Error('the tap is not installed');
-            if (name === 'replay') tap.replay(args[0], [...args[1]], args[2]);
-            else tap[name]();
-        }, call);
+        const name = step.name as keyof TapControls;
+        const replay = name === 'replay' ? this.replayArgs(step) : null;
+        await this.page.evaluate(
+            ({ name, replay }) => {
+                const tap = (window as unknown as TapWindow).__velesTap;
+                if (tap === undefined) throw new Error('the tap is not installed');
+                if (name !== 'replay') tap[name]();
+                else if (replay !== null) tap.replay(...replay);
+            },
+            { name, replay },
+        );
+    }
+
+    private replayArgs(step: Step): Parameters<TapControls['replay']> {
+        const old = step.oldPort ?? 1;
+        const local = [...(this.ports.get(this.page) ?? [])].find(([, port]) => port === old)?.[0];
+        if (local === undefined) throw new Error(`the page has no port ${old}`);
+        const indexes = replayIndexes(this.entries, old, step.events ?? 'all');
+        return [local, indexes, step.target ?? 'current'];
     }
 
     private async closeTab(): Promise<void> {
@@ -212,10 +204,6 @@ class Run {
         }
     }
 
-    get allPorts(): number[] {
-        return Array.from({ length: this.opened }, (_, index) => index + 1);
-    }
-
     private async stopWorkers(): Promise<void> {
         const session = await this.browser.context.newCDPSession(this.page);
         const stopped = new Promise<void>((done) => {
@@ -232,19 +220,32 @@ class Run {
         await session.detach();
     }
 
-    /** Takes the picture with the known names and ids overwritten, and the codes covered. */
+    /** Takes the picture with names and ids overwritten and codes covered, or takes none. */
     private async screenshot(step: Step): Promise<void> {
-        await this.readPage();
-        const restore = await this.page.evaluateHandle(hideTexts, [...this.secrets]);
-        try {
-            await this.page.screenshot({
-                path: join(this.options.output, `${step.name}.png`),
-                fullPage: true,
-                mask: [this.page.locator('#code-list, [data-testid^="veles-"]')],
-            });
-        } finally {
-            await restore.evaluate((undo) => undo());
+        const covered = [
+            '#code-list, [data-testid^="veles-"]',
+            '#device-list li, #phone-list li > :nth-child(-n+2)',
+        ].join(', ');
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            await this.readPage();
+            const secrets = [...this.secrets];
+            const restore = await this.page.evaluateHandle(hideTexts, secrets);
+            try {
+                const picture = await this.page.screenshot({
+                    fullPage: true,
+                    mask: [this.page.locator(covered)],
+                });
+                const hidden = await this.page.evaluate(
+                    `(${shownIsHidden.toString()})(${JSON.stringify(secrets)}, ${JSON.stringify(covered)})`,
+                );
+                if (hidden !== true) continue;
+                await writeFile(join(this.options.output, `${step.name}.png`), picture);
+                return;
+            } finally {
+                await restore.evaluate((undo) => undo());
+            }
         }
+        throw new Error('the page kept writing names: no picture was taken');
     }
 
     private async pause(step: Step): Promise<void> {
@@ -362,25 +363,63 @@ class Run {
         if (!this.options.tap && step.do === 'control') return;
         await command(step);
     }
+
+    async steps(steps: Step[]): Promise<void> {
+        for (const [index, step] of steps.entries()) {
+            this.log('action', { step: index + 1, command: step.do });
+            try {
+                await this.step(step);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                this.log('action', { failed: index + 1, error: message });
+                throw error;
+            }
+        }
+        this.completed = true;
+    }
+
+    /**
+     * Closes the pages of the run, also in a Chrome that the driver only attached to. What happens
+     * from here on is not judged.
+     */
+    async cleanUp(): Promise<void> {
+        const numbers = (page: Page): Iterable<number> => this.ports.get(page)?.values() ?? [];
+        for (const page of this.pages) if (page.isClosed()) this.endPorts(numbers(page));
+        this.log('action', { cleanup: true });
+        for (const page of this.pages.splice(0)) {
+            if (page.isClosed()) continue;
+            await page.close();
+            await delay(500);
+            this.endPorts(numbers(page));
+        }
+    }
+
+    get portCount(): number {
+        return this.opened;
+    }
 }
 
 const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 
-async function store(run: Run, options: Options): Promise<boolean> {
+async function store(run: Run, options: Options, test: Case): Promise<boolean> {
     const raw = run.entries.map((entry) => JSON.stringify(entry)).join('\n');
-    const lines = redact(run.entries, [...run.secrets]).map((e) => JSON.stringify(e));
+    const stored = redact(run.entries, [...run.secrets]);
+    const lines = stored.map((entry) => JSON.stringify(entry));
     await writeFile(join(options.output, 'log.jsonl'), `${lines.join('\n')}\n`);
-    if (!options.tap) return true;
+    if (!options.tap) return run.completed;
     const judgement = judge(run.entries);
     const sources: Record<string, string> = {};
-    for (const file of ['tap.ts', 'judge.ts', 'run.ts']) {
+    for (const file of ['tap.ts', 'judge.ts', 'page.ts', 'run.ts']) {
         sources[file] = sha256(await readFile(join(HERE, file)));
     }
-    const clean = isClean(judgement);
-    await writeFile(
-        join(options.output, 'judgement.json'),
-        `${JSON.stringify({ clean, judgement, rawLog: sha256(raw), sources }, null, 4)}\n`,
-    );
+    const facts = {
+        completed: run.completed,
+        ports: run.portCount,
+        expectsNoPort: test.noPort === true,
+    };
+    const clean = verdict(judgement, facts);
+    const result = { clean, ...facts, judgement, rawLog: sha256(raw), sources };
+    await writeFile(join(options.output, 'judgement.json'), `${JSON.stringify(result, null, 4)}\n`);
     return clean;
 }
 
@@ -444,7 +483,7 @@ async function drive(run: Run, steps: Step[]): Promise<void> {
         }
     })();
     try {
-        for (const step of steps) await run.step(step);
+        await run.steps(steps);
     } finally {
         await run.readPage();
         reading = false;
@@ -475,9 +514,9 @@ async function main(): Promise<void> {
         await run.prepare();
         await drive(run, test.steps);
     } finally {
+        await run.cleanUp();
         await browser.close();
-        run.endPorts(run.allPorts);
-        clean = await store(run, options);
+        clean = await store(run, options, test);
     }
     console.log(clean ? 'clean' : 'NOT clean: see judgement.json');
     if (!clean) process.exitCode = 1;

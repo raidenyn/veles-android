@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { OutgoingAudit, type AuditKind } from './contract-oracle';
-import { MockNativePort, takeViolations } from './mock-port';
+import { MockNativePort, settledViolations, takeViolations } from './mock-port';
 
 const SERVICE_UUID = '8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51';
 const SCAN = '1111111111111111';
@@ -338,6 +338,25 @@ describe('MockNativePort audit', () => {
         expect(takeViolations()).toEqual([]);
         await port.disconnect();
         expect(posted).toEqual(['end']);
+    });
+
+    it('waits for posts that are still on their way, and names the test of the port', async () => {
+        const port = new MockNativePort();
+        port.onMessage.addListener(() => {
+            void Promise.resolve()
+                .then(() => Promise.resolve())
+                .then(() => port.postMessage(startScan('r')));
+        });
+        void port.emit(readyFor());
+
+        const violations = await settledViolations();
+
+        expect(violations).toEqual([
+            expect.objectContaining({
+                kind: 'negotiation',
+                test: expect.stringContaining('waits for posts that are still on their way'),
+            }),
+        ]);
     });
 
     it('audits nothing for an exempt port', () => {

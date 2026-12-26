@@ -128,6 +128,7 @@ export function installTap(
             const from = ports[oldPort - 1];
             const to = target === 'old' ? from : ports.at(-1);
             if (from === undefined || to === undefined) throw new Error('no such port');
+            if (indexes.some((index) => !(index in from.events))) throw new Error('no such event');
             for (const index of indexes) {
                 const event = from.events[index];
                 log(to.id, 'control', 'tap', { control: 'replay', from: oldPort, index, event });
