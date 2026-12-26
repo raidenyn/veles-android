@@ -2,7 +2,10 @@
 """The virtual-BLE end-to-end harness. Exit codes: 0 pass, 1 failed check, 2 missing tool or usage."""
 
 import argparse
+import contextlib
+import getpass
 import os
+import platform
 import shutil
 import signal
 import sys
@@ -11,7 +14,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from otp27 import emulator, evidence, scenario, tools
+from otp27 import emulator, evidence, facts, reliability, scenario, tools
+from otp27.normalise import redact_probe, scrub
 from otp27.paths import REPO, ROOT, cache_dir
 from otp27.phone import Missing, Phone
 from otp27.pins import load
@@ -103,6 +107,73 @@ def _run(context):
     return _report(_judged_run(context, *_prepared(context)))
 
 
+@contextlib.contextmanager
+def _ready_phone(context, pins, apk):
+    with _booted(context, pins) as machine:
+        yield machine, _install(machine, apk)
+
+
+def _measured_run(context, booted):
+    """One run of the reliability measurement, on a phone that is already up."""
+    machine, phone = booted
+    lines = []
+    try:
+        outcome, _ = _play(context, machine, phone, lines.append)
+    except (tools.ToolError, Missing, WatchError, OSError, ValueError):
+        return False, "booted"
+    passed = outcome.passed and judge_run("".join(lines)).passed
+    return passed, outcome.failed_step
+
+
+def _measure(context, pins, apk, boots, runs):
+    lines = []
+
+    def write(line):
+        lines.append(line)
+        print(line, end="", flush=True)
+
+    reliability.measure(
+        boots, runs,
+        lambda: _ready_phone(context, pins, apk),
+        lambda booted: _measured_run(context, booted),
+        write, time.monotonic,
+    )
+    return "".join(lines)
+
+
+def _reliability(context):
+    log = _measure(context, *_prepared(context), context.arguments.boots, context.arguments.runs)
+    found = reliability.figures(log)
+    print(f"reliability: {found['passed']} of {found['runs']} runs passed over {found['boots']} boots")
+    return 0 if found["passed"] == found["runs"] else 1
+
+
+def _scrubbed(context, text):
+    return scrub(text, str(REPO), str(context.cache), str(Path.home()), getpass.getuser(), platform.node())
+
+
+def _record(context, apk, result, measured):
+    logs = {**result.logs, "phone": redact_probe(result.logs["phone"]), "reliability": measured}
+    logs = {name: _scrubbed(context, text) for name, text in logs.items()}
+    recorded = {"host": facts.host(), "tools": facts.tools(context.run), "apk": facts.apk(REPO, apk, context.run)}
+    evidence.record(EVIDENCE, logs, recorded, result.secrets)
+    print(f"recorded in {EVIDENCE.relative_to(REPO)}")
+
+
+def _all(context):
+    _setup(context)
+    _build(context)
+    pins, apk = _prepared(context)
+    result = _judged_run(context, pins, apk)
+    judged = _report(result)
+    measured = _measure(context, pins, apk, 3, 5)
+    if context.arguments.record:
+        _record(context, apk, result, measured)
+    found = reliability.figures(measured)
+    print(f"recommendation: {reliability.recommend(result.passed, found)}")
+    return 0 if judged == 0 and found["passed"] == found["runs"] else 1
+
+
 def _check(context):
     problems = evidence.check(EVIDENCE)
     for problem in problems:
@@ -111,7 +182,9 @@ def _check(context):
     return 1 if problems else 0
 
 
-COMMANDS = {"setup": _setup, "build": _build, "run": _run, "check": _check}
+COMMANDS = {
+    "setup": _setup, "build": _build, "run": _run, "reliability": _reliability, "all": _all, "check": _check,
+}
 
 
 def _parser():
@@ -121,6 +194,8 @@ def _parser():
         tools.LICENCE, dest="accept", action="store_true", help="accept the Android SDK licence (with `setup`)"
     )
     parser.add_argument("--record", action="store_true", help="write the evidence (with `all`)")
+    parser.add_argument("--boots", type=int, default=3, help="boots to measure (with `reliability`)")
+    parser.add_argument("--runs", type=int, default=5, help="runs on each boot (with `reliability`)")
     return parser
 
 

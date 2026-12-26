@@ -15,7 +15,7 @@
 
 ## 4. Runs and evidence
 
-- [ ] 4.1 Add the scenario and the `run` command. Outcome: `harness.py run` passes all 13 steps from a cold boot, and a failed step ends the run with its name and leaves no container.
+- [x] 4.1 Add the scenario and the `run` command. Outcome: `harness.py run` passes all 13 steps from a cold boot, and a failed step ends the run with its name and leaves no container. (evidence: run passed all 13 steps; a force-stopped app failed at session with no container, at 57035a8)
 - [ ] 4.2 Add `reliability` and `all --record`, and commit the evidence of a recorded run. Outcome: 3 boots with 5 runs each are recorded, and `harness.py check` passes on the committed files.
 
 ## 5. Report
