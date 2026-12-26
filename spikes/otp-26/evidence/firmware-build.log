@@ -1,0 +1,203 @@
+   Compiling compiler_builtins v0.1.160 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.189
+   Compiling object v0.39.1
+   Compiling std v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/std)
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling serde_core v1.0.229
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.4
+   Compiling libc v0.2.191
+   Compiling serde v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling zmij v1.0.23
+   Compiling regex-syntax v0.8.12
+   Compiling version_check v0.9.5
+   Compiling crossbeam-utils v0.8.23
+   Compiling cfg_aliases v0.2.2
+   Compiling glob v0.3.4
+   Compiling crossbeam-epoch v0.9.21
+   Compiling rustversion v1.0.23
+   Compiling nix v0.29.0
+   Compiling syn v1.0.109
+   Compiling crossbeam-deque v0.8.8
+   Compiling prettyplease v0.2.37
+   Compiling log v0.4.34
+   Compiling rustix v1.1.6
+   Compiling rustix v0.38.44
+   Compiling getrandom v0.4.4
+   Compiling serde_json v1.0.154
+   Compiling same-file v1.0.6
+   Compiling either v1.19.0
+   Compiling thiserror v1.0.69
+   Compiling minimal-lexical v0.2.1
+   Compiling clang-sys v1.9.1
+   Compiling aho-corasick v1.1.5
+   Compiling bstr v1.14.0
+   Compiling walkdir v2.5.0
+   Compiling nom v7.1.3
+   Compiling cvt v0.1.2
+   Compiling libloading v0.8.9
+   Compiling once_cell v1.21.4
+   Compiling anyhow v1.0.105
+   Compiling syn v2.0.119
+   Compiling syn v3.0.4
+   Compiling bindgen v0.72.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling linux-raw-sys v0.4.15
+   Compiling itoa v1.0.18
+   Compiling find-msvc-tools v0.1.18
+   Compiling shlex v2.0.1
+   Compiling heck v0.4.1
+   Compiling itertools v0.13.0
+   Compiling cc v1.16.0
+   Compiling normpath v1.5.2
+   Compiling fastrand v2.5.0
+   Compiling home v0.5.12
+   Compiling rustc-hash v2.1.5
+   Compiling shlex v1.3.0
+   Compiling bitflags v1.3.2
+   Compiling generic-array v0.14.9
+   Compiling camino v1.2.6
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling winnow v0.7.15
+   Compiling toml_write v0.1.2
+   Compiling regex-automata v0.4.19
+   Compiling cmake v0.1.58
+   Compiling indexmap v2.15.0
+   Compiling cexpr v0.6.0
+   Compiling ident_case v1.0.1
+   Compiling autocfg v1.5.2
+   Compiling semver v1.0.28
+   Compiling which v4.4.2
+   Compiling tempfile v3.27.0
+   Compiling fs_at v0.2.1
+   Compiling fnv v1.0.7
+   Compiling num-traits v0.2.19
+   Compiling heapless v0.9.4
+   Compiling unicode-xid v0.2.6
+   Compiling serde_derive v1.0.229
+   Compiling remove_dir_all v0.8.4
+   Compiling iana-time-zone v0.1.65
+   Compiling const_format_proc_macros v0.2.37
+   Compiling embassy-sync v0.8.0
+   Compiling embedded-hal-async v1.0.0
+   Compiling uncased v0.9.10
+   Compiling zerocopy v0.8.66
+   Compiling strum_macros v0.24.3
+   Compiling chrono v0.4.46
+   Compiling globset v0.4.22
+   Compiling regex v1.13.2
+   Compiling darling_core v0.21.3
+   Compiling strum v0.24.1
+   Compiling ignore v0.4.35
+   Compiling thiserror-impl v1.0.69
+   Compiling zeroize_derive v1.5.0
+   Compiling num_enum_derive v0.7.6
+   Compiling zerocopy-derive v0.8.66
+   Compiling build-time v0.1.3
+   Compiling globwalk v0.8.1
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling cargo-platform v0.1.9
+   Compiling envy v0.4.2
+   Compiling cargo_metadata v0.18.1
+   Compiling toml_edit v0.22.27
+   Compiling darling_macro v0.21.3
+   Compiling darling v0.21.3
+   Compiling enumset_derive v0.15.1
+   Compiling toml v0.8.23
+   Compiling embuild v0.33.8
+   Compiling esp-idf-sys v0.39.0
+   Compiling esp-idf-hal v0.48.0
+   Compiling esp-idf-svc v0.54.2
+   Compiling esp32-nimble v0.14.0
+   Compiling otp26-firmware v0.0.0 (<repo>/spikes/otp-26/firmware)
+   Compiling rustc-std-workspace-core v1.99.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/alloc)
+   Compiling adler2 v2.0.1
+   Compiling rustc-demangle v0.1.28
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling unwind v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/unwind)
+   Compiling rustc-std-workspace-alloc v1.99.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling panic_abort v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/panic_abort)
+   Compiling panic_unwind v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling gimli v0.34.0
+   Compiling miniz_oxide v0.9.1
+   Compiling hashbrown v0.17.1
+   Compiling std_detect v0.1.5 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/std_detect)
+   Compiling addr2line v0.27.1
+   Compiling proc_macro v0.0.0 (<home>/.rustup/toolchains/esp/lib/rustlib/src/rust/library/proc_macro)
+   Compiling zeroize v1.8.2
+   Compiling typenum v1.20.1
+   Compiling subtle v2.6.1
+   Compiling const-oid v0.9.6
+   Compiling nb v1.1.0
+   Compiling byteorder v1.5.1
+   Compiling embedded-io v0.7.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling base16ct v0.2.0
+   Compiling konst_macro_rules v0.2.19
+   Compiling embedded-hal v1.0.0
+   Compiling der v0.7.10
+   Compiling hash32 v0.3.1
+   Compiling embedded-io-async v0.7.0
+   Compiling nb v0.1.3
+   Compiling getrandom v0.2.17
+   Compiling konst v0.2.20
+   Compiling critical-section v1.2.0
+   Compiling void v1.0.2
+   Compiling futures-sink v0.3.34
+   Compiling enumset v1.1.15
+   Compiling futures-core v0.3.34
+   Compiling compile-fmt v0.1.0
+   Compiling rand_core v0.6.4
+   Compiling embedded-hal v0.2.7
+   Compiling embedded-hal-nb v1.0.0
+   Compiling embedded-can v0.4.1
+   Compiling const_format v0.2.37
+   Compiling ff v0.13.1
+   Compiling atomic-waker v1.1.2
+   Compiling group v0.13.0
+   Compiling futures-io v0.3.34
+   Compiling num_enum v0.7.6
+   Compiling embassy-futures v0.1.2
+   Compiling uuid v1.30.0
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.6
+   Compiling sec1 v0.7.3
+   Compiling crypto-bigint v0.5.5
+   Compiling digest v0.10.7
+   Compiling hmac v0.12.1
+   Compiling sha2 v0.10.9
+   Compiling hkdf v0.12.4
+   Compiling embedded-svc v0.29.0
+   Compiling elliptic-curve v0.13.8
+   Compiling primeorder v0.13.6
+   Compiling p256 v0.13.2
+   Compiling veles-crypto v0.1.0 (<repo>/rust/veles-crypto)
+warning: dropping unsupported crate type `cdylib` for target `xtensa-esp32s3-espidf`
+
+warning: `veles-crypto` (lib) generated 1 warning
+   Compiling spike-core v0.0.0 (<repo>/spikes/otp-26/core)
+    Finished `release` profile [optimized] target(s) in 1m 22s
+@@otp26 {"event": "build", "variant": "plain", "exit": 0}
+Chip type:         esp32s3
+Merge:             true
+Skip padding:      false
+App/part. size:    901,648/1,536,000 bytes, 58.70%
+[2026-12-26T03:03:20Z INFO ] Image successfully saved!
+   Compiling otp26-firmware v0.0.0 (<repo>/spikes/otp-26/firmware)
+warning: dropping unsupported crate type `cdylib` for target `xtensa-esp32s3-espidf`
+
+warning: `veles-crypto` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 2.16s
+@@otp26 {"event": "build", "variant": "qemu", "exit": 0}
+Chip type:         esp32s3
+Merge:             true
+Skip padding:      false
+App/part. size:    899,024/1,536,000 bytes, 58.53%
+[2026-12-26T03:03:22Z INFO ] Image successfully saved!

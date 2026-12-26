@@ -1,0 +1,185 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling subtle v2.6.1
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.4
+   Compiling const-oid v0.9.6
+   Compiling base16ct v0.2.0
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.18
+   Compiling memchr v2.8.3
+   Compiling generic-array v0.14.9
+   Compiling syn v2.0.119
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling ff v0.13.1
+   Compiling group v0.13.0
+   Compiling zeroize_derive v1.5.0
+   Compiling zeroize v1.8.2
+   Compiling der v0.7.10
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.6
+   Compiling crypto-bigint v0.5.5
+   Compiling digest v0.10.7
+   Compiling hmac v0.12.1
+   Compiling sha2 v0.10.9
+   Compiling hkdf v0.12.4
+   Compiling sec1 v0.7.3
+   Compiling elliptic-curve v0.13.8
+   Compiling primeorder v0.13.6
+   Compiling p256 v0.13.2
+   Compiling veles-crypto v0.1.0 (<repo>/rust/veles-crypto)
+   Compiling spike-core v0.0.0 (<repo>/spikes/otp-26/core)
+   Compiling spike-shim v0.0.0 (<repo>/spikes/otp-26/linux/shim)
+    Finished `release` profile [optimized] target(s) in 4.14s
+Executing action: all (aliases: build)
+Running cmake in directory <cache>/linux-build
+Executing "cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=<cache>/idf-linux-tools/python_env/idf5.5_py3.12_env/bin/python -DESP_PLATFORM=1 -DSDKCONFIG=<cache>/linux-build/sdkconfig -DIDF_TARGET=linux -DOTP26_SHIM=<cache>/shim/release/libspike_shim.a -DCCACHE_ENABLE=0 <repo>/spikes/otp-26/linux"...
+-- Found Git: /usr/bin/git (found version "2.43.0") 
+-- Component directory <cache>/espressif/esp-idf/v5.5.7/components/esp_blockdev does not contain a CMakeLists.txt file. No component will be added
+-- Minimal build - OFF
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- The ASM compiler identification is GNU
+-- Found assembler: /usr/bin/cc
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test ver_gnu17_supported
+-- Performing Test ver_gnu17_supported - Success
+-- Performing Test ver_gnu++2b_supported
+-- Performing Test ver_gnu++2b_supported - Success
+-- git rev-parse returned 'fatal: not a git repository: <home>/repos/veles-android/.git/worktrees/feat-105-otp-26-validat-d9310b23324672e4'
+-- Could not use 'git describe' to determine PROJECT_VER.
+-- Building ESP-IDF components for target linux
+-- Project sdkconfig file <cache>/linux-build/sdkconfig
+Loading defaults file <repo>/spikes/otp-26/linux/sdkconfig.defaults...
+-- Components: esp_common esp_hw_support esp_rom esp_system freertos hal heap linux log main soc spi_flash
+-- Component paths: <cache>/espressif/esp-idf/v5.5.7/components/esp_common <cache>/espressif/esp-idf/v5.5.7/components/esp_hw_support <cache>/espressif/esp-idf/v5.5.7/components/esp_rom <cache>/espressif/esp-idf/v5.5.7/components/esp_system <cache>/espressif/esp-idf/v5.5.7/components/freertos <cache>/espressif/esp-idf/v5.5.7/components/hal <cache>/espressif/esp-idf/v5.5.7/components/heap <cache>/espressif/esp-idf/v5.5.7/components/linux <cache>/espressif/esp-idf/v5.5.7/components/log <repo>/spikes/otp-26/linux/main <cache>/espressif/esp-idf/v5.5.7/components/soc <cache>/espressif/esp-idf/v5.5.7/components/spi_flash
+-- Configuring done (1.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: <cache>/linux-build
+Running ninja in directory <cache>/linux-build
+Executing "ninja all"...
+[1/66] Generating project_elf_src_linux.c
+[2/66] Building C object esp-idf/spi_flash/CMakeFiles/__idf_spi_flash.dir/linux/cache_utils.c.o
+[3/66] Building C object esp-idf/linux/CMakeFiles/__idf_linux.dir/fls.c.o
+[4/66] Building C object CMakeFiles/otp26_linux.elf.dir/project_elf_src_linux.c.o
+[5/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/linux/esp_rom_efuse.c.o
+[6/66] Building C object esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/port/soc/linux/system_internal.c.o
+[7/66] Building C object esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/port/esp_system_linux.c.o
+[8/66] Building C object esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/port/soc/linux/reset_reason.c.o
+[9/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/patches/esp_rom_sys.c.o
+[10/66] Building C object esp-idf/spi_flash/CMakeFiles/__idf_spi_flash.dir/linux/spi_flash_linux.c.o
+[11/66] Building C object esp-idf/spi_flash/CMakeFiles/__idf_spi_flash.dir/linux/flash_mmap.c.o
+[12/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/linux/esp_rom_crc.c.o
+[13/66] Building C object esp-idf/hal/CMakeFiles/__idf_hal.dir/linux/efuse_hal.c.o
+[14/66] Building C object esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/esp_err.c.o
+[15/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/linux/util.c.o
+[16/66] Building C object esp-idf/esp_system/CMakeFiles/__idf_esp_system.dir/esp_system.c.o
+[17/66] Building C object esp-idf/esp_common/CMakeFiles/__idf_esp_common.dir/src/esp_err_to_name.c.o
+[18/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/patches/esp_rom_print.c.o
+[19/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/linux/esp_rom_sys.c.o
+[20/66] Building C object esp-idf/esp_rom/CMakeFiles/__idf_esp_rom.dir/linux/esp_rom_md5.c.o
+[21/66] Building C object esp-idf/hal/CMakeFiles/__idf_hal.dir/hal_utils.c.o
+[22/66] Building C object esp-idf/hal/CMakeFiles/__idf_hal.dir/color_hal.c.o
+[23/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/linux/log_timestamp.c.o
+[24/66] Building C object esp-idf/hal/CMakeFiles/__idf_hal.dir/efuse_hal.c.o
+[25/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/linux/log_lock.c.o
+[26/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/util.c.o
+[27/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_print.c.o
+[28/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_format_text.c.o
+[29/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_timestamp_common.c.o
+[30/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_level/log_level.c.o
+[31/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log.c.o
+[32/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/os/log_write.c.o
+[33/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/buffer/log_buffers.c.o
+[34/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_level/tag_log_level/tag_log_level.c.o
+[35/66] Building C object esp-idf/esp_hw_support/CMakeFiles/__idf_esp_hw_support.dir/port/linux/esp_random.c.o
+[36/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_level/tag_log_level/linked_list/log_linked_list.c.o
+[37/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/heap_idf.c.o
+[38/66] Building C object esp-idf/esp_hw_support/CMakeFiles/__idf_esp_hw_support.dir/port/linux/chip_info.c.o
+[39/66] Building C object esp-idf/log/CMakeFiles/__idf_log.dir/src/log_level/tag_log_level/cache/log_binary_heap.c.o
+[40/66] Building C object esp-idf/heap/CMakeFiles/__idf_heap.dir/heap_caps_linux.c.o
+[41/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/portable/linux/utils/wait_for_event.c.o
+[42/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/list.c.o
+[43/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/event_groups.c.o
+[44/66] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/main.c.o
+[45/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/esp_additions/idf_additions_event_groups.c.o
+[46/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/esp_additions/freertos_compatibility.c.o
+[47/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/esp_additions/FreeRTOSSimulator_wrappers.c.o
+[48/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/timers.c.o
+[49/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/portable/linux/port_idf.c.o
+[50/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/esp_additions/idf_additions.c.o
+[51/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/portable/linux/port.c.o
+[52/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/stream_buffer.c.o
+[53/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/queue.c.o
+[54/66] Building C object esp-idf/freertos/CMakeFiles/__idf_freertos.dir/FreeRTOS-Kernel/tasks.c.o
+[55/66] Linking C static library esp-idf/freertos/libfreertos.a
+[56/66] Linking C static library esp-idf/esp_hw_support/libesp_hw_support.a
+[57/66] Linking C static library esp-idf/heap/libheap.a
+[58/66] Linking C static library esp-idf/log/liblog.a
+[59/66] Linking C static library esp-idf/hal/libhal.a
+[60/66] Linking C static library esp-idf/esp_rom/libesp_rom.a
+[61/66] Linking C static library esp-idf/esp_common/libesp_common.a
+[62/66] Linking C static library esp-idf/esp_system/libesp_system.a
+[63/66] Linking C static library esp-idf/spi_flash/libspi_flash.a
+[64/66] Linking C static library esp-idf/linux/liblinux.a
+[65/66] Linking C static library esp-idf/main/libmain.a
+[66/66] Linking C executable otp26_linux.elf
+Done
+I (143294668) port: Starting scheduler.
+@@otp26 {"event":"boot","idf":"v5.5.7","target":"linux"}
+@@otp26 {"event":"vector","id":"rfc9382-p256-sha256-hkdf-hmac-server-client","result":"pass"}
+@@otp26 {"event":"vector","id":"rfc9382-p256-sha256-hkdf-hmac-nil-identities","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-pairing-code-000000","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-pairing-code-123456","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-wrong-code","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-context-mismatch","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-role-swap","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-role-mismatch","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-point-off-curve","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-point-zero-coordinates","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-point-infinity","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-point-compressed","result":"pass"}
+@@otp26 {"event":"vector","id":"veles-neg-shared-secret-identity","result":"pass"}
+@@otp26 {"event":"timing","ns":182022,"op":"start","sample":0}
+@@otp26 {"event":"timing","ns":186893,"op":"exchange","sample":0}
+@@otp26 {"event":"timing","ns":1360,"op":"confirm","sample":0}
+@@otp26 {"event":"timing","ns":520,"op":"finish","sample":0}
+@@otp26 {"event":"timing","ns":370795,"op":"login","sample":0}
+@@otp26 {"event":"timing","ns":168412,"op":"start","sample":1}
+@@otp26 {"event":"timing","ns":172802,"op":"exchange","sample":1}
+@@otp26 {"event":"timing","ns":770,"op":"confirm","sample":1}
+@@otp26 {"event":"timing","ns":400,"op":"finish","sample":1}
+@@otp26 {"event":"timing","ns":342384,"op":"login","sample":1}
+@@otp26 {"event":"timing","ns":168643,"op":"start","sample":2}
+@@otp26 {"event":"timing","ns":181253,"op":"exchange","sample":2}
+@@otp26 {"event":"timing","ns":750,"op":"confirm","sample":2}
+@@otp26 {"event":"timing","ns":410,"op":"finish","sample":2}
+@@otp26 {"event":"timing","ns":351056,"op":"login","sample":2}
+@@otp26 {"event":"timing","ns":165763,"op":"start","sample":3}
+@@otp26 {"event":"timing","ns":178003,"op":"exchange","sample":3}
+@@otp26 {"event":"timing","ns":430,"op":"confirm","sample":3}
+@@otp26 {"event":"timing","ns":280,"op":"finish","sample":3}
+@@otp26 {"event":"timing","ns":344476,"op":"login","sample":3}
+@@otp26 {"event":"timing","ns":165732,"op":"start","sample":4}
+@@otp26 {"event":"timing","ns":173803,"op":"exchange","sample":4}
+@@otp26 {"event":"timing","ns":750,"op":"confirm","sample":4}
+@@otp26 {"event":"timing","ns":350,"op":"finish","sample":4}
+@@otp26 {"event":"timing","ns":340635,"op":"login","sample":4}
+@@otp26 {"event":"memory","free_heap_min":null,"peak_heap":1192,"peak_heap_absolute":140012,"stack_peak":null}
+@@otp26 {"event":"done","failed":0,"passed":13}
