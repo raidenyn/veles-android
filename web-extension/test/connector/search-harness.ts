@@ -1,5 +1,6 @@
 // What the search tests share: a page with remembered phones and the answers of its host.
 
+import type { HistoryPorts } from '../../src/delivery/history-mirror';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { decodeFrame } from '../../src/session/frames';
 import { TestPhone } from '../session/client-harness';
@@ -57,6 +58,16 @@ export function last(fixture: AppFixture, type: string): Posted {
     const found = posted(fixture, type).at(-1);
     if (found === undefined) throw new Error(`no ${type} was posted`);
     return found;
+}
+
+/** An empty stored history: the page reads its phones for it at the start, as in the extension. */
+export function noCodes(): HistoryPorts {
+    const done = (): Promise<void> => Promise.resolve();
+    return {
+        area: { get: () => Promise.resolve({}), set: done, remove: done },
+        lock: (operation) => operation(),
+        notify: () => undefined,
+    };
 }
 
 export async function started(options: AppFixtureOptions = {}): Promise<AppFixture> {
@@ -146,10 +157,12 @@ export function skipPosted(fixture: AppFixture): void {
     port.delivered = port.posted.length;
 }
 
-/** A successful connect closes the search; its post can come before the first pull. */
+/** A successful connect ends a search and may start the next: those posts precede the pull. */
 export function skipStopScan(fixture: AppFixture): void {
     const port = fixture.currentPort() as unknown as { delivered: number; posted: Posted[] };
-    while (port.posted[port.delivered]?.type === 'stop_scan') port.delivered += 1;
+    while (['stop_scan', 'start_scan'].includes(port.posted[port.delivered]?.type ?? '')) {
+        port.delivered += 1;
+    }
 }
 
 export async function accept(

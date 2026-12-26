@@ -586,6 +586,10 @@ export class ConnectorApp {
     private searchStopped = false;
     /** Tries the devices of a search itself, one at a time (design D4). */
     private readonly trials: SearchTrials;
+    /** The scans of the last snapshot, to tell how one of them ended. */
+    private lastScans: ReadonlyMap<string, ConnectorSnapshot['scans'][number]> = new Map();
+    /** Set when a waiting phone's search has to wait for a scan to leave the snapshot. */
+    private waitsForScans = false;
     /** The address of each connect that runs, so that no other phone is tried there. */
     private readonly connectingTo = new Map<string, string>();
     private userFailure: UserFailure | null = null;
@@ -671,8 +675,7 @@ export class ConnectorApp {
                     new Set(this.connectionPeerTargets.keys()),
                 ),
             taken: (peerId) => this.takenAddresses(peerId),
-            connect: (peerId, deviceHandle) =>
-                this.connectAt(peerId, { deviceHandle }, { trial: true }),
+            connect: (peerId, deviceHandle) => this.tryDevice(peerId, deviceHandle),
             onChange: () => this.render(),
         });
         this.bluetooth = new BluetoothWatch({
@@ -1345,6 +1348,9 @@ export class ConnectorApp {
     private async openPairing(): Promise<void> {
         if (!this.canRunBleAction() || this.pairingFlow.view.step === 'running') return;
         this.trials.cancelChoice();
+        // Closing the panel goes back to the search that it replaces.
+        const replaced = this.searchTarget;
+        if (replaced?.kind === 'phone') this.phoneStates.wait(replaced.peerId, true);
         this.pairingFlow.start();
         await this.openSearch({ kind: 'pair' }, true);
     }
@@ -1419,6 +1425,7 @@ export class ConnectorApp {
         this.render();
         this.syncPhones();
         await this.closeSearch();
+        this.offerWaiting();
     }
 
     /** A link lost before the activation completed will answer nothing more. */
@@ -1851,8 +1858,10 @@ export class ConnectorApp {
         void this.openSearch({ kind: 'phone', peerId }, false);
     }
 
+    /** True while no search may start by itself; an open pairing panel counts in every step. */
     private isSearching(): boolean {
-        return this.searchTarget !== null || this.isPairing() || this.scanHandles().length > 0;
+        if (this.pairingFlow.open || this.isPairing()) return true;
+        return this.searchTarget !== null || this.scanHandles().length > 0;
     }
 
     private isPairing(): boolean {
@@ -1870,6 +1879,8 @@ export class ConnectorApp {
     /** A running scan is reused when the target changes. */
     private async openSearch(target: SearchTarget, byUser: boolean): Promise<void> {
         if (target.kind !== 'phone' || !this.isSearchedFor(target.peerId)) this.trials.reset();
+        // The user's search takes the place of a finished pairing panel.
+        if (byUser && target.kind === 'phone' && !this.isPairing()) this.pairingFlow.close();
         await this.showSearch(target, byUser);
         this.trials.poke();
     }
@@ -2037,6 +2048,7 @@ export class ConnectorApp {
             await this.connectRemembered();
         } finally {
             this.resuming = false;
+            this.offerWaiting();
         }
     }
 
@@ -2194,6 +2206,7 @@ export class ConnectorApp {
             () => this.stillChosen(target.peerId),
             () => this.connectChosen(target.peerId, deviceHandle),
         );
+        this.offerWaiting();
     }
 
     /** A choice that waited for a try is dropped when its search or its phone moved on. */
@@ -2364,7 +2377,60 @@ export class ConnectorApp {
         if (this.userFailure?.peerId === peerId) this.userFailure = null;
         // An earlier Bluetooth failure leaves the page.
         this.markReady();
-        if (this.isSearchedFor(peerId)) void this.closeSearch();
+        void this.closeSearchFor(peerId).then(() => this.offerWaiting());
+    }
+
+    private async closeSearchFor(peerId: string): Promise<void> {
+        if (this.isSearchedFor(peerId)) await this.closeSearch();
+    }
+
+    /** A try that fails after its search was closed leaves room for a waiting phone. */
+    private async tryDevice(peerId: string, deviceHandle: string): Promise<ConnectOutcome> {
+        const outcome = await this.connectAt(peerId, { deviceHandle }, { trial: true });
+        if (outcome.kind === 'failed' && this.searchTarget === null) this.offerWaiting();
+        return outcome;
+    }
+
+    /** Starts the search for the first waiting phone, when nothing else is going on. */
+    private offerWaiting(): void {
+        if (this.isHeldUp()) return;
+        this.waitsForScans = this.controller.snapshot().scans.length > 0;
+        if (this.waitsForScans) return;
+        const peerId = [...this.phoneStates.waiting].find((each) => this.mayStartWaiting(each));
+        if (peerId !== undefined) void this.openSearch({ kind: 'phone', peerId }, false);
+    }
+
+    /** What keeps a waiting phone waiting; the end of each leads to it again. */
+    private isHeldUp(): boolean {
+        if (this.disposed || this.shuttingDown || !this.controller.isOpen()) return true;
+        if (this.searchTarget !== null || this.pairingFlow.open || this.isPairing()) return true;
+        return isBluetoothFailure(this.failure) || this.resuming || this.trials.choosing;
+    }
+
+    private mayStartWaiting(peerId: string): boolean {
+        const cycle = this.reconnect.statusFor(`peer:${peerId}`);
+        if (cycle.scheduled || cycle.inFlight || this.removedPeers.has(peerId)) return false;
+        return this.isFreeToConnect(peerId);
+    }
+
+    /** A scan that ended by itself ends the search for a phone that it belongs to. */
+    private noteScanEnd(snapshot: ConnectorSnapshot): void {
+        const before = this.lastScans.get(this.listScan ?? '');
+        this.lastScans = new Map(snapshot.scans.map((scan) => [scan.handle ?? '', scan]));
+        if (before !== undefined && !this.lastScans.has(this.listScan ?? '')) {
+            // A stop of the page ends a scan too, but not one that ran out.
+            if (before.status !== 'stopping' || before.locallyExpired) this.endSearch();
+        }
+        if (this.waitsForScans && snapshot.scans.length === 0) this.offerWaiting();
+    }
+
+    /** No result: the row offers Connect, and no search starts by itself. */
+    private endSearch(): void {
+        const target = this.searchTarget;
+        if (target?.kind !== 'phone') return;
+        this.searchTarget = null;
+        this.phoneStates.stopWaiting(target.peerId);
+        this.phoneStates.chooseConnect.add(target.peerId);
     }
 
     private async scheduleAutomaticRecovery(key: string, scope: RecoveryScope): Promise<void> {
@@ -2668,6 +2734,8 @@ export class ConnectorApp {
         this.doubtedAddresses.clear();
         this.connectionPeerTargets.clear();
         this.connectingTo.clear();
+        this.lastScans = new Map();
+        this.waitsForScans = false;
         this.trials.cancelChoice();
         this.trials.reset();
         this.sessionFailedHandles.clear();
@@ -2823,6 +2891,7 @@ export class ConnectorApp {
             this.connectionPeerTargets.delete(handle);
         }
         this.trackedConnections = next;
+        this.noteScanEnd(snapshot);
         this.render();
         this.trials.poke();
     }

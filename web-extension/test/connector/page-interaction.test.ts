@@ -161,6 +161,19 @@ describe('focus of the panels', () => {
         expect(document.activeElement).toBe(connect);
     });
 
+    it('enters the search that takes the place of a finished pairing panel', () => {
+        const { document, render, get } = page();
+        const paired = { pairing: { step: 'paired', label: 'P', fingerprint: 'F' } as const };
+        render({ phones: [phone()], ...paired });
+        const connect = document.find('phone-list', 'Connect');
+        document.click(connect);
+        render({ phones: [phone({ searching: true })], ...SEARCH, searchByUser: true });
+        expect(document.activeElement).toBe(get('search-heading'));
+
+        render({ phones: [phone()] });
+        expect(document.activeElement).toBe(connect);
+    });
+
     it('goes back to the pair button after a pairing', () => {
         const { document, render, get } = page();
         render();

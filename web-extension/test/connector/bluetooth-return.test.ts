@@ -134,6 +134,7 @@ describe('Bluetooth that comes back', () => {
         await tick(fixture, RELEASE_DELAY_MS);
 
         expect(hints(fixture).slice(connects)).toEqual([HINT_B]);
+        // The second phone gets its attempts again, and no search.
         expect(scans(fixture)).toBe(1);
     });
 

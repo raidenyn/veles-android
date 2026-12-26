@@ -1,4 +1,3 @@
-import type { HistoryPorts } from '../../src/delivery/history-mirror';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { describe, expect, it } from 'vitest';
 
@@ -40,6 +39,7 @@ import {
     savedHint,
     refuse,
     connectPhone,
+    noCodes,
     scanStarted,
     chooseDevice,
     connected,
@@ -52,16 +52,6 @@ import {
 const ET = new Uint8Array(32).fill(0xab);
 const STAGE_PREPARE = 0;
 const STAGE_COMPLETE = 2;
-
-/** An empty stored history: the page reads its phones for it at the start, as in the extension. */
-function noCodes(): HistoryPorts {
-    const done = (): Promise<void> => Promise.resolve();
-    return {
-        area: { get: () => Promise.resolve({}), set: done, remove: done },
-        lock: (operation) => operation(),
-        notify: () => undefined,
-    };
-}
 
 /** A found device that the page connects to by itself. */
 async function triedDevice(fixture: AppFixture): Promise<Posted> {
