@@ -23,7 +23,7 @@
 
 ## 5. Repository checks
 
-- [ ] 5.1 Run the full checks. Outcome: the verify gate's `turn-end` level passes, `git diff origin/master --stat` shows no file under `rust/`, `protocol/`, `android/`, `web-extension/` or `native-bridge/`.
+- [x] 5.1 Run the full checks. Outcome: the verify gate's `turn-end` level passes, `git diff origin/master --stat` shows no file under `rust/`, `protocol/`, `android/`, `web-extension/` or `native-bridge/`. (evidence: repository checks, 78 harness tests, firmware fmt and clippy, and the turn-end level passed; product diff empty, at 99be591)
 
 The documentation-site page of the new capability belongs to the archive commit, because it imports the specification that archive creates.
 
