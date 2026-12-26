@@ -184,7 +184,7 @@ describe('row note', () => {
                 },
             },
             {},
-            'Turn Bluetooth on, then try again.',
+            'Turn Bluetooth on. This page notices it and connects again.',
         ],
     ])('says %s', (_name, facts, rows, note) => {
         expect(row(facts, rows).note).toBe(note);
@@ -250,5 +250,29 @@ describe('row note', () => {
                 pullText: (session) => (session === undefined ? null : 'Requesting recent codes…'),
             }).pullText,
         ).toBe('Requesting recent codes…');
+    });
+});
+
+describe('phones that wait for a search', () => {
+    it('keeps their order, the one put first at the front', () => {
+        const states = new PhoneStates();
+        states.wait('a');
+        states.wait('b');
+        states.wait('c', true);
+        states.wait('b', true);
+
+        expect([...states.waiting]).toEqual(['b', 'c', 'a']);
+        expect([...states.chooseConnect].sort()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('forgets both facts together, and with the port', () => {
+        const states = new PhoneStates();
+        states.wait('a');
+        states.wait('b');
+        states.stopWaiting('a');
+        expect([...states.waiting, ...states.chooseConnect]).toEqual(['b', 'b']);
+
+        states.forgetPort();
+        expect([...states.waiting, ...states.chooseConnect]).toEqual([]);
     });
 });

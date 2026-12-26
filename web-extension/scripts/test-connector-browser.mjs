@@ -26,7 +26,8 @@ const SCAN = 'a000000000000001';
 const SCAN_B = 'a000000000000002';
 const SCAN_C = 'a000000000000003';
 const SCAN_AGAIN = 'a000000000000004';
-const PAIR_SCAN = 'a000000000000009';
+const SCAN_FIRST = 'a000000000000005';
+const SCAN_ENDS = 'a000000000000006';
 const DEVICE_A = 'b000000000000001';
 const DEVICE_B = 'b000000000000002';
 const DEVICE_C = 'b000000000000003';
@@ -193,15 +194,33 @@ function scanState(requestId, scanHandle, status) {
         envelope_version: 1,
         api_version: 1,
         type: 'scan_state',
-        request_id: requestId,
+        // The host names no request when a scan ends by itself.
+        ...(requestId === undefined ? {} : { request_id: requestId }),
         scan_handle: scanHandle,
         status,
     };
 }
 
-/** Answers the scan that the page just asked for. */
+/** The scans that were answered; the page of these checks is never reloaded between them. */
+const answeredScans = new Set();
+
+/**
+ * Answers the scan that the page asked for. It is found among all posts: a search can start by
+ * itself while the phone side reads the posts for its records.
+ */
 async function startScan(page, scanHandle) {
-    const scan = await nextPostOfType(page, 'start_scan');
+    await page.waitForFunction(
+        (known) =>
+            window.__velesConnectorHarness
+                .posted()
+                .some((entry) => entry.type === 'start_scan' && !known.includes(entry.request_id)),
+        [...answeredScans],
+    );
+    const known = [...answeredScans];
+    const scan = (await posted(page)).find(
+        (entry) => entry.type === 'start_scan' && !known.includes(entry.request_id),
+    );
+    answeredScans.add(scan.request_id);
     assert.equal(scan.service_uuid, VELES_SERVICE_UUID);
     await emit(page, scanState(scan.request_id, scanHandle, 'started'));
 }
@@ -235,12 +254,16 @@ async function answerStopScan(page, scanHandle) {
     await emit(page, scanState(stop.request_id, scanHandle, 'stopped'));
 }
 
-/** Connects a found device; a `phone` then authenticates on the link and sends one code. */
-async function connectViaUi(page, deviceRow, deviceHandle, connectionHandle, phone) {
-    await page.click(`#device-list li:nth-child(${deviceRow}) button`);
+/** The page connects a found device by itself: its `connect` post. */
+async function nextTry(page, deviceHandle) {
     const request = await nextPostOfType(page, 'connect');
     assert.equal(request.device_handle, deviceHandle);
     assert.equal(request.api_version, 1);
+    return request;
+}
+
+/** Answers a connect; a `phone` then authenticates on the link and sends one code. */
+async function answerConnect(page, request, connectionHandle, phone) {
     await emit(page, connected(request.request_id, connectionHandle));
     if (phone === undefined) return;
     await page.evaluate(
@@ -439,27 +462,33 @@ try {
     await page.click('#copy-button');
     await waitForText(page, '#copy-state', 'Automatic copy is on.');
 
+    // No phone has an address yet: the page searches for the first one by itself.
+    await startScan(page, SCAN_FIRST);
+
     // The keyboard opens pairing: the focus enters the panel, and closing gives it back.
     await page.focus('#pair-button');
     await page.keyboard.press('Enter');
-    await startScan(page, PAIR_SCAN);
     await waitForText(page, '#search-heading', 'Pair a phone');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'search-heading');
     await page.click('#close-search-button');
-    await answerStopScan(page, PAIR_SCAN);
-    await page.waitForSelector('#search-panel', { state: 'hidden' });
+    await answerStopScan(page, SCAN_FIRST);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pair-button');
+    // The search that the pairing replaced comes back and leaves the focus where it is.
+    await startScan(page, SCAN);
+    await waitForText(page, '#search-heading', 'Find Phone A');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'pair-button');
 
-    await openSearch(page, 'Phone A', SCAN);
     await emit(page, deviceFound(DEVICE_A, 'Phone A'));
+    // Its try begins before the next device is there, and lasts over the list checks.
+    const firstTry = await nextTry(page, DEVICE_A);
     await emit(page, deviceFound(DEVICE_B, 'Phone B'));
     await waitForDevices(page, 2);
-    assert.match(await page.locator('#device-list').textContent(), /Phone A[\s\S]*Phone B/);
+    // The newest device comes first.
+    assert.match(await page.locator('#device-list').textContent(), /Phone B[\s\S]*Phone A/);
 
     // Task 4 residual: a focused row must survive an unrelated list rebuild.
-    await page.focus('#device-list li:nth-child(1) button');
-    const focusedHandle = await page.evaluate(() => document.activeElement?.dataset.handle ?? null);
-    assert.equal(focusedHandle, DEVICE_A);
+    const entryButton = (handle) => `#device-list button[data-handle="${handle}"]`;
+    await page.focus(entryButton(DEVICE_A));
     await emit(page, deviceFound(DEVICE_C, 'Phone C'));
     await waitForDevices(page, 3);
     assert.equal(
@@ -468,16 +497,16 @@ try {
         'focus should survive an unrelated device-list rebuild',
     );
 
-    await connectViaUi(page, 1, DEVICE_A, CONNECTION_A, {
+    await answerConnect(page, firstTry, CONNECTION_A, {
         keys: phones['Phone A'],
         scan: SCAN,
         code: '012345',
     });
     await checkAutomaticCopy(context, worker, page);
-    await openSearch(page, 'Phone B', SCAN_B);
+    await startScan(page, SCAN_B);
     await emit(page, deviceFound(DEVICE_B, 'Phone B', SCAN_B));
-    await waitForDevices(page, 3);
-    await connectViaUi(page, 2, DEVICE_B, CONNECTION_B, {
+    await waitForDevices(page, 1);
+    await answerConnect(page, await nextTry(page, DEVICE_B), CONNECTION_B, {
         keys: phones['Phone B'],
         scan: SCAN_B,
         code: '223344',
@@ -486,11 +515,11 @@ try {
 
     // Task 4 residual: when the initiating control is gone after success, focus moves to a
     // meaningful surviving one.
-    await openSearch(page, 'Phone C', SCAN_C);
+    await startScan(page, SCAN_C);
     await emit(page, deviceFound(DEVICE_C, 'Phone C', SCAN_C));
-    await waitForDevices(page, 3);
-    await page.focus('#device-list li:nth-child(3) button');
-    await connectViaUi(page, 3, DEVICE_C, CONNECTION_C, {
+    await waitForDevices(page, 1);
+    await page.focus(entryButton(DEVICE_C));
+    await answerConnect(page, await nextTry(page, DEVICE_C), CONNECTION_C, {
         keys: phones['Phone C'],
         scan: SCAN_C,
         code: '334455',
@@ -535,10 +564,23 @@ try {
     await page.locator('#diagnostics').evaluate((element) => {
         element.open = true;
     });
+    // A scan that ends without the phone closes the search, and the row says what to do.
+    await openSearch(page, 'Phone C', SCAN_ENDS);
+    await emit(page, scanState(undefined, SCAN_ENDS, 'stopped'));
+    await page.waitForSelector('#search-panel', { state: 'hidden' });
+    await waitForText(
+        page,
+        '#phone-list li:nth-child(3)',
+        'Choose Connect to search for this phone.',
+    );
+    await phoneRow(page, 'Phone C')
+        .locator('button[data-action="connect_phone"]')
+        .waitFor({ state: 'visible' });
+
     await openSearch(page, 'Phone C', SCAN_AGAIN);
     await emit(page, deviceFound(DEVICE_C, 'Phone C', SCAN_AGAIN));
-    await waitForDevices(page, 3);
-    await connectViaUi(page, 3, DEVICE_C, CONNECTION_D);
+    await waitForDevices(page, 1);
+    await answerConnect(page, await nextTry(page, DEVICE_C), CONNECTION_D);
     await page.click('#synthetic-copy-arm');
     // The client hello is out; the phone never proves itself on this link.
     const unproven = await nextPostOfType(page, 'send');
@@ -561,8 +603,8 @@ try {
         0,
     );
     // The exact-boundary record reaches the SessionManager, whose unauthenticated session fails
-    // closed: the phone that the user chose reports it.
-    await waitForText(page, '#error-banner', 'This was not Phone C');
+    // closed: the entry of the device that was tried says so.
+    await waitForText(page, '#device-list', 'Did not connect');
     // The 4097-byte record must add no diagnostic and must leave the connector closed.
     const oversized = Buffer.alloc(4097, 0x44).toString('base64');
     await emit(page, message(CONNECTION_D, oversized));

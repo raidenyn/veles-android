@@ -4,12 +4,15 @@ import { fullName } from './code-cards';
 import type { PairingView } from './pairing-flow';
 import type { PhoneName, SearchTarget } from './phones';
 import type { TrustStatus } from './revocation';
+import type { TrialState } from './search-trials';
 import type { Notice } from './view-model';
 
 export interface FoundDevice {
     handle: string;
     label: string;
     canConnect: boolean;
+    /** What the page does with the device of a search by itself. */
+    trial: TrialState | null;
 }
 
 export interface SearchPanel {
@@ -75,6 +78,17 @@ function pairingPanel(byUser: boolean, context: PanelContext): SearchPanel {
     };
 }
 
+function searchText(name: string, devices: readonly FoundDevice[]): string {
+    if (devices.length === 0) return NOTHING_FOUND;
+    if (devices.some((each) => each.trial === 'trying' || each.trial === 'next')) {
+        return `Trying the phones nearby to find ${name}…`;
+    }
+    if (devices.every((each) => each.trial === 'failed')) {
+        return `${name} was not among these phones. Check that sharing is on in Veles, or choose a phone to try it again.`;
+    }
+    return `Choose ${name} from the list.`;
+}
+
 export function searchPanel(
     target: SearchTarget | null,
     byUser: boolean,
@@ -91,7 +105,7 @@ export function searchPanel(
         byUser,
         phone: name,
         title: `Find ${name}`,
-        text: context.devices.length === 0 ? NOTHING_FOUND : `Choose ${name} from the list.`,
+        text: searchText(name, context.devices),
         devices: context.devices,
     };
 }

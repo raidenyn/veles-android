@@ -42,6 +42,8 @@ export class PhoneStates {
     readonly heldBack = new Set<string>();
     /** The phones whose row says to choose Connect: a search could not start by itself. */
     readonly chooseConnect = new Set<string>();
+    /** The phones whose search may start by itself later, the next one first. */
+    readonly waiting = new Set<string>();
     private readonly failures = new Map<string, PhoneFailure>();
     private readonly cycles = new Map<string, string[]>();
 
@@ -66,7 +68,25 @@ export class PhoneStates {
     forgetPort(): void {
         for (const peerId of [...this.failures.keys()]) this.linkEnded(peerId);
         this.chooseConnect.clear();
+        this.waiting.clear();
         this.cycles.clear();
+    }
+
+    /** The row says to choose Connect, and the search may start by itself later. */
+    wait(peerId: string, first = false): void {
+        this.chooseConnect.add(peerId);
+        if (!first) {
+            this.waiting.add(peerId);
+            return;
+        }
+        const rest = [...this.waiting].filter((other) => other !== peerId);
+        this.waiting.clear();
+        for (const each of [peerId, ...rest]) this.waiting.add(each);
+    }
+
+    stopWaiting(peerId: string): void {
+        this.chooseConnect.delete(peerId);
+        this.waiting.delete(peerId);
     }
 
     fail(peerId: string, scope: PhoneFailureScope, failure: FailureLike): void {
@@ -197,10 +217,16 @@ function windowsHint(phone: PhoneFacts, name: string, context: RowContext): stri
     return `If this keeps happening, remove ${name} from the Bluetooth devices in Windows settings.`;
 }
 
+/** No link and nothing under way: the row offers Connect. */
+function isIdle(phone: PhoneFacts): boolean {
+    return phone.connectionHandle === null && !phone.connecting && !phone.searching;
+}
+
 function rowNote(phone: PhoneFacts, name: string, context: RowContext): string | null {
     const parts = [
         failureNote(phone, name, context),
-        phone.chooseConnect ? 'Choose Connect to search for this phone.' : null,
+        // Only while the row offers Connect.
+        phone.chooseConnect && isIdle(phone) ? 'Choose Connect to search for this phone.' : null,
         windowsHint(phone, name, context),
     ].filter((part) => part !== null);
     return parts.length === 0 ? null : parts.join(' ');
@@ -213,7 +239,7 @@ function rowActions(
 ): Pick<PhoneRow, 'connect' | 'disconnect' | 'refresh' | 'remove'> {
     const handle = phone.connectionHandle;
     const free = !phone.removing;
-    const idle = handle === null && !phone.connecting && !phone.searching;
+    const idle = isIdle(phone);
     return {
         connect: {
             visible: idle,

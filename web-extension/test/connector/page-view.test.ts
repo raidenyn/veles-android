@@ -263,12 +263,43 @@ describe('connector page view', () => {
     it('shows the label of a found device and not its address', () => {
         const { document, render, get } = page();
         render(
-            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, phones: [PHONE] },
+            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, phones: [PHONE], listScan: 'a1' },
             { devices: [DEVICE] },
         );
         expect(get('search-panel').hidden).toBe(false);
         expect(get('search-heading').textContent).toBe('Find Pixel 8');
         expect(document.texts('device-list')).toEqual(['Found phone', 'Connect']);
+    });
+
+    it('says on the entry what the page does with a found device', () => {
+        const { document, render, get } = page();
+        const show = (trial?: 'trying' | 'next' | 'failed') => {
+            render(
+                {
+                    searchTarget: { kind: 'phone', peerId: 'peer-1' },
+                    phones: [PHONE],
+                    listScan: 'a1',
+                    trials: new Map(trial === undefined ? [] : [['b1', trial]]),
+                },
+                { devices: [DEVICE] },
+            );
+            return document.texts('device-list');
+        };
+        show();
+        const button = document.find('device-list', 'Connect');
+        document.activeElement = button;
+        const status = () =>
+            get('device-list')
+                .all()
+                .filter((each) => each.className === 'muted')[0];
+
+        expect(status().hidden).toBe(true);
+        expect(show('trying')).toEqual(['Found phone', 'Trying…', 'Connect']);
+        expect(show('next')).toEqual(['Found phone', 'Next', 'Connect']);
+        expect(show('failed')).toEqual(['Found phone', 'Did not connect', 'Connect']);
+        expect(document.find('device-list', 'Connect')).toBe(button);
+        expect(document.activeElement).toBe(button);
+        expect((button as unknown as { disabled: boolean }).disabled).toBe(false);
     });
 
     it('shows one pairing panel for each step', () => {
@@ -339,7 +370,7 @@ describe('connector page view', () => {
         expect(click(get('shutdown-button'))).toEqual({ type: 'shutdown' });
 
         render(
-            { searchTarget: { kind: 'phone', peerId: 'peer-1' } },
+            { searchTarget: { kind: 'phone', peerId: 'peer-1' }, listScan: 'a1' },
             {
                 devices: [DEVICE],
                 scans: [

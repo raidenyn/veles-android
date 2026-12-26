@@ -215,9 +215,17 @@ function updateRow(item: HTMLElement, row: PhoneRow): void {
     }
 }
 
+/** What the page does with a device of a search by itself. */
+const TRIAL_TEXT: Readonly<Record<NonNullable<FoundDevice['trial']>, string>> = {
+    trying: 'Trying…',
+    next: 'Next',
+    failed: 'Did not connect',
+};
+
 function updateDevice(item: HTMLElement, device: FoundDevice): void {
     setText(part(item, 0), device.label);
-    const button = part(item, 1) as HTMLButtonElement;
+    optionalText(part(item, 1), device.trial === null ? null : TRIAL_TEXT[device.trial]);
+    const button = part(item, 2) as HTMLButtonElement;
     button.setAttribute('aria-label', `Connect to ${device.label}`);
     button.disabled = !device.canConnect;
 }
@@ -397,7 +405,7 @@ export class DocumentConnectorView implements ConnectorView {
             create: (device) =>
                 listItem(
                     this.document,
-                    ['name'],
+                    ['name', 'muted'],
                     [actionButton(this.document, 'connect', 'Connect', device.handle)],
                 ),
             update: updateDevice,
