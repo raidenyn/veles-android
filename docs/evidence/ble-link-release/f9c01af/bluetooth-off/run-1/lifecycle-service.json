@@ -1,0 +1,42 @@
+{
+  "run_id": "bluetooth-off-1",
+  "status": "CAPTURED",
+  "events": [
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254225589,
+      "elapsed_ms": 197006788,
+      "value": "Disabled"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254226663,
+      "elapsed_ms": 197007861,
+      "value": "Starting"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254226693,
+      "elapsed_ms": 197007891,
+      "value": "Advertising"
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254233346,
+      "elapsed_ms": 197014544,
+      "value": "BluetoothOff"
+    },
+    {
+      "kind": "end",
+      "epoch_ms": 1798254241691,
+      "elapsed_ms": 197022889,
+      "service_running": false
+    },
+    {
+      "kind": "availability",
+      "epoch_ms": 1798254241710,
+      "elapsed_ms": 197022908,
+      "value": "Disabled"
+    }
+  ]
+}
