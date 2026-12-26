@@ -99,6 +99,34 @@ describe('Bluetooth that comes back', () => {
         expect(scans(fixture)).toBe(3);
     });
 
+    it('asks to turn Bluetooth on when the radio ended the scan of an open pairing panel', async () => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        // The radio goes off: the bridge ends the scan and names no failure.
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));
+        await flush();
+        for (const delay of [0, 2_000, 4_000]) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        }
+
+        expect(scans(fixture)).toBe(2);
+        await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
+        expect(JSON.stringify(fixture.view.last.error)).toContain('Turn Bluetooth on');
+
+        const connects = hints(fixture).length;
+        await tick(fixture, 5_000);
+        await answerScan(fixture, HANDLE_SCAN_2);
+        await tick(fixture, RELEASE_DELAY_MS);
+        expect(fixture.view.last.error).toBeNull();
+        expect(hints(fixture).slice(connects)).toEqual([HINT_A]);
+    });
+
     it('leaves a phone that the user disconnected', async () => {
         const fixture = await automatic({ extraPhones: 1, extraHints: [HINT_B] });
         const [first] = posted(fixture, 'connect');

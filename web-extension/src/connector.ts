@@ -1856,9 +1856,22 @@ export class ConnectorApp {
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
             this.phoneStates.wait(peerId);
             this.render();
+            // An open pairing panel starts no search, and only a scan tells that the radio is off.
+            if (this.pairingFlow.busy) void this.lookForRadio();
             return;
         }
         void this.openSearch({ kind: 'phone', peerId }, false);
+    }
+
+    /** Shows a radio that is off; the watch then takes over. A scan that runs shows one that works. */
+    private async lookForRadio(): Promise<void> {
+        if (isBluetoothFailure(this.failure) || this.pairingFlow.view.step === 'running') return;
+        if (this.scanCalls > 0 || this.scanHandles().length > 0) return;
+        const token = this.session;
+        const result = await this.startScan();
+        if (token !== this.session || this.disposed) return;
+        if (result.ok) await this.useCheckScan(result.event.scan_handle);
+        else if (isRadioFailure(result.error)) this.applyFailure(result.error);
     }
 
     /** True while no search may start by itself; an open pairing panel counts in every step. */
