@@ -1,0 +1,11 @@
+2026-12-27T03:41:15.877Z step connected
+2026-12-27T03:41:24.640Z both connected: true
+2026-12-27T03:41:24.641Z step radio_off
+2026-12-27T03:41:29.395Z radio off: State: Off
+2026-12-27T03:41:44.408Z step radio_on
+2026-12-27T03:41:59.165Z radio on: State: On
+2026-12-27T03:42:04.075Z both back within 60 s: true (after 4910 ms)
+2026-12-27T03:42:04.192Z step settle
+2026-12-27T03:42:07.289Z step settle
+2026-12-27T03:42:10.970Z tool: clean
+2026-12-27T03:42:10.979Z tool exit 0

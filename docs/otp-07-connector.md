@@ -234,8 +234,9 @@ found were fixed test-first. What is not shown:
   earlier record). The owner accepted these three on 2026-12-27, with no follow-up;
 - no Bluetooth adapter on macOS, and a service held by another program on macOS: exceptions the owner approved on
   2026-12-26;
-- macOS radio off and on **failed**: a phone can stay refused as already connected. It is not accepted; it stays
-  open as [#257](https://github.com/raidenyn/veles-android/issues/257);
+- macOS radio off and on **failed**: a phone can stay refused as already connected. Resolved on 2026-12-27 in
+  [#257](https://github.com/raidenyn/veles-android/issues/257): with two phones, four runs passed
+  ([evidence](evidence/otp-257-radio-off/README.md));
 - the exact-once local `port_closed` outcome, which a unit test shows;
 - proof of the last stdout byte and pipe closure, which stays with
   [#125](https://github.com/raidenyn/veles-android/issues/125).

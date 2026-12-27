@@ -517,7 +517,7 @@ in `native-bridge/host/Cargo.lock`. The cargo-deny licence check, the cargo buil
 remote-code scan include the host manifest and sources. The host links a **vendored, patched
 `bluest` 0.6.9** (`native-bridge/host/vendor/bluest`, wired through `[patch.crates-io]`, macOS only,
 licence `BSD-2-Clause OR Apache-2.0`, no build script). Because a path package has no registry checksum,
-`verify/check-vendored-patches.mjs` proves its provenance offline: the two patched files match
+`verify/check-vendored-patches.mjs` proves its provenance offline: the patched files match
 `VELES-PATCH.md`, reverse-applying `VELES-PATCH.diff` reproduces the recorded pristine hashes, the
 recorded upstream crate checksum equals the one pinned by `native-bridge/feasibility/Cargo.lock`, the
 licence files ship with the crate, and `Cargo.lock` still treats `bluest` as a source-less path package.

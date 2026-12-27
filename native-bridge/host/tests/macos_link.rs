@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::future::{Future, pending};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::task::Poll;
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use veles_ble_host::admission::{AdmissionGate, STAGED_DATA_EVENTS_MAX};
@@ -19,8 +19,8 @@ use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, Flow, Held, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, on_update,
-    release, spawn_isolated,
+    Clock, ConnectMark, Flow, Held, LostSince, Notification, OsLink, PowerLedger, Preopen,
+    ReleaseBudgets, drain_preopen, held_kind, on_update, release, spawn_isolated,
 };
 
 const CONN: u64 = 5;
@@ -209,19 +209,30 @@ fn preopen_staging_beyond_the_bound_fails_the_link_closed_never_gapped() {
 // ---- release ----------------------------------------------------------------------------------------------
 
 /// Scripted OS: `ack` is what `disconnect` resolves to (`None` = the OS never answers, like a
-/// cancelled pending connect that produces no native completion).
+/// cancelled pending connect that produces no native completion). Its connect is marked on
+/// `ledger` at construction, so a loss recorded there afterwards is a power-off of the link.
 struct Os {
     prepare: Option<bool>, // None = never answers
     ack: Option<bool>,
     disconnects: AtomicU32,
+    ledger: Arc<PowerLedger>,
+    mark: Arc<ConnectMark>,
 }
 
 impl Os {
     fn new(ack: Option<bool>) -> Self {
+        Self::on(Arc::default(), ack)
+    }
+
+    fn on(ledger: Arc<PowerLedger>, ack: Option<bool>) -> Self {
+        let mark = Arc::new(ConnectMark::default());
+        ledger.mark_issued(&mark);
         Self {
             prepare: Some(true),
             ack,
             disconnects: AtomicU32::new(0),
+            ledger,
+            mark,
         }
     }
 }
@@ -237,14 +248,18 @@ impl OsLink for Os {
         }
     }
     fn disconnect(&self) -> impl Future<Output = bool> + Send {
-        self.disconnects.fetch_add(1, Ordering::SeqCst);
-        let ack = self.ack;
+        let (ack, disconnects) = (self.ack, &self.disconnects);
         async move {
+            // Counted when first polled: a disconnect that was never started is not one.
+            disconnects.fetch_add(1, Ordering::SeqCst);
             match ack {
                 Some(ok) => ok,
                 None => pending().await,
             }
         }
+    }
+    fn power_lost(&self) -> impl Future<Output = ()> + Send {
+        self.ledger.lost_since(&self.mark)
     }
 }
 
@@ -302,19 +317,23 @@ async fn an_acknowledged_cancellation_or_disconnect_releases() {
 #[tokio::test(start_paused = true)]
 async fn a_failed_disconnect_is_not_a_release() {
     for held in [Held::PendingConnect, Held::Established] {
+        let started = tokio::time::Instant::now();
         assert!(
             !release(&Os::new(Some(false)), &Tokio, held, budgets()).await,
             "{held:?}"
         );
+        assert_eq!(started.elapsed(), budgets().disconnect, "{held:?}");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_unavailable_adapter_withholds_the_release_without_disconnecting() {
-    let mut os = Os::new(Some(true));
-    os.prepare = Some(false);
-    assert!(!release(&os, &Tokio, Held::Established, budgets()).await);
-    assert_eq!(os.disconnects.load(Ordering::SeqCst), 0);
+    for held in [Held::PendingConnect, Held::Established] {
+        let mut os = Os::new(Some(true));
+        os.prepare = Some(false);
+        assert!(!release(&os, &Tokio, held, budgets()).await, "{held:?}");
+        assert_eq!(os.disconnects.load(Ordering::SeqCst), 0);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -419,4 +438,229 @@ fn an_unacknowledged_pending_connect_never_announces_even_after_the_core_request
         0,
         "no ShutdownComplete either"
     );
+}
+
+// ---- power losses --------------------------------------------------------------------------------------------
+
+/// Counts how often it was woken.
+#[derive(Default)]
+struct Wakes(AtomicU32);
+
+impl Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn counting() -> (Arc<Wakes>, Waker) {
+    let wakes = Arc::new(Wakes::default());
+    (Arc::clone(&wakes), Waker::from(wakes))
+}
+
+fn poll_with(future: &mut LostSince<'_>, waker: &Waker) -> Poll<()> {
+    std::pin::Pin::new(future).poll(&mut Context::from_waker(waker))
+}
+
+fn woken(wakes: &Wakes) -> u32 {
+    wakes.0.load(Ordering::SeqCst)
+}
+
+#[test]
+fn a_loss_before_the_release_starts_counts() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    ledger.record_loss();
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Ready(())
+    );
+}
+
+#[test]
+fn a_loss_before_the_connect_never_counts() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.record_loss();
+    ledger.mark_issued(&mark);
+    let (_wakes, waker) = counting();
+    let mut lost = ledger.lost_since(&mark);
+    assert_eq!(poll_with(&mut lost, &waker), Poll::Pending);
+    ledger.record_loss();
+    assert_eq!(poll_with(&mut lost, &waker), Poll::Ready(()));
+}
+
+#[test]
+fn an_unissued_connect_has_no_loss() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.record_loss();
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Pending
+    );
+    assert!(!mark.is_issued());
+}
+
+#[test]
+fn one_loss_wakes_every_waiter() {
+    let ledger = PowerLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(&first);
+    ledger.mark_issued(&second);
+    let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
+    let (mut a, mut b) = (ledger.lost_since(&first), ledger.lost_since(&second));
+    assert_eq!(poll_with(&mut a, &waker_a), Poll::Pending);
+    assert_eq!(poll_with(&mut b, &waker_b), Poll::Pending);
+    ledger.record_loss();
+    assert_eq!((woken(&wakes_a), woken(&wakes_b)), (1, 1));
+    assert_eq!(poll_with(&mut a, &waker_a), Poll::Ready(()));
+    assert_eq!(poll_with(&mut b, &waker_b), Poll::Ready(()));
+}
+
+#[test]
+fn polling_again_keeps_one_waiter() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
+    let mut lost = ledger.lost_since(&mark);
+    assert_eq!(poll_with(&mut lost, &waker_a), Poll::Pending);
+    assert_eq!(poll_with(&mut lost, &waker_b), Poll::Pending);
+    assert_eq!(ledger.waiting(), 1);
+    ledger.record_loss();
+    assert_eq!((woken(&wakes_a), woken(&wakes_b)), (0, 1));
+}
+
+#[test]
+fn a_dropped_waiter_leaves_nothing_behind() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    let (wakes, waker) = counting();
+    let (mut a, mut b) = (ledger.lost_since(&mark), ledger.lost_since(&mark));
+    assert_eq!(poll_with(&mut a, &waker), Poll::Pending);
+    assert_eq!(poll_with(&mut b, &waker), Poll::Pending);
+    drop(a);
+    assert_eq!(ledger.waiting(), 1);
+    drop(b);
+    assert_eq!(ledger.waiting(), 0);
+    ledger.record_loss();
+    assert_eq!(woken(&wakes), 0);
+}
+
+#[test]
+fn a_mark_keeps_its_first_count() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    ledger.record_loss();
+    ledger.mark_issued(&mark);
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Ready(())
+    );
+}
+
+// ---- a central that powers off --------------------------------------------------------------------------------
+
+const BOTH: [Held; 2] = [Held::PendingConnect, Held::Established];
+const LOSS_AFTER: Duration = Duration::from_millis(100);
+
+async fn lose_after(ledger: &PowerLedger) {
+    tokio::time::sleep(LOSS_AFTER).await;
+    ledger.record_loss();
+}
+
+/// Releases `held` while the central powers off `LOSS_AFTER` into the release.
+async fn release_with_a_loss(os: &Os, held: Held) -> (bool, Duration) {
+    let started = tokio::time::Instant::now();
+    let (released, ()) = tokio::join!(release(os, &Tokio, held, budgets()), lose_after(&os.ledger));
+    (released, started.elapsed())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_central_that_powered_off_releases_the_link() {
+    for held in BOTH {
+        let os = Os::new(None);
+        os.ledger.record_loss();
+        let started = tokio::time::Instant::now();
+        assert!(release(&os, &Tokio, held, budgets()).await, "{held:?}");
+        assert_eq!(os.disconnects.load(Ordering::SeqCst), 0);
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_disconnect_waits_for_the_power_loss() {
+    for held in BOTH {
+        let outcome = release_with_a_loss(&Os::new(Some(false)), held).await;
+        assert_eq!(outcome, (true, LOSS_AFTER), "{held:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_disconnect_is_overtaken_by_the_power_loss() {
+    for held in BOTH {
+        let outcome = release_with_a_loss(&Os::new(None), held).await;
+        assert_eq!(outcome, (true, LOSS_AFTER), "{held:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_power_loss_before_the_connect_does_not_release() {
+    for held in BOTH {
+        let ledger = Arc::new(PowerLedger::default());
+        ledger.record_loss();
+        let os = Os::on(ledger, None);
+        let started = tokio::time::Instant::now();
+        assert!(!release(&os, &Tokio, held, budgets()).await, "{held:?}");
+        assert_eq!(started.elapsed(), budgets().disconnect);
+    }
+}
+
+/// `(acquired, os_ended, connected, issued) -> held`, every input (design D4).
+#[test]
+fn held_kind_follows_the_table() {
+    use Held::{Established, Nothing, PendingConnect};
+    let table = [
+        (false, false, false, false, Nothing),
+        (false, false, false, true, Nothing),
+        (false, false, true, false, Nothing),
+        (false, false, true, true, Nothing),
+        (false, true, false, false, Nothing),
+        (false, true, false, true, Nothing),
+        (false, true, true, false, Nothing),
+        (false, true, true, true, Nothing),
+        (true, true, false, false, Nothing),
+        (true, true, false, true, Nothing),
+        (true, true, true, false, Nothing),
+        (true, true, true, true, Nothing),
+        (true, false, true, false, Established),
+        (true, false, true, true, Established),
+        (true, false, false, true, PendingConnect),
+        (true, false, false, false, Nothing),
+    ];
+    for (acquired, os_ended, connected, issued, expected) in table {
+        assert_eq!(
+            held_kind(acquired, os_ended, connected, issued),
+            expected,
+            "acquired {acquired}, os_ended {os_ended}, connected {connected}, issued {issued}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_links_of_one_central_are_both_announced() {
+    let ledger = Arc::new(PowerLedger::default());
+    let first = Os::on(Arc::clone(&ledger), None);
+    let second = Os::on(Arc::clone(&ledger), None);
+    let (a, b, ()) = tokio::join!(
+        release(&first, &Tokio, Held::Established, budgets()),
+        release(&second, &Tokio, Held::Established, budgets()),
+        lose_after(&ledger)
+    );
+    for released in [a, b] {
+        assert!(released);
+        let gate = ReleaseGate::new();
+        let _ = gate.finish_with(released);
+        assert!(gate.request());
+    }
 }

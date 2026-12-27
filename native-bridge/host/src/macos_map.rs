@@ -1,5 +1,5 @@
-//! CoreBluetooth hint format, target identity, capacity proof, failure classification and the
-//! release-settle decision (pure mappings, no OS calls). Kept free of `bluest`/Objective-C
+//! CoreBluetooth hint format, target identity, capacity proof and failure classification
+//! (pure mappings, no OS calls). Kept free of `bluest`/Objective-C
 //! types so every mapping is unit-tested on any host (the macOS adapter, `src/macos.rs`, is
 //! compiled on macOS only).
 //!

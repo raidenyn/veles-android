@@ -419,8 +419,15 @@ def check_vendored_patch():
     rows = re.findall(r"`(src/[\w/.]+)` \| `([0-9a-f]{64})` \| `([0-9a-f]{64})`", notes)
     recorded = {path: patched for path, _, patched in rows}
     pristine = {path: original for path, original, _ in rows}
-    if set(recorded) != {"src/lib.rs", "src/corebluetooth/characteristic.rs"}:
-        errors.append("VELES-PATCH.md does not record exactly the two patched files")
+    patched_files = {
+        "src/lib.rs",
+        "src/adapter.rs",
+        "src/corebluetooth/adapter.rs",
+        "src/corebluetooth/characteristic.rs",
+        "src/corebluetooth/delegates.rs",
+    }
+    if set(recorded) != patched_files:
+        errors.append("VELES-PATCH.md does not record exactly the patched files")
     for path, digest in recorded.items():
         if sha256(VENDOR / path) != digest:
             errors.append("%s differs from the recorded patched hash" % path)

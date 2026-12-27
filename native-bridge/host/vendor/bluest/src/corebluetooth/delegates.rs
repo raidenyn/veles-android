@@ -2,7 +2,7 @@ use objc2::rc::Retained;
 use objc2::{define_class, msg_send, AnyThread, DefinedClass, Message};
 use objc2_core_bluetooth::{
     CBCentralManager, CBCentralManagerDelegate, CBCharacteristic, CBConnectionEvent, CBDescriptor, CBL2CAPChannel,
-    CBPeripheral, CBPeripheralDelegate, CBService,
+    CBManagerState, CBPeripheral, CBPeripheralDelegate, CBService,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSString};
 use tracing::{debug, warn};
@@ -122,10 +122,22 @@ pub enum PeripheralEvent {
     },
 }
 
+// VELES PATCH (see VELES-PATCH.md): told of each state callback, `true` for powered-on. It runs on the
+// CoreBluetooth queue and must not call `bluest`.
+pub(crate) struct StateObserver(pub Option<Box<dyn Fn(bool) + Send + Sync>>);
+
+impl std::fmt::Debug for StateObserver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("StateObserver").field(&self.0.is_some()).finish()
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct CentralDelegateIvars {
     pub sender: async_broadcast::Sender<CentralEvent>,
     _receiver: async_broadcast::InactiveReceiver<CentralEvent>,
+    // VELES PATCH (see VELES-PATCH.md)
+    observer: StateObserver,
 }
 
 define_class!(
@@ -138,7 +150,12 @@ define_class!(
 
     unsafe impl CBCentralManagerDelegate for CentralDelegate {
         #[unsafe(method(centralManagerDidUpdateState:))]
-        fn did_update_state(&self, _central: &CBCentralManager) {
+        fn did_update_state(&self, central: &CBCentralManager) {
+            // VELES PATCH (see VELES-PATCH.md): the state that this callback reports, ahead of the
+            // lossy broadcast.
+            if let Some(observer) = &self.ivars().observer.0 {
+                observer(unsafe { central.state() } == CBManagerState::PoweredOn);
+            }
             let _ = self.ivars().sender.try_broadcast(CentralEvent::StateChanged);
         }
 
@@ -245,7 +262,7 @@ define_class!(
 );
 
 impl CentralDelegate {
-    pub fn new() -> Retained<Self> {
+    pub fn new(observer: StateObserver) -> Retained<Self> {
         let (mut sender, receiver) = async_broadcast::broadcast::<CentralEvent>(16);
         sender.set_overflow(true);
         let receiver = receiver.deactivate();
@@ -253,6 +270,8 @@ impl CentralDelegate {
         let ivars = CentralDelegateIvars {
             sender,
             _receiver: receiver,
+            // VELES PATCH (see VELES-PATCH.md)
+            observer,
         };
         let this = CentralDelegate::alloc().set_ivars(ivars);
         unsafe { msg_send![super(this), init] }

@@ -31,9 +31,11 @@
 //!   the OS wedges it, native progress for every phone stops — that cannot be isolated away.
 //! - **Observed release**: a link's `LinkReleased` is announced only after an authoritative
 //!   native completion ([`crate::macos_link::release`]): the OS acknowledging the disconnect, the
-//!   delegate's own disconnect event, or `didFailToConnect` — never a state poll — **and** the
-//!   core asked for the release. A connect cancelled while pending produces no native
-//!   completion, so unless the OS acknowledges a disconnect the release is NOT observed: the
+//!   delegate's own disconnect event, `didFailToConnect`, a state callback below powered-on
+//!   delivered after the connect was issued ([`crate::macos_link::PowerLedger`]), or a connect
+//!   that was never issued — never a state poll — **and** the core asked for the release. A
+//!   connect cancelled while pending produces no native completion, so unless the OS
+//!   acknowledges a disconnect or powers off, the release is NOT observed: the
 //!   worker finishes unclean, the closing identity stays registered, nothing is announced, the
 //!   core keeps the target fenced and the process watchdog fails the exit. `ShutdownComplete`
 //!   comes from the shared release coordinator, only after every scan and link worker finished
@@ -65,16 +67,17 @@
 //! yields the gap as an `Err` item, which the link loop treats as a lost stream
 //! ([`crate::macos_link::Notification::Lost`]) and ends the link before any later fragment is
 //! admitted. The patch also marks the delegate's `didDisconnectPeripheral` event
-//! (`bluest::DID_DISCONNECT_PERIPHERAL`), the one authoritative disconnect signal. OS-side copies of fragment bytes (`NSData`) are outside
-//! Rust erasure; no secure erasure of those is claimed.
-//!
-//! Nothing in this file has been executed on a Mac by this change (see the Task 7 report).
+//! (`bluest::DID_DISCONNECT_PERIPHERAL`), the one authoritative disconnect signal of a link. Two
+//! hooks order a power-off against a connect: `Adapter::with_state_observer` reports each state
+//! callback, and `Adapter::connect_device_with` runs in the queue block that issues the connect.
+//! OS-side copies of fragment bytes (`NSData`) are outside Rust erasure; no secure erasure of
+//! those is claimed.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bluest::error::ErrorKind;
@@ -95,8 +98,8 @@ use crate::closejoin::{
 use crate::fragment::LinkCapacity;
 use crate::ingress::BackendEvents;
 use crate::macos_link::{
-    Clock, Flow, Held as LinkHeld, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen,
-    loss_terminal, on_update, release, spawn_isolated,
+    Clock, ConnectMark, Flow, Held as LinkHeld, Notification, OsLink, PowerLedger, Preopen,
+    ReleaseBudgets, drain_preopen, held_kind, loss_terminal, on_update, release, spawn_isolated,
 };
 use crate::macos_map::{
     Authorization, BatchCheck, BoundedSet, OsError, capacity_failure, check_before_batch, classify,
@@ -150,11 +153,23 @@ fn authorization() -> Authorization {
     Authorization::from_raw(unsafe { CBManager::authorization_class() }.0)
 }
 
+/// The power losses the one central manager reported.
+fn power() -> &'static PowerLedger {
+    static POWER: LazyLock<PowerLedger> = LazyLock::new(PowerLedger::default);
+    &POWER
+}
+
 /// One CoreBluetooth central manager for the whole process.
 async fn shared_adapter() -> Result<Adapter, Failure> {
     static ADAPTER: OnceCell<Option<Adapter>> = OnceCell::const_new();
     ADAPTER
-        .get_or_init(Adapter::default)
+        .get_or_init(|| {
+            Adapter::with_state_observer(|powered_on| {
+                if !powered_on {
+                    power().record_loss();
+                }
+            })
+        })
         .await
         .clone()
         .ok_or(Failure::new("no_adapter", false))
@@ -457,15 +472,18 @@ struct Held {
     /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
     /// nothing is left to release. Never set from a state poll or from our own cancel.
     os_ended: bool,
+    /// Set by the queue block that issued the connect; a power loss after it releases the link.
+    mark: Arc<ConnectMark>,
 }
 
 impl Held {
     fn kind(&self) -> LinkHeld {
-        match (&self.device, self.connected, self.os_ended) {
-            (None, _, _) | (_, _, true) => LinkHeld::Nothing,
-            (Some(_), false, false) => LinkHeld::PendingConnect,
-            (Some(_), true, false) => LinkHeld::Established,
-        }
+        held_kind(
+            self.device.is_some(),
+            self.os_ended,
+            self.connected,
+            self.mark.is_issued(),
+        )
     }
 }
 
@@ -530,11 +548,16 @@ async fn set_up_link(
     // Cancelled or timed out mid-flight the connect stays `PendingConnect` (no native
     // completion exists for it). An error that is neither our timeout nor a powered-off
     // adapter can only come from the delegate's `didFailToConnect` event: the OS completed the
-    // attempt, so nothing is pending.
+    // attempt, so nothing is pending. A connect that the radio's power-off interrupts is
+    // completed by the state callback; one that is never issued leaves nothing to release.
+    let on_issue = {
+        let mark = Arc::clone(&held.mark);
+        move || power().mark_issued(&mark)
+    };
     tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(Stop::Cancelled),
-        result = tokio::time::timeout_at(deadline, adapter.connect_device(&device)) => match result {
+        result = tokio::time::timeout_at(deadline, adapter.connect_device_with(&device, on_issue)) => match result {
             Ok(Ok(())) => held.connected = true,
             Ok(Err(error)) => {
                 if os_error(&error) != OsError::AdapterUnavailable {
@@ -618,7 +641,10 @@ impl Clock for TokioClock {
 }
 
 /// The CoreBluetooth calls of one peripheral's release.
-struct NativeLink<'a>(&'a Device);
+struct NativeLink<'a> {
+    device: &'a Device,
+    mark: &'a ConnectMark,
+}
 
 impl OsLink for NativeLink<'_> {
     async fn prepare(&self) -> bool {
@@ -629,9 +655,13 @@ impl OsLink for NativeLink<'_> {
     /// peripheral with no error.
     async fn disconnect(&self) -> bool {
         match shared_adapter().await {
-            Ok(adapter) => adapter.disconnect_device(self.0).await.is_ok(),
+            Ok(adapter) => adapter.disconnect_device(self.device).await.is_ok(),
             Err(_) => false,
         }
+    }
+
+    fn power_lost(&self) -> impl Future<Output = ()> + Send {
+        power().lost_since(self.mark)
     }
 }
 
@@ -643,7 +673,10 @@ async fn release_device(held: &mut Held) -> bool {
         return true; // nothing was ever acquired
     };
     release(
-        &NativeLink(&device),
+        &NativeLink {
+            device: &device,
+            mark: &held.mark,
+        },
         &TokioClock,
         kind,
         ReleaseBudgets {
