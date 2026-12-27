@@ -137,6 +137,9 @@ purpose; an unexpected Bluetooth error could end the process), and their first f
 test-first, so the app differs from the frozen commit of the runs. Freeze again and rerun the rows whose code changed,
 rerun everything, or keep the acceptance on the old commit with the difference stated?
 
+Answer: "Keep the old evidence": no rerun; accept on the old build, with the changed files named in the matrix notes and
+the pull request (`docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/after-the-runs.md`).
+
 ## Open Questions
 
 None.
