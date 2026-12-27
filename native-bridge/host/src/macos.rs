@@ -32,7 +32,7 @@
 //! - **Observed release**: a link's `LinkReleased` is announced only after an authoritative
 //!   native completion ([`crate::macos_link::release`]): the OS acknowledging the disconnect, the
 //!   delegate's own disconnect event, `didFailToConnect`, a state callback below powered-on
-//!   delivered after the connect was issued ([`crate::macos_link::PowerLedger`]), or a connect
+//!   delivered after the connect was issued ([`crate::macos_link::LinkLedger`]), or a connect
 //!   that was never issued — never a state poll — **and** the core asked for the release. A
 //!   connect cancelled while pending produces no native completion, so unless the OS
 //!   acknowledges a disconnect or powers off, the release is NOT observed: the
@@ -98,7 +98,7 @@ use crate::closejoin::{
 use crate::fragment::LinkCapacity;
 use crate::ingress::BackendEvents;
 use crate::macos_link::{
-    Clock, ConnectMark, Flow, Held as LinkHeld, Notification, OsLink, PowerLedger, Preopen,
+    Clock, ConnectMark, Flow, Held as LinkHeld, LinkLedger, Notification, OsLink, Preopen,
     ReleaseBudgets, drain_preopen, held_kind, loss_terminal, on_update, release, spawn_isolated,
 };
 use crate::macos_map::{
@@ -153,10 +153,10 @@ fn authorization() -> Authorization {
     Authorization::from_raw(unsafe { CBManager::authorization_class() }.0)
 }
 
-/// The power losses the one central manager reported.
-fn power() -> &'static PowerLedger {
-    static POWER: LazyLock<PowerLedger> = LazyLock::new(PowerLedger::default);
-    &POWER
+/// The link ends and power losses the one central manager reported.
+fn ledger() -> &'static LinkLedger {
+    static LEDGER: LazyLock<LinkLedger> = LazyLock::new(LinkLedger::default);
+    &LEDGER
 }
 
 /// One CoreBluetooth central manager for the whole process.
@@ -166,7 +166,7 @@ async fn shared_adapter() -> Result<Adapter, Failure> {
         .get_or_init(|| {
             Adapter::with_state_observer(|powered_on| {
                 if !powered_on {
-                    power().record_loss();
+                    ledger().record_loss();
                 }
             })
         })
@@ -552,7 +552,8 @@ async fn set_up_link(
     // completed by the state callback; one that is never issued leaves nothing to release.
     let on_issue = {
         let mark = Arc::clone(&held.mark);
-        move || power().mark_issued(&mark)
+        let link = id.to_string();
+        move || ledger().mark_issued(&link, &mark)
     };
     tokio::select! {
         biased;
@@ -660,8 +661,8 @@ impl OsLink for NativeLink<'_> {
         }
     }
 
-    fn power_lost(&self) -> impl Future<Output = ()> + Send {
-        power().lost_since(self.mark)
+    fn ended(&self) -> impl Future<Output = ()> + Send {
+        ledger().ended_since(self.mark)
     }
 }
 
