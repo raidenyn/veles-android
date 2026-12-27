@@ -728,7 +728,7 @@ jobs:
             fi
           done
           echo "PASS here means the selected platform built and signed in this run."
-          echo "It is not acceptance completion: every physical acceptance case remains BLOCKED until independently adjudicated."
+          echo "It is not acceptance completion: acceptance is recorded in native-bridge/host/acceptance/matrix.json and is not decided by this run."
           if [ -n "$failed" ]; then
             echo "BLOCKED: selected platform(s) failed:$failed; no candidate is eligible" >&2
             exit 1

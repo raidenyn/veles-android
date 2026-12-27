@@ -27,6 +27,8 @@
 
 - [ ] 4.1 The matrix check accepts `PASS`, `FAIL` and `EXCEPTION` only with their proof, runs in CI, and tests cover each refusal.
 - [ ] 4.2 README, runbook, spec pages and the release message describe the new state.
+  The two spec wrapper pages under `docs/dev/specs/` and their `docs.json` entries are added in the archive commit:
+  the site check needs the specs in `openspec/specs/`.
 
 ## 5. Trial, review and frozen commit
 
