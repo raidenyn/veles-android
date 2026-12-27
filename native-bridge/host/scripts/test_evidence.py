@@ -1519,7 +1519,7 @@ class RealAnchorTests(unittest.TestCase):
     def make_repo(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        repo = Path(d.name)
+        repo = Path(d.name).resolve()  # macOS: the temporary folder is behind a link
         host = repo / "native-bridge" / "host"
         for rel in self.v.EVALUATOR_FILES:
             write(host / rel, f"synthetic evaluator {rel}\n")
