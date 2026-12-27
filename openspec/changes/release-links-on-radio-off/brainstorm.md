@@ -109,3 +109,4 @@ None.
 - Apply: the Mac run cases take no picture, because the tool refuses one while a phone is stored under the name "Phone".
 - Apply: the first radio-switch program ran outside the signed test bundle and caused one Bluetooth prompt for `bt`; the runs use the bundled one.
 - Apply: #259 filed for a link that the phone drops during discovery (read from the code, not tried).
+- Apply, whole-branch review: 0 critical, 0 high, 3 low. The three low text findings are deferred: the host README sentence on the release rule omits `didFailToConnect` and the disconnect event; two comments in `tests/process.rs` describe the old broken-stdout test; the evidence README does not say that most raw logs of the earlier probe were lost.
