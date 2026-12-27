@@ -251,11 +251,20 @@ def parse_epoch_ms(res):
     return int(text)
 
 
+ADB_ERRORS = ("No such file", "Permission denied", "offline", "not found", "closed", "protocol fault", "connection reset", "timed out")
+
+
+def adb_error_kind(err):
+    """Which known error `adb` printed. Its own words are not repeated: they can hold a serial."""
+    text = err.decode("utf-8", "replace")
+    return next((kind for kind in ADB_ERRORS if kind in text), "other")
+
+
 def parse_fixture(res, run_id, allow_captured=False):
     """Strict parse of the fixture's server json. RUNNING only (CAPTURED only for a slot the rig itself failed); a missing or
     different run id, or malformed content => Blocked."""
     if res.rc != 0:
-        raise Blocked(f"fixture telemetry unreadable (rc {res.rc})")
+        raise Blocked(f"fixture telemetry unreadable (rc {res.rc}, {adb_error_kind(res.err)})")
     try:
         doc = json.loads(res.out.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):

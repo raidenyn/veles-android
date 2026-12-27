@@ -595,6 +595,14 @@ class BindingTests(RigBase):
         with self.assertRaises(Blocked):
             rig.bind_phones(ctx, st)
 
+    def test_an_unreadable_fixture_names_the_kind_of_adb_error_and_no_serial(self):
+        for err, kind in ((b"error: device '0123SERIAL' offline\n", "offline"), (b"error: closed\n", "closed"),
+                          (b"cat: files/x: No such file or directory\n", "No such file"), (b"0123SERIAL odd\n", "other")):
+            with self.subTest(kind=kind), self.assertRaises(Blocked) as caught:
+                R.parse_fixture(R.CmdResult(1, b"", err), "r1")
+            self.assertIn(f"rc 1, {kind})", str(caught.exception))
+            self.assertNotIn("SERIAL", str(caught.exception))
+
     def test_fixture_parser_reads_the_live_transport_counters(self):
         def parse(**extra):
             doc = {"status": "RUNNING", "run_id": "r1", "records": [], "states": [], **extra}
