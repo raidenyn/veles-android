@@ -105,6 +105,7 @@ Source: criteria
 
 - Apply, rounds 4 and 5 of the whole-branch review: the fixes of the device runs; 3 findings, all fixed; round 5 clean.
 - Apply, after the adjudication: the kill, late-event and radio-search rows that did not show their claim were run again on 34c2a40 rather than downgraded.
+- Head review, round 1: the docs named the wrong cases as accepted by the owner and dated the resolution a day early; a pairing search that reached its limit was taken up again by the radio check. All fixed, the code test-first. The page changed after the device runs: this fix has a unit test and the packaged Chrome check, no phone run.
 
 ## Questions to the owner
 

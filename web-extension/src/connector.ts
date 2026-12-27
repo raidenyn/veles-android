@@ -2442,14 +2442,18 @@ export class ConnectorApp {
         this.lastScans = new Map(snapshot.scans.map((scan) => [scan.handle ?? '', scan]));
         if (before !== undefined && !this.lastScans.has(this.listScan ?? '')) {
             // A stop of the page ends a scan too, but not one that ran out.
-            if (before.status !== 'stopping' || before.locallyExpired) this.endSearch();
+            if (before.status !== 'stopping' || before.locallyExpired) {
+                this.endSearch(before.locallyExpired);
+            }
         }
         if (this.waitsForScans && snapshot.scans.length === 0) this.offerWaiting();
     }
 
     /** No result: the row offers Connect, and no search starts by itself. */
-    private endSearch(): void {
+    private endSearch(ranOut: boolean): void {
         const target = this.searchTarget;
+        // A pairing search that reached its limit stays over: the radio check may not take it up.
+        if (ranOut && target?.kind === 'pair') this.searchStopped = true;
         if (target?.kind !== 'phone') return;
         this.searchTarget = null;
         this.phoneStates.stopWaiting(target.peerId);

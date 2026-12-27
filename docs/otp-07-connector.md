@@ -222,19 +222,20 @@ This evidence proves packaged extension wiring, protocol/controller/state
 behaviour, and DOM/UX under a simulated transport. It does **not** prove BLE,
 native-host registration, OS permissions, or real phone interoperability.
 
-## Deferred verification resolved (2026-12-26, #127)
+## Deferred verification resolved (2026-12-27, #127)
 
 The handed-over matrix was run on the production host with two physical phones on Windows and macOS. Each item and
 platform has one line with its result in the [ledger](evidence/otp07-follow-up/ledger.md); the runs, their identities
 and the [adjudication](evidence/otp07-follow-up/adjudication.md) are beside it. Defects that the runs and reviews
 found were fixed test-first. What is not shown:
 
-- the macOS Bluetooth permission denial and recovery: the switch needs the owner's Touch ID or password. The
-  owner accepted this gap and the two below it on 2026-12-27, with no follow-up;
-- macOS radio off and on: a phone can stay refused as already connected
-  ([#257](https://github.com/raidenyn/veles-android/issues/257));
-- no Bluetooth adapter on either platform, and a service held by another program on macOS;
-- the choice behind an ambiguous remembered address on macOS; Windows reuses the earlier record;
+- the macOS Bluetooth permission denial and recovery (the switch needs the owner's Touch ID or password), no
+  Bluetooth adapter on Windows, and the choice behind an ambiguous remembered address on macOS (Windows reuses the
+  earlier record). The owner accepted these three on 2026-12-27, with no follow-up;
+- no Bluetooth adapter on macOS, and a service held by another program on macOS: exceptions the owner approved on
+  2026-12-26;
+- macOS radio off and on **failed**: a phone can stay refused as already connected. It is not accepted; it stays
+  open as [#257](https://github.com/raidenyn/veles-android/issues/257);
 - the exact-once local `port_closed` outcome, which a unit test shows;
 - proof of the last stdout byte and pipe closure, which stays with
   [#125](https://github.com/raidenyn/veles-android/issues/125).
@@ -245,7 +246,7 @@ not installer or release acceptance. The older results above stay as they were r
 ## Remaining review follow-ups
 
 The final scoped review approved the fixes with two minor residuals, now owned
-by [#127](https://github.com/raidenyn/veles-android/issues/127). Both are resolved there (2026-12-26): the worker
+by [#127](https://github.com/raidenyn/veles-android/issues/127). Both are resolved there (2026-12-27): the worker
 asks the open connector documents for the owner, and one audit checks every posted envelope. As they were recorded:
 
 - After a service-worker restart, a duplicate connector page still cannot open

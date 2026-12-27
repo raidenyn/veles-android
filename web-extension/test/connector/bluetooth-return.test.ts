@@ -151,6 +151,25 @@ describe('Bluetooth that comes back', () => {
         expect(stops(fixture)).toBe(2);
     });
 
+    it('does not restart a pairing search that ran out', async () => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        await tick(fixture, BRIDGE_SCAN_MAX_MS);
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));
+        await flush();
+        const stopped = stops(fixture);
+        await exhaust(fixture);
+
+        expect(scans(fixture)).toBe(2);
+        await answerScan(fixture, HANDLE_SCAN_2);
+        expect(stops(fixture)).toBe(stopped + 1);
+    });
+
     it('keeps the address of a phone that did not answer because the radio was off', async () => {
         const fixture = await automatic();
         const open = fixture.app.handleAction({ type: 'open_pairing' });

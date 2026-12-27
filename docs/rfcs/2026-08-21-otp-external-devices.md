@@ -1940,7 +1940,7 @@ dispositioned before #102 closes. Implementation closeout is not a full-matrix
 or Gate B/C/D pass. Preserve the bounded Windows/macOS smoke and all earlier
 blocked/not-run evidence as recorded; other tasks retain their own acceptance
 criteria. Native-host acceptance remains coordinated with #125, not duplicated.
-Resolved 2026-12-26: the [ledger](../evidence/otp07-follow-up/ledger.md) gives each item's result and what is not
+Resolved 2026-12-27: the [ledger](../evidence/otp07-follow-up/ledger.md) gives each item's result and what is not
 shown.
 
 **Project fields:** Implementation order 9; Phase Transport; Area Chrome;
