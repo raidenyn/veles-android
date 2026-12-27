@@ -1,0 +1,13 @@
+{
+  "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "source_tree_sha256": "2575ef67fe7968e8a67ab7298626cfbde2825bf8b5a72dfd7db8880d0f720561",
+  "evaluator_files": {
+    "scripts/physical-matrix.py": "148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940",
+    "scripts/validate-evidence.py": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "acceptance/cases.json": "3e0493ad240ea08c9bb99c878c0c4390ccfd2f7ca9f6cf83af8fdd41b65436d1"
+  },
+  "binary_sha256": "51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a",
+  "binary_path": "C:\\abs\\veles-native-host.exe",
+  "binary_path_platform": "windows",
+  "binary_size": 1234
+}

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -1025,16 +1026,6 @@ class StaticDefinitionTests(unittest.TestCase):
                 self.assertTrue(c["active_scans"])
                 self.assertEqual(c["min_links"], 2)
 
-    def test_matrix_has_a_row_per_case_and_none_is_pass(self):
-        rows = {r["id"]: r for r in self.matrix["rows"]}
-        self.assertEqual(set(rows), {c["id"] for c in self.cases})
-        for r in rows.values():
-            self.assertIn(r["status"], ("NOT RUN", "BLOCKED"))
-            self.assertEqual(r["evidence"], [])
-            self.assertTrue(r["blocker"])
-        self.assertEqual(self.matrix["decision"], "OPEN")
-        self.assertFalse(self.matrix["physical_acceptance_complete"])
-
     def test_matrix_defers_production_identity_and_distinguishes_binaries(self):
         text = json.dumps(self.matrix)
         self.assertIn("production identity", text)
@@ -1049,81 +1040,294 @@ class StaticDefinitionTests(unittest.TestCase):
             self.assertTrue(f["historical"])
             self.assertFalse(f["reinterpret"])
 
-    def test_matrix_check_cross_validates_against_cases(self):
-        pm = load_module("physical-matrix.py", "physical_matrix")
-        self.assertEqual(pm.check_matrix(CASES_PATH, MATRIX_PATH), [])
-        broken = json.loads(MATRIX_PATH.read_text())
-        broken["rows"][0]["status"] = "PASS"
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "matrix.json"
-            p.write_text(json.dumps(broken))
-            self.assertNotEqual(pm.check_matrix(CASES_PATH, p), [])
+
+RELAY_SHA = H("relay")
+GOOD_RUN = HERE / "fixtures" / "good-run"
+EXCEPTION_WORDS = "Yes, same limits (Recommended)"
 
 
-class PhysicalMatrixDriverTests(unittest.TestCase):
-    """physical-matrix.py must validate identities before executing and never invent a result."""
+def matrix_row(case_id):
+    return {"id": case_id, "status": "BLOCKED", "reason": "synthetic: not run"}
+
+
+class MatrixCheckTests(unittest.TestCase):
+    """Each status of a row needs its proof. Every run here is a synthetic fixture."""
 
     @classmethod
     def setUpClass(cls):
-        cls.pm = load_module("physical-matrix.py", "physical_matrix_driver")
+        cls.pm = load_module("physical-matrix.py", "physical_matrix")
+        cls.cases = {c["id"]: c for c in json.loads(CASES_PATH.read_text())["cases"]}
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.tmp = Path(d.name)
+        self.root = self.tmp / "evidence"
+        write(self.root / REV / "cases.json", CASES_PATH.read_bytes())
+        for plat in ("windows", "macos"):
+            write(self.root / REV / f"anchor-{plat}.json", json.dumps({**anchor_for(plat), "relay_sha256": RELAY_SHA}))
+        self.doc = {"synthetic": True, "frozen_commit": REV, "decision": "OPEN", "physical_acceptance_complete": False,
+                    "rows": [matrix_row(case_id) for case_id in self.cases]}
 
+    def check(self, **options):
+        path = self.tmp / "matrix.json"
+        path.write_text(json.dumps(self.doc))
+        return self.pm.check_matrix(CASES_PATH, path, self.root, **options)
+
+    def row(self, case_id):
+        return next(r for r in self.doc["rows"] if r["id"] == case_id)
+
+    def add_run(self, case_id, attempt="1", mode="direct"):
+        """A synthetic run under the evidence root: `direct`, `relay` or `unobservable` (no relay, abrupt end)."""
+        plat = case_id.split(".")[0]
+        rel = f"{REV}/{plat}/{case_id}/{attempt}"
+        run = self.root / rel
+        run.mkdir(parents=True)
+        build_valid_run(run, self.cases[case_id])
+        manifest = json.loads((run / "run.json").read_text())
+        getattr(self, f"_{mode}")(run, manifest)
+        write(run / "run.json", json.dumps(manifest, indent=2))
+        adj = json.loads((run / "adjudication.json").read_text())
+        adj["verdict"] = "PARTIAL" if mode == "unobservable" else "PASS"
+        write(run / "adjudication.json", json.dumps(adj))
+        seal(run)
+        return {"path": rel, "launch": "relay" if mode == "relay" else "direct",
+                "verdict": adj["verdict"], "run_sha256": sha((run / "run.json").read_bytes())}
+
+    def _direct(self, run, manifest):
+        pass
+
+    def _unobservable(self, run, manifest):
+        manifest["declared_status"] = "MEASURED"
+        for action in manifest["actions"]:
+            if action["name"] in ("observe_last_json", "observe_stdout_close"):
+                action["result"] = "not_observable"
+
+    def _relay(self, run, manifest):
+        folder = manifest["binary"]["path"].rsplit("\\" if "\\" in manifest["binary"]["path"] else "/", 1)[0]
+        sep = "\\" if "\\" in manifest["binary"]["path"] else "/"
+        relay_path = sep.join((folder, "relay", "pipe-relay.exe" if sep == "\\" else "pipe-relay"))
+        content = json.loads((run / "test-manifest.json").read_text())
+        content["path"] = relay_path
+        write(run / "test-manifest.json", json.dumps(content))
+        manifest["declared_status"] = "MEASURED"
+        manifest["launch"] = {"kind": "relay", "relay_path": relay_path, "relay_sha256": RELAY_SHA}
+        manifest["test_manifest"]["sha256"] = sha(json.dumps(content).encode())
+
+    def make_pass(self, case_id, *runs, not_shown=()):
+        plat = case_id.split(".")[0]
+        runs = list(runs) or [self.add_run(case_id)]
+        write(self.root / REV / "review.md", "synthetic review")
+        row = self.row(case_id)
+        row.clear()
+        row.update(id=case_id, status="PASS", runs=runs, anchor=f"{REV}/anchor-{plat}.json", cases=f"{REV}/cases.json",
+                   adjudication=f"{REV}/review.md", not_shown=list(not_shown))
+        return row
+
+    def make_exception(self, case_id):
+        row = self.row(case_id)
+        row.clear()
+        row.update(id=case_id, status="EXCEPTION", owner_words=EXCEPTION_WORDS, date="2026-12-27",
+                   where="brainstorm.md, Limits of the runs", not_shown=["the whole case; before_after_comparison"])
+        return row
+
+    def assertProblem(self, needle, **options):
+        problems = self.check(**options)
+        self.assertTrue(any(needle in p for p in problems), problems)
+
+    def test_open_rows_with_reasons_pass(self):
+        self.assertEqual(self.check(), [])
+
+    def test_an_open_row_needs_its_reason(self):
+        for status in ("BLOCKED", "NOT RUN", "FAIL"):
+            with self.subTest(status=status):
+                row = self.row(WIN_AB)
+                row.update(status=status, reason="")
+                self.assertProblem("reason")
+
+    def test_an_unknown_status_and_a_missing_row_fail(self):
+        self.row(WIN_AB)["status"] = "WAIVED"
+        self.assertProblem("status 'WAIVED'")
+        self.doc["rows"].pop()
+        self.assertProblem("rows differ from cases")
+
+    def test_a_row_listed_twice_fails(self):
+        self.doc["rows"].append(matrix_row(WIN_AB))
+        self.assertProblem("listed twice")
+
+    def test_a_complete_pass_row_is_accepted(self):
+        self.make_pass(WIN_AB)
+        self.assertEqual(self.check(), [])
+
+    def test_pass_without_its_proof_fails(self):
+        for key in ("runs", "anchor", "cases", "adjudication", "not_shown"):
+            with self.subTest(missing=key):
+                self.make_pass(WIN_AB, self.add_run(WIN_AB, attempt=key)).pop(key)
+                self.assertProblem(key)
+
+    def test_changed_evidence_fails(self):
+        row = self.make_pass(WIN_AB)
+        write(self.root / row["runs"][0]["path"] / "captures" / "process.bin", "changed")
+        self.assertProblem("verdict")
+
+    def test_changed_record_fails(self):
+        row = self.make_pass(WIN_AB)
+        row["runs"][0]["run_sha256"] = H("other")
+        self.assertProblem("run_sha256")
+
+    def test_evidence_outside_the_folder_fails(self):
+        row = self.make_pass(WIN_AB)
+        row["runs"][0]["path"] = "../evidence/" + row["runs"][0]["path"]
+        self.assertProblem("inside the evidence folder")
+
+    def test_a_run_of_another_case_fails(self):
+        self.make_pass("windows.AB.teardown-hygiene", self.add_run(WIN_AB))
+        self.assertProblem("belongs to the case")
+
+    def test_a_run_of_another_commit_fails(self):
+        self.make_pass(WIN_AB)
+        self.doc["frozen_commit"] = "b" * 40
+        self.assertProblem("frozen commit")
+
+    def test_an_abrupt_end_needs_both_runs(self):
+        for name, modes, accepted in (("both", ("relay", "unobservable"), True), ("relay", ("relay",), False),
+                                      ("direct", ("unobservable",), False)):
+            with self.subTest(name):
+                runs = [self.add_run(WIN_LIFE, attempt=f"{name}-{mode}", mode=mode) for mode in modes]
+                self.make_pass(WIN_LIFE, *runs)
+                if accepted:
+                    self.assertEqual(self.check(), [])
+                else:
+                    self.assertProblem("needs a")
+
+    def test_the_stated_launch_and_verdict_must_be_the_runs(self):
+        row = self.make_pass(WIN_AB)
+        row["runs"][0]["launch"] = "relay"
+        self.assertProblem("launch")
+        row["runs"][0].update(launch="direct", verdict="PARTIAL")
+        self.assertProblem("verdict")
+
+    def test_a_synthetic_run_is_refused_in_a_real_matrix(self):
+        row = self.make_pass(WIN_AB)
+        run = self.root / row["runs"][0]["path"]
+        manifest = json.loads((run / "run.json").read_text())
+        manifest["synthetic"] = True
+        write(run / "run.json", json.dumps(manifest, indent=2))
+        seal(run)
+        row["runs"][0]["run_sha256"] = sha((run / "run.json").read_bytes())
+        del self.doc["synthetic"]
+        self.assertProblem("synthetic")
+
+    def test_the_committed_matrix_may_not_call_itself_synthetic(self):
+        with mock.patch.object(self.pm, "MATRIX", self.tmp / "matrix.json"):
+            self.assertProblem("synthetic")
+
+    def test_a_macos_pass_names_the_weaker_method(self):
+        case = "macos.AB.transfer-boundaries"
+        self.make_pass(case)
+        self.assertProblem("before_after_comparison")
+        self.row(case)["not_shown"] = ["writes that were undone: before_after_comparison"]
+        self.assertEqual(self.check(), [])
+
+    def test_an_exception_needs_words_date_place_and_limit(self):
+        for key in ("owner_words", "date", "where", "not_shown"):
+            with self.subTest(missing=key):
+                self.make_exception("windows.A.error-no-adapter").pop(key)
+                self.assertProblem(key)
+        self.make_exception("windows.A.error-no-adapter")
+        self.assertEqual(self.check(), [])
+
+    def test_accepted_needs_every_row_closed_and_the_owners_words(self):
+        for case_id in self.cases:
+            self.make_exception(case_id)
+        words = {"words": "synthetic: accepted", "date": "2026-12-27"}
+        self.doc.update(decision="ACCEPTED", physical_acceptance_complete=True, owner_decision=words)
+        self.assertEqual(self.check(), [])
+        for key in words:
+            self.doc["owner_decision"] = {k: v for k, v in words.items() if k != key}
+            self.assertProblem("owner_decision")
+        self.doc["owner_decision"] = words
+        self.row(WIN_AB).update(status="BLOCKED", reason="synthetic")
+        self.assertProblem("ACCEPTED with the open row")
+
+    def test_physical_acceptance_follows_the_decision(self):
+        self.doc["physical_acceptance_complete"] = True
+        self.assertProblem("physical_acceptance_complete")
+
+
+class FinalMatrixCheckTests(unittest.TestCase):
+    """`--final` also binds the checkout's cases and bridge sources to the frozen commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pm = load_module("physical-matrix.py", "physical_matrix_final")
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.repo = Path(d.name)
+        self.cases = self.repo / "native-bridge" / "host" / "acceptance" / "cases.json"
+        write(self.cases, CASES_PATH.read_bytes())
+        write(self.repo / "native-bridge" / "host" / "src" / "lib.rs", "// frozen\n")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "frozen")
+        rows = [matrix_row(c["id"]) for c in json.loads(CASES_PATH.read_text())["cases"]]
+        self.matrix = self.repo / "matrix.json"
+        self.doc = {"frozen_commit": self.git("rev-parse", "HEAD").strip(), "decision": "OPEN",
+                    "physical_acceptance_complete": False, "rows": rows}
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True, check=True, timeout=60).stdout
+
+    def check(self, final=True):
+        self.matrix.write_text(json.dumps(self.doc))
+        return self.pm.check_matrix(self.cases, self.matrix, self.repo / "evidence", final=final, repo=self.repo)
+
+    def test_the_frozen_checkout_passes(self):
+        self.assertEqual(self.check(), [])
+
+    def test_changed_bridge_sources_fail_only_with_final(self):
+        for name, content in (("lib.rs", "// changed\n"), ("new.rs", "// untracked\n")):
+            with self.subTest(name):
+                write(self.repo / "native-bridge" / "host" / "src" / name, content)
+                self.assertTrue(any("bridge sources" in p for p in self.check()))
+                self.assertEqual(self.check(final=False), [])
+
+    def test_changed_cases_fail(self):
+        write(self.cases, CASES_PATH.read_bytes() + b"\n")
+        self.assertTrue(any("bridge sources" in p for p in self.check()))
+
+    def test_no_frozen_commit_fails(self):
+        del self.doc["frozen_commit"]
+        self.assertTrue(any("frozen commit" in p for p in self.check()))
+
+
+class StoredGoodRunTests(unittest.TestCase):
+    """The validator of this checkout must still accept a stored record, so that stored evidence stays valid."""
+
+    def test_the_stored_run_is_accepted(self):
+        pm = load_module("physical-matrix.py", "physical_matrix_stored")
+        self.assertEqual(pm.check_matrix(CASES_PATH, GOOD_RUN / "matrix.json", GOOD_RUN / "evidence"), [])
+        rows = json.loads((GOOD_RUN / "matrix.json").read_text())["rows"]
+        self.assertEqual([r["status"] for r in rows].count("PASS"), 1)
+
+
+class CommittedMatrixTests(unittest.TestCase):
+    def test_the_committed_matrix_is_consistent(self):
+        pm = load_module("physical-matrix.py", "physical_matrix_committed")
+        self.assertEqual(pm.check_matrix(CASES_PATH, MATRIX_PATH, pm.EVIDENCE), [])
+        doc = json.loads(MATRIX_PATH.read_text())
+        self.assertNotIn("synthetic", doc)
+        exceptions = {r["id"]: r["owner_words"] for r in doc["rows"] if r["status"] == "EXCEPTION"}
+        self.assertEqual(exceptions, dict.fromkeys(
+            ("windows.A.error-no-adapter", "macos.A.error-no-adapter", "macos.A.error-service-denial"), EXCEPTION_WORDS))
+
+
+class PhysicalMatrixCommandTests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-I", str(HERE / "physical-matrix.py"), *args],
                               capture_output=True, text=True, timeout=60)
-
-    def test_relative_host_path_refused(self):
-        r = self.run_cli("--case", "windows.AB.transfer-boundaries", "--host", "veles-native-host", "--output", str(self.tmp / "o"))
-        self.assertEqual(r.returncode, 3, r.stderr)
-        self.assertFalse((self.tmp / "o" / "run.json").exists())
-
-    def test_missing_host_refused_before_any_output_claims_pass(self):
-        r = self.run_cli("--case", "windows.AB.transfer-boundaries", "--host", str(self.tmp / "nope.exe"), "--output", str(self.tmp / "o"))
-        self.assertNotEqual(r.returncode, 0)
-        self.assertNotIn('"PASS"', r.stdout)
-
-    def test_scaffold_binary_refused(self):
-        exe = self.tmp / "otp23-host.exe"
-        exe.write_bytes(b"x")
-        r = self.run_cli("--case", "windows.AB.transfer-boundaries", "--host", str(exe), "--output", str(self.tmp / "o"))
-        self.assertEqual(r.returncode, 3, r.stderr)
-
-    def test_unknown_case_refused(self):
-        exe = self.tmp / "veles-native-host.exe"
-        exe.write_bytes(b"x")
-        r = self.run_cli("--case", "nonsense", "--host", str(exe), "--output", str(self.tmp / "o"))
-        self.assertEqual(r.returncode, 3, r.stderr)
-
-    def test_unsupported_host_platform_writes_blocked_record_that_validates_as_blocked(self):
-        case = "windows.AB.transfer-boundaries" if sys.platform != "win32" else "macos.AB.transfer-boundaries"
-        exe = self.tmp / ("veles-native-host.exe" if case.startswith("windows") else "veles-native-host")
-        exe.write_bytes(b"not a real binary")
-        out = self.tmp / "o"
-        r = self.run_cli("--case", case, "--host", str(exe), "--output", str(out))
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        manifest = json.loads((out / "run.json").read_text())
-        self.assertEqual(manifest["declared_status"], "BLOCKED")
-        self.assertTrue(manifest["blocker"])
-        self.assertEqual(manifest["binary"]["sha256"], sha(b"not a real binary"))
-        self.assertEqual(manifest["captures"], [])
-        v = load_module("validate-evidence.py", "validate_evidence_for_driver")
-        result = v.validate_run(out, cases_path=CASES_PATH)
-        self.assertEqual(result.verdict, "BLOCKED")
-        self.assertNotEqual(result.verdict, "PASS")
-
-    def test_existing_output_directory_not_overwritten(self):
-        exe = self.tmp / "veles-native-host.exe"
-        exe.write_bytes(b"x")
-        out = self.tmp / "o"
-        out.mkdir()
-        (out / "keep.txt").write_text("evidence")
-        r = self.run_cli("--case", "windows.AB.transfer-boundaries", "--host", str(exe), "--output", str(out))
-        self.assertEqual(r.returncode, 3, r.stderr)
-        self.assertEqual((out / "keep.txt").read_text(), "evidence")
 
     def test_list_and_check_commands(self):
         r = self.run_cli("--list")
@@ -1132,17 +1336,10 @@ class PhysicalMatrixDriverTests(unittest.TestCase):
         r = self.run_cli("--check-matrix")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_no_driver_claims_pass(self):
-        for plat, driver in self.pm.DRIVERS.items():
-            self.assertFalse(driver.executable, plat)
-            self.assertTrue(driver.gaps, plat)
-
-    def test_never_runs_without_a_driver_even_on_matching_platform(self):
-        # Even if the host platform matched, an unimplemented driver must block, not pass.
-        case = {"id": "x", "platform": self.pm.host_platform(), "kind": "chrome"}
-        status, reasons = self.pm.preflight_driver(case)
-        self.assertEqual(status, "BLOCKED")
-        self.assertTrue(reasons)
+    def test_it_runs_no_case(self):
+        r = self.run_cli("--case", "windows.AB.transfer-boundaries")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("unrecognized arguments", r.stderr)
 
 
 def rebind_manifest(run, doc):

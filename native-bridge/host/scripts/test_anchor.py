@@ -750,13 +750,6 @@ class DocumentedTrustBoundaryTests(unittest.TestCase):
         self.assertTrue(any("driver-source trust vs binary trust" in g and "st_nlink==1" in g and "every reconnect" in g for g in CLI.GAPS))
         self.assertTrue(any("bytecode" in g for g in CLI.GAPS))
 
-    def test_physical_driver_stays_non_executable_and_rows_blocked(self):
-        pm = load("pm_for_anchor_tests", "physical-matrix.py")
-        self.assertFalse(any(d.executable for d in pm.DRIVERS.values()))
-        matrix = json.loads((REAL_HOST / "acceptance" / "matrix.json").read_text())
-        self.assertEqual(matrix["decision"], "OPEN")
-        self.assertTrue(all(r["status"] in ("BLOCKED", "NOT RUN") for r in matrix["rows"]))
-
 
 class DriverWiringTests(AnchorFixture):
     def run_main(self, *args, case="macos.none.ready-hygiene"):

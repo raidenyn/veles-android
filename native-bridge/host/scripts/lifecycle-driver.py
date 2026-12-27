@@ -19,7 +19,7 @@ Source identity: run.json identity comes ONLY from an anchor emitted on the orig
 level; GIT_* scrubbed) and pinned by its out-of-band sha256 (accdrv/anchor.py), for EVERY physical case, git checkout or not; the checked-out bytes, evaluator files and
 the actual --host path/sha256/size must match it exactly or the run is BLOCKED. No revision is ever synthesized, and build provenance is
 claimed only when the pinned anchor itself attests it (the old --attest-built-from-this-checkout flag is refused).
-Not wired into physical-matrix.py (DRIVERS[...].executable stays False) until a real run has been adjudicated.
+It writes no matrix row: physical-matrix.py checks the rows against stored, adjudicated runs.
 """
 import argparse
 import getpass

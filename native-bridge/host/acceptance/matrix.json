@@ -5,7 +5,7 @@
   "default_status": "NOT RUN",
   "decision": "OPEN",
   "physical_acceptance_complete": false,
-  "statement": "Every physical case is BLOCKED/NOT RUN: Task 10 produced local evidence tooling only. No Windows, macOS, Chrome or phone run happened, no signature was made, and no OTP-23 waiver or historical PASS is inherited. OTP-24 is not complete.",
+  "statement": "No run of the production bridge is stored: every row that is not an owner exception is BLOCKED. No OTP-23 waiver or historical PASS is inherited.",
   "identity_distinctions": {
     "production_binary": "veles-native-host[.exe] built by ./gradlew bridgeHostBuild (locked, release, no features); its sha256 is recorded per run",
     "test_manifest": "narrowly scoped native-messaging manifest pointing at that exact executable with one exact extension origin; test-only, not the OTP-25 production registration",
@@ -66,10 +66,9 @@
       "phones": "none",
       "action": "ready-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.A.scanning-hygiene",
@@ -77,10 +76,9 @@
       "phones": "A",
       "action": "scanning-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.transfer-boundaries",
@@ -88,10 +86,9 @@
       "phones": "AB",
       "action": "transfer-boundaries",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.teardown-hygiene",
@@ -99,10 +96,9 @@
       "phones": "AB",
       "action": "teardown-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.lifecycle-port-disconnect",
@@ -110,11 +106,9 @@
       "phones": "AB",
       "action": "lifecycle-port-disconnect",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.lifecycle-tab-close",
@@ -122,11 +116,9 @@
       "phones": "AB",
       "action": "lifecycle-tab-close",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.lifecycle-pipe-closure",
@@ -134,11 +126,9 @@
       "phones": "AB",
       "action": "lifecycle-pipe-closure",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.lifecycle-explicit-shutdown",
@@ -146,11 +136,9 @@
       "phones": "AB",
       "action": "lifecycle-explicit-shutdown",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task.",
-      "pending_request_handling": "host_correlated_cancellation (strict): armed request proven pending, correlated non-synthesized host error specific to the trigger; before shutdown_complete"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.AB.per-phone-failure",
@@ -158,11 +146,9 @@
       "phones": "AB",
       "action": "per-phone-failure",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task.",
-      "pending_request_handling": "host_correlated_cancellation (strict): armed request proven pending, correlated non-synthesized host error specific to the trigger"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.none.direct-eof-clean",
@@ -170,10 +156,9 @@
       "phones": "none",
       "action": "direct-eof-clean",
       "kind": "direct",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.none.direct-eof-truncated",
@@ -181,10 +166,9 @@
       "phones": "none",
       "action": "direct-eof-truncated",
       "kind": "direct",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.A.error-radio-off",
@@ -192,10 +176,9 @@
       "phones": "A",
       "action": "error-radio-off",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "windows.A.error-no-adapter",
@@ -203,10 +186,14 @@
       "phones": "A",
       "action": "error-no-adapter",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "EXCEPTION",
+      "owner_words": "Yes, same limits (Recommended)",
+      "date": "2026-12-27",
+      "where": "openspec change complete-native-bridge-verification, brainstorm.md, \"2026-12-27: Limits of the runs\"",
+      "not_shown": [
+        "The bridge's answer on a computer without a Bluetooth adapter."
+      ]
     },
     {
       "id": "windows.A.error-service-denial",
@@ -214,10 +201,9 @@
       "phones": "A",
       "action": "error-service-denial",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for windows (see physical-matrix.py DRIVERS gaps) and no authorized physical Windows PC/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.none.ready-hygiene",
@@ -225,10 +211,9 @@
       "phones": "none",
       "action": "ready-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.A.scanning-hygiene",
@@ -236,10 +221,9 @@
       "phones": "A",
       "action": "scanning-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.transfer-boundaries",
@@ -247,10 +231,9 @@
       "phones": "AB",
       "action": "transfer-boundaries",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.teardown-hygiene",
@@ -258,10 +241,9 @@
       "phones": "AB",
       "action": "teardown-hygiene",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.lifecycle-port-disconnect",
@@ -269,11 +251,9 @@
       "phones": "AB",
       "action": "lifecycle-port-disconnect",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.lifecycle-tab-close",
@@ -281,11 +261,9 @@
       "phones": "AB",
       "action": "lifecycle-tab-close",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.lifecycle-pipe-closure",
@@ -293,11 +271,9 @@
       "phones": "AB",
       "action": "lifecycle-pipe-closure",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task.",
-      "pending_request_handling": "eof_unobservable (option 2, user decision 2026-11-02): the individual pending request's outcome is recorded unknown; no host cancellation is claimed; process exit and two-phone BLE link release are the evidence"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.lifecycle-explicit-shutdown",
@@ -305,11 +281,9 @@
       "phones": "AB",
       "action": "lifecycle-explicit-shutdown",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task.",
-      "pending_request_handling": "host_correlated_cancellation (strict): armed request proven pending, correlated non-synthesized host error specific to the trigger; before shutdown_complete"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.AB.per-phone-failure",
@@ -317,11 +291,9 @@
       "phones": "AB",
       "action": "per-phone-failure",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task.",
-      "pending_request_handling": "host_correlated_cancellation (strict): armed request proven pending, correlated non-synthesized host error specific to the trigger"
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.none.direct-eof-clean",
@@ -329,10 +301,9 @@
       "phones": "none",
       "action": "direct-eof-clean",
       "kind": "direct",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.none.direct-eof-truncated",
@@ -340,10 +311,9 @@
       "phones": "none",
       "action": "direct-eof-truncated",
       "kind": "direct",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.A.error-radio-off",
@@ -351,10 +321,9 @@
       "phones": "A",
       "action": "error-radio-off",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "BLOCKED",
+      "reason": "No run of the production bridge on this platform is stored yet."
     },
     {
       "id": "macos.A.error-no-adapter",
@@ -362,10 +331,14 @@
       "phones": "A",
       "action": "error-no-adapter",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "EXCEPTION",
+      "owner_words": "Yes, same limits (Recommended)",
+      "date": "2026-12-27",
+      "where": "openspec change complete-native-bridge-verification, brainstorm.md, \"2026-12-27: Limits of the runs\"",
+      "not_shown": [
+        "The bridge's answer on a computer without a Bluetooth adapter."
+      ]
     },
     {
       "id": "macos.A.error-service-denial",
@@ -373,10 +346,14 @@
       "phones": "A",
       "action": "error-service-denial",
       "kind": "chrome",
-      "status": "BLOCKED",
-      "evidence": [],
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "blocker": "No validated fresh evidence: no executable production Chrome/phone driver for macos (see physical-matrix.py DRIVERS gaps) and no authorized physical Mac/phone session was run for this task."
+      "status": "EXCEPTION",
+      "owner_words": "Yes, same limits (Recommended)",
+      "date": "2026-12-27",
+      "where": "openspec change complete-native-bridge-verification, brainstorm.md, \"2026-12-27: Limits of the runs\"",
+      "not_shown": [
+        "The bridge's answer while another program holds the service."
+      ]
     }
   ],
   "validator_pass_is_acceptance": false,

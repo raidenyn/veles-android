@@ -249,7 +249,8 @@
         "gradle.properties"
       ],
       "ci-paths": [
-        "docs/reproducible-builds.md"
+        "docs/reproducible-builds.md",
+        "docs/evidence/native-bridge-acceptance/"
       ],
       "jobs": [
         "lint",

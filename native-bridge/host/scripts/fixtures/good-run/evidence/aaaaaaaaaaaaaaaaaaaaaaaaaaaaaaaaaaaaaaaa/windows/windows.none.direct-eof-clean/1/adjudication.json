@@ -1,0 +1,17 @@
+{
+  "adjudicator": "reviewer-synthetic",
+  "at": "2026-11-01T10:00:40Z",
+  "verdict": "PASS",
+  "reasons": [
+    "synthetic fixture"
+  ],
+  "run_manifest_sha256": "40b88d66bc15937b8b23c257ce96057a9ab93942fc6c040b8936912d41e1a93a",
+  "separate_from_operator": true,
+  "review_ref": "synthetic-review-ref-not-authenticated",
+  "statements": {
+    "not_reinterpreting_historical_accessdenied": {
+      "result": "pass",
+      "reason": "synthetic statement"
+    }
+  }
+}

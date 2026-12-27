@@ -2646,15 +2646,6 @@ class CliTests(Tmp):
         self.assertIn("__pycache__/", ignore)
         self.assertIn("*.pyc", ignore)
 
-    def test_physical_matrix_driver_stays_non_executable(self):
-        spec = importlib.util.spec_from_file_location("pm", HERE / "physical-matrix.py")
-        pm = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(pm)
-        self.assertFalse(any(d.executable for d in pm.DRIVERS.values()))
-        matrix = json.loads((HERE.parent / "acceptance" / "matrix.json").read_text())
-        self.assertEqual(matrix["decision"], "OPEN")
-        self.assertTrue(all(r["status"] in ("BLOCKED", "NOT RUN") for r in matrix["rows"]))
-
 
 if __name__ == "__main__":
     unittest.main()
