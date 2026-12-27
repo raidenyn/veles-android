@@ -56,7 +56,8 @@ for the switch program that ran outside the bundle (`radio-switch-hung`).
 
 ## Measurements before the change
 
-A probe on the same Mac with the same phones, before the code was written:
+A probe on the same Mac with the same phones, before the code was written. Its raw logs were lost, except the last
+one, so the table holds the lines read during that session:
 
 | Case | Cycles | Observed |
 |---|---|---|

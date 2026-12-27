@@ -218,16 +218,17 @@ typed stubs only, e.g. `veles-native-host: stage=platform_unsupported`.
   only; the pure mappings live in `src/winrt_map.rs`, the release bookkeeping in
   `src/closejoin.rs`);
 - macOS runs the production CoreBluetooth adapter (`src/macos.rs`, Task 7; compiled on macOS
-  only; the pure mappings — hint/UUID identity, the `write < 512` capacity refusal, failure
-  classification and the release-settle rule — live in `src/macos_map.rs`). Its runs on a Mac with
+  only; the pure mappings — hint/UUID identity, the `write < 512` capacity refusal and failure
+  classification — live in `src/macos_map.rs`). Its runs on a Mac with
   two phones, Bluetooth off and on included, are in
   [`docs/evidence/otp-257-radio-off/`](../../docs/evidence/otp-257-radio-off/README.md).
   It links the vendored, hash-pinned `vendor/bluest` (see `vendor/bluest/VELES-PATCH.md`):
   loss-aware notifications, and two hooks: every state callback of the central, and a report from
-  the queue block that issues a connect. A release counts only through the system's acknowledgement
-  of a disconnect, or through the state callback reporting a state below powered-on after the
-  connect was issued; a connect that was never issued holds nothing. The portable link logic
-  (`src/macos_link.rs`) is shared and tested on any host.
+  the queue block that issues a connect. A release counts only through a native completion: the
+  system's acknowledgement of a disconnect, its disconnect event, a failed connect, or the state
+  callback reporting a state below powered-on after the connect was issued. A connect that was
+  never issued holds nothing. The portable link logic with the release rule (`src/macos_link.rs`)
+  is shared and tested on any host.
   `scripts/macos-test-bundle.sh` embeds the built host in the one recorded approved OTP-23 test
   identity (fixed bundle id/team/certificate, no identity options, no ad-hoc fallback, no TCC
   reset, unique staging and atomic non-replacing publish) — a test vehicle, not the production bundle;

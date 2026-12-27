@@ -111,8 +111,8 @@ struct ReaderOutput {
 
 struct ChildRun {
     child: Child,
-    /// Raw, unread stdout end. Normal runs hand it to a reader thread; the broken-stdout
-    /// scenario drops it instead, which breaks the child's next stdout delivery.
+    /// Raw, unread stdout end. Normal runs hand it to a reader thread; the unread-stdout
+    /// overflow scenario keeps it here, open and unread.
     kept_stdout: Option<ChildStdout>,
     stdout: Option<ReaderOutput>,
     stderr: ReaderOutput,
@@ -171,7 +171,7 @@ fn spawn_driver(modes: &[&str], args: &[&str]) -> ChildRun {
 }
 
 /// `read_stdout = false` leaves the raw stdout end in `kept_stdout` for the
-/// broken-stdout scenario, where the test drops it itself.
+/// unread-stdout overflow scenario.
 fn spawn_driver_ex(modes: &[&str], args: &[&str], read_stdout: bool) -> ChildRun {
     let mut command = Command::new(driver_path());
     for mode in modes {
