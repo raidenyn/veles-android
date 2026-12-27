@@ -12,21 +12,21 @@
 
 ## 3. Phones and computers
 
-- [ ] 3.1 `phone.ts` does every phone action of design D9 through an injected `adb`; tests with recorded, cleaned screen dumps show that one dump per screen is used, that a missing label is named, and that each code is new, is a secret before the phone gets it and is found on the page only as itself
-- [ ] 3.2 `computer.ts` and `remote/` do every computer action for Windows and macOS through an injected shell; tests show the script and arguments sent, the parsed answers, an unsupported platform, and the end of the observer by its stop file
-- [ ] 3.3 `outside.ts` puts changes back in reverse order after success, failure and a signal, and what a killed run left open at the next start; tests show the order and that a failed restore is named and makes the run not clean
-- [ ] 3.4 `times.ts` computes and `locked.ts` builds from `sample` entries the times of an ending and the record of the locked case; tests use made-up logs, and `docs/checks/gate_c_timing.py` accepts a record of `locked.ts`
+- [x] 3.1 `phone.ts` does every phone action of design D9 through an injected `adb`; tests with recorded, cleaned screen dumps show that one dump per screen is used, that a missing label is named, and that each code is new, is a secret before the phone gets it and is found on the page only as itself (evidence: phone and codes tests, smoke on a real phone at d4105815)
+- [x] 3.2 `computer.ts` and `remote/` do every computer action for Windows and macOS through an injected shell; tests show the script and arguments sent, the parsed answers, an unsupported platform, and the end of the observer by its stop file (evidence: computer tests; clock, hosts, observer, clipboard and radio read answered on both computers at 743221b9)
+- [x] 3.3 `outside.ts` puts changes back in reverse order after success, failure and a signal, and what a killed run left open at the next start; tests show the order and that a failed restore is named and makes the run not clean (evidence: outside and store tests at e610cb73)
+- [x] 3.4 `times.ts` computes and `locked.ts` builds from `sample` entries the times of an ending and the record of the locked case; tests use made-up logs, and `docs/checks/gate_c_timing.py` accepts a record of `locked.ts` (evidence: times and locked tests at 38992a5a)
 
 ## 4. Rehearsal and the tool
 
-- [ ] 4.1 `rehearsal.ts` computes the identity, stores a passed rehearsal and decides whether a run may start; tests show a changed case, tool, configuration, app, extension and host, the 60 s limit, and that `rehearsal.json` says it is no evidence
-- [ ] 4.2 `run.ts` is split and runs the new steps, `--rehearse` and `--computer`, and checks, holds and gates in the order of design D5 and D6; a run with `--fake-host` in a local Chrome passes for a small case, a rehearsal of it writes no judgement, and an earlier case file still runs
+- [x] 4.1 `rehearsal.ts` computes the identity, stores a passed rehearsal and decides whether a run may start; tests show a changed case, tool, configuration, app, extension and host, the 60 s limit, and that `rehearsal.json` says it is no evidence (evidence: rehearsal and store tests at e610cb73)
+- [x] 4.2 `run.ts` is split and runs the new steps, `--rehearse` and `--computer`, and checks, holds and gates in the order of design D5 and D6; a run with `--fake-host` in a local Chrome passes for a small case, a rehearsal of it writes no judgement, and an earlier case file still runs (evidence: fake-host run, rehearsal, misspelled selector and step, f4-shutdown case in local Chrome at e610cb73)
 - [ ] 4.3 `device-setup up` and `down` make and remove the test setup on Windows and on macOS, and put an earlier registration back
 
 ## 5. Cases
 
-- [ ] 5.1 The committed cases of design D9 exist, each with `from`, `checks` and a reason for every fixed wait; `checkCase` passes for all, and `compare.test.ts` shows that no step, control, event or picture was lost and no wait after the first disturbance is shorter without a named reason
-- [ ] 5.2 `web-extension/test/device-matrix/README.md` documents the commands, every step and action, the configuration, rehearsal, hold, restore and the list of old drivers; the Gate C runbook points to the cases and to `docs/device-runs.md`
+- [x] 5.1 The committed cases of design D9 exist, each with `from`, `checks` and a reason for every fixed wait; `checkCase` passes for all, and `compare.test.ts` shows that no step, control, event or picture was lost and no wait after the first disturbance is shorter without a named reason (evidence: compare.test.ts, ten deliberate breaks all caught, at 13c13e65)
+- [x] 5.2 `web-extension/test/device-matrix/README.md` documents the commands, every step and action, the configuration, rehearsal, hold, restore and the list of old drivers; the Gate C runbook points to the cases and to `docs/device-runs.md` (evidence: README and runbook reviewed, check_agent_files passes, at 13c13e65)
 
 ## 6. Runs on real devices
 
