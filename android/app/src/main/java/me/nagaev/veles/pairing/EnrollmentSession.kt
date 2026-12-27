@@ -104,7 +104,7 @@ internal class EnrollmentSession private constructor(
         val type = RecordType.fromWire(opened.type)
         if (type == null || type !in ALLOWED_TYPES) {
             opened.body.fill(0)
-            throw EnrollmentReject()
+            throw if (type == null) EnrollmentReject() else EnrollmentTypeReject()
         }
         rxSequence += 1uL
         EnrollmentRecord(type, opened.body)

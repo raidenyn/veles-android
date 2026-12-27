@@ -651,6 +651,85 @@ class EnrollmentFlowTest : PairingTestBase() {
     }
 
     @Test
+    fun aTypeThatPairingDoesNotAllowDeletesTheIncompleteRecord() = forEachIncompleteState { h, sequence ->
+        h.machine.onFrame(h.clientRecord(RecordType.PULL_REQUEST, sequence, ByteArray(0)))
+
+        assertTrue(h.trust.peers().isEmpty())
+    }
+
+    @Test
+    fun anAppErrorDeletesTheIncompleteRecord() = forEachIncompleteState { h, sequence ->
+        h.machine.onFrame(h.clientRecord(RecordType.APP_ERROR, sequence, APP_ERROR_BODY))
+
+        assertTrue(h.trust.peers().isEmpty())
+    }
+
+    @Test
+    fun aRecordThatDoesNotOpenKeepsIt() {
+        val damages = listOf<(Harness, ULong) -> ByteArray>(
+            { h, n -> h.clientRecord(RecordType.PULL_REQUEST, n, ByteArray(0)).also { it[it.lastIndex] = (it.last() + 1).toByte() } },
+            { h, n -> h.clientRecord(RecordType.PULL_REQUEST, n + 5uL, ByteArray(0)) },
+            { h, n -> h.clientRecord(RecordType.PULL_REQUEST, n, ByteArray(0)).also { it.fill(0x7f, TYPE_OFFSET, TYPE_OFFSET + 2) } },
+            { h, n -> h.clientRecord(RecordType.APP_HEARTBEAT, n, ByteArray(0)).copyOf(SESSION_OFFSET + 4) },
+        )
+        damages.forEach { damage ->
+            forEachIncompleteState { h, sequence ->
+                h.machine.onFrame(damage(h, sequence))
+
+                assertEquals(1, h.trust.peers().size)
+                assertTrue(h.trust.revoked.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun anActiveRecordIsNotTouched() = runBlocking {
+        val h = Harness()
+        try {
+            h.runToCb()
+            h.sendClientIdentity()
+            h.sendCommit()
+            h.machine.onFrame(h.clientRecord(RecordType.ACTIVATION_ACK, 2uL, h.clientProof(STAGE_ACK)))
+            assertEquals(PairingState.ACTIVE, h.machine.state)
+
+            h.machine.onFrame(h.clientRecord(RecordType.PULL_REQUEST, 3uL, ByteArray(0)))
+
+            assertEquals(TrustState.ACTIVE, h.trust.peers().single().state)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun beforeTheRecordIsWrittenNothingIsDeleted() = runBlocking {
+        val h = Harness()
+        try {
+            h.runToCb()
+
+            h.machine.onFrame(h.clientRecord(RecordType.PULL_REQUEST, 0uL, ByteArray(0)))
+
+            assertTrue(h.trust.revoked.isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    /** Runs [body] with a fresh enrollment in `awaiting_commit`, then in `committed_waiting_ack`. */
+    private fun forEachIncompleteState(body: suspend (Harness, ULong) -> Unit) {
+        listOf(false, true).forEach { committed ->
+            val h = Harness()
+            try {
+                h.runToCb()
+                h.sendClientIdentity()
+                if (committed) h.sendCommit()
+                runBlocking { body(h, if (committed) 2uL else 1uL) }
+            } finally {
+                h.close()
+            }
+        }
+    }
+
+    @Test
     fun record_type_outside_allow_list_erases() = runBlocking {
         val h = Harness()
         try {
@@ -845,6 +924,18 @@ class EnrollmentFlowTest : PairingTestBase() {
                 ),
             )
         }
+
+        fun clientRecord(type: RecordType, sequence: ULong, body: ByteArray): ByteArray = RecordCodec.seal(
+            clientKeys.bToAAesKey,
+            clientKeys.bToANoncePrefix,
+            clientPrefix,
+            Direction.CLIENT_TO_PHONE,
+            type.wire,
+            sequence,
+            body,
+        )
+
+        fun clientProof(stage: Byte): ByteArray = activationMac(clientKeys.clientActivationKey, expectedTranscript(lastClientBody), stage)
 
         fun sendClientIdentity(
             installationId: ByteArray? = null,
@@ -1162,6 +1253,9 @@ class EnrollmentFlowTest : PairingTestBase() {
         const val PREPARE_TYPE = 0x0104
         const val PHONE_TO_CLIENT = 0x02
         const val STAGE_COMMIT: Byte = 0x01
+        const val STAGE_ACK: Byte = 0x03
+        const val TYPE_OFFSET = 3
+        val APP_ERROR_BODY = byteArrayOf(0x04, 0, 1, 0x61)
         const val CONN_ONE = 1L
         const val CONN_TWO = 2L
         const val CONN_THREE = 3L

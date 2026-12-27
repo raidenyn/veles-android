@@ -409,6 +409,8 @@ class PhonePairingMachine(
         val session = enrollment ?: return reject()
         val record = try {
             session.open(bytes)
+        } catch (_: EnrollmentTypeReject) {
+            return rejectForbidden(session)
         } catch (_: Exception) {
             return reject()
         }
@@ -417,6 +419,7 @@ class PhonePairingMachine(
                 RecordType.ENROLL_IDENTITY -> onClientIdentity(session, record.body)
                 RecordType.ACTIVATION_COMMIT -> onActivationCommit(session, record.body)
                 RecordType.ACTIVATION_ACK -> onActivationAck(session, record.body)
+                RecordType.APP_ERROR -> rejectForbidden(session)
                 // OTP2-CRY-020a framework records are authorized but carry no state here.
                 RecordType.APP_HEARTBEAT -> if (record.body.isEmpty()) emptyList() else reject()
                 // Any other authorized type has no handler on the enrollment connection:
@@ -430,6 +433,15 @@ class PhonePairingMachine(
         } finally {
             record.body.fill(0)
         }
+    }
+
+    /**
+     * `states.json`: an authenticated `app_error`, or a record of a type that pairing does not
+     * allow, deletes the incomplete record of this enrollment (design D6a).
+     */
+    private suspend fun rejectForbidden(session: EnrollmentSession): List<Outgoing> {
+        val peerId = session.persistedPeerId ?: return reject()
+        return eraseIncompleteFailure(session, peerId)
     }
 
     /**
@@ -515,7 +527,7 @@ class PhonePairingMachine(
         return listOf(Outgoing.Disconnect)
     }
 
-    /** A wrong activation MAC deletes only this enrollment's incomplete record, then fails. */
+    /** Deletes only this enrollment's incomplete record, then fails. */
     private suspend fun eraseIncompleteFailure(
         session: EnrollmentSession,
         peerId: String,
