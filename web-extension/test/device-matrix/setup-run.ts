@@ -3,7 +3,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import type { Page } from 'playwright-core';
@@ -11,7 +10,14 @@ import type { Page } from 'playwright-core';
 import type { PhoneRole, Platform, Step } from './case.ts';
 import { Codes } from './codes.ts';
 import { computer, start } from './computer.ts';
-import { configPath, parseConfig, refuseInside, type Computer, type Config } from './config.ts';
+import {
+    configPath,
+    parseConfig,
+    refuseInside,
+    workTreesOf,
+    type Computer,
+    type Config,
+} from './config.ts';
 import type { Devices } from './device-steps.ts';
 import { exec } from './exec.ts';
 import { computerId, holdDevices, holdName } from './hold.ts';
@@ -32,7 +38,7 @@ function workTrees(): string[] {
         cwd: import.meta.dirname,
         encoding: 'utf8',
     });
-    return [...list.matchAll(/^worktree (.*)$/gm)].map((found) => realpathSync(found[1]));
+    return workTreesOf(list);
 }
 
 /** The configuration with the chosen computer; null when there is no file. */

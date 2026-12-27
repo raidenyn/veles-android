@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { configPath, configSecrets, parseConfig, refuseInside } from './config.ts';
+import { configPath, configSecrets, parseConfig, refuseInside, workTreesOf } from './config.ts';
 
 const example = readFileSync(join(import.meta.dirname, 'config.example.json'), 'utf8');
 const edited = (change: (config: ReturnType<typeof JSON.parse>) => void): string => {
@@ -86,5 +86,13 @@ describe('configSecrets', () => {
         expect(secrets).toContain('somebody@some-host');
         expect(secrets).toContain('veles-devices');
         expect(secrets).not.toContain('ssh');
+    });
+});
+
+describe('workTreesOf', () => {
+    it('skips a registered work tree whose folder is gone', () => {
+        const here = realpathSync(tmpdir());
+        const list = `worktree ${here}\nHEAD 0\n\nworktree ${here}/no-such-folder\nprunable\n`;
+        expect(workTreesOf(list)).toEqual([here]);
     });
 });

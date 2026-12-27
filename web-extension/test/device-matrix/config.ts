@@ -1,6 +1,6 @@
 // The private configuration of the devices. It lives outside the repository.
 
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
 import type { PhoneRole, Platform } from './case.ts';
@@ -90,6 +90,12 @@ export function parseConfig(text: string, options: { setup: boolean } = { setup:
 
 export function configPath(env: NodeJS.ProcessEnv, home: string): string {
     return env.VELES_DEVICES ?? join(home, '.config', 'veles-devices.json');
+}
+
+/** The real paths of `git worktree list --porcelain`; a deleted one stays listed until pruned. */
+export function workTreesOf(list: string): string[] {
+    const paths = [...list.matchAll(/^worktree (.*)$/gm)].map((found) => found[1]);
+    return paths.filter((path) => existsSync(path)).map((path) => realpathSync(path));
 }
 
 /** Refuses a file inside a work tree of the repository; `workTrees` holds real paths. */
