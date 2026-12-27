@@ -1,0 +1,61 @@
+# native-link-release Specification
+
+## Purpose
+
+When the native host treats the link to a phone as released, and so lets that phone be connected again.
+
+## Requirements
+
+### Requirement: A link is released only by a native completion
+The native host MUST keep a phone's address reserved until the release of its link is observed. On macOS only a native
+completion counts: the acknowledged disconnect, the disconnect event, a failed connect, or the state callback of the
+requirement *A radio power-off releases the links it ended*. A state query, an elapsed time or an error of the host's own
+request MUST NOT count.
+
+#### Scenario: No completion arrives
+- **WHEN** a link ends and macOS gives no native completion for it
+- **THEN** no release is announced, and a new `connect` to that phone is answered `busy` with stage `already_connected`
+
+#### Scenario: The disconnect request fails while the radio is off
+- **WHEN** the disconnect request is refused because the adapter is unavailable, and no state callback came
+- **THEN** the link does not count as released
+
+### Requirement: A connect that was never issued reserves nothing
+When a `connect` ends before the host handed it to macOS, the host MUST treat its link as released.
+
+#### Scenario: The radio was already off
+- **WHEN** a `connect` is refused inside the host because the radio is already off
+- **THEN** the link counts as released, and the phone can be connected again
+
+### Requirement: A radio power-off releases the links it ended
+On macOS a callback of the Bluetooth central that reports a state below powered-on MUST count as the native completion of
+every link and pending connect that was issued before that callback. It MUST NOT count for a connect that was issued
+after it. The state MUST be the one that the callback itself delivers.
+
+#### Scenario: Two phones are connected and the radio goes off
+- **WHEN** two phones are connected, Bluetooth is turned off, and macOS reports a disconnect for only one of them
+- **THEN** both links are released
+
+#### Scenario: A connect is pending and the radio goes off
+- **WHEN** a `connect` is pending and Bluetooth is turned off
+- **THEN** the `connect` fails, its link is released, and the phone can be connected again after the radio is back
+
+#### Scenario: The callback comes after the disconnect request was refused
+- **WHEN** the disconnect request is refused first and the state callback arrives within the time for the release
+- **THEN** the link is released
+
+#### Scenario: The radio was off before the connect
+- **WHEN** Bluetooth was turned off and on, a phone is connected after that, and its disconnect is not acknowledged
+- **THEN** the earlier callback does not release the link, and the phone stays reserved
+
+### Requirement: Phones come back after Bluetooth is off and on
+On macOS every paired phone that was connected and is still in reach MUST be connected again after Bluetooth is turned
+off and on, without a user action and without a new host process.
+
+#### Scenario: Two links
+- **WHEN** two phones are connected and Bluetooth is turned off and on
+- **THEN** both phones are connected again without a user action, on the same host process
+
+#### Scenario: During a pairing search
+- **WHEN** two phones are connected, a pairing search runs, and Bluetooth is turned off and on
+- **THEN** both phones are connected again without a user action, on the same host process
