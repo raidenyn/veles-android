@@ -4,6 +4,7 @@ the two phones (adb runner) and for the acceptance extension (Chrome `js`). Time
 The World is deliberately adversarial where it matters: it can mis-route, drop, duplicate, corrupt or broadcast bytes, hide
 the fixture, and fail a link. A passing test therefore means the rig detected (or correctly accepted) that behaviour.
 """
+import os
 import base64
 import hashlib
 import getpass
@@ -12,6 +13,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -461,6 +463,19 @@ class SafeAdbTests(RigBase):
         self.assertEqual(reader(b"APK"), "c" * 64)
         self.assertEqual(list(self.tmp.glob("apk-*")), [])
         self.assertEqual(seen[0][:3], ["/opt/apksigner", "verify", "--print-certs"])
+
+    def test_the_apk_copy_is_written_in_binary_mode(self):
+        binary, real_open, flags_seen = 0x40000000, os.open, []
+
+        def spy(path, flags, *args, **options):
+            flags_seen.append(flags)
+            return real_open(path, flags & ~binary, *args, **options)
+
+        def runner(argv):
+            return R.CmdResult(0, f"Signer #1 certificate SHA-256 digest: {'c' * 64}\n".encode(), b"")
+        with mock.patch.object(os, "O_BINARY", binary, create=True), mock.patch.object(os, "open", spy):
+            R.ApksignerCertReader(runner, "/opt/apksigner", self.tmp)(b"line one\nline two")
+        self.assertTrue(flags_seen and flags_seen[0] & binary, "without O_BINARY, Windows rewrites the APK's line ends")
 
 
 # ---- phone binding ---------------------------------------------------------------------------------------------------------------

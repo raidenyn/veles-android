@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
+from . import files
 from .errors import Blocked, Refused
 from .lifecycle import SERVICE_UUID, UnattachedRig
 from .recorder import ProductFailure
@@ -193,13 +194,9 @@ class ApksignerCertReader:
     def __call__(self, apk_bytes):
         name = self.scratch / ("apk-" + hashlib.sha256(apk_bytes).hexdigest()[:16] + ".apk")
         try:
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            files.write_new(name, apk_bytes)
         except OSError as e:
             raise Blocked(f"apksigner scratch file could not be created exclusively ({type(e).__name__}); remove a leftover {name.name}")
-        try:
-            os.write(fd, apk_bytes)
-        finally:
-            os.close(fd)
         try:
             res = self.runner([self.apksigner, "verify", "--print-certs", str(name)])
         finally:
