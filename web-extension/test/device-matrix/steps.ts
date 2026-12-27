@@ -5,45 +5,35 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Page } from 'playwright-core';
+import type { CDPSession, Locator, Page } from 'playwright-core';
 
 import type { Browser } from './browser.ts';
-import { replayIndexes, withHint, type Selection } from './judge.ts';
+import type { Case, Step } from './case.ts';
+import { DeviceSteps, type Devices } from './device-steps.ts';
+import { nextMessage } from './observed.ts';
+import { realClock, waitFor, type Clock } from './waits.ts';
+import { replayIndexes, withHint } from './judge.ts';
 import { hideTexts, readShown, shownIsHidden } from './page.ts';
 import { takePicture, type PictureTarget } from './picture.ts';
 import { installTap, type LogEntry, type TapControls } from './tap.ts';
 
 const TRUST_KEY = 'veles.trust.v1';
 
-export interface Step {
-    do: string;
-    action?: string;
-    row?: number;
-    text?: string;
-    name?: string;
-    type?: string;
-    port?: number;
-    shape?: 'windows' | 'macos';
-    device?: string;
-    events?: Selection;
-    target?: 'old' | 'current';
-    oldPort?: number;
-    timeout?: number;
-}
-
-export interface Case {
-    steps: Step[];
-    /** Texts that must not be stored, beside the ones the driver sees itself. */
-    secrets?: string[];
-    /** The case opens no port on purpose. */
-    noPort?: boolean;
-}
-
 export interface Options {
     output: string;
     tap: boolean;
     fakeHost: boolean;
+    rehearsal?: boolean;
 }
+
+export interface Surroundings {
+    devices?: Devices;
+    clock?: Clock;
+    /** Attaches to the browser again after it was started. */
+    attach?: () => Promise<Browser>;
+}
+
+export type { Case, Step };
 
 type TapWindow = Window & {
     __velesTap?: TapControls;
@@ -54,7 +44,7 @@ export class Run {
     readonly entries: LogEntry[] = [];
     readonly secrets = new Set<string>();
     private readonly pages: Page[] = [];
-    private readonly devices = new Map<string, string>();
+    private readonly handles = new Map<string, string>();
     /** The page's own port numbers to the numbers of the log. */
     private readonly ports = new Map<Page, Map<number, number>>();
     private opened = 0;
@@ -62,23 +52,104 @@ export class Run {
     /** For each wait: the place in the log behind its last match. */
     private readonly cursors = new Map<string, number>();
     completed = false;
-    private readonly browser: Browser;
+    private browser: Browser;
     private readonly options: Options;
+    private readonly surroundings: Surroundings;
+    readonly device = new DeviceSteps(this);
+    /** When the driver got each entry, on its own clock. */
+    private readonly arrivals = new WeakMap<LogEntry, number>();
+    /** The steps of a rehearsal that read a state without judging it. */
+    readonly unjudged: number[] = [];
+    private current = 0;
+    private madeUp = '';
 
-    constructor(browser: Browser, options: Options) {
+    constructor(browser: Browser, options: Options, surroundings: Surroundings = {}) {
         this.browser = browser;
         this.options = options;
+        this.surroundings = surroundings;
+    }
+
+    get clock(): Clock {
+        return this.surroundings.clock ?? realClock;
+    }
+
+    get devices(): Devices | undefined {
+        return this.surroundings.devices;
+    }
+
+    get rehearsal(): boolean {
+        return this.options.rehearsal === true;
+    }
+
+    get extensionId(): string {
+        return this.browser.extensionId;
+    }
+
+    notJudged(): void {
+        this.unjudged.push(this.current);
+    }
+
+    note(data: unknown): void {
+        this.log('action', data);
+    }
+
+    /** The entries with the driver's times, so that they can be compared with its clock. */
+    timed(): LogEntry[] {
+        return this.entries.map((entry) => ({
+            ...entry,
+            at: this.arrivals.get(entry) ?? entry.at,
+        }));
+    }
+
+    openPage(): Page | undefined {
+        const page = this.pages.at(-1);
+        return page?.isClosed() ? undefined : page;
+    }
+
+    async newExtensionPage(path: string): Promise<Page> {
+        const page = await this.browser.context.newPage();
+        await page.goto(this.url(path));
+        return page;
+    }
+
+    browserSession(): Promise<CDPSession> {
+        const browser = this.browser.context.browser();
+        if (!browser) throw new Error('no browser session');
+        return browser.newBrowserCDPSession();
+    }
+
+    connectorTabs(): number {
+        return this.browser.context.pages().filter((page) => page.url().includes('/connector.html'))
+            .length;
+    }
+
+    /** The pages of a closed browser are gone, and so are their ports. */
+    browserClosed(): void {
+        for (const page of this.pages.splice(0))
+            this.endPorts(this.ports.get(page)?.values() ?? []);
+    }
+
+    async reattach(): Promise<void> {
+        const attach = this.surroundings.attach;
+        if (!attach) throw new Error('this run cannot attach to a browser again');
+        this.browser = await attach();
+        await this.prepare();
     }
 
     private log(dir: LogEntry['dir'], data: unknown, port = 0): void {
-        this.entries.push({ at: Date.now(), port, dir, by: 'driver', data });
+        this.add({ at: this.clock.now(), port, dir, by: 'driver', data });
+    }
+
+    private add(entry: LogEntry): void {
+        this.arrivals.set(entry, this.clock.now());
+        this.entries.push(entry);
     }
 
     private record(page: Page, entry: LogEntry): void {
         const numbers = this.ports.get(page) ?? new Map<number, number>();
         this.ports.set(page, numbers);
         if (entry.dir === 'open') numbers.set(entry.port, ++this.opened);
-        this.entries.push({ ...entry, port: numbers.get(entry.port) ?? 0 });
+        this.add({ ...entry, port: numbers.get(entry.port) ?? 0 });
     }
 
     async prepare(): Promise<void> {
@@ -98,7 +169,7 @@ export class Run {
         return `chrome-extension://${this.browser.extensionId}/${path}`;
     }
 
-    private get page(): Page {
+    get page(): Page {
         const page = this.pages.at(-1);
         if (page === undefined) throw new Error('no connector page is open');
         return page;
@@ -125,34 +196,39 @@ export class Run {
         );
     }
 
-    private async click(step: Step): Promise<void> {
-        const buttons = this.page.locator(`[data-action="${step.action}"]:visible`);
-        await buttons.nth(step.row ?? 0).click();
+    /** A role names the button inside its phone's row; a number the nth visible button. */
+    private async button(step: Step): Promise<Locator> {
+        const selector = `[data-action="${step.action}"]:visible`;
+        if (typeof step.row === 'string') {
+            return (await this.device.row(step.row)).locator(selector).first();
+        }
+        return this.page.locator(selector).nth(step.row ?? 0);
     }
 
-    private async waitText(step: Step): Promise<void> {
-        await this.page.waitForFunction(
-            (text) => document.body.innerText.includes(text),
-            step.text ?? '',
-            { timeout: step.timeout ?? 30_000 },
-        );
+    private async click(step: Step): Promise<void> {
+        const button = await this.button(step);
+        await this.device.beforeClick(step, button);
+        await button.click({ timeout: this.rehearsal ? 10_000 : undefined });
     }
 
     /** Waits for a message of the given type and direction on the given port or a later one. */
     private async waitMessage(dir: 'in' | 'out', step: Step): Promise<void> {
-        const limit = Date.now() + (step.timeout ?? 30_000);
-        const key = `${dir} ${step.type} ${step.port ?? 1}`;
-        const found = (entry: LogEntry, index: number): boolean =>
-            index >= (this.cursors.get(key) ?? 0) &&
-            entry.dir === dir &&
-            entry.port >= (step.port ?? 1) &&
-            (entry.data as { type?: string }).type === step.type;
-        let at = this.entries.findIndex(found);
-        while (at < 0) {
-            if (Date.now() > limit) throw new Error(`no ${step.type} message (${dir})`);
-            await delay(50);
-            at = this.entries.findIndex(found);
-        }
+        const type = step.type ?? '';
+        const port = step.port ?? 1;
+        const key = `${dir} ${type} ${port}`;
+        const at = await waitFor(
+            () => {
+                const from = this.cursors.get(key) ?? 0;
+                const found = nextMessage(this.entries, from, { dir, type, port });
+                return found < 0 ? null : found;
+            },
+            {
+                what: `${type} message (${dir})`,
+                clock: this.clock,
+                timeout: step.timeout,
+                every: 50,
+            },
+        );
         this.cursors.set(key, at + 1);
     }
 
@@ -230,6 +306,7 @@ export class Run {
     private async screenshot(step: Step): Promise<void> {
         const picture = await takePicture(this.pictureTarget(this.page), this.secrets);
         if (picture === null) throw new Error('the page kept writing names: no picture was taken');
+        if (this.rehearsal) return;
         await writeFile(join(this.options.output, `${step.name}.png`), picture);
     }
 
@@ -260,18 +337,20 @@ export class Run {
     private async keepDevice(step: Step): Promise<void> {
         let connection: string | null = null;
         if (step.row !== undefined) {
-            const row = this.page.locator('#phone-list li').nth(step.row);
+            const row = await this.device.row(step.row);
             connection = await row
                 .locator('[data-action="disconnect"]')
                 .getAttribute('data-handle');
         }
-        this.devices.set(step.name ?? 'device', this.deviceHandle(connection));
+        this.handles.set(step.name ?? 'device', this.deviceHandle(connection));
     }
 
     private async debugConnect(step: Step): Promise<void> {
-        const handle = this.devices.get(step.device ?? 'device');
+        const handle = this.handles.get(step.device ?? 'device');
         if (handle === undefined) throw new Error('no kept device of that name');
         const id = randomBytes(16).toString('hex');
+        await this.device.keepPeer(id);
+        this.madeUp = id;
         await this.page.evaluate(async (peerId) => {
             const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
             const keys = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
@@ -297,7 +376,7 @@ export class Run {
     private async setHint(step: Step): Promise<void> {
         if (this.pages.length > 0) throw new Error('setHint needs all connector pages closed');
         const hint =
-            step.shape === 'macos'
+            this.hintPlatform(step) === 'macos'
                 ? `macos:${randomUUID()}`
                 : `winrt:${randomBytes(6).toString('hex')}:0`;
         this.secrets.add(hint);
@@ -308,7 +387,8 @@ export class Run {
             async (key) => (await chrome.storage.local.get(key))[key],
             TRUST_KEY,
         );
-        const peer = (stored as Stored | undefined)?.peers[step.row ?? 0];
+        const index = await this.device.rowIndex(step.row ?? 0);
+        const peer = (stored as Stored | undefined)?.peers[index];
         if (peer === undefined) throw new Error('no stored phone in that row');
         const changed = withHint(stored as Stored, peer.installationId, hint);
         await page.evaluate(
@@ -318,12 +398,26 @@ export class Run {
         await page.close();
     }
 
-    private readonly commands: Record<string, (step: Step) => Promise<void> | void> = {
+    /** The form of address of the computer's platform, or with `other` of the other one. */
+    private hintPlatform(step: Step): string {
+        const own = this.devices?.platform ?? 'windows';
+        if (step.shape === 'other') return own === 'windows' ? 'macos' : 'windows';
+        return step.shape ?? own;
+    }
+
+    private async removeDebugPeer(step: Step): Promise<void> {
+        const rows = this.page.locator('#phone-list li');
+        const row = step.row === undefined ? rows.last() : await this.device.row(step.row);
+        await row.locator('[data-action="ask_remove"]').click();
+        await this.page.locator('[data-action="confirm_remove"]').click();
+        await this.device.dropped(this.madeUp);
+    }
+
+    private readonly commands: Record<string, (step: Step) => Promise<unknown> | unknown> = {
         open: () => this.open(),
         newTab: () => this.open(),
         closeTab: () => this.closeTab(),
         click: (step) => this.click(step),
-        text: (step) => this.waitText(step),
         event: (step) => this.waitMessage('in', step),
         posted: (step) => this.waitMessage('out', step),
         control: (step) => this.control(step),
@@ -333,31 +427,50 @@ export class Run {
         mark: (step) => this.log('action', { action: step.text }),
         keepDevice: (step) => this.keepDevice(step),
         debugConnect: (step) => this.debugConnect(step),
-        removeDebugPeer: async (step) => {
-            const rows = this.page.locator('#phone-list li');
-            const row = step.row === undefined ? rows.last() : rows.nth(step.row);
-            await row.locator('[data-action="ask_remove"]').click();
-            await this.page.locator('[data-action="confirm_remove"]').click();
-        },
+        removeDebugPeer: (step) => this.removeDebugPeer(step),
         setHint: (step) => this.setHint(step),
     };
 
     async step(step: Step): Promise<void> {
-        const command = this.commands[step.do];
+        const command = this.commands[step.do] ?? this.device.commands()[step.do];
         if (command === undefined) throw new Error(`unknown command ${step.do}`);
         if (!this.options.tap && step.do === 'control') return;
         await command(step);
     }
 
+    /** Does an opposite that needs the browser. */
+    async opposite(step: Step): Promise<void> {
+        if (step.do === 'pair') {
+            await this.open();
+            await this.device.commands().pair(step);
+            return this.closeTab();
+        }
+        if (step.action === 'restoreStore') return this.device.restoreStore();
+        if (step.action === 'dropPeer') return this.device.dropPeer(step.value ?? '');
+        if (step.action === 'copyOff') {
+            await this.open();
+            await this.device.copyOff();
+            return this.closeTab();
+        }
+        throw new Error(`no opposite "${step.action}"`);
+    }
+
+    /** How long each step took, for the record of a rehearsal. */
+    readonly durations: { step: number; do: string; seconds: number }[] = [];
+
     async steps(steps: Step[]): Promise<void> {
         for (const [index, step] of steps.entries()) {
+            this.current = index + 1;
             this.log('action', { step: index + 1, command: step.do });
             try {
+                const began = this.clock.now();
                 await this.step(step);
+                const seconds = (this.clock.now() - began) / 1000;
+                this.durations.push({ step: index + 1, do: step.do, seconds });
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 this.log('action', { failed: index + 1, error: message });
-                throw error;
+                throw new Error(`step ${index + 1} (${step.do}): ${message}`);
             }
         }
         this.completed = true;

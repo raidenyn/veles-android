@@ -16,9 +16,9 @@ export interface Browser {
 }
 
 /** Attaches to a Chrome over a loopback tunnel, and loads the extension there when told to. */
-export async function attach(endpoint: string): Promise<Browser> {
+export async function attach(endpoint: string, known?: string): Promise<Browser> {
     const remote = await chromium.connectOverCDP(endpoint);
-    let extensionId = process.env.VELES_EXTENSION_ID;
+    let extensionId = known ?? process.env.VELES_EXTENSION_ID;
     const path = process.env.VELES_EXTENSION_PATH;
     if (path !== undefined) {
         const session = await remote.newBrowserCDPSession();
