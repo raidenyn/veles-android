@@ -20,6 +20,7 @@ from . import chrome as chrome_mod
 from .chrome import ChromeSession
 from .errors import Blocked, Refused
 from .lifecycle import Ctx, UnattachedRig, run_case
+from . import redact
 from .recorder import Recorder
 
 HOST_DIR = Path(__file__).resolve().parents[2]
@@ -57,9 +58,21 @@ def anchor_fields(anchor, host, attest):
     }
 
 
-def os_fields(family):
+def new_redactor(key=None):
+    """The redactor of one run. Without the run set's private key the hashes are unlinkable between runs."""
+    return redact.Redactor(key or os.urandom(32), login=getpass.getuser())
+
+
+def os_fields(family, redactor):
     return {"os": {"name": family, "version": platform.release(), "build": platform.version(), "arch": platform.machine()},
-            "account": {"id_sha256": hashlib.sha256(getpass.getuser().encode()).hexdigest()}}
+            "account": {"id_sha256": redactor.identity("account", getpass.getuser())}}
+
+
+def private_signing(signing, redactor):
+    """The signing identity names a person: keep the certificate hash, key the rest. The identity was checked before."""
+    return {**signing, "identity": "Apple Development (name withheld)",
+            "authority_id": redactor.identity("authority", signing["identity"]),
+            "team_id": redactor.identity("team", signing["team_id"])}
 
 
 def blocked_record(case, host, out, reasons, fields=None):
@@ -100,7 +113,8 @@ class _Assembly:
         try:
             self.work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
             if self.case["requires_signing"] or self.family == "macos":
-                self.rec.fields["signing"] = macid.read_signing(self.host, self.run, self.work / "certs")
+                signing = macid.read_signing(self.host, self.run, self.work / "certs")
+                self.rec.fields["signing"] = private_signing(signing, self.rec.redactor)
                 self.guard("after codesign")  # the signature read must describe the bytes that were anchored
             elif self.family == "windows":
                 self.rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(self.host), self.run)}
@@ -112,7 +126,8 @@ class _Assembly:
 
     def _record_adapter(self, probe, adapter_run):
         try:
-            self.rec.fields["adapter"] = probe(self.family, adapter_run)
+            adapter = probe(self.family, adapter_run)
+            self.rec.fields["adapter"] = {**adapter, "id_sha256": self.rec.redactor.identity("adapter", adapter["id_sha256"])}
         except Blocked as e:
             self.rec.block(f"adapter identity: {e}")
             return False
@@ -184,10 +199,10 @@ def _path_family(case):
     return "windows" if case["platform"] == "windows" else "posix"
 
 
-def _identify(case, host, anchor, family, attest, extension_dir):
+def _identify(case, host, anchor, family, attest, extension_dir, operator):
     """(run.json identity fields, extension (id, origin) or None, blocker or None) before anything is started."""
     try:
-        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
+        fields = {"operator": operator, **anchor_fields(anchor, host, attest)}
     except Blocked as e:
         return {}, None, str(e)
     if case["platform"] != family:
@@ -203,7 +218,7 @@ def _identify(case, host, anchor, family, attest, extension_dir):
 def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=False, run=None, backend_factory=None,
                  session_factory=ChromeSession, popen=subprocess.Popen, rig=None, pipe_tap=None, windows_census=None,
                  home=None, env=None, extension_dir=EXT_DIR, clock=None, sleep=None, rec_clock=None, state_dir=None,
-                 system_root="/", temp_root=None, adapter=None):
+                 system_root="/", temp_root=None, adapter=None, operator="agent-operator", key=None):
     """Returns the finalized run.json dict (never PASS). Anything that goes wrong after the output directory exists
     still yields a BLOCKED record (unexpected exceptions are flagged `driver_errors`).
 
@@ -219,7 +234,7 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
     if out.exists():
         raise Refused(f"{out} exists; evidence is never overwritten")
     reg.check_executable(host, _path_family(case))
-    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir)
+    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir, operator)
     if blocker is not None:
         return blocked_record(case, host, out, [blocker], fields)
     ext_id, origin = extension
@@ -227,9 +242,10 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
 
     def guard(where):
         return anchor_mod.host_guard(host, anchored_sha)(where)
-    fields.update(os_fields(family))
+    redactor = new_redactor(key)
+    fields.update(os_fields(family, redactor))
     child_env = chrome_mod.clean_env(env)  # one scrubbed environment for Chrome AND direct launches
-    rec = Recorder(out, case, **_given(clock=rec_clock))
+    rec = Recorder(out, case, redactor=redactor, **_given(clock=rec_clock))
     rec.fields.update(fields)
 
     def new_session(work, before_launch):

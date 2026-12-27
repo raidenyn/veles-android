@@ -50,7 +50,9 @@ class Ctx:
     def js(self, st, expression, timeout=60):
         if self.guard is not None and "velesAcceptance.connect(" in expression:
             self.guard("immediately before connect_native/reconnect")  # Chrome execs the host on this call, every time
-        return self.chrome.js(st["session"], expression, timeout)
+        reply = self.chrome.js(st["session"], expression, timeout)
+        self.rec.redactor.learn(reply)  # handles must be known before any capture names them
+        return reply
 
 
 def _need(st, key, why):

@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import files
+from . import files, redact
 from .errors import Blocked, Refused
 
 SCHEMA = "veles-otp24-physical-evidence/1"
@@ -27,11 +27,12 @@ def utc_now():
 
 
 class Recorder:
-    def __init__(self, out_dir, case, clock=utc_now):
+    def __init__(self, out_dir, case, clock=utc_now, redactor=None):
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=False)
         (self.out / "captures").mkdir()
         self.case, self.clock = case, clock
+        self.redactor = redactor or redact.Redactor(os.urandom(32))
         self.fields = {}
         self.actions, self.captures, self.blockers, self.failures = [], [], [], []
         self.failed_setups = []
@@ -43,9 +44,9 @@ class Recorder:
         if not NAME_RE.match(name) or name in {c["name"] for c in self.captures}:
             raise ValueError(f"bad or duplicate capture name {name!r}")
         if isinstance(data, (dict, list)):
-            data = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            data = (json.dumps(self.redactor.structure(data), indent=2, sort_keys=True) + "\n").encode("utf-8")
         elif isinstance(data, str):
-            data = data.encode("utf-8")
+            data = self.redactor.structure(data).encode("utf-8")
         rel = f"captures/{name}"
         sha256 = files.write_new(self.out / rel, data)
         self.captures.append({"name": name, "kind": kind, "path": rel, "sha256": sha256, "size": len(data)})
@@ -126,6 +127,7 @@ class Recorder:
             doc["failures"] = self.failures
         if self.driver_errors:
             doc["driver_errors"] = self.driver_errors
+        doc = self.redactor.structure(doc)
         files.write_new(self.out / "run.json", (json.dumps(doc, indent=2) + "\n").encode("utf-8"))
         return doc
 

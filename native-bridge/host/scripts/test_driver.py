@@ -6,6 +6,7 @@ properties of the driver code; they are NOT physical evidence and say nothing ab
 """
 import hashlib
 import importlib.util
+import getpass
 import json
 import os
 import re
@@ -1331,6 +1332,18 @@ class AutoPhaseChrome(FakeChrome):
         return super().js(session, expr, timeout)
 
 
+class PrivateRecordTests(Tmp):
+    def test_the_signing_identity_and_the_accounts_are_keyed(self):
+        redactor = runner.new_redactor(b"k" * 32)
+        signing = {"identity": macid.APPROVED_AUTHORITY, "team_id": macid.APPROVED_TEAM_ID, "bundle_id": "b", "cert_sha256": "a" * 64}
+        private = runner.private_signing(signing, redactor)
+        text = json.dumps([private, runner.os_fields("macos", redactor)])
+        for raw in (macid.APPROVED_AUTHORITY, macid.APPROVED_TEAM_ID):
+            self.assertNotIn(raw, text)
+        self.assertNotIn(hashlib.sha256(getpass.getuser().encode()).hexdigest(), text)
+        self.assertEqual(private["cert_sha256"], "a" * 64)
+
+
 class RecordingRegistration:
     recovery_hint = reg.WindowsRegistration.recovery_hint
 
@@ -1895,7 +1908,7 @@ class RunnerTests(Tmp):
     def test_macos_direct_launch_reads_the_approved_signing_identity_regardless_of_the_case_flag(self):
         self.mac_env()
         doc, _ = self.run_direct_mac(dict(CASES["macos.none.direct-eof-clean"], requires_signing=False))
-        self.assertEqual(doc["signing"]["identity"], macid.APPROVED_AUTHORITY)
+        self.assertEqual(doc["signing"]["identity"], "Apple Development (name withheld)")
         self.assertEqual(doc["signing"]["bundle_kind"], "test_vehicle")
 
     def setUp(self):

@@ -22,6 +22,7 @@ claimed only when the pinned anchor itself attests it (the old --attest-built-fr
 Not wired into physical-matrix.py (DRIVERS[...].executable stays False) until a real run has been adjudicated.
 """
 import argparse
+import getpass
 import importlib.util
 import json
 import os
@@ -36,7 +37,7 @@ sys.dont_write_bytecode = True
 sys.pycache_prefix = tempfile.mkdtemp(prefix="veles-accdrv-pyc-")
 sys.path.insert(0, str(HERE))  # -I drops the script directory; the accdrv package lives beside this file
 
-from accdrv import anchor as anchor_mod, ids, registration, runner  # noqa: E402
+from accdrv import anchor as anchor_mod, ids, redact, registration, runner  # noqa: E402
 from accdrv.errors import Blocked, Refused  # noqa: E402
 
 CHECKOUT_ROOT = runner.HOST_DIR.parents[1]
@@ -106,10 +107,24 @@ def emit(args):
     return 0
 
 
-def recover_registration(confirm_no_active_run):
+WORK_ROOTS = {"windows": r"C:\veles-acceptance", "macos": "/Users/Shared/veles-acceptance"}
+
+
+def resolve_work_root(given, family):
+    """The neutral folder under which all working folders live, or None for the system's temporary folder."""
+    root = given or WORK_ROOTS.get(family)
+    if root is None:
+        return None
+    redact.check_work_root(root, Path.home(), getpass.getuser())
+    Path(root).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def recover_registration(confirm_no_active_run, work_root=None):
     try:
         state = registration.state_dir_for(os.environ)
-        out = registration.recover(registration.WinregBackend(), state, tempfile.gettempdir(), confirm_no_active_run)
+        root = resolve_work_root(work_root, runner.host_family()) or tempfile.gettempdir()
+        out = registration.recover(registration.WinregBackend(), state, root, confirm_no_active_run)
         print(json.dumps(out, indent=2))
         return 0
     except (Blocked, registration.RestoreFailed, Refused, OSError) as e:
@@ -124,6 +139,8 @@ def main(argv=None):
     ap.add_argument("--recover-registration", action="store_true",
                     help="restore the journalled acceptance key in the fixed per-user state dir (Windows only)")
     ap.add_argument("--confirm-no-active-run", action="store_true")
+    ap.add_argument("--work-root", help="neutral folder for all working files (default: C:\\veles-acceptance, /Users/Shared/veles-acceptance)")
+    ap.add_argument("--operator", default="agent-operator", help="role name recorded as the operator; never a login name")
     ap.add_argument("--case")
     ap.add_argument("--host")
     ap.add_argument("--chrome")
@@ -153,7 +170,7 @@ def main(argv=None):
         print("\n".join(GAPS))
         return 0
     if args.recover_registration:
-        return recover_registration(args.confirm_no_active_run)
+        return recover_registration(args.confirm_no_active_run, args.work_root)
     if not (args.case and args.host and args.chrome is not None and args.output):
         print("lifecycle-driver: --case, --host, --chrome and --output are required", file=sys.stderr)
         return 3
@@ -174,7 +191,8 @@ def main(argv=None):
             doc = runner.blocked_record(case, host, Path(args.output), [str(e)])
             print(json.dumps({"case": case["id"], "declared_status": "BLOCKED", "output": args.output, "blocker": doc.get("blocker")}, indent=2))
             return 2
-        doc = runner.execute_case(case, host, args.chrome, args.output, anchor, attest=attest)
+        doc = runner.execute_case(case, host, args.chrome, args.output, anchor, attest=attest, operator=args.operator,
+                                  temp_root=resolve_work_root(args.work_root, runner.host_family()))
     except (Refused, ValueError) as e:
         print(f"lifecycle-driver: refused: {type(e).__name__}: {e}", file=sys.stderr)
         return 3

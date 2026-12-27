@@ -6,6 +6,7 @@ the fixture, and fail a link. A passing test therefore means the rig detected (o
 """
 import base64
 import hashlib
+import getpass
 import json
 import re
 import sys
@@ -1155,6 +1156,16 @@ class IntegrationTests(RigBase):
         ctx, _ = self.ctx(case_id, rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
         return lifecycle.run_case(ctx, RecordingRegistration()), ctx
+
+    def test_a_whole_case_holds_no_private_value_in_any_file(self):
+        login = getpass.getuser()
+        doc, ctx = self.run_case(AB_SHUTDOWN)
+        blob = b"".join(p.read_bytes() for p in ctx.rec.out.rglob("*") if p.is_file())
+        secrets = list(SERIALS.values()) + ["conn-A", "conn-B", "dev-A", "dev-B"]
+        for raw in secrets:
+            for form in (raw.encode(), base64.b64encode(raw.encode()).rstrip(b"=")):
+                self.assertNotIn(form, blob, raw)
+        self.assertNotIn(f"/home/{login}/".encode(), blob)
 
     def test_explicit_shutdown_runs_end_to_end_but_a_driver_run_is_never_pass(self):
         doc, ctx = self.run_case(AB_SHUTDOWN)

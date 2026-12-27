@@ -607,7 +607,7 @@ class PhoneRig(UnattachedRig):
         devices = [e for e in rs["events"] if e.get("type") == "device_found"]
         ref = self._cap(ctx, "device-found", "phone_telemetry", {
             "device_handles": len(set(e.get("device_handle") for e in devices)), "labels_sha256": sorted(
-                hashlib.sha256(str(e.get("label")).encode()).hexdigest() for e in devices),
+                ctx.rec.redactor.identity("label", str(e.get("label"))) for e in devices),
             "binding": "single_fixture_inference" if len(self._needed(ctx)) == 1 and len(self.cfg.serials) == 1 else "not_bound",
             "note": "a scan result is not byte-proven to be the adb-bound phone; no connection is made in this case"})
         if len(self.cfg.serials) != 1 or len(found) != 1:
