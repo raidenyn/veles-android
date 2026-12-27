@@ -51,7 +51,7 @@ Source: criteria
 - Downstream cost: holds — the cause and the callbacks that the design rests on were measured before it was written.
 - Reversible: holds — one requirement is added; nothing stored or sent changes, and the change is one host release.
 - No staged review required: holds — no new dependency, no changed contract, no owner instruction for staged review; the devices are available.
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 
 ## Decided without you
@@ -59,7 +59,7 @@ Source: criteria
 - Review mode: batch, by the criteria.
 - Reviewer: claudeAgent/claude-opus-5-6#medium for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Review cap: 5, as the conductor's instruction and the default say.
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - The issue has no Start section and no task file, so there was no reconcile step. Its acceptance list is used as the task.
 - Review round 1: 0 critical, 1 high, 2 low, all accepted and fixed. High: the Mac test run copied a folder without the protocol files that the tests read. Low: tests that would not compile before the implementation, a wrong README section name.
