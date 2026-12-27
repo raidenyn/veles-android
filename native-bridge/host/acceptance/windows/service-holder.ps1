@@ -59,6 +59,9 @@ try {
     $Record.status = 'ERROR'
     $Record.error_type = $_.Exception.GetType().Name
     $Record.error_line = $_.InvocationInfo.ScriptLineNumber
+    # only the helper's own messages are kept: a status and a count, nothing of the computer or the phone
+    $Cause = $_.Exception.InnerException
+    if ($Cause -is [System.InvalidOperationException] -and $Cause.Message -match '^(own service|notify characteristic): \w+ \d+$') { $Record.detail = $Cause.Message }
     $Record.error_script = Split-Path -Leaf "$($_.InvocationInfo.ScriptName)"
 } finally {
     Save-Record

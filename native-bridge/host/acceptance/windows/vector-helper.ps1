@@ -18,13 +18,13 @@ public static class VelesGattVector {
     public static string FirstDeviceId(object value) {
         var result = (GattDeviceServicesResult)value;
         if (result.Status != GattCommunicationStatus.Success || result.Services.Count != 1)
-            throw new System.InvalidOperationException("Expected one successful own service");
+            throw new System.InvalidOperationException("own service: " + result.Status + " " + result.Services.Count);
         return result.Services[0].DeviceId;
     }
     public static IAsyncOperation<GattCommunicationStatus> Subscribe(object value) {
         var result = (GattCharacteristicsResult)value;
         if (result.Status != GattCommunicationStatus.Success || result.Characteristics.Count != 1)
-            throw new System.InvalidOperationException("Expected one successful notify characteristic");
+            throw new System.InvalidOperationException("notify characteristic: " + result.Status + " " + result.Characteristics.Count);
         return result.Characteristics[0].WriteClientCharacteristicConfigurationDescriptorAsync(
             GattClientCharacteristicConfigurationDescriptorValue.Notify);
     }
