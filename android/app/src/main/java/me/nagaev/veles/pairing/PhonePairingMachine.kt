@@ -145,6 +145,7 @@ class PhonePairingMachine(
     private var clientPoint: ByteArray? = null
     private var phoneConfirm: ByteArray? = null
     private var clientConfirm: ByteArray? = null
+
     /**
      * Guards the keys, the operation slot and [erased] against [eraseNow], which runs outside
      * [mutex]. It is held only for work that does not suspend (design D1).

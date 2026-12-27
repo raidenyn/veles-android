@@ -3,10 +3,8 @@ package me.nagaev.veles.session
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CancellationException
 import me.nagaev.veles.trust.TrustEncoding
-import java.math.BigInteger
 import java.security.KeyPair
 import java.security.MessageDigest
-import java.security.interfaces.ECPublicKey
 
 /**
  * Phone-role reconnect engine: bytes in, [SessionEffect]s out (veles-v1.md §11.3 phone rows).
@@ -427,8 +425,10 @@ class PhoneSessionEngine(
      * A handler that succeeded and asked to close after a teardown from outside, such as a removal
      * that both sides confirmed: only its terminal stage is reported; the replies are dropped.
      */
-    private fun afterTeardown(closeAfterReply: Boolean, type: Int): List<SessionEffect> =
-        if (closeAfterReply) listOf(SessionEffect.Terminated(terminalStage(false, type))) else emptyList()
+    private fun afterTeardown(closeAfterReply: Boolean, type: Int): List<SessionEffect> {
+        if (!closeAfterReply) return emptyList()
+        return listOf(SessionEffect.Terminated(terminalStage(false, type)))
+    }
 
     /**
      * Keeps an already-sealed terminal `app_error` when the handler also fails afterwards.
@@ -629,38 +629,6 @@ class PhoneSessionEngine(
         }
     }
 
-    private fun verifySignature(publicKey: ByteArray, transcript: ByteArray, signature: ByteArray): Boolean = try {
-        EcdsaP1363.requireValid(publicKey, transcript, signature)
-        true
-    } catch (_: SessionReject) {
-        false
-    }
-
-    private fun decodeFrame(bytes: ByteArray): Pair<Int, ByteArray>? = try {
-        PreAuthCodec.decode(bytes)
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun decodeClientHello(payload: ByteArray): ReconnectHello? = try {
-        ReconnectHello.decode(payload, Role.CLIENT)
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun decodeSignature(payload: ByteArray): ByteArray? = try {
-        SignatureFrame.decode(payload, Role.CLIENT).signature
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun sendFrame(type: Int, payload: ByteArray): SessionEffect.Send = SessionEffect.Send(PreAuthCodec.encode(type, payload))
-
-    private fun isPreAuthFrame(bytes: ByteArray): Boolean = bytes.isNotEmpty() && FrameType.fromWire(bytes[0].toInt() and U8_MASK) != null
-
-    @Suppress("MaxLineLength") // ktlint keeps this expression body on one line.
-    private fun isHelloFrame(bytes: ByteArray): Boolean = bytes.isNotEmpty() && (bytes[0].toInt() and U8_MASK) == FrameType.RECONNECT_HELLO.wire
-
     /** Plan "expiry first": evaluated before any inbound event or send completion is processed. */
     private fun expiryFailure(now: Long = clock()): String? = when (state) {
         State.AWAITING_CLIENT_HELLO,
@@ -682,24 +650,6 @@ class PhoneSessionEngine(
         state == State.CLOSED -> emptyList()
         state != expected -> terminate(STAGE_UNEXPECTED_FRAME)
         else -> expiryFailure()?.let { terminate(it) }
-    }
-
-    private fun point(keyPair: KeyPair): ByteArray {
-        val publicKey = keyPair.public as? ECPublicKey ?: throw SessionReject()
-        val point = ByteArray(POINT_BYTES)
-        point[0] = UNCOMPRESSED_TAG.toByte()
-        coordinate(publicKey.w.affineX).copyInto(point, 1)
-        coordinate(publicKey.w.affineY).copyInto(point, 1 + COORDINATE_BYTES)
-        return point
-    }
-
-    private fun coordinate(value: BigInteger): ByteArray {
-        val raw = value.toByteArray()
-        return when {
-            raw.size == COORDINATE_BYTES -> raw
-            raw.size > COORDINATE_BYTES -> raw.copyOfRange(raw.size - COORDINATE_BYTES, raw.size)
-            else -> ByteArray(COORDINATE_BYTES - raw.size) + raw
-        }
     }
 
     private fun rejectPreAuth(): List<SessionEffect> {
@@ -785,10 +735,7 @@ class PhoneSessionEngine(
         private const val HEARTBEAT_SILENCE_MS = 60_000L
         private const val CONFIRM_BODY_BYTES = 33
         private const val HASH_BYTES = 32
-        private const val COORDINATE_BYTES = 32
-        private const val POINT_BYTES = 65
         private const val SESSION_PREFIX_BYTES = 8
-        private const val UNCOMPRESSED_TAG = 0x04
         private const val U8_MASK = 0xFF
         private const val PEER_STATE_ACTIVE = 0x01
         private const val PEER_STATE_BELOW_ACTIVE = 0x02

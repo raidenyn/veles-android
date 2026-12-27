@@ -3,9 +3,7 @@ package me.nagaev.veles.sharing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -19,8 +17,8 @@ import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionEffect
-import me.nagaev.veles.session.SessionLimits
 import me.nagaev.veles.session.SessionEvents
+import me.nagaev.veles.session.SessionLimits
 import me.nagaev.veles.session.SessionReject
 import me.nagaev.veles.session.UnpromptedApplication
 import me.nagaev.veles.trust.InstallationTrustRepository
@@ -180,94 +178,6 @@ class SessionHost(
     private val events: SessionEvents = object : SessionEvents {},
 ) : ConnectionListener,
     PeerSessions {
-    private class OwnedRecord(val bytes: ByteArray, val admission: RecordAdmission)
-
-    /**
-     * One requester removal exchange (design D4). The owner awaits [result]; [deadlineAt] is
-     * compared with the injected clock on each existing tick.
-     */
-    private class RemovalWait(val result: CompletableDeferred<RemovalResult>) {
-        /** `Long.MAX_VALUE` until the request is sealed, so an unarmed wait can never expire. */
-        @Volatile var deadlineAt = Long.MAX_VALUE
-    }
-
-    private sealed interface Step {
-        class Inbound(val record: OwnedRecord) : Step
-        class Completion(val token: Long, val ok: Boolean) : Step
-        data object Tick : Step
-
-        /** A caller waits for [result]; teardown fails every one that is still registered. */
-        sealed class Awaited(val result: CompletableDeferred<Boolean>) : Step
-        class Application(val type: Int, val body: ByteArray, result: CompletableDeferred<Boolean>) : Awaited(result)
-        class Prepared(
-            val records: suspend () -> List<UnpromptedApplication>,
-            result: CompletableDeferred<Boolean>,
-        ) : Awaited(result)
-        class RemovalStart(val wait: RemovalWait) : Step
-        data object Teardown : Step
-    }
-
-    private class Live(val gen: ConnectionGeneration) {
-        val mutex = Mutex()
-
-        /**
-         * The reconnect engine, created eagerly so an idle connection still has the
-         * handshake deadline. The first `pairing_request` tears it down and switches this
-         * generation to [pairing].
-         */
-        @Volatile var engine: PhoneSessionEngine? = null
-
-        /** The pairing machine, created only for a generation whose first frame is `0x01`. */
-        @Volatile var pairing: PairingConnection? = null
-
-        /**
-         * Set by the first dispatched frame. Only that frame selects the path: later frames
-         * always follow the chosen machine or engine (guarded by [mutex], like dispatch).
-         */
-        var firstFrameSeen = false
-
-        /** Bounded FIFO: inbound is capped by the GATT ingress budget; the rest is slack. */
-        val queue = Channel<Step>(QUEUE_CAPACITY)
-
-        @Volatile var ended = false
-
-        @Volatile var tick: Job? = null
-
-        /** At most one tick step may be queued, so a saturated worker cannot exhaust the queue. */
-        val tickQueued = java.util.concurrent.atomic.AtomicBoolean(false)
-
-        /** Records handed in through [onRecord] and not yet erased; guarded by [registry]. */
-        val inbound = LinkedHashSet<OwnedRecord>()
-
-        /** Senders waiting on a queued application step; all of them are failed on teardown. */
-        val applications = LinkedHashSet<Step.Awaited>()
-
-        /** Set once the engine reports authentication; volatile so the probe can query it safely. */
-        @Volatile var sessionClass: SessionClass? = null
-
-        @Volatile var peerId: ByteArray? = null
-
-        @Volatile var sessionIdPrefix: ByteArray? = null
-
-        /**
-         * Completes when [teardownLocked] has erased this generation (design D8). A peer
-         * termination awaits it, so "the call returned" means "the generation ended".
-         */
-        val endedSignal = CompletableDeferred<Unit>()
-
-        /**
-         * The requester's in-flight removal exchange (design D4), or null. Written under
-         * [registry] by [requestRemoval], [settleRemoval] and [teardownLocked].
-         */
-        @Volatile var removal: RemovalWait? = null
-
-        /** True when this generation is bound to [peerIdHex]; never by a label or address. */
-        fun isBoundTo(peerIdHex: String): Boolean {
-            val authenticated = peerId?.let(TrustEncoding::hex)
-            return authenticated == peerIdHex || pairing?.boundPeerId() == peerIdHex
-        }
-    }
-
     private val registry = Any()
     private val sessions = LinkedHashMap<ConnectionGeneration, Live>()
     private val all = LinkedHashSet<Live>()
@@ -911,31 +821,6 @@ class SessionHost(
         runStep(live) { engine.onInbound(bytes) }
     }
 
-    /**
-     * Selects the pairing path for the first frame of a generation.
-     *
-     * `0x02`-`0x05` are unambiguous pairing frames: a protected record starts with the
-     * protocol version `1` and a reconnect frame with `0x06`/`0x07`/`0x0F`, never `2`-`5`.
-     * They are routed to the machine even with a broken envelope so it can count them as a
-     * malformed pairing connection.
-     *
-     * `0x01` is shared: `pairing_request` and a protected record's first byte are both
-     * `1`. The envelope length must match, so a malformed `0x01` frame (a bad length) stays
-     * on the reconnect engine and gets the generic reject without spending any pairing
-     * budget — reconnect traffic MUST NOT share the pairing budgets (limits.json). That is
-     * the accepted boundary: the machine never sees such a frame.
-     */
-    private fun isPairingFrame(bytes: ByteArray): Boolean {
-        if (bytes.isEmpty()) return false
-        val type = bytes[0].toInt() and U8_MASK
-        // The type is enough for `0x02`-`0x05`: even a one-byte frame is pairing traffic
-        // and must reach the machine so it counts as a malformed pairing connection.
-        if (type != PAIRING_REQUEST_TYPE) return type in PAIRING_FIRST_FRAME_MIN..PAIRING_FIRST_FRAME_MAX
-        if (bytes.size < PAIRING_FRAME_HEADER) return false
-        val length = ((bytes[1].toInt() and U8_MASK) shl BITS_PER_BYTE) or (bytes[2].toInt() and U8_MASK)
-        return length == bytes.size - PAIRING_FRAME_HEADER
-    }
-
     private suspend fun runPairing(live: Live, call: suspend () -> List<Outgoing>) {
         try {
             applyPairing(live, call())
@@ -988,13 +873,6 @@ class SessionHost(
         }
     }
 
-    /** Erases pairing frames that will never reach the transport. */
-    private fun eraseOutgoing(outgoing: List<Outgoing>, from: Int) {
-        for (index in from until outgoing.size) {
-            (outgoing[index] as? Outgoing.Frame)?.bytes?.fill(0)
-        }
-    }
-
     /** Null when the generation already ended; otherwise the transport's admission answer. */
     private fun deliver(live: Live, send: SessionEffect.Send): Boolean? {
         val bytes = send.bytes
@@ -1002,13 +880,6 @@ class SessionHost(
             if (isCurrent(live)) transport.send(live.gen, bytes, send.completionToken) else null
         } finally {
             bytes.fill(0)
-        }
-    }
-
-    /** Erases engine-owned records that will never reach the transport. */
-    private fun eraseSends(effects: List<SessionEffect>, from: Int) {
-        for (index in from until effects.size) {
-            (effects[index] as? SessionEffect.Send)?.bytes?.fill(0)
         }
     }
 
@@ -1048,10 +919,6 @@ class SessionHost(
         return true
     }
 
-    private fun eraseApplications(applications: List<UnpromptedApplication>, from: Int) {
-        for (index in from until applications.size) applications[index].body.fill(0)
-    }
-
     private suspend fun markAuthenticated(live: Live, effect: SessionEffect.Authenticated): Boolean {
         try {
             val engine = live.engine
@@ -1075,11 +942,6 @@ class SessionHost(
     private suspend fun failedLocked(live: Live) {
         teardownLocked(live)
         transport.close(live.gen)
-    }
-
-    private fun erase(record: OwnedRecord) {
-        record.bytes.fill(0)
-        record.admission.release()
     }
 
     /** Erases one processed record; the caller already holds [Live.mutex]. */
@@ -1140,12 +1002,5 @@ class SessionHost(
 
     private companion object {
         const val TICK_MILLIS = 1_000L
-        const val QUEUE_CAPACITY = 32
-        const val U8_MASK = 0xFF
-        const val BITS_PER_BYTE = 8
-        const val PAIRING_REQUEST_TYPE = 0x01
-        const val PAIRING_FRAME_HEADER = 3
-        const val PAIRING_FIRST_FRAME_MIN = 0x02
-        const val PAIRING_FIRST_FRAME_MAX = 0x05
     }
 }
