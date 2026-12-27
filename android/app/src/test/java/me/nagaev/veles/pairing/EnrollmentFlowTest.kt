@@ -3,6 +3,7 @@ package me.nagaev.veles.pairing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -556,6 +557,100 @@ class EnrollmentFlowTest : PairingTestBase() {
     }
 
     @Test
+    fun erasedWhileTheIdentityIsRead() = runBlocking {
+        val hang = Hang()
+        val h = Harness(wrap = { HangingTrust(it, identity = hang) })
+        try {
+            h.offer()
+            h.point()
+
+            val result = hang.whileSuspended({ h.machine.onFrame(confirmFrame(ByteArray(32) { 0x0b })) }) {
+                h.machine.eraseNow()
+            }
+
+            assertEquals(PREAUTH_REJECT_TYPE, frameType(result))
+            assertTrue(result.contains(Outgoing.Disconnect))
+            assertNull(h.machine.enrollmentKeysForTest())
+            assertEquals("the execution is closed", 0, fake.openHandles())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun erasedWhileThePendingRecordIsWritten() = runBlocking {
+        val hang = Hang()
+        val h = Harness(wrap = { HangingTrust(it, addPending = hang) })
+        try {
+            h.runToCb()
+
+            val result = hang.whileSuspended({ h.sendClientIdentityNow() }) {
+                h.machine.eraseNow()
+                assertEquals("the binding stays for a revocation", h.clientInstallationHex, h.machine.boundPeerId())
+            }
+
+            assertEquals(PREAUTH_REJECT_TYPE, frameType(result))
+            assertEquals("the written record stays", 1, h.trust.peers().size)
+            assertTrue("no fingerprint is shown", h.fingerprints.isEmpty())
+            assertTrue(h.trust.revoked.isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun erasedWhileACommitIsConfirmed() = runBlocking {
+        val hang = Hang()
+        val h = Harness(wrap = { HangingTrust(it, confirm = hang) })
+        try {
+            h.runToCb()
+            h.sendClientIdentity()
+
+            val result = hang.whileSuspended({ h.sendCommitNow() }) { h.machine.eraseNow() }
+
+            assertEquals("no activation_complete leaves", PREAUTH_REJECT_TYPE, frameType(result))
+            assertEquals(TrustState.COMMITTED_WAITING_ACK, h.trust.peers().single().state)
+            assertTrue(h.trust.revoked.isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun anErasedPairingGivesItsSlotBackOnce() = runBlocking {
+        val h = Harness()
+        try {
+            h.offer()
+            h.machine.eraseNow()
+            h.machine.onDisconnect()
+
+            val second = h.newMachine(CONN_TWO)
+            assertEquals(OFFER_TYPE, frameType(second.onFrame(h.requestFrame())))
+            val third = h.newMachine(CONN_THREE)
+            assertEquals("the slot was given back once", PREAUTH_REJECT_TYPE, frameType(third.onFrame(h.requestFrame())))
+            second.onDisconnect()
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun nothingStartsAfterTheErasure() = runBlocking {
+        val h = Harness()
+        try {
+            h.window.open()
+            h.machine.eraseNow()
+
+            val result = h.machine.onFrame(h.requestFrame())
+
+            assertEquals(PREAUTH_REJECT_TYPE, frameType(result))
+            assertEquals(0, fake.count("start"))
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
     fun record_type_outside_allow_list_erases() = runBlocking {
         val h = Harness()
         try {
@@ -589,6 +684,7 @@ class EnrollmentFlowTest : PairingTestBase() {
     private inner class Harness(
         private val failPersist: Boolean = false,
         peersGate: CompletableDeferred<Unit>? = null,
+        private val wrap: (InstallationTrustRepository) -> InstallationTrustRepository = { it },
     ) {
         var now = 1_000L
         private var nonceCounter = 0
@@ -647,7 +743,7 @@ class EnrollmentFlowTest : PairingTestBase() {
             window,
             admission,
             conn,
-            if (failPersist) FailingTrust(trust) else trust,
+            wrap(if (failPersist) FailingTrust(trust) else trust),
             { fake },
             { now },
             PairingLimits(),
@@ -676,6 +772,7 @@ class EnrollmentFlowTest : PairingTestBase() {
             ByteArray(POINT_BYTES) { 0x04 },
             ByteArray(32) { 0x0a },
             ByteArray(32) { 0x0b },
+            store.identity(),
             store,
             "Phone",
             ByteArray(NONCE_BYTES) { 0x2a },
@@ -715,6 +812,38 @@ class EnrollmentFlowTest : PairingTestBase() {
                 ByteArray(16) { 0x33 },
             )
             return EnrollmentRecords.encode(record, if (deviceType == DeviceType.PHONE) IdentityRole.PHONE else IdentityRole.CLIENT)
+        }
+
+        suspend fun sendClientIdentityNow(): List<Outgoing> = machine.onFrame(identityFrame())
+
+        private fun identityFrame(): ByteArray {
+            val body = clientIdentityBody()
+            lastClientBody = body.copyOf()
+            return RecordCodec.seal(
+                clientKeys.bToAAesKey,
+                clientKeys.bToANoncePrefix,
+                clientPrefix,
+                Direction.CLIENT_TO_PHONE,
+                RecordType.ENROLL_IDENTITY.wire,
+                0uL,
+                body,
+            )
+        }
+
+        suspend fun sendCommitNow(sequence: ULong = 1uL): List<Outgoing> {
+            val et = expectedTranscript(lastClientBody)
+            val mac = activationMac(clientKeys.clientActivationKey, et, STAGE_COMMIT)
+            return machine.onFrame(
+                RecordCodec.seal(
+                    clientKeys.bToAAesKey,
+                    clientKeys.bToANoncePrefix,
+                    clientPrefix,
+                    Direction.CLIENT_TO_PHONE,
+                    RecordType.ACTIVATION_COMMIT.wire,
+                    sequence,
+                    mac,
+                ),
+            )
         }
 
         fun sendClientIdentity(
@@ -928,6 +1057,50 @@ class EnrollmentFlowTest : PairingTestBase() {
         override suspend fun markAuthenticated(peerId: String) = delegate.markAuthenticated(peerId)
 
         override suspend fun resetIdentity() = delegate.resetIdentity()
+    }
+
+    /** One store call that waits until the test lets it go. */
+    private class Hang {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        suspend fun await() {
+            entered.complete(Unit)
+            release.await()
+        }
+
+        suspend fun <T> whileSuspended(call: suspend () -> T, meanwhile: () -> Unit): T = coroutineScope {
+            val running = async(Dispatchers.Default) { call() }
+            try {
+                withTimeout(SUSPENSION_GUARD_MS) { entered.await() }
+                meanwhile()
+            } finally {
+                release.complete(Unit)
+            }
+            running.await()
+        }
+    }
+
+    private class HangingTrust(
+        private val delegate: InstallationTrustRepository,
+        private val identity: Hang? = null,
+        private val addPending: Hang? = null,
+        private val confirm: Hang? = null,
+    ) : InstallationTrustRepository by delegate {
+        override suspend fun identity(): InstallationIdentity {
+            identity?.await()
+            return delegate.identity()
+        }
+
+        override suspend fun addPending(peer: PendingPeer) {
+            addPending?.await()
+            delegate.addPending(peer)
+        }
+
+        override suspend fun confirm(peerId: String, step: ActivationStep, proof: ByteArray) {
+            confirm?.await()
+            delegate.confirm(peerId, step, proof)
+        }
     }
 
     private class GatedAddPending(

@@ -5,6 +5,7 @@ import me.nagaev.veles.session.AppErrorCode
 import me.nagaev.veles.session.Direction
 import me.nagaev.veles.session.RecordCodec
 import me.nagaev.veles.session.RecordType
+import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.InstallationTrustRepository
 import me.nagaev.veles.trust.PendingPeer
 import me.nagaev.veles.trust.TrustEncoding
@@ -297,25 +298,24 @@ internal class EnrollmentSession private constructor(
         )
 
         /**
-         * Derives the §5.1 schedule from the core's `Ke`, resolves the local identity from the
-         * trust store, and builds the phone's own `enroll_identity` body. [shared] is zeroed by
-         * the caller. Any failure wipes the freshly derived keys before propagating.
+         * Derives the §5.1 schedule from the core's `Ke` and builds the phone's own
+         * `enroll_identity` body. [shared] is zeroed by the caller. Any failure wipes the freshly derived keys before propagating.
          */
         @Suppress("LongParameterList", "TooGenericExceptionCaught") // Wipes the fresh keys on any failure.
-        suspend fun create(
+        fun create(
             shared: ByteArray,
             context: ByteArray,
             phonePoint: ByteArray,
             clientPoint: ByteArray,
             phoneConfirm: ByteArray,
             clientConfirm: ByteArray,
+            identity: InstallationIdentity,
             trust: InstallationTrustRepository,
             label: String,
             identityNonce: ByteArray,
         ): EnrollmentSession {
             val keys = EnrollmentSchedule.derive(shared, context)
             return try {
-                val identity = trust.identity()
                 val record = EnrollmentRecords.create(
                     TrustEncoding.bytes(identity.installationId),
                     label,

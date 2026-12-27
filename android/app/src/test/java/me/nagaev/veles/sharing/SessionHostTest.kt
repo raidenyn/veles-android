@@ -1186,6 +1186,8 @@ class SessionHostTest {
 
         override fun boundPeerId(): String? = bound
 
+        override fun eraseNow() = Unit
+
         override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
             frames++
             return emptyList()
