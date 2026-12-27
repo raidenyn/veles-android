@@ -347,7 +347,11 @@ class FakeRegistry:
         self._maybe_fail("create")
         self.keys[self._k(key)] = default
 
+    redirect = None
+
     def get_default(self, key):
+        if self.redirect is not None:
+            return self.redirect
         self._maybe_fail("get_default")
         if self.readback is not None and self._k(key) not in ("Other.Host",):
             return self.readback
@@ -1336,6 +1340,9 @@ class RecordingRegistration:
         self.manifest_bytes = json.dumps(reg.build_manifest(HOST_NAME, "/x/veles-native-host", ORIGIN, "posix")).encode()
         self.registered = False
 
+    def read_back(self, *_):
+        return self.manifest_bytes
+
     def register(self):
         if self.fail_register:
             if self.mutate_before_fail:
@@ -1481,6 +1488,48 @@ class LifecycleTests(Tmp):
         data = (ctx.rec.out / tm["path"]).read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), tm["sha256"])
         self.assertEqual(json.loads(data)["allowed_origins"], [ORIGIN])
+
+    def _windows_registration(self, value_file_text=None):
+        mpath = self.tmp / "m.json"
+        data = json.dumps(reg.build_manifest(HOST_NAME, "C:\\x\\veles-native-host.exe", ORIGIN, "windows"),
+                          indent=2).encode() + b"\n"
+        reg.write_exclusive(mpath, data)
+        backend = FakeRegistry()
+        r = reg.WindowsRegistration(backend, self.tmp / "journal.json", HOST_NAME, mpath, data, work_dir=self.tmp / "w")
+        if value_file_text is not None:
+            other = self.tmp / "other.json"
+            other.write_bytes(value_file_text(data))
+            backend.redirect = str(other)
+        return r, data
+
+    def test_the_recorded_manifest_is_the_file_that_chrome_reads_on_windows(self):
+        r, data = self._windows_registration()
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene"), r)
+        self.assertEqual((self.rec.out / doc["test_manifest"]["path"]).read_bytes(), data)
+
+    def test_a_changed_manifest_blocks_before_connect_native(self):
+        r, _ = self._windows_registration(lambda data: data.replace(b"\n", b"\r\n"))
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene"), r)
+        self.assertEqual(doc["declared_status"], "BLOCKED")
+        self.assertIn("manifest", doc["blocker"])
+        self.assertNotIn("connect_native", [a["name"] for a in doc["actions"]])
+        self.assertNotIn("start", self.chrome.calls)
+
+    def test_the_recorded_manifest_is_the_file_that_chrome_reads_on_macos(self):
+        profile = self.tmp / "profile"
+        profile.mkdir()
+        manifest = reg.build_manifest(HOST_NAME, "/x/veles-native-host", ORIGIN, "posix")
+        r = reg.ProfileManifestRegistration(HOST_NAME, manifest, lambda: {})
+
+        class Placing(AutoPhaseChrome):
+            def start(chrome):
+                chrome.profile = profile
+                r.place(profile)
+                return super().start()
+        obs = ScriptedObserver("h")
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=Placing(obs)), r)
+        recorded = (self.rec.out / doc["test_manifest"]["path"]).read_bytes()
+        self.assertEqual(recorded, (profile / "NativeMessagingHosts" / f"{HOST_NAME}.json").read_bytes())
 
     def test_extension_id_mismatch_blocks(self):
         obs = ScriptedObserver("h")

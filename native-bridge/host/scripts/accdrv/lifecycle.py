@@ -68,6 +68,9 @@ def launch_chrome_disposable(ctx, st):
     ctx.rec.control("baseline_observation_before_launch", "pass", "baseline-processes")
     st["before"] = before
     version = ctx.chrome.start()
+    placed = st.get("registration")
+    if placed is not None:
+        _record_manifest(ctx, placed.read_back(ctx.chrome.profile), placed.manifest_bytes)
     prov = ctx.chrome.provenance()
     prov.update(channel=(version.get("product") or "").split("/")[0] or None, extension_id=ctx.ext_id,
                 extension_origin=ctx.origin)
@@ -360,17 +363,28 @@ def handler_for(ctx, name):
     return getattr(ctx.rig, name)  # phone/condition/link steps: rig or Blocked
 
 
+def _record_manifest(ctx, data, intended):
+    """Record the manifest bytes that Chrome will read; a difference from the intended bytes blocks."""
+    rec = ctx.rec
+    rec.capture("test-manifest", "test_manifest", data)
+    rec.fields["test_manifest"] = {
+        "path": "captures/test-manifest", "sha256": hashlib.sha256(data).hexdigest(),
+        "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
+        "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
+    if data != intended:
+        raise Blocked("the manifest that Chrome will read differs from the one the driver wrote")
+
+
 def _register(ctx, st, registration):
     """Register the test manifest and record it. Returns the registration that cleanup must undo, or None."""
     rec = ctx.rec
     try:
         rec.capture("registration-setup", "registration", registration.register())
-        rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
-        rec.fields["test_manifest"] = {
-            "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
-            "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
-            "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
-    except (Refused, Blocked) as e:
+        if getattr(registration, "reads_back_after_launch", False):
+            st["registration"] = registration  # read after Chrome placed it, before the native connect
+        else:
+            _record_manifest(ctx, registration.read_back(), registration.manifest_bytes)
+    except (Refused, Blocked, OSError) as e:
         rec.block(f"registration refused: {e}")
         st["skip_actions"] = True
         # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.

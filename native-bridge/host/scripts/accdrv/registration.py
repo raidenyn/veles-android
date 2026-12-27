@@ -20,6 +20,7 @@ import re
 import sys
 from pathlib import Path
 
+from . import files
 from .errors import Blocked, Refused
 from .ids import ORIGIN_RE
 
@@ -100,13 +101,8 @@ def check_executable(exe, family):
 
 
 def write_exclusive(path, data):
-    """Create `path` with `data`; never overwrites; durable before returning."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    try:
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    """Create `path` with `data`; never overwrites; complete, durable and read back before returning."""
+    files.write_new(path, data)
 
 
 # ---- macOS: manifest inside the disposable profile only -----------------------------------------------------------
@@ -175,6 +171,12 @@ class ProfileManifestRegistration:
         self.path = directory / f"{self.name}.json"
         write_exclusive(self.path, self.manifest_bytes)
         return str(self.path)
+
+    reads_back_after_launch = True  # the file exists only once Chrome's profile does
+
+    def read_back(self, profile):
+        """The bytes of the manifest in the disposable profile, which is the file that Chrome reads."""
+        return (Path(profile) / "NativeMessagingHosts" / f"{self.name}.json").read_bytes()
 
     recovery_hint = ""  # nothing global exists to recover on macOS
 
@@ -444,6 +446,10 @@ class WindowsRegistration:
             raise Refused("registry read-back differs from the written manifest path")
         self._write_journal("registered")
         return {"scope": "hkcu_unique_key", "key": self.key, "manifest_path": self.manifest_path, "subkeys_before": self.before}
+
+    def read_back(self):
+        """The bytes of the file that the registry value names, which is what Chrome reads."""
+        return Path(self.b.get_default(self.key)).read_bytes()
 
     def unregister(self):
         return restore(self.b, self.journal)

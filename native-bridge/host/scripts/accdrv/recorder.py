@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import files
 from .errors import Blocked, Refused
 
 SCHEMA = "veles-otp24-physical-evidence/1"
@@ -46,12 +47,8 @@ class Recorder:
         elif isinstance(data, str):
             data = data.encode("utf-8")
         rel = f"captures/{name}"
-        fd = os.open(self.out / rel, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-        try:
-            os.write(fd, data)
-        finally:
-            os.close(fd)
-        self.captures.append({"name": name, "kind": kind, "path": rel, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+        sha256 = files.write_new(self.out / rel, data)
+        self.captures.append({"name": name, "kind": kind, "path": rel, "sha256": sha256, "size": len(data)})
         return name
 
     def copy_in(self, name, kind, src):
@@ -118,7 +115,7 @@ class Recorder:
             lines.append(f"{hashlib.sha256((self.out / rel).read_bytes()).hexdigest()}  {rel}")
         catalog = ("\n".join(sorted(lines, key=lambda l: l.split("  ", 1)[1])) + "\n") if lines else ""
         catalog_bytes = catalog.encode("utf-8")
-        (self.out / "SHA256SUMS").write_bytes(catalog_bytes)
+        files.write_new(self.out / "SHA256SUMS", catalog_bytes)
         doc = {"schema": SCHEMA, "case_id": self.case["id"], "declared_status": status, "recorded_at": self.clock(),
                **self.fields, "actions": self.actions, "captures": self.captures, "observations": self.observations,
                "controls": self.controls, "callbacks": self.callbacks, "failed_setups": self.failed_setups,
@@ -129,7 +126,7 @@ class Recorder:
             doc["failures"] = self.failures
         if self.driver_errors:
             doc["driver_errors"] = self.driver_errors
-        (self.out / "run.json").write_bytes((json.dumps(doc, indent=2) + "\n").encode("utf-8"))
+        files.write_new(self.out / "run.json", (json.dumps(doc, indent=2) + "\n").encode("utf-8"))
         return doc
 
     def _files(self):
