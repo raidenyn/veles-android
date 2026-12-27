@@ -19,8 +19,26 @@ exchange.
   the Chrome record upgrades to `active` on its next reconnect
 
 #### Scenario: Wrong proof
-- **WHEN** a commit or ack MAC does not verify
-- **THEN** the record state does not change and the session ends
+- **WHEN** a prepare, commit, `activation_complete` or ack MAC does not verify, on the pairing
+  connection or in a recovery session
+- **THEN** the record does not advance, the endpoint that checked it deletes its record when it is
+  incomplete (`pending`, `committed_waiting_ack` or `active_activation_pending`), a fully `active`
+  record is not touched, and the session ends
+
+#### Scenario: Record type that pairing does not allow
+- **WHEN** an authenticated record on the pairing connection has a known type, valid for its direction,
+  that pairing does not allow
+- **THEN** the endpoint deletes the incomplete record of this enrollment and the connection ends
+
+#### Scenario: Error record on the pairing connection
+- **WHEN** an authenticated `app_error` arrives on the pairing connection
+- **THEN** the connection ends, the phone deletes the incomplete record of this enrollment, and the
+  extension deletes its `pending` record only for `enrollment_rejected`
+
+#### Scenario: Record that does not open
+- **WHEN** a record on the pairing connection fails its authentication, or the record codec refuses its type,
+  direction or length
+- **THEN** the connection ends and the incomplete record is kept for the recovery
 
 ### Requirement: Incomplete records authorize no OTP data
 A `pending` or `committed_waiting_ack` record MUST NOT authorize any OTP data record in any

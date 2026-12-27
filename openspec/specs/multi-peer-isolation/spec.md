@@ -97,3 +97,11 @@ ids or codes, and MUST be absent from release builds of the app and the extensio
 #### Scenario: Recording is full
 - **WHEN** more records pass than the recording can hold
 - **THEN** the recording is marked as truncated, and the comparison of both ends fails
+
+### Requirement: Waiting pairing messages are bounded
+The extension MUST hold at most 16 unfinished messages of one pairing connection, the running one included. One more MUST end
+that pairing as a lost link and MUST NOT affect another phone.
+
+#### Scenario: A phone floods the pairing
+- **WHEN** a 17th message arrives while 16 messages of that pairing are unfinished
+- **THEN** that pairing ends, its keys are erased, and the session of another phone goes on
