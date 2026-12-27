@@ -23,6 +23,12 @@ object SessionLimits {
     /** OTP2-REC-034 rolling window for received heartbeats, per direction. */
     const val HEARTBEAT_WINDOW_MS = 60_000L
 
+    /** `disconnect_cleanup_max_seconds`: session and pairing keys are gone by then. */
+    const val DISCONNECT_CLEANUP_MAX_MS = 1_000L
+
+    /** When the forced erasure starts after a lost link, so that it is done in time. */
+    const val FORCED_ERASURE_MS = 800L
+
     /** §7.2 u64 counter ceiling; a counter never wraps past this value. */
     val SEQUENCE_MAX: ULong = ULong.MAX_VALUE
 }

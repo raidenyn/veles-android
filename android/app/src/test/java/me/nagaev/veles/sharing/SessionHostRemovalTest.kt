@@ -247,6 +247,33 @@ class SessionHostRemovalTest {
     }
 
     @Test
+    fun removalSettlesRemovedAfterTheWatchdog() = runTest {
+        val client = TestClient()
+        val wire = RecordingTransport()
+        val ops = SuspendedRemovalOperations()
+        lateinit var created: PhoneSessionEngine
+        val host = host(wire) { engine(client, ops).also { created = it } }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client, wire)
+        val peerId = TrustEncoding.hex(client.installationId)
+        val removal = async { host.requestRemoval(peerId) }
+        runCurrent()
+        host.onRecord(gen, client.record(RecordType.REMOVAL_RESPONSE.wire, 1uL), admission())
+        runCurrent()
+
+        host.onDisconnected(gen)
+        advanceTimeBy(LATE_DELETION_MS)
+        runCurrent()
+        assertTrue("the watchdog erased the keys", created.keysErasedForTest)
+        ops.allow()
+        runCurrent()
+
+        assertEquals("the hung step was not cancelled", listOf(peerId), ops.deleted)
+        assertEquals(RemovalResult.REMOVED, removal.await())
+    }
+
+    @Test
     fun requestRemovalWithoutFullSessionIsNotConnected() = runTest {
         val client = TestClient()
         val wire = RecordingTransport()
@@ -466,6 +493,7 @@ class SessionHostRemovalTest {
 
     private companion object {
         const val TICK_MILLIS = 1_000L
+        const val LATE_DELETION_MS = 1_500L
 
         /** The record type of a protected record; null for a pre-auth frame. */
         fun wireTypeOf(bytes: ByteArray): Int? {

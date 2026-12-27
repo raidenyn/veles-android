@@ -19,6 +19,7 @@ import me.nagaev.veles.session.PhoneSessionEngine
 import me.nagaev.veles.session.RecordType
 import me.nagaev.veles.session.SessionClass
 import me.nagaev.veles.session.SessionEffect
+import me.nagaev.veles.session.SessionLimits
 import me.nagaev.veles.session.SessionEvents
 import me.nagaev.veles.session.SessionReject
 import me.nagaev.veles.session.UnpromptedApplication
@@ -364,6 +365,21 @@ class SessionHost(
             scope.launch { live.mutex.withLock { teardownLocked(live) } }
         }
         live.queue.close()
+        scope.launch { watchCleanup(live) }
+    }
+
+    /**
+     * A step that still runs when the link is lost is not cancelled, but the keys do not wait for
+     * it: they are erased before the contract's cleanup limit (design D1).
+     */
+    private suspend fun watchCleanup(live: Live) {
+        if (withTimeoutOrNull(SessionLimits.FORCED_ERASURE_MS) { live.endedSignal.await() } == null) eraseKeysNow(live)
+    }
+
+    /** Takes no mutex and does not suspend; the ordered teardown still follows. */
+    private fun eraseKeysNow(live: Live) {
+        live.engine?.teardown()
+        live.pairing?.eraseNow()
     }
 
     /** Generations that fixed the FULL class and are still open. */
@@ -563,15 +579,19 @@ class SessionHost(
             live.queue.close()
         }
         val remaining = LinkedHashSet(lives)
-        withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) {
+        withTimeoutOrNull(SessionLimits.FORCED_ERASURE_MS) {
             lives.forEach { live ->
                 live.mutex.withLock { teardownLocked(live) }
                 remaining.remove(live)
             }
         }
-        // The engine call never returned: the generation is ended and cannot admit new work,
-        // so this last-resort erasure is the only remaining option.
-        remaining.forEach { teardownLocked(it) }
+        // A step never returned: the generation is ended and cannot admit new work, so it is
+        // erased without the step and without the pairing machine's own mutex.
+        remaining.forEach {
+            eraseKeysNow(it)
+            dropWorkLocked(it)
+            releaseLocked(it)
+        }
     }
 
     /**
@@ -1075,6 +1095,13 @@ class SessionHost(
      * records, so their later erase is a no-op.
      */
     private suspend fun teardownLocked(live: Live) {
+        dropWorkLocked(live)
+        live.pairing?.onDisconnect()
+        releaseLocked(live)
+    }
+
+    /** Ends admission, erases the owned records and settles every waiting caller. */
+    private fun dropWorkLocked(live: Live) {
         live.ended = true
         live.tick?.cancel()
         live.queue.close()
@@ -1087,7 +1114,10 @@ class SessionHost(
         // Design D4: an exchange still awaiting a response keeps the record, including when its
         // start step never ran (shutdown, cancellation).
         settleRemoval(live, RemovalResult.KEPT_NO_RESPONSE)
-        live.pairing?.onDisconnect()
+    }
+
+    /** The part of the teardown after the pairing's own end; it never suspends. */
+    private fun releaseLocked(live: Live) {
         live.pairing = null
         live.engine?.teardown()
         live.engine = null
@@ -1111,7 +1141,6 @@ class SessionHost(
     private companion object {
         const val TICK_MILLIS = 1_000L
         const val QUEUE_CAPACITY = 32
-        const val SHUTDOWN_TIMEOUT_MS = 2_000L
         const val U8_MASK = 0xFF
         const val BITS_PER_BYTE = 8
         const val PAIRING_REQUEST_TYPE = 0x01
