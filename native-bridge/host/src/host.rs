@@ -175,10 +175,20 @@ const PARENT_WINDOW_PREFIX: &str = "--parent-window=";
 /// Strict Chrome launcher validation; shared verbatim by the production binary and the
 /// test driver, so the process tests exercise the production argument policy.
 pub fn validate_launch(args: &[String]) -> Result<Launch, LaunchRefusal> {
+    validate_launch_for(args, cfg!(windows))
+}
+
+/// [`validate_launch`] with the platform rule as a value: only Chrome on Windows passes
+/// `--parent-window`, so every other platform refuses it like any other flag.
+pub fn validate_launch_for(
+    args: &[String],
+    parent_window_allowed: bool,
+) -> Result<Launch, LaunchRefusal> {
     let mut origin: Option<&'static str> = None;
     let mut parent_window: Option<u64> = None;
     for arg in args.get(1..).unwrap_or_default() {
-        if let Some(handle) = arg.strip_prefix(PARENT_WINDOW_PREFIX) {
+        let window = arg.strip_prefix(PARENT_WINDOW_PREFIX);
+        if let Some(handle) = window.filter(|_| parent_window_allowed) {
             if parent_window.is_some() || handle.is_empty() {
                 return Err(LaunchRefusal::Arguments);
             }
@@ -319,4 +329,37 @@ pub fn process_io() -> io::Result<Io> {
         stdin: Box::new(stdin),
         stdout: Box::new(stdout),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(extra: &[&str]) -> Vec<String> {
+        std::iter::once("host")
+            .chain(std::iter::once(DEVELOPMENT_ORIGIN))
+            .chain(extra.iter().copied())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn parent_window_is_refused_where_it_does_not_exist() {
+        let got = validate_launch_for(&argv(&["--parent-window=123"]), false);
+        assert_eq!(got.err(), Some(LaunchRefusal::Arguments));
+    }
+
+    #[test]
+    fn parent_window_is_accepted_on_windows() {
+        let launch = validate_launch_for(&argv(&["--parent-window=123"]), true).unwrap();
+        assert_eq!(launch.parent_window, Some(123));
+        for bad in [
+            vec!["--parent-window="],
+            vec!["--parent-window=x"],
+            vec!["--parent-window=1", "--parent-window=2"],
+        ] {
+            let got = validate_launch_for(&argv(&bad), true);
+            assert_eq!(got.err(), Some(LaunchRefusal::Arguments), "{bad:?}");
+        }
+    }
 }

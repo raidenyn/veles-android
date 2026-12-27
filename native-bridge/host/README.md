@@ -177,7 +177,8 @@ Chrome starts the host with exactly:
 
 - one required argument — the calling origin, `chrome-extension://<32-char-id>/`, which
   must be on the build-time allowlist (below); and
-- at most one documented platform launcher argument, `--parent-window=<handle>`.
+- on Windows only, at most one documented platform launcher argument,
+  `--parent-window=<handle>`. Every other platform refuses it.
 
 Anything else is refused with exit `2` and one bounded line on stderr
 (`veles-native-host: stage=launch_arguments` / `stage=launch_origin`): unknown flags (there
