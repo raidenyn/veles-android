@@ -219,10 +219,14 @@ typed stubs only, e.g. `veles-native-host: stage=platform_unsupported`.
   `src/closejoin.rs`);
 - macOS runs the production CoreBluetooth adapter (`src/macos.rs`, Task 7; compiled on macOS
   only; the pure mappings — hint/UUID identity, the `write < 512` capacity refusal, failure
-  classification and the release-settle rule — live in `src/macos_map.rs`). It has been
-  type-checked and linted for `aarch64-apple-darwin` only; it has not been linked or executed.
+  classification and the release-settle rule — live in `src/macos_map.rs`). Its runs on a Mac with
+  two phones, Bluetooth off and on included, are in
+  [`docs/evidence/otp-257-radio-off/`](../../docs/evidence/otp-257-radio-off/README.md).
   It links the vendored, hash-pinned `vendor/bluest` (see `vendor/bluest/VELES-PATCH.md`):
-  loss-aware notifications and an exact `Disconnected` state read. The portable link logic
+  loss-aware notifications, and two hooks: every state callback of the central, and a report from
+  the queue block that issues a connect. A release counts only through the system's acknowledgement
+  of a disconnect, or through the state callback reporting a state below powered-on after the
+  connect was issued; a connect that was never issued holds nothing. The portable link logic
   (`src/macos_link.rs`) is shared and tested on any host.
   `scripts/macos-test-bundle.sh` embeds the built host in the one recorded approved OTP-23 test
   identity (fixed bundle id/team/certificate, no identity options, no ad-hoc fallback, no TCC
