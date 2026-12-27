@@ -79,6 +79,7 @@ Batched review: 5 rounds, capped
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Re-check: holds
 - Batched review: 5 rounds, capped
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Fixed after the last round, by the author: the observer and the traces ended with the last step and would have lost the second host's exit and late link ends; now the run cleans up, waits for the exits, waits a tail of 10 s and then ends the observation (design D4, plan Tasks 7, 9, 10 and 12, the spec).
 - Low findings of the check round, not fixed in the plan, to be taken in the implementation:
   - `ComputerControl` needs `hostExits()`, the exits read so far, for the wait before the stop file is written (plan Task 6).
