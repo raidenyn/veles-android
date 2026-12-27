@@ -86,6 +86,10 @@ Source: criteria
 - Reviewer: claude-opus-5-6 for apply reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Tasks ticked with a part that comes later: the five spec pages of task 8.5 are written when the change is archived.
 - Whole-branch review: two defects and two regressions of their first fix are fixed; deferred minors are listed in the pull request.
+- Two rulings on Gate C rows during the runs: `P.stop-during-start` is a pass although the Bluetooth service dump kept an entry under "Ongoing advertising" (two searches found no advertising); `P.key-loss` is a pass with the limit that the already open session delivered one more code.
+- A rebuilt extension of the same source has another file hash than the one of the runs; the cause is not established.
+- After the review fixes, one phone ran sharing start and stop and a pairing window cancel on the new build; no more was run, by the owner's decision.
+- Design D1 does not mention that a removal still being answered keeps its keys until the reply; left as a verify warning.
 
 ## Questions to the owner
 
