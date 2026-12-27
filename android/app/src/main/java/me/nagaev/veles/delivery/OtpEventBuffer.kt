@@ -2,8 +2,8 @@ package me.nagaev.veles.delivery
 
 import me.nagaev.veles.otp.handlers.OtpMessage
 
-private const val MAX_EVENTS = 5
-private const val LIFETIME_MILLIS = 600_000L
+internal const val MAX_EVENTS = 5
+internal const val LIFETIME_MILLIS = 600_000L
 
 /** Under one whole second left counts as expired: the protocol forbids a delivered lifetime of 0. */
 private const val MIN_REMAINING_MILLIS = 1_000L

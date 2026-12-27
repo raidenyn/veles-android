@@ -26,7 +26,7 @@ object EnrollmentSchedule {
     private const val NONCE_PREFIX_BYTES = 4
     private const val ENROLLMENT_NONCE_BYTES = 12
     private const val SESSION_PREFIX_BYTES = 8
-    private const val MAX_CONTEXT_BYTES = 4096
+    internal const val MAX_CONTEXT_BYTES = EnrollmentRecords.MAX_CONTEXT_BYTES
     private const val U64_BYTES = 8
     private const val BYTE_MASK = 0xFFL
     private const val BITS_PER_BYTE = 8

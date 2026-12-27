@@ -36,11 +36,11 @@ object RecordCodec {
     private const val AES_KEY_BYTES = 32
     private const val GCM_TAG_BITS = 128
     private const val APP_ERROR_HEADER_BYTES = 3
-    private const val APP_ERROR_MAX_REASON = 64
+    internal const val APP_ERROR_MAX_REASON = 64
     private const val CONFIRM_BODY_BYTES = 33
     private const val MAC_BODY_BYTES = 32
     private const val ENROLL_IDENTITY_MIN = 132
-    private const val ENROLL_IDENTITY_MAX = 164
+    internal const val ENROLL_IDENTITY_MAX = 164
     private const val POLICY_STATE_BYTES = 2
     private const val POLICY_ALWAYS = 2
     private const val POLICY_RESERVED_MASK = 0xF0

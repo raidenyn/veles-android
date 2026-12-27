@@ -36,7 +36,7 @@ class PairingFrameReject : Exception()
  */
 object PairingFrames {
     private const val HEADER_BYTES = 3
-    private const val MAX_FRAME = 4096
+    internal const val MAX_FRAME = 4096
     private const val U8_MASK = 0xFF
     private const val BITS_PER_BYTE = 8
     private const val HIGH_BYTE_SHIFT = 8

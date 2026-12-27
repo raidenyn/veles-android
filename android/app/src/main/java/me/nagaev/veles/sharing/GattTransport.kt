@@ -25,7 +25,7 @@ internal class GattTransport(private val clock: () -> Long) {
         val queue = ArrayDeque<ByteArray>()
         var offset = 0
         var index = 0
-        var transaction = 1
+        var transaction = FIRST_TRANSACTION_ID
         var awaiting = false
         var sentAt = 0L
         var sentBytes = 0
@@ -39,6 +39,22 @@ internal class GattTransport(private val clock: () -> Long) {
         const val ATTRIBUTE_VALUE_MAX = 512
         const val HEADER = 4
 
+        // Resource limits, each named as in `protocol/v1/limits.json`.
+        const val MAX_CLIENTS = 8
+        const val MAX_INCOMPLETE_PER_PEER = 2
+        const val MAX_REASSEMBLY_BYTES_PER_PEER = 8_192
+        const val MAX_INCOMPLETE_GLOBAL = 16
+        const val MAX_REASSEMBLY_BYTES_GLOBAL = 65_536
+        const val MAX_QUEUE_MESSAGES_PER_PEER = 16
+        const val MAX_QUEUE_BYTES_PER_PEER = 16_384
+        const val MAX_QUEUE_MESSAGES_GLOBAL = 128
+        const val MAX_QUEUE_BYTES_GLOBAL = 131_072
+        const val PARTIAL_TIMEOUT_MS = 5_000L
+        const val MAX_FRAGMENT_INDEX = 127
+        const val MAX_RECORD_BYTES = 4_096
+        const val FIRST_TRANSACTION_ID = 1
+        private const val MAX_TRANSACTION_ID = 255
+
         /** Largest fragment frame (header + payload) allowed on a link negotiating [mtu]. */
         fun attributeBudget(mtu: Int): Int = minOf(mtu - ATT_OVERHEAD, ATTRIBUTE_VALUE_MAX)
 
@@ -48,7 +64,7 @@ internal class GattTransport(private val clock: () -> Long) {
 
     @Synchronized fun connect(id: String, occupied: Int = 0): Boolean {
         if (id in peers) return false
-        if (peers.size + occupied >= 8) return false
+        if (peers.size + occupied >= MAX_CLIENTS) return false
         peers[id] = Peer()
         return true
     }
@@ -80,7 +96,7 @@ internal class GattTransport(private val clock: () -> Long) {
         val stalled = mutableListOf<String>()
         peers.forEach { (id, peer) ->
             expirePartials(peer)
-            if (peer.awaiting && clock() - peer.sentAt >= 5000) stalled.add(id)
+            if (peer.awaiting && clock() - peer.sentAt >= PARTIAL_TIMEOUT_MS) stalled.add(id)
         }
         stalled.forEach(::disconnect)
         return stalled
@@ -119,7 +135,7 @@ internal class GattTransport(private val clock: () -> Long) {
     /** Opens the partial of an index 0 frame; a result is the refusal that ends [receive]. */
     private fun openPartial(id: String, peer: Peer, transaction: Int, length: Int): Received? {
         if (transaction in peer.partials) return conflict(id, peer, transaction)
-        if (length !in 1..4096) return reject(peer, "invalid_length")
+        if (length !in 1..MAX_RECORD_BYTES) return reject(peer, "invalid_length")
         if (!canAllocate(peer, length)) return Received(diagnostic = "allocation_limit")
         peer.partials[transaction] = Partial(transaction, length, clock())
         return null
@@ -131,15 +147,15 @@ internal class GattTransport(private val clock: () -> Long) {
         remaining: Int,
         budget: Int,
         index: Int,
-    ): Boolean = if (final) size == remaining else size == budget && index < 127 && size <= remaining
+    ): Boolean = if (final) size == remaining else size == budget && index < MAX_FRAGMENT_INDEX && size <= remaining
 
-    private fun canAllocate(peer: Peer, length: Int): Boolean = peer.partials.size < 2 &&
-        peer.partials.values.sumOf { it.total } + length <= 8192 &&
-        peers.values.sumOf { it.partials.size } < 16 &&
-        peers.values.sumOf { p -> p.partials.values.sumOf { it.total } } + length <= 65536
+    private fun canAllocate(peer: Peer, length: Int): Boolean = peer.partials.size < MAX_INCOMPLETE_PER_PEER &&
+        peer.partials.values.sumOf { it.total } + length <= MAX_REASSEMBLY_BYTES_PER_PEER &&
+        peers.values.sumOf { it.partials.size } < MAX_INCOMPLETE_GLOBAL &&
+        peers.values.sumOf { p -> p.partials.values.sumOf { it.total } } + length <= MAX_REASSEMBLY_BYTES_GLOBAL
 
     private fun expirePartials(peer: Peer) {
-        val expired = peer.partials.filterValues { clock() - it.touched >= 5000 }.keys
+        val expired = peer.partials.filterValues { clock() - it.touched >= PARTIAL_TIMEOUT_MS }.keys
         expired.toList().forEach { peer.partials.remove(it)?.bytes?.fill(0) }
     }
 
@@ -165,10 +181,11 @@ internal class GattTransport(private val clock: () -> Long) {
     @Synchronized
     fun enqueue(id: String, record: ByteArray): Boolean {
         val peer = peers[id] ?: return false
-        if (peer.mtu == 0 || record.size !in 1..4096) return false
-        if (peer.queue.size >= 16 || peer.queue.sumOf { it.size } + record.size > 16384) return false
-        if (peers.values.sumOf { it.queue.size } >= 128 ||
-            peers.values.sumOf { p -> p.queue.sumOf { it.size } } + record.size > 131072
+        if (peer.mtu == 0 || record.size !in 1..MAX_RECORD_BYTES) return false
+        if (peer.queue.size >= MAX_QUEUE_MESSAGES_PER_PEER) return false
+        if (peer.queue.sumOf { it.size } + record.size > MAX_QUEUE_BYTES_PER_PEER) return false
+        if (peers.values.sumOf { it.queue.size } >= MAX_QUEUE_MESSAGES_GLOBAL ||
+            peers.values.sumOf { p -> p.queue.sumOf { it.size } } + record.size > MAX_QUEUE_BYTES_GLOBAL
         ) {
             return false
         }
@@ -182,11 +199,12 @@ internal class GattTransport(private val clock: () -> Long) {
     fun enqueueRefusalReason(id: String, recordSize: Int): String {
         val peer = peers[id] ?: return "unknown_peer"
         if (peer.mtu == 0) return "missing_mtu"
-        if (recordSize !in 1..4096) return "invalid_record_size"
-        if (peer.queue.size >= 16) return "peer_count_limit"
-        if (peer.queue.sumOf { it.size } + recordSize > 16384) return "peer_byte_limit"
-        if (peers.values.sumOf { it.queue.size } >= 128) return "global_count_limit"
-        if (peers.values.sumOf { p -> p.queue.sumOf { it.size } } + recordSize > 131072) return "global_byte_limit"
+        if (recordSize !in 1..MAX_RECORD_BYTES) return "invalid_record_size"
+        if (peer.queue.size >= MAX_QUEUE_MESSAGES_PER_PEER) return "peer_count_limit"
+        if (peer.queue.sumOf { it.size } + recordSize > MAX_QUEUE_BYTES_PER_PEER) return "peer_byte_limit"
+        if (peers.values.sumOf { it.queue.size } >= MAX_QUEUE_MESSAGES_GLOBAL) return "global_count_limit"
+        val globalBytes = peers.values.sumOf { p -> p.queue.sumOf { it.size } }
+        if (globalBytes + recordSize > MAX_QUEUE_BYTES_GLOBAL) return "global_byte_limit"
         return "unknown"
     }
 
@@ -229,7 +247,7 @@ internal class GattTransport(private val clock: () -> Long) {
             peer.queue.removeFirst().fill(0)
             peer.offset = 0
             peer.index = 0
-            peer.transaction = peer.transaction % 255 + 1
+            peer.transaction = peer.transaction % MAX_TRANSACTION_ID + FIRST_TRANSACTION_ID
         }
         return lastFragment
     }

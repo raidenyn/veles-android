@@ -55,19 +55,19 @@ class IdentityRecord(
 @Suppress("TooManyFunctions") // Body codec, fingerprint checks and the enrollment transcript
 object EnrollmentRecords {
     private const val INSTALLATION_BYTES = 16
-    private const val LABEL_MAX_BYTES = 32
+    internal const val LABEL_MAX_BYTES = 32
     private const val PUBKEY_BYTES = 65
     private const val FINGERPRINT_BYTES = 32
     private const val NONCE_BYTES = 16
     private const val BODY_MIN_BYTES = 132
-    private const val BODY_MAX_BYTES = 164
+    internal const val BODY_MAX_BYTES = 164
     private const val POINT_TAG = 0x04
     private const val LENGTH_OFFSET = 16
     private const val LABEL_OFFSET = 18
     private const val U8_MASK = 0xFF
     private const val BITS_PER_BYTE = 8
     private const val HIGH_BYTE_SHIFT = 8
-    private const val MAX_CONTEXT_BYTES = 4096
+    internal const val MAX_CONTEXT_BYTES = 4096
     private const val DISPLAY_BYTES = 6
     private const val DISPLAY_GROUP_CHARS = 4
     private const val HEX_BYTE_CHARS = 2

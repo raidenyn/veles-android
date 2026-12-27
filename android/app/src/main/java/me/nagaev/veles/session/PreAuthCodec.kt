@@ -3,7 +3,7 @@ package me.nagaev.veles.session
 /** §4 pre-auth plaintext framing: `type u8 || payload_len u16be || payload`, at most 4096 bytes. */
 object PreAuthCodec {
     private const val HEADER_BYTES = 3
-    private const val MAX_FRAME = 4096
+    internal const val MAX_FRAME = 4096
     private const val U8_MASK = 0xFF
     private const val BITS_PER_BYTE = 8
 

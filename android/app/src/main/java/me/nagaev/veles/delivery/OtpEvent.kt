@@ -6,10 +6,10 @@ import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-private const val MAX_CODE_BYTES = 16
-private const val MAX_MERCHANT_BYTES = 64
+internal const val MAX_CODE_BYTES = 16
+internal const val MAX_MERCHANT_BYTES = 64
 private const val CURRENCY_LENGTH = 3
-private const val MAX_AMOUNT_SCALE = 8
+internal const val MAX_AMOUNT_SCALE = 8
 
 /** The longest decimal text of an unsigned 64-bit magnitude. */
 private const val MAX_MAGNITUDE_DIGITS = 20L

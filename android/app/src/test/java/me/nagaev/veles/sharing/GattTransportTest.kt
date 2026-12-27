@@ -312,6 +312,69 @@ class GattTransportTest {
         }
     }
 
+    private fun fillPeers(): List<String> = (0 until GattTransport.MAX_CLIENTS).map { "$it" }.onEach {
+        assertTrue(transport.connect(it))
+        assertTrue(transport.setMtu(it, 185))
+    }
+
+    /** An index 0 frame that opens a partial of [total] bytes. */
+    private fun start(transaction: Int, total: Int): ByteArray {
+        val header = byteArrayOf(0, transaction.toByte(), (total shr 8).toByte(), total.toByte())
+        return header + ByteArray(178)
+    }
+
+    @Test fun eightPeersFillGlobalReassemblyExactlyAndItCannotBePassedOnItsOwn() {
+        val peers = fillPeers()
+        for (peer in peers) {
+            for (transaction in 1..2) {
+                assertEquals("partial", transport.receive(peer, start(transaction, 4096)).diagnostic)
+            }
+        }
+        assertEquals(GattTransport.MAX_INCOMPLETE_GLOBAL, peers.size * GattTransport.MAX_INCOMPLETE_PER_PEER)
+        assertEquals(
+            GattTransport.MAX_REASSEMBLY_BYTES_GLOBAL,
+            peers.size * GattTransport.MAX_REASSEMBLY_BYTES_PER_PEER,
+        )
+        assertEquals("allocation_limit", transport.receive(peers.first(), start(3, 179)).diagnostic)
+    }
+
+    @Test fun eightPeersFillGlobalQueuesExactlyAndTheyCannotBePassedOnTheirOwn() {
+        val byCount = fillPeers()
+        for (peer in byCount) repeat(16) { assertTrue(transport.enqueue(peer, ByteArray(1))) }
+        assertEquals("peer_count_limit", transport.enqueueRefusalReason(byCount.first(), 1))
+        assertEquals(GattTransport.MAX_QUEUE_MESSAGES_GLOBAL, byCount.size * GattTransport.MAX_QUEUE_MESSAGES_PER_PEER)
+
+        transport.clear()
+        val byBytes = fillPeers()
+        for (peer in byBytes) repeat(4) { assertTrue(transport.enqueue(peer, ByteArray(4096))) }
+        assertEquals("peer_byte_limit", transport.enqueueRefusalReason(byBytes.first(), 1))
+        assertEquals(GattTransport.MAX_QUEUE_BYTES_GLOBAL, byBytes.size * GattTransport.MAX_QUEUE_BYTES_PER_PEER)
+    }
+
+    @Test fun aPartialIsKeptAt4999MsAndDroppedAt5000Ms() {
+        transport.connect("a")
+        transport.setMtu("a", 185)
+        val last = byteArrayOf(0x81.toByte(), 1, 0, 0, 9)
+        transport.receive("a", start(1, 179))
+        now = 4999
+        assertEquals("complete", transport.receive("a", last).diagnostic)
+        transport.receive("a", start(1, 179))
+        now += 5000
+        assertEquals("missing_partial", transport.receive("a", last).diagnostic)
+    }
+
+    @Test fun theTransactionIdGoesFrom255To1() {
+        transport.connect("a")
+        transport.setMtu("a", 185)
+        val ids = (1..256).map {
+            assertTrue(transport.enqueue("a", byteArrayOf(1)))
+            val id = transport.nextFragment("a")!![1].toInt() and 255
+            assertTrue(transport.notificationComplete("a", true))
+            id
+        }
+        assertEquals((1..255).toList() + 1, ids)
+    }
+
     @Test fun enqueueRefusalReasonsNameTheFirstEnforcedLimit() {
         assertEquals("unknown_peer", transport.enqueueRefusalReason("missing", 1))
         assertTrue(transport.connect("a"))
