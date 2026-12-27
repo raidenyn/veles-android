@@ -16,6 +16,6 @@
 ## 4. Documentation and gate
 
 - [x] 4.1 The module texts, `VELES-PATCH.md` and the host README describe the recorded reports. (evidence: diff review of the three texts at 138b64f)
-- [ ] 4.2 The verify gate passes at `task-end` for the commit that is pushed.
+- [x] 4.2 The verify gate passes at `task-end` for the commit that is pushed. (evidence: `verify-gate run task-end` passed at 392fdda)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
