@@ -1,7 +1,9 @@
 package me.nagaev.veles.debugprobe
 
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.common.LogConfig
@@ -16,6 +18,7 @@ import me.nagaev.veles.otp.handlers.Money
 import me.nagaev.veles.otp.handlers.Otp
 import me.nagaev.veles.otp.handlers.OtpMessage
 import me.nagaev.veles.settings.SettingsRepository
+import me.nagaev.veles.trust.IdentityKeyStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,7 +55,12 @@ class DeliveryCommandsTest {
             scope.backgroundScope,
             log,
         )
-        val commands = DeliveryCommands(coordinator, settings) { results += it }
+        val commands = DeliveryCommands(coordinator, settings, { 1_700_000_000_000 }, { elapsed }) { results += it }
+
+        suspend fun times(): String {
+            commands.times()
+            return results.last()
+        }
 
         fun offer(code: String) = coordinator.onOtpMessageReceived(
             OtpMessage(Otp(value = code, id = "QRST"), Money(BigDecimal("100.50"), "THB"), "SecretShop"),
@@ -117,8 +125,40 @@ class DeliveryCommandsTest {
         assertEquals(DeliveryPolicy.ALWAYS, policy)
     }
 
+    @Test fun `times of a blocked event`() = harness {
+        policy = DeliveryPolicy.UNLOCKED_ONLY
+        elapsed = 5_000
+        offer("111111")
+        elapsed = 65_000
+
+        val line = times()
+
+        val id = coordinator.bufferedTimes().single().idPrefix
+        assertEquals(
+            "times wall=1700000000000 elapsed=65000 policy=unlocked_only interactive=true unlocked=false " +
+                "events=$id:5000:605000",
+            line,
+        )
+    }
+
+    @Test fun `times without an event, and while disabled`() = harness {
+        assertEquals("times wall=1700000000000 elapsed=0 policy=always interactive=true unlocked=false events=", times())
+        coordinator.onSharingEnabledChanged(false)
+        assertEquals("times disabled", times())
+    }
+
+    @Test fun `dropping the identity key answers what it found`() {
+        val keys = mockk<IdentityKeyStore>(relaxUnitFun = true) { every { publicKey() } returnsMany listOf("key", null) }
+
+        assertEquals("identity key dropped", dropIdentityKey(keys))
+        assertEquals("identity key missing", dropIdentityKey(keys))
+
+        verify(exactly = 1) { keys.delete() }
+    }
+
     @Test fun `no result holds message content`() = harness {
         offer("987654")
+        times()
         status()
         policy = DeliveryPolicy.UNLOCKED_ONLY
         status()

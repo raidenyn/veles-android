@@ -10,6 +10,12 @@ private const val MIN_REMAINING_MILLIS = 1_000L
 
 internal enum class OfferResult { ADDED, DUPLICATE, REJECTED }
 
+/** When a held event arrived and ends, in [DeliveryClock.elapsedMillis], with a short id and no content. */
+internal data class BufferedEventTime(val idPrefix: String, val receivedAtMillis: Long, val expiresAtMillis: Long)
+
+/** Bounded prefix: enough to tell events apart, never a full reference. */
+internal const val ID_PREFIX_CHARS = 8
+
 /**
  * At most five events for at most ten minutes, in memory only. Not thread-safe: the coordinator
  * owns it and locks. Each operation reads the clock once and removes expired entries first.
@@ -43,6 +49,12 @@ internal class OtpEventBuffer(private val clock: DeliveryClock, private val newI
     }
 
     fun newestId(): String? = entries.lastOrNull()?.event?.id
+
+    /** Oldest first. */
+    fun times(): List<BufferedEventTime> {
+        purgeNow()
+        return entries.map { BufferedEventTime(it.event.id.take(ID_PREFIX_CHARS), it.receivedAt, it.receivedAt + LIFETIME_MILLIS) }
+    }
 
     /** Returns the number of events left. */
     fun purge(): Int {

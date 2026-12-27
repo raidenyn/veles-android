@@ -5,6 +5,7 @@ package me.nagaev.veles.debugprobe
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -17,16 +18,18 @@ import me.nagaev.veles.common.VelesLog
 import me.nagaev.veles.delivery.DeliveryDecision
 import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
+import me.nagaev.veles.delivery.ID_PREFIX_CHARS
 import me.nagaev.veles.delivery.PhoneState
 import me.nagaev.veles.settings.SettingsRepository
-
-/** Bounded prefix: enough to tell events apart, never a full reference. */
-private const val ID_PREFIX_CHARS = 8
+import me.nagaev.veles.trust.AndroidIdentityKeyStore
+import me.nagaev.veles.trust.IdentityKeyStore
 
 /** Desktop delivery state for device checks. A result never holds a code, merchant or amount. */
 internal class DeliveryCommands(
     private val coordinator: DesktopDeliveryCoordinator,
     private val settings: SettingsRepository,
+    private val wallMillis: () -> Long = System::currentTimeMillis,
+    private val elapsedMillis: () -> Long = SystemClock::elapsedRealtime,
     private val result: (String) -> Unit,
 ) {
     suspend fun status() {
@@ -46,6 +49,17 @@ internal class DeliveryCommands(
         )
     }
 
+    /** For the locked phone run: the clocks, the phone state and when each held event arrived and ends. */
+    suspend fun times() {
+        val (policy, state) = when (val decision = coordinator.observe()) {
+            DeliveryDecision.Disabled -> return result("times disabled")
+            is DeliveryDecision.Blocked -> decision.policy to decision.state
+            is DeliveryDecision.Eligible -> decision.policy to decision.state
+        }
+        val events = coordinator.bufferedTimes().joinToString(",") { "${it.idPrefix}:${it.receivedAtMillis}:${it.expiresAtMillis}" }
+        result("times wall=${wallMillis()} elapsed=${elapsedMillis()} ${state(policy, state)} events=$events")
+    }
+
     suspend fun setPolicy(name: String?) {
         val policy = DeliveryPolicy.entries.firstOrNull { it.wireName() == name }
         if (policy == null) {
@@ -59,6 +73,13 @@ internal class DeliveryCommands(
     private fun DeliveryPolicy.wireName() = name.lowercase()
 
     private fun state(policy: DeliveryPolicy, state: PhoneState) = "policy=${policy.wireName()} interactive=${state.interactive} unlocked=${state.unlocked}"
+}
+
+/** For the key-loss run: the trust data stays and must then be unusable. */
+internal fun dropIdentityKey(keys: IdentityKeyStore): String {
+    if (keys.publicKey() == null) return "identity key missing"
+    keys.delete()
+    return "identity key dropped"
 }
 
 @EntryPoint
@@ -94,6 +115,8 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
                     ACTION_DELIVERY_STATUS -> commands.status()
                     ACTION_DELIVERY_POLICY -> commands.setPolicy(policy)
                     ACTION_DROP_NEXT -> pending.setResultData(dropNext(record))
+                    ACTION_DELIVERY_TIMES -> commands.times()
+                    ACTION_DROP_IDENTITY_KEY -> pending.setResultData(dropIdentityKey(AndroidIdentityKeyStore()))
                 }
             } catch (e: Exception) {
                 logger.d(PROBE_TAG, "delivery command failed: ${e.javaClass.simpleName}")
@@ -112,5 +135,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
         const val EXTRA_POLICY = "policy"
         const val ACTION_DROP_NEXT = "me.nagaev.veles.debug.DROP_NEXT"
         const val EXTRA_RECORD = "record"
+        const val ACTION_DELIVERY_TIMES = "me.nagaev.veles.debug.DELIVERY_TIMES"
+        const val ACTION_DROP_IDENTITY_KEY = "me.nagaev.veles.debug.DROP_IDENTITY_KEY"
     }
 }
