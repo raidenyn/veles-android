@@ -6,7 +6,13 @@
       "id": "me.nagaev.veles.otp23",
       "sha256": "3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f",
       "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
-      "build": "assembleDebug with the fixture signing init script"
+      "build": "assembleDebug with the fixture signing init script",
+      "second_build": {
+        "sha256": "0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+        "source": "the frozen commit, unchanged",
+        "used_for": "the NE2215 from the check of P.stop-during-start on; the earlier phone rows ran on the first build",
+        "note": "the two builds of the same source differ in file hash"
+      }
     },
     "extension": {
       "sha256_of_sorted_file_hashes": "732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
