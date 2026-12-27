@@ -8,7 +8,7 @@ import type { PhoneRole, Platform, StateField, Step } from './case.ts';
 import { shows, type Codes } from './codes.ts';
 import type { ComputerControl } from './computer.ts';
 import type { Sample } from './locked.ts';
-import { forbidden, quietLeft } from './observed.ts';
+import { forbidden, quietLeft, openSession } from './observed.ts';
 import type { Phone, Undo } from './phone.ts';
 import type { Run } from './steps.ts';
 import { waitFor } from './waits.ts';
@@ -288,10 +288,12 @@ export class DeviceSteps {
         const button = row.locator('[data-action="disconnect"]');
         if ((await button.count()) === 0) return '';
         const handle = await button.first().getAttribute('data-handle');
-        return this.run.page.evaluate(async (connection) => {
-            const events = await globalThis.velesDebug?.pullAll(connection ?? undefined);
-            return (events ?? []).map((e) => Array.from(e.sessionIdPrefix).join('.')).join();
-        }, handle);
+        return openSession(
+            this.run.page.evaluate(async (connection) => {
+                const events = await globalThis.velesDebug?.pullAll(connection ?? undefined);
+                return (events ?? []).map((e) => Array.from(e.sessionIdPrefix).join('.')).join();
+            }, handle),
+        );
     }
 
     private async stateOf(step: Step): Promise<Record<string, string>> {

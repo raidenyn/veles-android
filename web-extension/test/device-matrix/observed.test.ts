@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { forbidden, nextMessage, quietLeft } from './observed.ts';
+import { forbidden, nextMessage, openSession, quietLeft } from './observed.ts';
 import type { LogEntry } from './tap.ts';
 
 const entry = (at: number, dir: LogEntry['dir'], data: object, port = 1): LogEntry => ({
@@ -45,5 +45,17 @@ describe('quietLeft', () => {
 
     it('refuses a moment that is not in the log', () => {
         expect(() => quietLeft(log, 0, { seconds: 1, since: 'gone' })).toThrow('"gone"');
+    });
+});
+
+describe('openSession', () => {
+    it('reads no session on a handle that has none yet', async () => {
+        const refused = new Error('debug probe: session  is not an open full session');
+        await expect(openSession(Promise.reject(refused))).resolves.toBe('');
+    });
+
+    it('passes a session on and fails on any other error', async () => {
+        await expect(openSession(Promise.resolve('1.2'))).resolves.toBe('1.2');
+        await expect(openSession(Promise.reject(new Error('boom')))).rejects.toThrow('boom');
     });
 });

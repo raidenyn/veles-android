@@ -10,7 +10,8 @@ if ($Action -eq 'hash') {
     "result $((Get-FileHash $path).Hash.ToLower())"
 }
 if ($Action -eq 'remove') {
-    foreach ($key in $keys) { if (Test-Path $key) { Remove-ItemProperty -Path $key -Name '(default)' -ErrorAction SilentlyContinue } }
+    # The whole key: Remove-ItemProperty does not remove a default value.
+    foreach ($key in $keys) { if (Test-Path $key) { Remove-Item -Path $key -Recurse } }
 }
 if ($Action -eq 'replace') {
     if (-not (Test-Path $original)) { Copy-Item $manifest $original }

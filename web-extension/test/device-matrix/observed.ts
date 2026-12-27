@@ -41,3 +41,13 @@ export function quietLeft(
     if (from === undefined) throw new Error(`nothing in the log to count from: "${since}"`);
     return Math.max(0, from.at + seconds * 1000 - now);
 }
+
+/** The pulled session of a handle; a link that is still connecting has none to pull from. */
+export async function openSession(pulled: Promise<string>): Promise<string> {
+    try {
+        return await pulled;
+    } catch (error) {
+        if (String(error).includes('is not an open full session')) return '';
+        throw error;
+    }
+}
