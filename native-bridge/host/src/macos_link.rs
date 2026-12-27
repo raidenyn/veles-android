@@ -17,7 +17,9 @@
 //!   synchronous native call blocks only its own worker.
 
 use std::future::Future;
-use std::task::Poll;
+use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::admission::{AdmissionGate, Push, STAGED_DATA_EVENTS_MAX};
@@ -116,6 +118,114 @@ pub fn drain_preopen(
         }
     }
     Preopen::Open
+}
+
+// ---- power losses ----------------------------------------------------------------------------------
+
+/// Counts the state callbacks below powered-on and wakes whoever waits for the next one. One per
+/// process, like the central manager.
+#[derive(Debug, Default)]
+pub struct PowerLedger {
+    state: Mutex<LedgerState>,
+}
+
+#[derive(Debug, Default)]
+struct LedgerState {
+    losses: u64,
+    next_waiter: u64,
+    waiting: Vec<(u64, Waker)>,
+}
+
+/// The number of losses at the moment one connect was issued.
+#[derive(Debug, Default)]
+pub struct ConnectMark(OnceLock<u64>);
+
+impl ConnectMark {
+    pub fn is_issued(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
+impl PowerLedger {
+    fn state(&self) -> MutexGuard<'_, LedgerState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Only the CoreBluetooth state callback may call this: it is the native completion that
+    /// releases every connect marked before it.
+    pub fn record_loss(&self) {
+        let woken = {
+            let mut state = self.state();
+            state.losses += 1;
+            std::mem::take(&mut state.waiting)
+        };
+        for (_, waker) in woken {
+            waker.wake();
+        }
+    }
+
+    /// Only the CoreBluetooth queue block that issues the connect may call this, so that each
+    /// connect is wholly before or wholly after each state callback. A second call keeps the
+    /// first count.
+    pub fn mark_issued(&self, mark: &ConnectMark) {
+        let losses = self.state().losses;
+        let _ = mark.0.set(losses);
+    }
+
+    /// Ready once a loss was recorded after `mark` was set; never for an unset mark.
+    pub fn lost_since<'a>(&'a self, mark: &'a ConnectMark) -> LostSince<'a> {
+        LostSince {
+            ledger: self,
+            mark,
+            id: None,
+        }
+    }
+
+    /// Number of registered waiters.
+    pub fn waiting(&self) -> usize {
+        self.state().waiting.len()
+    }
+}
+
+/// The future of [`PowerLedger::lost_since`]. Dropping it removes its waiter.
+#[derive(Debug)]
+#[must_use = "does nothing unless polled"]
+pub struct LostSince<'a> {
+    ledger: &'a PowerLedger,
+    mark: &'a ConnectMark,
+    id: Option<u64>,
+}
+
+impl Future for LostSince<'_> {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let ledger = self.ledger;
+        let mut state = ledger.state();
+        if self.mark.0.get().is_some_and(|&at| state.losses > at) {
+            return Poll::Ready(());
+        }
+        let id = *self.id.get_or_insert_with(|| {
+            state.next_waiter += 1;
+            state.next_waiter
+        });
+        match state.waiting.iter_mut().find(|(other, _)| *other == id) {
+            Some((_, waker)) => waker.clone_from(cx.waker()),
+            None => state.waiting.push((id, cx.waker().clone())),
+        }
+        Poll::Pending
+    }
+}
+
+impl Drop for LostSince<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            self.ledger
+                .state()
+                .waiting
+                .retain(|(other, _)| *other != id);
+        }
+    }
 }
 
 // ---- release ----------------------------------------------------------------------------------------

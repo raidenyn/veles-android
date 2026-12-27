@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::future::{Future, pending};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::task::Poll;
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use veles_ble_host::admission::{AdmissionGate, STAGED_DATA_EVENTS_MAX};
@@ -19,8 +19,8 @@ use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, Flow, Held, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, on_update,
-    release, spawn_isolated,
+    Clock, ConnectMark, Flow, Held, LostSince, Notification, OsLink, PowerLedger, Preopen,
+    ReleaseBudgets, drain_preopen, on_update, release, spawn_isolated,
 };
 
 const CONN: u64 = 5;
@@ -418,5 +418,124 @@ fn an_unacknowledged_pending_connect_never_announces_even_after_the_core_request
         announced.load(Ordering::SeqCst),
         0,
         "no ShutdownComplete either"
+    );
+}
+
+// ---- power losses --------------------------------------------------------------------------------------------
+
+/// Counts how often it was woken.
+#[derive(Default)]
+struct Wakes(AtomicU32);
+
+impl Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn counting() -> (Arc<Wakes>, Waker) {
+    let wakes = Arc::new(Wakes::default());
+    (Arc::clone(&wakes), Waker::from(wakes))
+}
+
+fn poll_with(future: &mut LostSince<'_>, waker: &Waker) -> Poll<()> {
+    std::pin::Pin::new(future).poll(&mut Context::from_waker(waker))
+}
+
+fn woken(wakes: &Wakes) -> u32 {
+    wakes.0.load(Ordering::SeqCst)
+}
+
+#[test]
+fn a_loss_before_the_release_starts_counts() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    ledger.record_loss();
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Ready(())
+    );
+}
+
+#[test]
+fn a_loss_before_the_connect_never_counts() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.record_loss();
+    ledger.mark_issued(&mark);
+    let (_wakes, waker) = counting();
+    let mut lost = ledger.lost_since(&mark);
+    assert_eq!(poll_with(&mut lost, &waker), Poll::Pending);
+    ledger.record_loss();
+    assert_eq!(poll_with(&mut lost, &waker), Poll::Ready(()));
+}
+
+#[test]
+fn an_unissued_connect_has_no_loss() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.record_loss();
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Pending
+    );
+    assert!(!mark.is_issued());
+}
+
+#[test]
+fn one_loss_wakes_every_waiter() {
+    let ledger = PowerLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(&first);
+    ledger.mark_issued(&second);
+    let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
+    let (mut a, mut b) = (ledger.lost_since(&first), ledger.lost_since(&second));
+    assert_eq!(poll_with(&mut a, &waker_a), Poll::Pending);
+    assert_eq!(poll_with(&mut b, &waker_b), Poll::Pending);
+    ledger.record_loss();
+    assert_eq!((woken(&wakes_a), woken(&wakes_b)), (1, 1));
+    assert_eq!(poll_with(&mut a, &waker_a), Poll::Ready(()));
+    assert_eq!(poll_with(&mut b, &waker_b), Poll::Ready(()));
+}
+
+#[test]
+fn polling_again_keeps_one_waiter() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
+    let mut lost = ledger.lost_since(&mark);
+    assert_eq!(poll_with(&mut lost, &waker_a), Poll::Pending);
+    assert_eq!(poll_with(&mut lost, &waker_b), Poll::Pending);
+    assert_eq!(ledger.waiting(), 1);
+    ledger.record_loss();
+    assert_eq!((woken(&wakes_a), woken(&wakes_b)), (0, 1));
+}
+
+#[test]
+fn a_dropped_waiter_leaves_nothing_behind() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    let (wakes, waker) = counting();
+    let (mut a, mut b) = (ledger.lost_since(&mark), ledger.lost_since(&mark));
+    assert_eq!(poll_with(&mut a, &waker), Poll::Pending);
+    assert_eq!(poll_with(&mut b, &waker), Poll::Pending);
+    drop(a);
+    assert_eq!(ledger.waiting(), 1);
+    drop(b);
+    assert_eq!(ledger.waiting(), 0);
+    ledger.record_loss();
+    assert_eq!(woken(&wakes), 0);
+}
+
+#[test]
+fn a_mark_keeps_its_first_count() {
+    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    ledger.mark_issued(&mark);
+    ledger.record_loss();
+    ledger.mark_issued(&mark);
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.lost_since(&mark), &waker),
+        Poll::Ready(())
     );
 }
