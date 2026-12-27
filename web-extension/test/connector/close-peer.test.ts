@@ -287,6 +287,95 @@ async function driveToPending(link: PairingLink, transport: FakeTransport, phone
     await phone.acceptClientIdentity(transport.sent[3]);
 }
 
+/** A link whose pending-record write hangs, as a stuck trust store. */
+async function hungPendingWrite() {
+    const clock = new SessionClock();
+    const trust = await createTestTrust(clock);
+    const transport = new FakeTransport();
+    const phone = await PhonePeer.create({ code: '000042' });
+    const entered = deferred();
+    const release = deferred();
+    const link = await PairingLink.start({
+        controller: transport,
+        repo: {
+            identity: () => trust.repository.identity(),
+            peers: () => trust.repository.peers(),
+            revoke: (peerId) => trust.repository.revoke(peerId),
+            confirm: (peerId, stage, proof) => trust.repository.confirm(peerId, stage, proof),
+            addPending: async (peer) => {
+                entered.resolve();
+                await release.promise;
+                await trust.repository.addPending(peer);
+            },
+        },
+        code: '000042',
+        clock: clock.now,
+        deviceHandle: 'device-hung',
+        tickIntervalMs: 0,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+    });
+    await link.receive(phone.offerFor(transport.sent[0]));
+    const cA = phone.acceptPoint(transport.sent[1]);
+    await link.receive(encodePairingFrame(PairingFrameType.CA, cA));
+    await phone.acceptConfirmB(transport.sent[2]);
+    const writing = link.receive(await phone.identityFrame());
+    await entered.promise;
+    const finish = async () => {
+        release.resolve();
+        await writing;
+        await link.settled();
+        phone.close();
+    };
+    return { clock, transport, link, finish };
+}
+
+type Ending = (link: PairingLink, transport: FakeTransport) => unknown;
+
+const ENDINGS: [string, Ending[]][] = [
+    ['terminate', [(link) => link.terminate()]],
+    ['cancel', [(link) => link.cancel()]],
+    ['dispose', [(link) => link.dispose()]],
+    ['the port closes', [(_link, transport) => transport.closeHandle('link-device-hung')]],
+    [
+        'a cancel is followed by a loss',
+        [(link) => link.cancel(), (_link, transport) => transport.closeHandle('link-device-hung')],
+    ],
+];
+
+describe('PairingLink key erasure', () => {
+    it.each(ENDINGS)(
+        'erases the keys in time when %s during a hung write',
+        async (_name, steps) => {
+            const { clock, transport, link, finish } = await hungPendingWrite();
+            const ending = steps.map((step) => step(link, transport));
+
+            clock.advance(799);
+            expect(link.machine.enrollmentKeysForTest()).not.toBeNull();
+            clock.advance(1);
+            expect(link.machine.enrollmentKeysForTest()).toBeNull();
+
+            await finish();
+            await Promise.all(ending);
+        },
+    );
+
+    it('still makes a revocation wait for the hung step', async () => {
+        const { clock, link, finish } = await hungPendingWrite();
+        let settled = false;
+        const revocation = link.terminate().then(() => {
+            settled = true;
+        });
+
+        clock.advance(800);
+        await flush();
+        expect(settled).toBe(false);
+
+        await finish();
+        await revocation;
+    });
+});
+
 describe('PairingLink.terminate', () => {
     it('shares one teardown with every concurrent caller', async () => {
         const clock = new SessionClock();

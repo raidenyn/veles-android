@@ -28,6 +28,11 @@ export const BRIDGE_ERROR_STAGE_MAX_BYTES = 32;
 export const BRIDGE_RECORD_MAX_BYTES = 5_120;
 export const RECORD_MAX_BYTES = 4_096;
 
+/** `disconnect_cleanup_max_seconds`: session and pairing keys are gone by then. */
+export const DISCONNECT_CLEANUP_MAX_MS = 1_000;
+/** When the forced erasure of a pairing starts, so that it is done in time. */
+export const PAIRING_FORCED_ERASURE_MS = 800;
+
 // Connector-owned stores. The send queue ceiling intentionally includes the
 // operation that is currently in flight, exactly like the host's
 // "pending + in-flight" send storage accounting.

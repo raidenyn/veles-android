@@ -236,6 +236,32 @@ function importAes(raw: Uint8Array): Promise<CryptoKey> {
     return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
+interface DerivedEnrollment {
+    keys: EnrollmentKeys;
+    prefix: Uint8Array;
+    aToBKey: CryptoKey;
+    bToAKey: CryptoKey;
+}
+
+/** The §5.1 keys of one enrollment, held by the caller until it installs or wipes them. */
+async function deriveEnrollment(
+    shared: Uint8Array,
+    context: Uint8Array,
+): Promise<DerivedEnrollment> {
+    const keys = await deriveEnrollmentKeys(shared, context);
+    try {
+        return {
+            keys,
+            prefix: await enrollmentSessionPrefix(context),
+            aToBKey: await importAes(keys.aToBAesKey),
+            bToAKey: await importAes(keys.bToAAesKey),
+        };
+    } catch (error) {
+        wipeEnrollmentKeys(keys);
+        throw error;
+    }
+}
+
 /** The §11.2 client state machine for one enrollment connection. */
 export class ClientMachine {
     readonly #core: PairingCore;
@@ -257,6 +283,8 @@ export class ClientMachine {
     #state: ClientState = 'idle';
     #failure = false;
     #closed = false;
+    /** Set by `eraseNow`: the live material is gone and the machine sends nothing more. */
+    #ended = false;
     #queue: Promise<unknown> = Promise.resolve();
     #lastActivity = 0;
 
@@ -383,10 +411,21 @@ export class ClientMachine {
         return this.#serial(() => this.#cancel(), true);
     }
 
+    /**
+     * Erases the live material of a lost link while a step may still run (design D1). It does
+     * not wait for the queue. The ids of the pending and the bound peer stay until the ordered
+     * end, so that a cancel still deletes its record and a revocation still finds the link.
+     */
+    eraseNow(): void {
+        this.#ended = true;
+        this.#eraseLive();
+    }
+
     /** Link loss: erases material and returns to `idle`, keeping a durable pending record. */
     onDisconnect(): Promise<void> {
         return this.#serial(() => {
             this.#eraseLive();
+            this.#boundPeerId = null;
             this.#state = 'idle';
             this.#failure = true;
             this.#closed = true;
@@ -433,6 +472,7 @@ export class ClientMachine {
      * cleanup (the id is deliberately preserved by `#eraseLive`).
      */
     #assertNotCancelled(): void {
+        if (this.#ended) throw new ClientReject();
         if (!this.#isCancelled()) return;
         this.#eraseLive();
         this.#state = 'idle';
@@ -444,7 +484,7 @@ export class ClientMachine {
 
     async #onFrame(bytes: Uint8Array): Promise<Uint8Array[]> {
         const preAuth = PRE_AUTH_STATES.has(this.#state);
-        if (this.#state === 'idle') return [];
+        if (this.#state === 'idle' || this.#ended) return [];
         try {
             if (PROTECTED_STATES.has(this.#state)) return await this.#onProtected(bytes);
             return await this.#onPlain(bytes);
@@ -452,7 +492,7 @@ export class ClientMachine {
             // A cancellation that landed mid-transition already erased the machine;
             // it must not become a pre-authentication reject frame (the link drops
             // the attempt instead).
-            if (this.#isCancelled()) throw error;
+            if (this.#isCancelled() || this.#ended) throw error;
             return preAuth ? this.#failPreAuthentication() : this.#failPostAuthentication();
         }
     }
@@ -543,19 +583,27 @@ export class ClientMachine {
             execution.close();
             this.#execution = null;
         }
+        let derived: DerivedEnrollment;
         try {
-            this.#keys = await deriveEnrollmentKeys(shared, context);
-            this.#prefix = await enrollmentSessionPrefix(context);
-            this.#aToBKey = await importAes(this.#keys.aToBAesKey);
-            this.#bToAKey = await importAes(this.#keys.bToAAesKey);
+            derived = await deriveEnrollment(shared, context);
         } catch {
             return this.#failPostAuthentication();
         } finally {
             shared.fill(0);
         }
-        // Key derivation is asynchronous: a cancel that landed meanwhile must
+        // Key derivation is asynchronous: a cancel or an erasure that landed meanwhile must
         // release neither `cB` nor any live enrollment key.
-        this.#assertNotCancelled();
+        try {
+            this.#assertNotCancelled();
+        } catch (error) {
+            wipeEnrollmentKeys(derived.keys);
+            derived.prefix.fill(0);
+            throw error;
+        }
+        this.#keys = derived.keys;
+        this.#prefix = derived.prefix;
+        this.#aToBKey = derived.aToBKey;
+        this.#bToAKey = derived.bToAKey;
         this.#phoneConfirm = payload.slice();
         this.#clientConfirm = confirmation.slice();
         this.#rxSequence = 0n;
@@ -690,6 +738,7 @@ export class ClientMachine {
         // The record is durable from here on: remember its id before any further
         // await so a cancellation can still delete exactly this enrollment's record.
         this.#pendingPeerId = hex(phone.installationId);
+        this.#assertNotCancelled();
         this.#phoneBody = phoneBody;
         this.#clientBody = ownBody;
         this.#et = et;
@@ -770,17 +819,20 @@ export class ClientMachine {
         const peerId = this.#pendingPeerId;
         const prefix = this.#prefix;
         if (peerId === null || prefix === null) return this.#failPostAuthentication();
+        // Read once: an erasure during the store call zeroes the prefix the id comes from.
+        const sessionId = hex(prefix);
         try {
             // The repository verifier is the session-bound proof registry filled here with the
             // MAC this enrollment connection just verified; it receives the real received MAC.
-            this.#proofs?.register(hex(prefix), [
-                { peerId, stage: 'complete', proof: body.slice() },
-            ]);
+            this.#proofs?.register(sessionId, [{ peerId, stage: 'complete', proof: body.slice() }]);
             await this.#repo.confirm(peerId, 'complete', body.slice());
         } catch {
-            this.#proofs?.revoke(hex(prefix));
+            this.#proofs?.revoke(sessionId);
             return this.#failPostAuthentication();
         }
+        // The record is active. After an erasure there is no key for the ack, which the phone
+        // then recovers like a lost one.
+        if (this.#ended) return this.#endActive([]);
         // The confirmation is asynchronous; a cancel that landed meanwhile must
         // not release the activation ack.
         this.#assertNotCancelled();
@@ -802,19 +854,28 @@ export class ClientMachine {
             );
             ack.fill(0);
         } catch {
-            return this.#failPostAuthentication();
+            return this.#ended ? this.#endActive([]) : this.#failPostAuthentication();
         }
+        if (this.#ended) return this.#endActive([]);
         // The ack and its record are asynchronous; a cancel that landed meanwhile
         // must not send the ack or mark the enrollment active.
         this.#assertNotCancelled();
         this.#txSequence += 1n;
-        // OTP2-CRY-019e: the client erases every enrollment key immediately
-        // after sending the ack; only the public fingerprint remains.
+        return this.#endActive([frame]);
+    }
+
+    /**
+     * OTP2-CRY-019e: the client erases every enrollment key immediately after sending the ack;
+     * only the public fingerprint remains.
+     */
+    #endActive(frames: Uint8Array[]): Uint8Array[] {
+        this.#pendingPeerId = null;
         this.#eraseLive();
+        this.#boundPeerId = null;
         this.#state = 'active';
         this.#closed = true;
         this.#lastActivity = this.#clock();
-        return [frame];
+        return frames;
     }
 
     async #onAppError(body: Uint8Array): Promise<Uint8Array[]> {
@@ -865,6 +926,7 @@ export class ClientMachine {
     async #cancel(): Promise<boolean> {
         const peerId = this.#pendingPeerId;
         this.#eraseLive();
+        this.#boundPeerId = null;
         this.#state = 'idle';
         this.#failure = false;
         this.#closed = true;
@@ -945,7 +1007,8 @@ export class ClientMachine {
         // Every terminal path (success, failure, timeout, disconnect, cancel)
         // passes through here, so the code reference never outlives the attempt.
         this.#code = '';
-        this.#boundPeerId = null;
+        // An erasure from outside leaves the binding to the ordered end.
+        if (!this.#ended) this.#boundPeerId = null;
         this.#execution?.close();
         this.#execution = null;
         if (this.#keys !== null) {

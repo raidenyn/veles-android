@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
     ConnectorApp,
@@ -27,6 +27,7 @@ import type { ChromeTrustRepository } from '../../src/trust/repository';
 import {
     SessionClock,
     createTestTrust,
+    deferred,
     flush,
     sessionEngineDeps,
 } from '../connector/session-harness';
@@ -45,7 +46,13 @@ interface Run {
 }
 
 async function setup(
-    options: { phoneCode?: string; code?: string; repo?: ClientTrustRepository } = {},
+    options: {
+        phoneCode?: string;
+        code?: string;
+        repo?: ClientTrustRepository;
+        proofs?: ProofRegistry;
+        validatePoint?: (point: Uint8Array) => Promise<unknown>;
+    } = {},
 ): Promise<Run> {
     const clock = new SessionClock();
     const trust = await createTestTrust(clock);
@@ -57,6 +64,8 @@ async function setup(
         repo,
         clock: clock.now,
         code,
+        ...(options.proofs === undefined ? {} : { proofs: options.proofs }),
+        ...(options.validatePoint === undefined ? {} : { validatePoint: options.validatePoint }),
     });
     return { clock, trust, phone, machine, repo };
 }
@@ -1360,5 +1369,149 @@ describe('client enrollment machine', () => {
         const source = readFileSync(new URL('../../src/pairing/link.ts', import.meta.url), 'utf8');
         expect(source).not.toContain("from '../connector/sessions'");
         expect(source).not.toContain('new SessionManager');
+    });
+});
+
+/** One store or crypto call that waits until the test lets it go. */
+function hang() {
+    const entered = deferred();
+    const release = deferred();
+    return {
+        entered: entered.promise,
+        release: () => release.resolve(),
+        wait: () => {
+            entered.resolve();
+            return release.promise;
+        },
+    };
+}
+
+/** The test trust store with a `confirm` that waits, then succeeds or fails. */
+function hungConfirm(
+    trust: ChromeTrustRepository,
+    gate: ReturnType<typeof hang>,
+    fails = false,
+): ClientTrustRepository {
+    return {
+        identity: () => trust.identity(),
+        peers: () => trust.peers(),
+        addPending: (peer) => trust.addPending(peer),
+        revoke: (peerId) => trust.revoke(peerId),
+        confirm: async (peerId, stage, proof) => {
+            await gate.wait();
+            if (fails) throw new Error('store unavailable');
+            await trust.confirm(peerId, stage, proof);
+        },
+    };
+}
+
+describe('eraseNow', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('during the key derivation installs no key', async () => {
+        const run = await setup();
+        const gate = hang();
+        const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+        try {
+            const cA = await toAwaitingCa(run);
+            vi.spyOn(crypto.subtle, 'importKey').mockImplementation((async (
+                ...args: Parameters<typeof importKey>
+            ) => {
+                if ((args[2] as { name?: string }).name === 'AES-GCM') await gate.wait();
+                return importKey(...args);
+            }) as typeof crypto.subtle.importKey);
+            const processing = run.machine.onFrame(caFrame(cA));
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).rejects.toBeTruthy();
+            expect(run.machine.enrollmentKeysForTest()).toBeNull();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('before authentication sends no reject frame', async () => {
+        const gate = hang();
+        const run = await setup({ validatePoint: () => gate.wait() });
+        try {
+            const processing = run.machine.onFrame(run.phone.offerFor(run.machine.start()));
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).rejects.toBeTruthy();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('keeps the pending record and the bound peer', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            run.machine.eraseNow();
+
+            expect(run.machine.enrollmentKeysForTest()).toBeNull();
+            expect(run.machine.boundPeerId()).toBe(hexOf(run.phone.installationId));
+            expect((await run.trust.repository.peers()).map((peer) => peer.state)).toEqual([
+                'pending',
+            ]);
+            await run.machine.cancel();
+            expect(await run.trust.repository.peers()).toEqual([]);
+            expect(run.machine.boundPeerId()).toBeUndefined();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('an activation confirmed after the erasure ends active without an ack', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        trust.bindVerifier(async () => true);
+        const gate = hang();
+        const run = await setup({ repo: hungConfirm(trust.repository, gate) });
+        try {
+            await toAwaitingComplete(run);
+            const processing = run.machine.onFrame(await run.phone.completeFrame());
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).resolves.toEqual([]);
+            expect(run.machine.state).toBe('active');
+            expect(run.machine.closed).toBe(true);
+            expect(run.machine.failed).toBe(false);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a failed confirm after the erasure revokes the proof of the right session', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const gate = hang();
+        const proofs = new ProofRegistry();
+        const registered = vi.spyOn(proofs, 'register');
+        const revoked = vi.spyOn(proofs, 'revoke');
+        const run = await setup({ repo: hungConfirm(trust.repository, gate, true), proofs });
+        try {
+            await toAwaitingComplete(run);
+            const processing = run.machine.onFrame(await run.phone.completeFrame());
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+            await processing;
+
+            expect(revoked).toHaveBeenCalledWith(registered.mock.calls[0][0]);
+        } finally {
+            run.phone.close();
+        }
     });
 });
