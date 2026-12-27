@@ -88,6 +88,12 @@ Source: criteria
 - Review round 1: 0 critical, 2 high, 5 low, all accepted and fixed. High: a second provenance check with its own list of patched files; a planned test that used the wall clock. Low: a connect that could go to a central just powered off, wakers kept after a release, the fake's constructor, a duplicate test, a stale comment.
 - Review round 2: 0 critical, 0 high, 3 low, all fixed after the round: the wrong function named for the Python list, a test that exists already, two texts that say the adapter never ran on a Mac.
 - Out of scope, for a follow-up issue: a phone that drops the link during discovery may stay fenced in the same way, because its disconnect event is not kept in that phase. This is read from the code and not tried on a device.
+- Reviewer: claudeAgent/claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply: a flaky process test (`broken_stdout_terminates_clean_bounded`, flaky on the base branch too) is fixed in the test.
+- Apply: the Mac run cases take no picture, because the tool refuses one while a phone is stored under the name "Phone".
+- Apply: the first radio-switch program ran outside the signed test bundle and caused one Bluetooth prompt for `bt`; the runs use the bundled one.
+- Apply: #259 filed for a link that the phone drops during discovery (read from the code, not tried).
+- Apply, whole-branch review: 0 critical, 0 high, 3 low. The three low text findings are deferred: the host README sentence on the release rule omits `didFailToConnect` and the disconnect event; two comments in `tests/process.rs` describe the old broken-stdout test; the evidence README does not say that most raw logs of the earlier probe were lost.
 
 ## Questions to the owner
 
@@ -104,9 +110,3 @@ The message that explained the question said that the two-link case had 3 cycles
 ## Open Questions
 
 None.
-- Reviewer: claudeAgent/claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
-- Apply: a flaky process test (`broken_stdout_terminates_clean_bounded`, flaky on the base branch too) is fixed in the test.
-- Apply: the Mac run cases take no picture, because the tool refuses one while a phone is stored under the name "Phone".
-- Apply: the first radio-switch program ran outside the signed test bundle and caused one Bluetooth prompt for `bt`; the runs use the bundled one.
-- Apply: #259 filed for a link that the phone drops during discovery (read from the code, not tried).
-- Apply, whole-branch review: 0 critical, 0 high, 3 low. The three low text findings are deferred: the host README sentence on the release rule omits `didFailToConnect` and the disconnect event; two comments in `tests/process.rs` describe the old broken-stdout test; the evidence README does not say that most raw logs of the earlier probe were lost.
