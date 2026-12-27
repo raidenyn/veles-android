@@ -1,10 +1,6 @@
 {
-  "decision": "ACCEPTED",
-  "decision_reference": {
-    "words": "Fix rows, then accept (Recommended)",
-    "date": "2026-12-27",
-    "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
-  },
+  "decision": "OPEN",
+  "decision_reference": null,
   "rows": [
     {
       "id": "P.locked-default-policy",

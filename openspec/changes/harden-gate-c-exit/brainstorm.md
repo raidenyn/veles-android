@@ -83,6 +83,9 @@ Source: criteria
 - Reviewed: specs, 4 rounds, clean
 - Reviewed: tasks, 3 rounds, clean
 - Reviewed: plan, 3 rounds, clean
+- Reviewer: claude-opus-5-6 for apply reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Tasks ticked with a part that comes later: the five spec pages of task 8.5 are written when the change is archived.
+- Whole-branch review: two defects and two regressions of their first fix are fixed; deferred minors are listed in the pull request.
 
 ## Questions to the owner
 
@@ -126,6 +129,13 @@ when it passes; when it does not, ask again.
 The rerun passed (`docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun.md`). The second adjudication
 found the narrowed `P.ninth-client` wording still wrong, because all eight slots were freed, not one; the claim now says
 "connects after the slots are free".
+
+### 2026-12-27: Product code changed after the Gate C acceptance
+
+Question: the whole-branch review found two defects in the Android app (no erasure limit when a session is ended on
+purpose; an unexpected Bluetooth error could end the process), and their first fix caused two more. All are fixed
+test-first, so the app differs from the frozen commit of the runs. Freeze again and rerun the rows whose code changed,
+rerun everything, or keep the acceptance on the old commit with the difference stated?
 
 ## Open Questions
 
