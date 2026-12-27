@@ -293,4 +293,9 @@ describe('exec', () => {
         );
         expect(failure).toBe('sh exited with 3');
     });
+
+    it('reports the exit code of a program that ends without reading its input', async () => {
+        const input = 'x'.repeat(8 * 1024 * 1024);
+        await expect(exec(['sh', '-c', 'exit 3'], { input })).rejects.toThrow('sh exited with 3');
+    });
 });

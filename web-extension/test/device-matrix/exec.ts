@@ -18,5 +18,7 @@ export const exec: Exec = ([program, ...args], options = {}) =>
                 reject(new Error(`${program} exited with ${error.code ?? error.signal}`));
             },
         );
+        // A program may end before it reads its input; its exit code reports the outcome.
+        child.stdin?.on('error', () => undefined);
         child.stdin?.end(options.input ?? '');
     });

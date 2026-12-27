@@ -24,6 +24,8 @@ export type Start = (
 
 export const start: Start = ([program, ...args], input) => {
     const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    // A connection that fails ends the lines; it must not end the run before the devices are put back.
+    child.stdin.on('error', () => undefined);
     child.stdin.end(input);
     return { lines: createInterface({ input: child.stdout }), end: () => void child.kill() };
 };
