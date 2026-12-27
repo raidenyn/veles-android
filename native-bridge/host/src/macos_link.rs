@@ -10,16 +10,18 @@
 //!   through the gate's exactly-once terminal. No later fragment is admitted after it.
 //! - **Release**: [`release`] counts only an authoritative native completion — the OS
 //!   acknowledging the disconnect, a native completion already observed (`didFailToConnect`,
-//!   the delegate's disconnect event), or a state callback below powered-on that the OS
-//!   delivered after this link's connect was issued ([`PowerLedger`]). That callback is the OS
-//!   itself reporting the end of every link and pending connect, not a state poll: it is counted
-//!   on the queue that issues the connects, so it can never release a link newer than itself.
-//!   A state poll is never evidence: a pending connect whose cancellation is neither
-//!   acknowledged nor ended by that callback, an unavailable adapter or an exhausted budget is
-//!   NOT a release (fence kept, identity registered, nothing announced).
+//!   the delegate's disconnect event), or a completion the OS delivered after this link's
+//!   connect was issued ([`LinkLedger`]): a disconnect or failed-connect callback for this
+//!   phone, or a state callback below powered-on. Those callbacks are the OS itself reporting
+//!   the end of the link, not a state poll: each is counted on the queue that issues the
+//!   connects, so it can never release a link newer than itself. A state poll is never
+//!   evidence: a pending connect whose cancellation is neither acknowledged nor ended by one of
+//!   them, an unavailable adapter or an exhausted budget is NOT a release (fence kept, identity
+//!   registered, nothing announced).
 //! - **Isolation**: [`spawn_isolated`] gives every scan and link its own thread, so a wedged
 //!   synchronous native call blocks only its own worker.
 
+use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::pin::{Pin, pin};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -124,25 +126,34 @@ pub fn drain_preopen(
     Preopen::Open
 }
 
-// ---- power losses ----------------------------------------------------------------------------------
+// ---- link ends and power losses ---------------------------------------------------------------------
 
-/// Counts the state callbacks below powered-on and wakes whoever waits for the next one. One per
-/// process, like the central manager.
+/// Counts the state callbacks below powered-on and the link ends the OS reported for each phone,
+/// and wakes whoever waits for the next one. One per process, like the central manager.
 #[derive(Debug, Default)]
-pub struct PowerLedger {
+pub struct LinkLedger {
     state: Mutex<LedgerState>,
 }
 
 #[derive(Debug, Default)]
 struct LedgerState {
     losses: u64,
+    /// Ends per link. A link is known from its first issued connect.
+    ends: HashMap<String, u64>,
     next_waiter: u64,
     waiting: Vec<(u64, Waker)>,
 }
 
-/// The number of losses at the moment one connect was issued.
+/// One connect as it was when it was issued: its phone and the two counts.
 #[derive(Debug, Default)]
-pub struct ConnectMark(OnceLock<u64>);
+pub struct ConnectMark(OnceLock<Issued>);
+
+#[derive(Debug)]
+struct Issued {
+    link: String,
+    losses: u64,
+    ends: u64,
+}
 
 impl ConnectMark {
     pub fn is_issued(&self) -> bool {
@@ -150,17 +161,32 @@ impl ConnectMark {
     }
 }
 
-impl PowerLedger {
+impl LedgerState {
+    fn ends(&self, link: &str) -> u64 {
+        self.ends.get(link).copied().unwrap_or(0)
+    }
+
+    /// Whether the OS reported a loss, or an end of its phone, after `mark` was set.
+    fn ended(&self, mark: &ConnectMark) -> bool {
+        mark.0
+            .get()
+            .is_some_and(|at| self.losses > at.losses || self.ends(&at.link) > at.ends)
+    }
+}
+
+impl LinkLedger {
     fn state(&self) -> MutexGuard<'_, LedgerState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Only the CoreBluetooth state callback may call this: it is the native completion that
-    /// releases every connect marked before it.
-    pub fn record_loss(&self) {
+    /// Counts one native completion and wakes every waiter; `count` returns `false` when it
+    /// counted nothing.
+    fn record(&self, count: impl FnOnce(&mut LedgerState) -> bool) {
         let woken = {
             let mut state = self.state();
-            state.losses += 1;
+            if !count(&mut state) {
+                return;
+            }
             std::mem::take(&mut state.waiting)
         };
         for (_, waker) in woken {
@@ -168,17 +194,46 @@ impl PowerLedger {
         }
     }
 
-    /// Only the CoreBluetooth queue block that issues the connect may call this, so that each
-    /// connect is wholly before or wholly after each state callback. A second call keeps the
-    /// first count.
-    pub fn mark_issued(&self, mark: &ConnectMark) {
-        let losses = self.state().losses;
-        let _ = mark.0.set(losses);
+    /// Only the CoreBluetooth state callback may call this: it is the native completion that
+    /// releases every connect marked before it.
+    pub fn record_loss(&self) {
+        self.record(|state| {
+            state.losses += 1;
+            true
+        });
     }
 
-    /// Ready once a loss was recorded after `mark` was set; never for an unset mark.
-    pub fn lost_since<'a>(&'a self, mark: &'a ConnectMark) -> LostSince<'a> {
-        LostSince {
+    /// Only the CoreBluetooth callbacks that end one link (a disconnect, a failed connect) may
+    /// call this: it is the native completion that releases every connect to `link` marked before
+    /// it. A link that never had a connect issued is ignored.
+    pub fn record_end(&self, link: &str) {
+        self.record(|state| {
+            let ends = state.ends.get_mut(link);
+            let known = ends.is_some();
+            if let Some(ends) = ends {
+                *ends += 1;
+            }
+            known
+        });
+    }
+
+    /// Only the CoreBluetooth queue block that issues the connect may call this, so that each
+    /// connect is wholly before or wholly after each callback. A second call keeps the first
+    /// counts.
+    pub fn mark_issued(&self, link: &str, mark: &ConnectMark) {
+        let mut state = self.state();
+        let ends = *state.ends.entry(link.to_owned()).or_default();
+        let _ = mark.0.set(Issued {
+            link: link.to_owned(),
+            losses: state.losses,
+            ends,
+        });
+    }
+
+    /// Ready once a loss, or an end of its phone, was recorded after `mark` was set; never for an
+    /// unset mark.
+    pub fn ended_since<'a>(&'a self, mark: &'a ConnectMark) -> EndedSince<'a> {
+        EndedSince {
             ledger: self,
             mark,
             id: None,
@@ -191,22 +246,22 @@ impl PowerLedger {
     }
 }
 
-/// The future of [`PowerLedger::lost_since`]. Dropping it removes its waiter.
+/// The future of [`LinkLedger::ended_since`]. Dropping it removes its waiter.
 #[derive(Debug)]
 #[must_use = "does nothing unless polled"]
-pub struct LostSince<'a> {
-    ledger: &'a PowerLedger,
+pub struct EndedSince<'a> {
+    ledger: &'a LinkLedger,
     mark: &'a ConnectMark,
     id: Option<u64>,
 }
 
-impl Future for LostSince<'_> {
+impl Future for EndedSince<'_> {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
         let ledger = self.ledger;
         let mut state = ledger.state();
-        if self.mark.0.get().is_some_and(|&at| state.losses > at) {
+        if state.ended(self.mark) {
             return Poll::Ready(());
         }
         let id = *self.id.get_or_insert_with(|| {
@@ -221,7 +276,7 @@ impl Future for LostSince<'_> {
     }
 }
 
-impl Drop for LostSince<'_> {
+impl Drop for EndedSince<'_> {
     fn drop(&mut self) {
         if let Some(id) = self.id {
             self.ledger
@@ -237,13 +292,16 @@ impl Drop for LostSince<'_> {
 /// What the worker holds in the OS and must release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Held {
-    /// Nothing was acquired or no connect was ever issued, or the OS already completed the connection attempt unsuccessfully
-    /// (`didFailToConnect`), or the OS itself reported the disconnect (`didDisconnectPeripheral`
-    /// event): an authoritative native completion has been observed.
+    /// Nothing was acquired or no connect was ever issued, or the OS already completed the
+    /// connection attempt unsuccessfully (`didFailToConnect`), or the OS itself reported the
+    /// disconnect (the disconnect event the link loop received): an authoritative native
+    /// completion has been observed. An end reported before the loop could receive it is counted
+    /// by [`LinkLedger::record_end`] instead.
     Nothing,
     /// A connect was issued but never confirmed (cancelled, timed out or interrupted
-    /// mid-flight). CoreBluetooth gives no completion for a cancelled pending connect, so this is
-    /// released only if the OS acknowledges a disconnect or reports a power loss.
+    /// mid-flight). CoreBluetooth may give no completion for a cancelled pending connect, so this is
+    /// released only if the OS acknowledges a disconnect, or reports an end of the link or a
+    /// power loss.
     PendingConnect,
     /// The OS connection was established and no native disconnect was observed yet.
     Established,
@@ -280,9 +338,9 @@ pub trait OsLink {
     /// Issues the disconnect/cancel and resolves `true` only on the OS acknowledgement (the
     /// delegate's disconnect event for this peripheral).
     fn disconnect(&self) -> impl Future<Output = bool> + Send;
-    /// Resolves once the OS reported a power loss after this link's connect was issued, and
-    /// never otherwise ([`PowerLedger::lost_since`]).
-    fn power_lost(&self) -> impl Future<Output = ()> + Send;
+    /// Resolves once the OS reported an end of this link, or a power loss, after its connect was
+    /// issued, and never otherwise ([`LinkLedger::ended_since`]).
+    fn ended(&self) -> impl Future<Output = ()> + Send;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -295,11 +353,11 @@ pub struct ReleaseBudgets {
 
 /// Resolves on the first native completion; a refused disconnect alone never resolves it.
 async fn completion<O: OsLink + Sync>(os: &O) {
-    let mut lost = pin!(os.power_lost());
+    let mut ended = pin!(os.ended());
     let mut disconnect = pin!(os.disconnect());
     let mut refused = false;
     poll_fn(|cx| {
-        if lost.as_mut().poll(cx).is_ready() {
+        if ended.as_mut().poll(cx).is_ready() {
             return Poll::Ready(());
         }
         if !refused && let Poll::Ready(acknowledged) = disconnect.as_mut().poll(cx) {
@@ -315,11 +373,12 @@ async fn completion<O: OsLink + Sync>(os: &O) {
 
 /// Releases `held` and reports whether the release was OBSERVED. A release counts only through
 /// an authoritative native completion: [`Held::Nothing`], the OS acknowledging the disconnect,
-/// or the OS reporting a power loss after the connect ([`OsLink::power_lost`], asked first, so
-/// that with a loss already reported no disconnect is issued). A state poll is never evidence,
-/// so a pending connect whose cancellation is never acknowledged, an unavailable adapter, an
-/// unanswered or failed disconnect without a power loss, or an exhausted budget is `false`: the caller must keep the target fenced, keep the closing identity
-/// registered and announce nothing (the process-exit watchdog then fails the exit closed).
+/// or the OS reporting an end of the link or a power loss after the connect ([`OsLink::ended`],
+/// asked first, so that with one already reported no disconnect is issued). A state poll is never
+/// evidence, so a pending connect whose cancellation is never acknowledged, an unavailable
+/// adapter, an unanswered or failed disconnect with neither report, or an exhausted budget is
+/// `false`: the caller must keep the target fenced, keep the closing identity registered and
+/// announce nothing (the process-exit watchdog then fails the exit closed).
 pub async fn release<O: OsLink + Sync, C: Clock + Sync>(
     os: &O,
     clock: &C,

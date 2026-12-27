@@ -1,0 +1,202 @@
+--- a/src/macos.rs
++++ b/src/macos.rs
+@@ -246,7 +246,7 @@
+         _ = cancel.cancelled() => Err(Stop::Cancelled),
+         result = tokio::time::timeout_at(deadline, future) => match result {
+             Ok(Ok(value)) => Ok(value),
+-            Ok(Err(error)) => Err(Stop::Failed(classify(os_error(&error), stage))),
++            Ok(Err(error)) => { eprintln!("TRACE step {stage} failed kind={:?} text={error}", error.kind()); Err(Stop::Failed(classify(os_error(&error), stage))) }
+             Err(_) => Err(Stop::Failed(classify(OsError::Timeout, stage))),
+         },
+     }
+@@ -655,7 +655,7 @@
+     /// peripheral with no error.
+     async fn disconnect(&self) -> bool {
+         match shared_adapter().await {
+-            Ok(adapter) => adapter.disconnect_device(self.device).await.is_ok(),
++            Ok(adapter) => { let r = adapter.disconnect_device(self.device).await; eprintln!("TRACE disconnect_device -> {r:?}"); r.is_ok() }
+             Err(_) => false,
+         }
+     }
+@@ -767,6 +767,7 @@
+     }
+     // Release whatever the OS had established — also after a panic or a cancel — and certify
+     // only an observed release.
++    eprintln!("TRACE release starts kind={:?}", held.kind());
+     let released = AssertUnwindSafe(release_device(&mut held))
+         .catch_unwind()
+         .await
+@@ -774,6 +775,7 @@
+     if !released {
+         cleanup.mark_failed();
+     }
++    eprintln!("TRACE release observed={released}");
+     finish.released = released;
+     // `finish` drops here: it announces the release iff observed and requested.
+ }
+--- a/vendor/bluest/src/corebluetooth/delegates.rs
++++ b/vendor/bluest/src/corebluetooth/delegates.rs
+@@ -151,6 +151,7 @@
+     unsafe impl CBCentralManagerDelegate for CentralDelegate {
+         #[unsafe(method(centralManagerDidUpdateState:))]
+         fn did_update_state(&self, central: &CBCentralManager) {
++ eprintln!("TRACE cb centralManagerDidUpdateState:");
+             // VELES PATCH (see VELES-PATCH.md): the state that this callback reports, ahead of the
+             // lossy broadcast.
+             if let Some(observer) = &self.ivars().observer.0 {
+@@ -161,6 +162,7 @@
+ 
+         #[unsafe(method(centralManager:didConnectPeripheral:))]
+         fn did_connect_peripheral(&self, _central: &CBCentralManager, peripheral: &CBPeripheral) {
++ eprintln!("TRACE cb centralManager:didConnectPeripheral:");
+             let sender = &self.ivars().sender;
+             unsafe {
+                 if let Some(delegate) = peripheral
+@@ -184,6 +186,7 @@
+             peripheral: &CBPeripheral,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb didDisconnectPeripheral error={:?}", error.map(|e| (e.domain().to_string(), e.code())));
+             unsafe {
+                 let sender = &self.ivars().sender;
+                 if let Some(delegate) = peripheral
+@@ -211,6 +214,7 @@
+             adv_data: &NSDictionary<NSString>,
+             rssi: &NSNumber,
+         ) {
++ eprintln!("TRACE cb centralManager:didDiscoverPeripheral:advertisementData:RSSI:");
+             let sender = &self.ivars().sender;
+             let rssi: i16 = rssi.shortValue();
+             let event = CentralEvent::Discovered {
+@@ -229,6 +233,7 @@
+             event: CBConnectionEvent,
+             peripheral: &CBPeripheral,
+         ) {
++ eprintln!("TRACE cb centralManager:connectionEventDidOccur:forPeripheral:");
+             debug!("CentralDelegate received {:?}", event);
+ 
+             let sender = &self.ivars().sender;
+@@ -253,6 +258,7 @@
+ 
+         #[unsafe(method(centralManager:didFailToConnectPeripheral:error:))]
+         fn did_fail_to_connect(&self, _central: &CBCentralManager, peripheral: &CBPeripheral, error: Option<&NSError>) {
++ eprintln!("TRACE cb centralManager:didFailToConnectPeripheral:error:");
+             let _ = self.ivars().sender.try_broadcast(CentralEvent::ConnectFailed {
+                 peripheral: unsafe { Dispatched::retain(peripheral) },
+                 error: error.map(|e| e.retain()),
+@@ -304,6 +310,7 @@
+             characteristic: &CBCharacteristic,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didUpdateValueForCharacteristic:error:");
+             unsafe {
+                 let sender = &self.ivars().sender;
+                 let data = characteristic
+@@ -322,6 +329,7 @@
+ 
+         #[unsafe(method(peripheral:didDiscoverServices:))]
+         fn did_discover_services(&self, _peripheral: &CBPeripheral, error: Option<&NSError>) {
++ eprintln!("TRACE cb peripheral:didDiscoverServices:");
+             let _ = self.ivars().sender.try_broadcast(PeripheralEvent::DiscoveredServices {
+                 error: error.map(|e| e.retain()),
+             });
+@@ -334,6 +342,7 @@
+             service: &CBService,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didDiscoverIncludedServicesForService:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -345,11 +354,13 @@
+ 
+         #[unsafe(method(peripheralDidUpdateName:))]
+         fn did_update_name(&self, _peripheral: &CBPeripheral) {
++ eprintln!("TRACE cb peripheralDidUpdateName:");
+             let _ = self.ivars().sender.try_broadcast(PeripheralEvent::NameUpdate);
+         }
+ 
+         #[unsafe(method(peripheral:didModifyServices:))]
+         fn did_modify_services(&self, _peripheral: &CBPeripheral, invalidated_services: &NSArray<CBService>) {
++ eprintln!("TRACE cb peripheral:didModifyServices:");
+             let invalidated_services = invalidated_services
+                 .iter()
+                 .map(|x| unsafe { Dispatched::new(x) })
+@@ -362,10 +373,12 @@
+         }
+ 
+         #[unsafe(method(peripheralDidUpdateRSSI:error:))]
+-        fn did_update_rssi(&self, _peripheral: &CBPeripheral, _error: Option<&NSError>) {}
++        fn did_update_rssi(&self, _peripheral: &CBPeripheral, _error: Option<&NSError>) {
++ eprintln!("TRACE cb peripheralDidUpdateRSSI:error:");}
+ 
+         #[unsafe(method(peripheral:didReadRSSI:error:))]
+         fn did_read_rssi(&self, _peripheral: &CBPeripheral, rssi: &NSNumber, error: Option<&NSError>) {
++ eprintln!("TRACE cb peripheral:didReadRSSI:error:");
+             let _ = self.ivars().sender.try_broadcast(PeripheralEvent::ReadRssi {
+                 rssi: rssi.shortValue(),
+                 error: error.map(|e| e.retain()),
+@@ -379,6 +392,7 @@
+             service: &CBService,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didDiscoverCharacteristicsForService:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -395,6 +409,7 @@
+             characteristic: &CBCharacteristic,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didWriteValueForCharacteristic:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -411,6 +426,7 @@
+             characteristic: &CBCharacteristic,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didUpdateNotificationStateForCharacteristic:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -427,6 +443,7 @@
+             characteristic: &CBCharacteristic,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didDiscoverDescriptorsForCharacteristic:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -443,6 +460,7 @@
+             descriptor: &CBDescriptor,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didUpdateValueForDescriptor:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -459,6 +477,7 @@
+             descriptor: &CBDescriptor,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didWriteValueForDescriptor:error:");
+             let _ = self
+                 .ivars()
+                 .sender
+@@ -470,6 +489,7 @@
+ 
+         #[unsafe(method(peripheralIsReadyToSendWriteWithoutResponse:))]
+         fn is_ready_to_write_without_response(&self, _peripheral: &CBPeripheral) {
++ eprintln!("TRACE cb peripheralIsReadyToSendWriteWithoutResponse:");
+             let _ = self.ivars().sender.try_broadcast(PeripheralEvent::ReadyToWrite);
+         }
+ 
+@@ -480,6 +500,7 @@
+             channel: Option<&CBL2CAPChannel>,
+             error: Option<&NSError>,
+         ) {
++ eprintln!("TRACE cb peripheral:didOpenL2CAPChannel:error:");
+             if let Some(channel) = channel {
+                 let _ = self.ivars().sender.try_broadcast(PeripheralEvent::L2CAPChannelOpened {
+                     channel: unsafe { Dispatched::retain(channel) },

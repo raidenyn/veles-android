@@ -19,11 +19,13 @@ use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, ConnectMark, Flow, Held, LostSince, Notification, OsLink, PowerLedger, Preopen,
+    Clock, ConnectMark, EndedSince, Flow, Held, LinkLedger, Notification, OsLink, Preopen,
     ReleaseBudgets, drain_preopen, held_kind, on_update, release, spawn_isolated,
 };
 
 const CONN: u64 = 5;
+const PHONE: &str = "phone-a";
+const OTHER_PHONE: &str = "phone-b";
 
 fn rig() -> (
     BackendEvents,
@@ -215,7 +217,7 @@ struct Os {
     prepare: Option<bool>, // None = never answers
     ack: Option<bool>,
     disconnects: AtomicU32,
-    ledger: Arc<PowerLedger>,
+    ledger: Arc<LinkLedger>,
     mark: Arc<ConnectMark>,
 }
 
@@ -224,9 +226,13 @@ impl Os {
         Self::on(Arc::default(), ack)
     }
 
-    fn on(ledger: Arc<PowerLedger>, ack: Option<bool>) -> Self {
+    fn on(ledger: Arc<LinkLedger>, ack: Option<bool>) -> Self {
+        Self::linked(ledger, PHONE, ack)
+    }
+
+    fn linked(ledger: Arc<LinkLedger>, link: &str, ack: Option<bool>) -> Self {
         let mark = Arc::new(ConnectMark::default());
-        ledger.mark_issued(&mark);
+        ledger.mark_issued(link, &mark);
         Self {
             prepare: Some(true),
             ack,
@@ -258,8 +264,8 @@ impl OsLink for Os {
             }
         }
     }
-    fn power_lost(&self) -> impl Future<Output = ()> + Send {
-        self.ledger.lost_since(&self.mark)
+    fn ended(&self) -> impl Future<Output = ()> + Send {
+        self.ledger.ended_since(&self.mark)
     }
 }
 
@@ -457,7 +463,7 @@ fn counting() -> (Arc<Wakes>, Waker) {
     (Arc::clone(&wakes), Waker::from(wakes))
 }
 
-fn poll_with(future: &mut LostSince<'_>, waker: &Waker) -> Poll<()> {
+fn poll_with(future: &mut EndedSince<'_>, waker: &Waker) -> Poll<()> {
     std::pin::Pin::new(future).poll(&mut Context::from_waker(waker))
 }
 
@@ -467,23 +473,23 @@ fn woken(wakes: &Wakes) -> u32 {
 
 #[test]
 fn a_loss_before_the_release_starts_counts() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
-    ledger.mark_issued(&mark);
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
     ledger.record_loss();
     let (_wakes, waker) = counting();
     assert_eq!(
-        poll_with(&mut ledger.lost_since(&mark), &waker),
+        poll_with(&mut ledger.ended_since(&mark), &waker),
         Poll::Ready(())
     );
 }
 
 #[test]
 fn a_loss_before_the_connect_never_counts() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
     ledger.record_loss();
-    ledger.mark_issued(&mark);
+    ledger.mark_issued(PHONE, &mark);
     let (_wakes, waker) = counting();
-    let mut lost = ledger.lost_since(&mark);
+    let mut lost = ledger.ended_since(&mark);
     assert_eq!(poll_with(&mut lost, &waker), Poll::Pending);
     ledger.record_loss();
     assert_eq!(poll_with(&mut lost, &waker), Poll::Ready(()));
@@ -491,11 +497,11 @@ fn a_loss_before_the_connect_never_counts() {
 
 #[test]
 fn an_unissued_connect_has_no_loss() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
     ledger.record_loss();
     let (_wakes, waker) = counting();
     assert_eq!(
-        poll_with(&mut ledger.lost_since(&mark), &waker),
+        poll_with(&mut ledger.ended_since(&mark), &waker),
         Poll::Pending
     );
     assert!(!mark.is_issued());
@@ -503,12 +509,12 @@ fn an_unissued_connect_has_no_loss() {
 
 #[test]
 fn one_loss_wakes_every_waiter() {
-    let ledger = PowerLedger::default();
+    let ledger = LinkLedger::default();
     let (first, second) = (ConnectMark::default(), ConnectMark::default());
-    ledger.mark_issued(&first);
-    ledger.mark_issued(&second);
+    ledger.mark_issued(PHONE, &first);
+    ledger.mark_issued(PHONE, &second);
     let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
-    let (mut a, mut b) = (ledger.lost_since(&first), ledger.lost_since(&second));
+    let (mut a, mut b) = (ledger.ended_since(&first), ledger.ended_since(&second));
     assert_eq!(poll_with(&mut a, &waker_a), Poll::Pending);
     assert_eq!(poll_with(&mut b, &waker_b), Poll::Pending);
     ledger.record_loss();
@@ -519,10 +525,10 @@ fn one_loss_wakes_every_waiter() {
 
 #[test]
 fn polling_again_keeps_one_waiter() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
-    ledger.mark_issued(&mark);
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
     let ((wakes_a, waker_a), (wakes_b, waker_b)) = (counting(), counting());
-    let mut lost = ledger.lost_since(&mark);
+    let mut lost = ledger.ended_since(&mark);
     assert_eq!(poll_with(&mut lost, &waker_a), Poll::Pending);
     assert_eq!(poll_with(&mut lost, &waker_b), Poll::Pending);
     assert_eq!(ledger.waiting(), 1);
@@ -532,10 +538,10 @@ fn polling_again_keeps_one_waiter() {
 
 #[test]
 fn a_dropped_waiter_leaves_nothing_behind() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
-    ledger.mark_issued(&mark);
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
     let (wakes, waker) = counting();
-    let (mut a, mut b) = (ledger.lost_since(&mark), ledger.lost_since(&mark));
+    let (mut a, mut b) = (ledger.ended_since(&mark), ledger.ended_since(&mark));
     assert_eq!(poll_with(&mut a, &waker), Poll::Pending);
     assert_eq!(poll_with(&mut b, &waker), Poll::Pending);
     drop(a);
@@ -548,15 +554,83 @@ fn a_dropped_waiter_leaves_nothing_behind() {
 
 #[test]
 fn a_mark_keeps_its_first_count() {
-    let (ledger, mark) = (PowerLedger::default(), ConnectMark::default());
-    ledger.mark_issued(&mark);
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
     ledger.record_loss();
-    ledger.mark_issued(&mark);
+    ledger.mark_issued(PHONE, &mark);
     let (_wakes, waker) = counting();
     assert_eq!(
-        poll_with(&mut ledger.lost_since(&mark), &waker),
+        poll_with(&mut ledger.ended_since(&mark), &waker),
         Poll::Ready(())
     );
+}
+
+// ---- link ends -----------------------------------------------------------------------------------------------
+
+#[test]
+fn an_end_after_the_connect_counts() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    ledger.record_end(PHONE);
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.ended_since(&mark), &waker),
+        Poll::Ready(())
+    );
+}
+
+#[test]
+fn an_end_before_the_connect_never_counts() {
+    let ledger = LinkLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &first);
+    ledger.record_end(PHONE);
+    ledger.mark_issued(PHONE, &second);
+    let (_wakes, waker) = counting();
+    let mut ended = ledger.ended_since(&second);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Pending);
+    ledger.record_end(PHONE);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Ready(()));
+}
+
+#[test]
+fn an_end_of_another_phone_never_counts() {
+    let ledger = LinkLedger::default();
+    let (a, b) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &a);
+    ledger.mark_issued(OTHER_PHONE, &b);
+    let (_wakes, waker) = counting();
+    let mut ended = ledger.ended_since(&a);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Pending);
+    ledger.record_end(OTHER_PHONE);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Pending);
+    assert_eq!(ledger.waiting(), 1);
+    ledger.record_end(PHONE);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Ready(()));
+}
+
+#[test]
+fn an_end_of_an_unknown_link_is_ignored() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.record_end(PHONE);
+    ledger.mark_issued(PHONE, &mark);
+    let (_wakes, waker) = counting();
+    assert_eq!(
+        poll_with(&mut ledger.ended_since(&mark), &waker),
+        Poll::Pending
+    );
+}
+
+#[test]
+fn an_end_wakes_its_waiter() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let (wakes, waker) = counting();
+    let mut ended = ledger.ended_since(&mark);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Pending);
+    ledger.record_end(PHONE);
+    assert_eq!(woken(&wakes), 1);
+    assert_eq!(poll_with(&mut ended, &waker), Poll::Ready(()));
 }
 
 // ---- a central that powers off --------------------------------------------------------------------------------
@@ -564,7 +638,7 @@ fn a_mark_keeps_its_first_count() {
 const BOTH: [Held; 2] = [Held::PendingConnect, Held::Established];
 const LOSS_AFTER: Duration = Duration::from_millis(100);
 
-async fn lose_after(ledger: &PowerLedger) {
+async fn lose_after(ledger: &LinkLedger) {
     tokio::time::sleep(LOSS_AFTER).await;
     ledger.record_loss();
 }
@@ -607,12 +681,82 @@ async fn an_unanswered_disconnect_is_overtaken_by_the_power_loss() {
 #[tokio::test(start_paused = true)]
 async fn a_power_loss_before_the_connect_does_not_release() {
     for held in BOTH {
-        let ledger = Arc::new(PowerLedger::default());
+        let ledger = Arc::new(LinkLedger::default());
         ledger.record_loss();
         let os = Os::on(ledger, None);
         let started = tokio::time::Instant::now();
         assert!(!release(&os, &Tokio, held, budgets()).await, "{held:?}");
         assert_eq!(started.elapsed(), budgets().disconnect);
+    }
+}
+
+// ---- a phone that ends the link -------------------------------------------------------------------------------
+
+async fn end_after(ledger: &LinkLedger) {
+    tokio::time::sleep(LOSS_AFTER).await;
+    ledger.record_end(PHONE);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_the_phone_ended_is_released_without_a_disconnect() {
+    for held in BOTH {
+        let os = Os::new(None);
+        os.ledger.record_end(PHONE);
+        let started = tokio::time::Instant::now();
+        assert!(release(&os, &Tokio, held, budgets()).await, "{held:?}");
+        assert_eq!(os.disconnects.load(Ordering::SeqCst), 0);
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_during_the_release_releases() {
+    for held in BOTH {
+        for ack in [None, Some(false)] {
+            let os = Os::new(ack);
+            let started = tokio::time::Instant::now();
+            let (released, ()) =
+                tokio::join!(release(&os, &Tokio, held, budgets()), end_after(&os.ledger));
+            assert_eq!(
+                (released, started.elapsed()),
+                (true, LOSS_AFTER),
+                "{held:?} {ack:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_of_an_earlier_link_does_not_release() {
+    for held in BOTH {
+        let ledger = Arc::new(LinkLedger::default());
+        let _first = Os::on(Arc::clone(&ledger), None);
+        ledger.record_end(PHONE);
+        let second = Os::on(ledger, None);
+        let started = tokio::time::Instant::now();
+        let released = release(&second, &Tokio, held, budgets()).await;
+        assert!(!released, "{held:?}");
+        assert_eq!(started.elapsed(), budgets().disconnect);
+        let gate = ReleaseGate::new();
+        let _ = gate.finish_with(released);
+        assert!(!gate.request(), "a second connect stays fenced");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_phones_end_does_not_release() {
+    for held in BOTH {
+        let ledger = Arc::new(LinkLedger::default());
+        let first = Os::on(Arc::clone(&ledger), None);
+        let _second = Os::linked(Arc::clone(&ledger), OTHER_PHONE, None);
+        ledger.record_end(OTHER_PHONE);
+        let started = tokio::time::Instant::now();
+        let released = release(&first, &Tokio, held, budgets()).await;
+        assert!(!released, "{held:?}");
+        assert_eq!(started.elapsed(), budgets().disconnect);
+        let gate = ReleaseGate::new();
+        let _ = gate.finish_with(released);
+        assert!(!gate.request(), "a second connect stays fenced");
     }
 }
 
@@ -649,7 +793,7 @@ fn held_kind_follows_the_table() {
 
 #[tokio::test(start_paused = true)]
 async fn two_links_of_one_central_are_both_announced() {
-    let ledger = Arc::new(PowerLedger::default());
+    let ledger = Arc::new(LinkLedger::default());
     let first = Os::on(Arc::clone(&ledger), None);
     let second = Os::on(Arc::clone(&ledger), None);
     let (a, b, ()) = tokio::join!(

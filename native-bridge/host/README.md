@@ -223,10 +223,13 @@ typed stubs only, e.g. `veles-native-host: stage=platform_unsupported`.
   two phones, Bluetooth off and on included, are in
   [`docs/evidence/otp-257-radio-off/`](../../docs/evidence/otp-257-radio-off/README.md).
   It links the vendored, hash-pinned `vendor/bluest` (see `vendor/bluest/VELES-PATCH.md`):
-  loss-aware notifications, and two hooks: every state callback of the central, and a report from
-  the queue block that issues a connect. A release counts only through a native completion: the
-  system's acknowledgement of a disconnect, its disconnect event, a failed connect, or the state
-  callback reporting a state below powered-on after the connect was issued. A connect that was
+  loss-aware notifications, and two hooks: observers of every state, disconnect and failed-connect
+  callback of the central, and a report from the queue block that issues a connect. A release counts
+  only through a native completion: the system's acknowledgement of a disconnect, its disconnect
+  event, a failed connect, or, after the connect was issued, its report of an ended link or failed
+  connect for that phone or a state callback below powered-on. Its runs on a Mac with a phone that
+  ends the link during setup are in
+  [`docs/evidence/otp-259-drop-in-setup/`](../../docs/evidence/otp-259-drop-in-setup/README.md). A connect that was
   never issued holds nothing. The portable link logic with the release rule (`src/macos_link.rs`)
   is shared and tested on any host.
   `scripts/macos-test-bundle.sh` embeds the built host in the one recorded approved OTP-23 test

@@ -31,15 +31,15 @@
 //!   the OS wedges it, native progress for every phone stops — that cannot be isolated away.
 //! - **Observed release**: a link's `LinkReleased` is announced only after an authoritative
 //!   native completion ([`crate::macos_link::release`]): the OS acknowledging the disconnect, the
-//!   delegate's own disconnect event, `didFailToConnect`, a state callback below powered-on
-//!   delivered after the connect was issued ([`crate::macos_link::PowerLedger`]), or a connect
-//!   that was never issued — never a state poll — **and** the core asked for the release. A
-//!   connect cancelled while pending produces no native completion, so unless the OS
-//!   acknowledges a disconnect or powers off, the release is NOT observed: the
-//!   worker finishes unclean, the closing identity stays registered, nothing is announced, the
-//!   core keeps the target fenced and the process watchdog fails the exit. `ShutdownComplete`
-//!   comes from the shared release coordinator, only after every scan and link worker finished
-//!   cleanly.
+//!   delegate's own disconnect event, `didFailToConnect`, a disconnect or failed-connect callback
+//!   for the phone or a state callback below powered-on delivered after the connect was issued
+//!   ([`crate::macos_link::LinkLedger`]), or a connect that was never issued — never a state poll —
+//!   **and** the core asked for the release. A connect cancelled while pending may get no native
+//!   completion: unless the OS acknowledges a disconnect, reports an end for the phone or powers
+//!   off, the release is NOT observed: the worker finishes unclean, the closing identity stays
+//!   registered, nothing is announced, the core keeps the target fenced and the process watchdog
+//!   fails the exit. `ShutdownComplete` comes from the shared release coordinator, only after every
+//!   scan and link worker finished cleanly.
 //! - **Closing identity**: a device whose link worker has not released yet stays registered
 //!   (`Active`); a new link to the same peripheral UUID is refused until the old worker's
 //!   observed release (defense in depth below the core's own target fence).
@@ -67,9 +67,10 @@
 //! yields the gap as an `Err` item, which the link loop treats as a lost stream
 //! ([`crate::macos_link::Notification::Lost`]) and ends the link before any later fragment is
 //! admitted. The patch also marks the delegate's `didDisconnectPeripheral` event
-//! (`bluest::DID_DISCONNECT_PERIPHERAL`), the one authoritative disconnect signal of a link. Two
-//! hooks order a power-off against a connect: `Adapter::with_state_observer` reports each state
-//! callback, and `Adapter::connect_device_with` runs in the queue block that issues the connect.
+//! (`bluest::DID_DISCONNECT_PERIPHERAL`), the authoritative disconnect signal that a link loop
+//! receives. Two hooks order an end of a link and a power-off against a connect:
+//! `Adapter::with_observers` reports each state, disconnect and failed-connect callback, and
+//! `Adapter::connect_device_with` runs in the queue block that issues the connect.
 //! OS-side copies of fragment bytes (`NSData`) are outside Rust erasure; no secure erasure of
 //! those is claimed.
 
@@ -98,7 +99,7 @@ use crate::closejoin::{
 use crate::fragment::LinkCapacity;
 use crate::ingress::BackendEvents;
 use crate::macos_link::{
-    Clock, ConnectMark, Flow, Held as LinkHeld, Notification, OsLink, PowerLedger, Preopen,
+    Clock, ConnectMark, Flow, Held as LinkHeld, LinkLedger, Notification, OsLink, Preopen,
     ReleaseBudgets, drain_preopen, held_kind, loss_terminal, on_update, release, spawn_isolated,
 };
 use crate::macos_map::{
@@ -153,10 +154,10 @@ fn authorization() -> Authorization {
     Authorization::from_raw(unsafe { CBManager::authorization_class() }.0)
 }
 
-/// The power losses the one central manager reported.
-fn power() -> &'static PowerLedger {
-    static POWER: LazyLock<PowerLedger> = LazyLock::new(PowerLedger::default);
-    &POWER
+/// The link ends and power losses the one central manager reported.
+fn ledger() -> &'static LinkLedger {
+    static LEDGER: LazyLock<LinkLedger> = LazyLock::new(LinkLedger::default);
+    &LEDGER
 }
 
 /// One CoreBluetooth central manager for the whole process.
@@ -164,11 +165,14 @@ async fn shared_adapter() -> Result<Adapter, Failure> {
     static ADAPTER: OnceCell<Option<Adapter>> = OnceCell::const_new();
     ADAPTER
         .get_or_init(|| {
-            Adapter::with_state_observer(|powered_on| {
-                if !powered_on {
-                    power().record_loss();
-                }
-            })
+            Adapter::with_observers(
+                |powered_on| {
+                    if !powered_on {
+                        ledger().record_loss();
+                    }
+                },
+                |id| ledger().record_end(&id.to_string()),
+            )
         })
         .await
         .clone()
@@ -472,7 +476,8 @@ struct Held {
     /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
     /// nothing is left to release. Never set from a state poll or from our own cancel.
     os_ended: bool,
-    /// Set by the queue block that issued the connect; a power loss after it releases the link.
+    /// Set by the queue block that issued the connect; a reported end of the phone or a power
+    /// loss after it releases the link.
     mark: Arc<ConnectMark>,
 }
 
@@ -545,14 +550,17 @@ async fn set_up_link(
     // From the first `connect_device` poll a pending connect may exist; it is released by the
     // worker whatever happens next (the dropped future also cancels it).
     held.device = Some(device.clone());
-    // Cancelled or timed out mid-flight the connect stays `PendingConnect` (no native
-    // completion exists for it). An error that is neither our timeout nor a powered-off
+    // Cancelled or timed out mid-flight the connect stays `PendingConnect` until a native
+    // completion is reported. An error that is neither our timeout nor a powered-off
     // adapter can only come from the delegate's `didFailToConnect` event: the OS completed the
     // attempt, so nothing is pending. A connect that the radio's power-off interrupts is
-    // completed by the state callback; one that is never issued leaves nothing to release.
+    // completed by the state callback; one that is never issued leaves nothing to release. An end
+    // that the system reports for this phone in any later phase, setup included, is in the ledger,
+    // also when a failed step returns before the link loop could receive the event.
     let on_issue = {
         let mark = Arc::clone(&held.mark);
-        move || power().mark_issued(&mark)
+        let link = id.to_string();
+        move || ledger().mark_issued(&link, &mark)
     };
     tokio::select! {
         biased;
@@ -660,8 +668,8 @@ impl OsLink for NativeLink<'_> {
         }
     }
 
-    fn power_lost(&self) -> impl Future<Output = ()> + Send {
-        power().lost_since(self.mark)
+    fn ended(&self) -> impl Future<Output = ()> + Send {
+        ledger().ended_since(self.mark)
     }
 }
 

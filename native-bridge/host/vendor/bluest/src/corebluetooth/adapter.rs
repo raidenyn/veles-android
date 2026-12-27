@@ -12,7 +12,7 @@ use objc2_core_bluetooth::{CBCentralManager, CBManager, CBManagerAuthorization, 
 use objc2_foundation::{NSArray, NSData, NSUUID};
 use tracing::{debug, error, info, warn};
 
-use super::delegates::{self, CentralDelegate, StateObserver};
+use super::delegates::{self, CentralDelegate, Observers};
 use super::dispatch::{self, Dispatched};
 use crate::error::ErrorKind;
 use crate::util::defer;
@@ -56,16 +56,27 @@ impl AdapterImpl {
     /// Creates an interface to the default Bluetooth adapter for the system
     pub async fn default() -> Option<Self> {
         // VELES PATCH (see VELES-PATCH.md)
-        Self::create(StateObserver(None)).await
+        Self::create(Observers {
+            on_state: None,
+            on_end: None,
+        })
+        .await
     }
 
     // VELES PATCH (see VELES-PATCH.md)
-    pub async fn with_state_observer(observer: impl Fn(bool) + Send + Sync + 'static) -> Option<Self> {
-        Self::create(StateObserver(Some(Box::new(observer)))).await
+    pub async fn with_observers(
+        on_state: impl Fn(bool) + Send + Sync + 'static,
+        on_end: impl Fn(DeviceId) + Send + Sync + 'static,
+    ) -> Option<Self> {
+        Self::create(Observers {
+            on_state: Some(Box::new(on_state)),
+            on_end: Some(Box::new(on_end)),
+        })
+        .await
     }
 
     // VELES PATCH (see VELES-PATCH.md)
-    async fn create(observer: StateObserver) -> Option<Self> {
+    async fn create(observers: Observers) -> Option<Self> {
         match unsafe { CBManager::authorization_class() } {
             CBManagerAuthorization::AllowedAlways => info!("Bluetooth authorization is allowed"),
             CBManagerAuthorization::Denied => error!("Bluetooth authorization is denied"),
@@ -76,7 +87,7 @@ impl AdapterImpl {
             val => error!("Bluetooth authorization returned unknown value {:?}", val),
         }
 
-        let delegate = CentralDelegate::new(observer);
+        let delegate = CentralDelegate::new(observers);
         let protocol = ProtocolObject::from_retained(delegate.clone());
         let central = unsafe {
             let this = CBCentralManager::alloc();

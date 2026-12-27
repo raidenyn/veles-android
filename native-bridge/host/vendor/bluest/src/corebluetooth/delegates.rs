@@ -8,7 +8,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObj
 use tracing::{debug, warn};
 
 use super::dispatch::Dispatched;
-use crate::{AdvertisementData, ConnectionEvent};
+use super::DeviceId;
+use crate::{AdvertisementData, BluetoothUuidExt, ConnectionEvent, Uuid};
 
 #[derive(Clone)]
 pub enum CentralEvent {
@@ -122,13 +123,29 @@ pub enum PeripheralEvent {
     },
 }
 
-// VELES PATCH (see VELES-PATCH.md): told of each state callback, `true` for powered-on. It runs on the
-// CoreBluetooth queue and must not call `bluest`.
-pub(crate) struct StateObserver(pub Option<Box<dyn Fn(bool) + Send + Sync>>);
+// VELES PATCH (see VELES-PATCH.md): `on_state` is told of each state callback, `true` for powered-on; `on_end` of each
+// disconnect and failed-connect callback. Both run on the CoreBluetooth queue and must not call `bluest`.
+pub(crate) struct Observers {
+    pub on_state: Option<Box<dyn Fn(bool) + Send + Sync>>,
+    pub on_end: Option<Box<dyn Fn(DeviceId) + Send + Sync>>,
+}
 
-impl std::fmt::Debug for StateObserver {
+impl std::fmt::Debug for Observers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("StateObserver").field(&self.0.is_some()).finish()
+        f.debug_struct("Observers")
+            .field("on_state", &self.on_state.is_some())
+            .field("on_end", &self.on_end.is_some())
+            .finish()
+    }
+}
+
+impl Observers {
+    // VELES PATCH (see VELES-PATCH.md): the identifier as `DeviceImpl::id` builds it, read on the queue.
+    fn end(&self, peripheral: &CBPeripheral) {
+        if let Some(on_end) = &self.on_end {
+            let identifier = unsafe { peripheral.identifier() };
+            on_end(DeviceId(Uuid::from_bluetooth_bytes(&identifier.as_bytes()[..])));
+        }
     }
 }
 
@@ -137,7 +154,7 @@ pub(crate) struct CentralDelegateIvars {
     pub sender: async_broadcast::Sender<CentralEvent>,
     _receiver: async_broadcast::InactiveReceiver<CentralEvent>,
     // VELES PATCH (see VELES-PATCH.md)
-    observer: StateObserver,
+    observers: Observers,
 }
 
 define_class!(
@@ -153,8 +170,8 @@ define_class!(
         fn did_update_state(&self, central: &CBCentralManager) {
             // VELES PATCH (see VELES-PATCH.md): the state that this callback reports, ahead of the
             // lossy broadcast.
-            if let Some(observer) = &self.ivars().observer.0 {
-                observer(unsafe { central.state() } == CBManagerState::PoweredOn);
+            if let Some(on_state) = &self.ivars().observers.on_state {
+                on_state(unsafe { central.state() } == CBManagerState::PoweredOn);
             }
             let _ = self.ivars().sender.try_broadcast(CentralEvent::StateChanged);
         }
@@ -184,6 +201,8 @@ define_class!(
             peripheral: &CBPeripheral,
             error: Option<&NSError>,
         ) {
+            // VELES PATCH (see VELES-PATCH.md): ahead of every broadcast.
+            self.ivars().observers.end(peripheral);
             unsafe {
                 let sender = &self.ivars().sender;
                 if let Some(delegate) = peripheral
@@ -253,6 +272,8 @@ define_class!(
 
         #[unsafe(method(centralManager:didFailToConnectPeripheral:error:))]
         fn did_fail_to_connect(&self, _central: &CBCentralManager, peripheral: &CBPeripheral, error: Option<&NSError>) {
+            // VELES PATCH (see VELES-PATCH.md): ahead of the broadcast.
+            self.ivars().observers.end(peripheral);
             let _ = self.ivars().sender.try_broadcast(CentralEvent::ConnectFailed {
                 peripheral: unsafe { Dispatched::retain(peripheral) },
                 error: error.map(|e| e.retain()),
@@ -262,7 +283,7 @@ define_class!(
 );
 
 impl CentralDelegate {
-    pub fn new(observer: StateObserver) -> Retained<Self> {
+    pub fn new(observers: Observers) -> Retained<Self> {
         let (mut sender, receiver) = async_broadcast::broadcast::<CentralEvent>(16);
         sender.set_overflow(true);
         let receiver = receiver.deactivate();
@@ -271,7 +292,7 @@ impl CentralDelegate {
             sender,
             _receiver: receiver,
             // VELES PATCH (see VELES-PATCH.md)
-            observer,
+            observers,
         };
         let this = CentralDelegate::alloc().set_ivars(ivars);
         unsafe { msg_send![super(this), init] }

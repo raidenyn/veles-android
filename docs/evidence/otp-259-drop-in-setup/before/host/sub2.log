@@ -1,0 +1,13 @@
+   0.01 > hello r1
+   0.02 < ready request_id=r1
+   0.02 > start_scan r2
+   0.04 < scan_state request_id=r2 status=started
+   0.39 < device_found 
+   0.39 > stop_scan r3
+   0.39 > connect r4
+   0.39 < scan_state request_id=r3 status=stopped
+   2.81 < error request_id=r4 code=connect_failed stage=subscribe recoverability=retryable
+   8.06 > connect r5
+   8.06 < error request_id=r5 code=busy stage=already_connected recoverability=retryable
+  13.31 > shutdown r6
+  18.32 host exit 1

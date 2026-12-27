@@ -1,0 +1,12 @@
+2026-12-27T06:49:24.566Z step connected
+2026-12-27T06:49:35.020Z phone: 463 642 'On. Paired devices nearby can connect.'  otp23 | 540 1137 'Connected'  otp23
+2026-12-27T06:49:35.021Z step sharing_off
+2026-12-27T06:49:52.024Z phone: 78 642 'Off'  otp23 | 540 1069 'Not connected'  otp23
+2026-12-27T06:49:52.024Z step sharing_on
+2026-12-27T06:49:58.014Z phone: 463 642 'On. Paired devices nearby can connect.'  otp23 | 540 979 'Not connected'  otp23
+2026-12-27T06:50:46.454Z step back
+2026-12-27T06:50:53.837Z phone: 463 642 'On. Paired devices nearby can connect.'  otp23 | 540 979 'Connected'  otp23
+2026-12-27T06:50:53.944Z step settle
+2026-12-27T06:51:01.452Z phone: 463 642 'On. Paired devices nearby can connect.'  otp23 | 540 979 'Not connected'  otp23
+2026-12-27T06:51:02.140Z tool: clean
+2026-12-27T06:51:02.150Z tool exit 0
