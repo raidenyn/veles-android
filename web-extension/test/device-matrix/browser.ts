@@ -15,6 +15,15 @@ export interface Browser {
     close(): Promise<void>;
 }
 
+/** Only one connector tab may own the bridge, so a tab left by an earlier run would block this one. */
+export async function closeConnectorTabs(
+    pages: { url(): string; close(): Promise<void> }[],
+): Promise<void> {
+    for (const page of pages) {
+        if (page.url().endsWith('/connector.html')) await page.close();
+    }
+}
+
 /** Attaches to a Chrome over a loopback tunnel, and loads the extension there when told to. */
 export async function attach(endpoint: string, known?: string): Promise<Browser> {
     const remote = await chromium.connectOverCDP(endpoint);
@@ -27,7 +36,9 @@ export async function attach(endpoint: string, known?: string): Promise<Browser>
     if (extensionId === undefined) {
         throw new Error('set VELES_EXTENSION_PATH or VELES_EXTENSION_ID');
     }
-    return { context: remote.contexts()[0], extensionId, close: () => remote.close() };
+    const context = remote.contexts()[0];
+    await closeConnectorTabs(context.pages());
+    return { context, extensionId, close: () => remote.close() };
 }
 
 export async function launch(fakeHost: boolean): Promise<Browser> {
