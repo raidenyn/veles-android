@@ -687,12 +687,13 @@ internal class SharingGattServer(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // A stack failure ends sharing only.
     private fun guarded(block: () -> Unit) {
         try {
             block()
         } catch (_: SecurityException) {
             onState(SharingAvailability.PermissionRequired)
-        } catch (_: IllegalStateException) {
+        } catch (_: RuntimeException) {
             onState(SharingAvailability.Failed)
         }
     }

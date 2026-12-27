@@ -14,12 +14,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,7 +73,11 @@ internal class SharingService : Service() {
     private var host: SessionHost? = null
     private var delivery: DeliveryRecords? = null
     private var pairing: PairingEndpoint? = null
-    private var sessionScope: CoroutineScope? = null
+
+    /** The scope of the running sessions; null while sharing is stopped. */
+    @VisibleForTesting
+    internal var sessionScope: CoroutineScope? = null
+        private set
     private var registered = false
     private var countJob: Job? = null
 
@@ -91,6 +98,7 @@ internal class SharingService : Service() {
      * before any host or coordinator) is never silent.
      */
     private val storeFailures = StoreFailureSink(SharingState::updateTrustStatus)
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val preferences get() = getSharedPreferences("sharing", MODE_PRIVATE)
     private val bluetoothChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -191,7 +199,7 @@ internal class SharingService : Service() {
         val keyStore = AndroidIdentityKeyStore()
         val activation = ActivationEngine(trust, proofs)
         val removal = LateRemovalOperations()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = newSessionScope()
         sessionScope = scope
         val delivery = EntryPointAccessors.fromApplication(applicationContext, DeliveryRecordsEntryPoint::class.java)
             .deliveryRecords()
@@ -255,6 +263,24 @@ internal class SharingService : Service() {
         showConnectedCount(host)
         identities.refreshAfterReset(resetsBefore)
         return host
+    }
+
+    /**
+     * A scope whose uncaught failure, a missing native library included, ends sharing and not the
+     * process. A scope that is no longer current changes nothing (design D3).
+     */
+    private fun newSessionScope(): CoroutineScope {
+        lateinit var scope: CoroutineScope
+        val failures = CoroutineExceptionHandler { _, failure -> mainHandler.post { sessionFailed(scope, failure) } }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + failures)
+        return scope
+    }
+
+    private fun sessionFailed(scope: CoroutineScope, failure: Throwable) {
+        if (scope !== sessionScope) return
+        // The class only: a message may carry what the failed call was given.
+        SharingState.log("Sharing failed: ${failure.javaClass.simpleName}")
+        fail(SharingAvailability.Failed)
     }
 
     /** Posts the notification again when the number of authenticated peers changes. */

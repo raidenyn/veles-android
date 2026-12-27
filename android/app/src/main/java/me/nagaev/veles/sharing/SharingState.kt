@@ -35,6 +35,12 @@ internal object SharingState {
     private val trustStatusMutable = MutableStateFlow(TrustStatus.OK)
     val trustStatus = trustStatusMutable.asStateFlow()
 
+    /**
+     * Where the sharing code writes a log line. The app class gives it the app's logger, which the
+     * transport may not reference itself.
+     */
+    @Volatile var log: (String) -> Unit = {}
+
     /** Keeps the preference, the flow and the listener in one order. */
     private val enabledLock = Any()
     private var enabledListener: (Boolean) -> Unit = {}

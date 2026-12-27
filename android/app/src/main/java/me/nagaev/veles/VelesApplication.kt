@@ -17,6 +17,7 @@ class VelesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SharingState.log = { logger.d("VelesSharing", it) }
         SharingState.bind(this, deliveryCoordinator::onSharingEnabledChanged)
         logger.d("VelesApplication", "Veles started")
     }

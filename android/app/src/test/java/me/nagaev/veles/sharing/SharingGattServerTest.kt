@@ -281,6 +281,24 @@ class SharingGattServerTest {
         return cb.captured
     }
 
+    @Test fun anUnexpectedStackExceptionFails() {
+        every { advertiser.startAdvertising(any(), any(), any()) } throws IllegalArgumentException("stack")
+
+        callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
+        flush()
+
+        assertEquals(listOf(SharingAvailability.Failed), states)
+    }
+
+    @Test fun aDeniedStackCallAsksForThePermission() {
+        every { advertiser.startAdvertising(any(), any(), any()) } throws SecurityException("denied")
+
+        callback.captured.onServiceAdded(BluetoothGatt.GATT_SUCCESS, service.captured)
+        flush()
+
+        assertEquals(listOf(SharingAvailability.PermissionRequired), states)
+    }
+
     @Test fun advertiseFailureStateMapsOnlyFeatureUnsupportedToUnsupported() {
         assertEquals(SharingAvailability.Unsupported, advertiseFailureState(AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED))
         listOf(

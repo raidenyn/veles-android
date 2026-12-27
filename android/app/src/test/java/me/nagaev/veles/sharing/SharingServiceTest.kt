@@ -12,8 +12,11 @@ import android.content.pm.PackageManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.trust.ActivationStep
@@ -438,6 +441,7 @@ class SharingServiceTest {
         SharingState.update(SharingAvailability.Disabled)
         SharingState.bind(context) {}
         SharingState.setEnabled(context, false)
+        SharingState.log = {}
     }
 
     /** BLE-capable, permitted, enabled adapter that reports no multi-advertisement support. */
@@ -485,6 +489,55 @@ class SharingServiceTest {
 
         retried.onGattState(SharingAvailability.Advertising)
         assertEquals(SharingAvailability.Advertising, SharingState.availability.value)
+    }
+
+    /** Throws [failure] in a child of the service's session scope and lets the service react. */
+    private fun failInSession(service: SharingService, failure: Throwable) {
+        val child = service.sessionScope!!.launch { throw failure }
+        runBlocking { child.join() }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun assertEndedAsFailed(service: SharingService) {
+        assertEquals(SharingAvailability.Failed, SharingState.availability.value)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertNull(service.sessionScope)
+    }
+
+    @Test fun anUnexpectedFailureEndsSharingAsFailed() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        val lines = mutableListOf<String>()
+        SharingState.log = { lines += it }
+
+        failInSession(service, IllegalArgumentException("unexpected"))
+
+        assertEndedAsFailed(service)
+        assertEquals("the class only", listOf("Sharing failed: IllegalArgumentException"), lines)
+    }
+
+    @Test fun aMissingNativeLibraryEndsSharingAsFailed() {
+        singleAdvertisementPhone()
+        val service = startedService()
+
+        failInSession(service, UnsatisfiedLinkError("veles_crypto"))
+
+        assertEndedAsFailed(service)
+    }
+
+    @Test fun aFailureOfAnOldScopeChangesNothing() {
+        singleAdvertisementPhone()
+        val service = startedService()
+        val old = service.sessionScope!!.coroutineContext
+        service.onStartCommand(Intent(service, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
+        service.onStartCommand(Intent(service, SharingService::class.java), 0, 3)
+        service.onGattState(SharingAvailability.Advertising)
+
+        old[CoroutineExceptionHandler]!!.handleException(old, IllegalStateException("late"))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(SharingAvailability.Advertising, SharingState.availability.value)
+        assertNotNull(service.sessionScope)
     }
 
     @Test fun bluetoothStateReceiverIsNotExported() {
