@@ -20,4 +20,6 @@ Unit tests are not enough: plan real-environment tests with the change and run t
 - **More than one component affected**: also cover the end-to-end scenario across them.
 - **Exempt**: docs, comments, formatting and other edits with no behaviour change.
 
+What a run with real devices needs from the owner, and the answers that already stand, are in `docs/device-runs.md`: read it while planning, and ask for all missing items at once.
+
 State what ran and on what in the PR note, or the completion report if there is no PR. If a device or browser is unavailable, say so and ask; never report the change as tested.

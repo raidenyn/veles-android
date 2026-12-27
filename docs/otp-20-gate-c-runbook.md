@@ -13,6 +13,8 @@ phones stay on USB power) and a signed or installed release. Gate B's matrix is 
 
 - **One commit.** Every run names the frozen commit. Record its hash, the APK, extension and host
   hashes and versions in `docs/evidence/gate-c/<commit>/manifest.json`.
+- **Owner input.** What the run needs from the owner is in [docs/device-runs.md](device-runs.md): read it
+  while planning and ask for all missing items at once.
 - **Shared devices.** Ask every thread that uses the phones or computers before you take them, hold a
   lease for the runs, and never stop the emulator or end a session that another thread uses.
 - **No data loss beyond the pairing data of the debug apps.** Never uninstall, never clear app data,
