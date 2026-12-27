@@ -50,7 +50,7 @@ export async function loadConfig(
     const path = configPath(process.env, homedir());
     refuseInside(path, workTrees());
     const text = await readFile(path, 'utf8');
-    const config = parseConfig(text, options);
+    const config = parseConfig(text, { ...options, platform });
     if (!config.computers[platform])
         throw new Error(`no ${platform} computer in the configuration`);
     return { config, text, platform };

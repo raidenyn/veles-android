@@ -61,7 +61,7 @@ function computerProblems(platform: Platform, data: Data, setup: boolean): strin
     ];
 }
 
-function problemsOf(data: Data, setup: boolean): string[] {
+function problemsOf(data: Data, { setup, platform: chosen }: Want): string[] {
     const phones = object(data.phones);
     const computers = object(data.computers);
     const problems = isText(data.app) ? [] : ['missing field app'];
@@ -72,7 +72,9 @@ function problemsOf(data: Data, setup: boolean): string[] {
     const present = PLATFORMS.filter((platform) => computers[platform] !== undefined);
     if (present.length === 0) problems.push('missing field computers');
     for (const platform of present) {
-        problems.push(...computerProblems(platform, object(computers[platform]), setup));
+        const unused = chosen !== undefined && chosen !== platform;
+        const data = object(computers[platform]);
+        problems.push(...computerProblems(platform, data, setup || unused));
     }
     const addresses = present.map((p) => computerId(String(object(computers[p]).cdp)));
     if (new Set(addresses).size !== addresses.length) {
@@ -81,9 +83,15 @@ function problemsOf(data: Data, setup: boolean): string[] {
     return problems;
 }
 
-export function parseConfig(text: string, options: { setup: boolean } = { setup: false }): Config {
+interface Want {
+    setup: boolean;
+    /** The computer of the run; without it, every computer must be ready for a run. */
+    platform?: Platform;
+}
+
+export function parseConfig(text: string, options: Want = { setup: false }): Config {
     const data = JSON.parse(text) as Data;
-    const problems = problemsOf(data, options.setup);
+    const problems = problemsOf(data, options);
     if (problems.length > 0) throw new Error(`configuration: ${problems.join(', ')}`);
     return data as unknown as Config;
 }

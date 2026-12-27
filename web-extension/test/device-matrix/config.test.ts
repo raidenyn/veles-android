@@ -45,6 +45,12 @@ describe('parseConfig', () => {
         expect(() => parseConfig(same)).toThrow(/same address/);
     });
 
+    it('asks only the chosen computer for its extension id', () => {
+        const text = edited((config) => delete config.computers.macos.extensionId);
+        expect(parseConfig(text, { setup: false, platform: 'windows' })).toBeDefined();
+        expect(() => parseConfig(text, { setup: false, platform: 'macos' })).toThrow(/macos/);
+    });
+
     it('lets only the setup miss the extension id', () => {
         const text = edited((config) => delete config.computers.windows.extensionId);
         expect(() => parseConfig(text)).toThrow(/extensionId/);
