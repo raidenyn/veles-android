@@ -48,6 +48,7 @@ class UserNotifierOtpMessageHandlerTest {
             settingsRepository = settingsRepository,
             otpClipboard = otpClipboard,
             applicationScope = applicationScope,
+            logger = mockk(relaxed = true),
         )
     }
 
