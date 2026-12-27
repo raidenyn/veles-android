@@ -207,13 +207,17 @@ class ApksignerCertReader:
         return parse_apksigner(res)
 
 
+SIGNER_DIGEST = r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?:) certificate SHA-256 digest: ([0-9a-f]{64})\s*$"
+
+
 def parse_apksigner(res):
     if res.rc != 0:
         raise Blocked(f"apksigner verify failed (rc {res.rc})")
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\s*$", res.out.decode("utf-8", "replace"), re.M)
+    # build-tools 37 names the signature scheme ("V2 Signer:") and repeats the signer for each scheme
+    digests = set(re.findall(SIGNER_DIGEST, res.out.decode("utf-8", "replace"), re.M))
     if len(digests) != 1:
         raise Blocked(f"expected exactly one signer certificate digest, found {len(digests)}")
-    return digests[0]
+    return digests.pop()
 
 
 # ---- pure parsers ------------------------------------------------------------------------------------------------------

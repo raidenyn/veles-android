@@ -452,6 +452,14 @@ class SafeAdbTests(RigBase):
             with self.assertRaises(Blocked):
                 R.parse_apksigner(bad)
 
+    def test_apksigner_parser_reads_the_form_of_build_tools_37(self):
+        line = "{} certificate SHA-256 digest: {}\n".format
+        both = line("V2 Signer:", "a" * 64) + line("V3 Signer:", "a" * 64) + line("Source Stamp Signer", "e" * 64)
+        self.assertEqual(R.parse_apksigner(R.CmdResult(0, both.encode(), b"")), "a" * 64)
+        other = both + line("V3.1 Signer:", "b" * 64)
+        with self.assertRaises(Blocked):
+            R.parse_apksigner(R.CmdResult(0, other.encode(), b""))
+
     def test_apksigner_reader_deletes_its_scratch_file_and_never_overwrites(self):
         seen = []
 
