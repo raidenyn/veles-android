@@ -299,7 +299,7 @@ pub enum Held {
     /// by [`LinkLedger::record_end`] instead.
     Nothing,
     /// A connect was issued but never confirmed (cancelled, timed out or interrupted
-    /// mid-flight). CoreBluetooth gives no completion for a cancelled pending connect, so this is
+    /// mid-flight). CoreBluetooth may give no completion for a cancelled pending connect, so this is
     /// released only if the OS acknowledges a disconnect, or reports an end of the link or a
     /// power loss.
     PendingConnect,

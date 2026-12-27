@@ -33,13 +33,13 @@
 //!   native completion ([`crate::macos_link::release`]): the OS acknowledging the disconnect, the
 //!   delegate's own disconnect event, `didFailToConnect`, a disconnect or failed-connect callback
 //!   for the phone or a state callback below powered-on delivered after the connect was issued
-//!   ([`crate::macos_link::LinkLedger`]), or a connect that was never issued — never a state poll — **and** the core asked for the release. A
-//!   connect cancelled while pending produces no native completion, so unless the OS
-//!   acknowledges a disconnect or powers off, the release is NOT observed: the
-//!   worker finishes unclean, the closing identity stays registered, nothing is announced, the
-//!   core keeps the target fenced and the process watchdog fails the exit. `ShutdownComplete`
-//!   comes from the shared release coordinator, only after every scan and link worker finished
-//!   cleanly.
+//!   ([`crate::macos_link::LinkLedger`]), or a connect that was never issued — never a state poll —
+//!   **and** the core asked for the release. A connect cancelled while pending may get no native
+//!   completion: unless the OS acknowledges a disconnect, reports an end for the phone or powers
+//!   off, the release is NOT observed: the worker finishes unclean, the closing identity stays
+//!   registered, nothing is announced, the core keeps the target fenced and the process watchdog
+//!   fails the exit. `ShutdownComplete` comes from the shared release coordinator, only after every
+//!   scan and link worker finished cleanly.
 //! - **Closing identity**: a device whose link worker has not released yet stays registered
 //!   (`Active`); a new link to the same peripheral UUID is refused until the old worker's
 //!   observed release (defense in depth below the core's own target fence).
@@ -476,7 +476,8 @@ struct Held {
     /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
     /// nothing is left to release. Never set from a state poll or from our own cancel.
     os_ended: bool,
-    /// Set by the queue block that issued the connect; a power loss after it releases the link.
+    /// Set by the queue block that issued the connect; a reported end of the phone or a power
+    /// loss after it releases the link.
     mark: Arc<ConnectMark>,
 }
 
@@ -549,8 +550,8 @@ async fn set_up_link(
     // From the first `connect_device` poll a pending connect may exist; it is released by the
     // worker whatever happens next (the dropped future also cancels it).
     held.device = Some(device.clone());
-    // Cancelled or timed out mid-flight the connect stays `PendingConnect` (no native
-    // completion exists for it). An error that is neither our timeout nor a powered-off
+    // Cancelled or timed out mid-flight the connect stays `PendingConnect` until a native
+    // completion is reported. An error that is neither our timeout nor a powered-off
     // adapter can only come from the delegate's `didFailToConnect` event: the OS completed the
     // attempt, so nothing is pending. A connect that the radio's power-off interrupts is
     // completed by the state callback; one that is never issued leaves nothing to release. An end

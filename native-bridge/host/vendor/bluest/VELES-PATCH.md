@@ -10,7 +10,7 @@ dropped, nothing else was edited):
 | `src/adapter.rs` | `086773301fc7619c85934fc4a3415cb09abe574c2705e7fdd9be50e79896f8ef` | `a1279099cfb78f791691bfceabd766437523fe6adcfb78b2a5a6c9e231a64e7a` |
 | `src/corebluetooth/adapter.rs` | `7d6b69bfbf379c271a17606c1b9e112202258e3eb5c58e565b35b71e4f72ad65` | `8afc7214e5dc8fdaf717c927be5a66eb222ef790fbf0559cf6db8c747adaf446` |
 | `src/corebluetooth/characteristic.rs` | `2ddaacaa60daa01c11710851bd165ac593782a4996252be364ca0f14fe9abe5f` | `0d88ea8bbb86c41325bc27990d9c81811881141b9d5a04ce2d40efeb47d5122c` |
-| `src/corebluetooth/delegates.rs` | `7e3da5002612f7c98b60ab106c5aa7a013b72d2c6776db1dddbd39b2efcb1f50` | `a2c8635d99f3b1ed4e4758d3534b3b2ed997cc9bae02a16cdcbdbc8ee4a8baf4` |
+| `src/corebluetooth/delegates.rs` | `7e3da5002612f7c98b60ab106c5aa7a013b72d2c6776db1dddbd39b2efcb1f50` | `4caecb2c047b75056ad0bcd15fd51407686f66e279a3cccfa4ac16d1ef666002` |
 | `src/lib.rs` | `0d4c00add59b85c956bd5f2c5b90690719a67037568764181fe95c900d172dec` | `b561908bdfc075c61732f41207a0bc42812cbaef723408674ddbbc72c54c0e5d` |
 
 1. **Loss-aware notifications** (`Characteristic::notify`). Upstream reads the 16-slot, overflow-dropping peripheral

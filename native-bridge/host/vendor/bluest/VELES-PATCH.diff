@@ -208,7 +208,7 @@
      }
 --- a/src/corebluetooth/delegates.rs
 +++ b/src/corebluetooth/delegates.rs
-@@ -2,13 +2,13 @@
+@@ -2,13 +2,14 @@
  use objc2::{define_class, msg_send, AnyThread, DefinedClass, Message};
  use objc2_core_bluetooth::{
      CBCentralManager, CBCentralManagerDelegate, CBCharacteristic, CBConnectionEvent, CBDescriptor, CBL2CAPChannel,
@@ -220,11 +220,12 @@
  
  use super::dispatch::Dispatched;
 -use crate::{AdvertisementData, ConnectionEvent};
-+use crate::{AdvertisementData, BluetoothUuidExt, ConnectionEvent, DeviceId, Uuid};
++use super::DeviceId;
++use crate::{AdvertisementData, BluetoothUuidExt, ConnectionEvent, Uuid};
  
  #[derive(Clone)]
  pub enum CentralEvent {
-@@ -122,10 +122,38 @@
+@@ -122,10 +123,38 @@
      },
  }
  
@@ -263,7 +264,7 @@
  }
  
  define_class!(
-@@ -138,7 +166,12 @@
+@@ -138,7 +167,12 @@
  
      unsafe impl CBCentralManagerDelegate for CentralDelegate {
          #[unsafe(method(centralManagerDidUpdateState:))]
@@ -277,7 +278,7 @@
              let _ = self.ivars().sender.try_broadcast(CentralEvent::StateChanged);
          }
  
-@@ -167,6 +200,8 @@
+@@ -167,6 +201,8 @@
              peripheral: &CBPeripheral,
              error: Option<&NSError>,
          ) {
@@ -286,7 +287,7 @@
              unsafe {
                  let sender = &self.ivars().sender;
                  if let Some(delegate) = peripheral
-@@ -236,6 +271,8 @@
+@@ -236,6 +272,8 @@
  
          #[unsafe(method(centralManager:didFailToConnectPeripheral:error:))]
          fn did_fail_to_connect(&self, _central: &CBCentralManager, peripheral: &CBPeripheral, error: Option<&NSError>) {
@@ -295,7 +296,7 @@
              let _ = self.ivars().sender.try_broadcast(CentralEvent::ConnectFailed {
                  peripheral: unsafe { Dispatched::retain(peripheral) },
                  error: error.map(|e| e.retain()),
-@@ -245,7 +282,7 @@
+@@ -245,7 +283,7 @@
  );
  
  impl CentralDelegate {
@@ -304,7 +305,7 @@
          let (mut sender, receiver) = async_broadcast::broadcast::<CentralEvent>(16);
          sender.set_overflow(true);
          let receiver = receiver.deactivate();
-@@ -253,6 +290,8 @@
+@@ -253,6 +291,8 @@
          let ivars = CentralDelegateIvars {
              sender,
              _receiver: receiver,

@@ -85,8 +85,16 @@ paired with the installed OTP-23 test build of 2026-12-26 on the OnePlus 6T. The
 
 One port, no `already_connected`, judgement clean.
 
+What this run does and does not show (`after/chrome/log.jsonl`):
+
+- The phone came back under a new address. The three timed-out requests went to the old one (`address-1`); the successful
+  one followed a new scan and went to the new one (`address-2`). So the run shows that sharing off and on needs no click,
+  not a second connect to the same reserved address.
+- The link was in use when it dropped, so the run does not exercise the setup case; `sub1` and `sub2` do.
+- The first `connect` after the page opened ended in `connect_failed` at `device_lookup`, and the next one succeeded. The
+  Mac runs of #257 show the same.
+
 ## Not measured
 
-- Why the `connect` requests sent after sharing was on again ran into `setup_timeout` before one succeeded.
 - A phone that ends the link during service discovery, before the characteristics. It takes the same path in the host.
 - A `didFailToConnectPeripheral` that arrives while the host gives the connect up.
