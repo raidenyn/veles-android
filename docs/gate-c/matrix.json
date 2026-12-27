@@ -599,7 +599,7 @@
       "case": "Native port closed with a request open",
       "claim": "Each open request ends once and the bridge exits",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case was not repeated at the commit under test: the named regression pass has no step with a request open at the port close, and the connector and bridge code changed after 273add6",
       "evidence": {
         "paths": [
           "docs/evidence/otp07-follow-up/273add6/windows.md"
@@ -1216,7 +1216,7 @@
       "case": "Native port closed with a request open",
       "claim": "Each open request ends once and the bridge exits",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case was not repeated at the commit under test: the named regression pass has no step with a request open at the port close, and the connector and bridge code changed after 273add6",
       "evidence": {
         "paths": [
           "docs/evidence/otp07-follow-up/273add6/macos.md"
@@ -2190,7 +2190,7 @@
       "case": "OTP-06 review: native central interop",
       "claim": "Windows and macOS centrals exchange records with the phone",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code; the macOS central is in M.regression-pass",
       "evidence": {
         "paths": [
           "docs/evidence/otp07-follow-up/273add6/windows.md",
@@ -2207,7 +2207,7 @@
       "case": "OTP-06 review: lifecycle and radio cases on hardware",
       "claim": "Bluetooth off, permission loss, stop during start and restoration on hardware",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code; permission loss, stop during start and restoration are in P.permission-revoked-in-session, P.stop-during-start and P.restoration",
       "evidence": {
         "paths": [
           "docs/evidence/otp06-hardening/adjudication.md"
@@ -2257,7 +2257,7 @@
       "case": "Connector ledger 2.3: no Bluetooth work before negotiation, no replay",
       "claim": "No Bluetooth work before negotiation and no send replay",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case on the commit under test by itself: it rests on the port logs of W.bridge-replaced and M.bridge-replaced",
       "evidence": {
         "paths": [
           "docs/evidence/otp07-follow-up/273add6/windows.md",
@@ -2265,7 +2265,7 @@
           "docs/evidence/otp07-follow-up/adjudication.md"
         ],
         "commit": "273add6",
-        "covered_by": "W.regression-pass"
+        "covered_by": "W.bridge-replaced"
       }
     },
     {
@@ -2379,7 +2379,7 @@
       "case": "Connector ledger 5.2: evidence at the real port",
       "claim": "Events are recorded and replayed at the real port",
       "status": "REUSED",
-      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "not_shown": "The case on the commit under test by itself: it rests on the port logs of W.bridge-replaced and M.bridge-replaced",
       "evidence": {
         "paths": [
           "docs/evidence/otp07-follow-up/273add6/windows.md",
@@ -2387,7 +2387,7 @@
           "docs/evidence/otp07-follow-up/adjudication.md"
         ],
         "commit": "273add6",
-        "covered_by": "W.regression-pass"
+        "covered_by": "W.bridge-replaced"
       }
     },
     {

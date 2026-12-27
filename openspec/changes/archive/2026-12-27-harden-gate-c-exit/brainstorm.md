@@ -90,6 +90,8 @@ Source: criteria
 - A rebuilt extension of the same source has another file hash than the one of the runs; the cause is not established.
 - After the review fixes, one phone ran sharing start and stop and a pairing window cancel on the new build; no more was run, by the owner's decision.
 - Design D1 does not mention that a removal still being answered keeps its keys until the reply; left as a verify warning.
+- Reviewer: claude-opus-5-6 for head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Head review, low findings: the matrix now says that the case `port closed with a request open` was not repeated at the frozen commit (rows `W.port-closed`, `M.port-closed`), and four taken-over rows name their covering rows better. Statuses and the decision are unchanged. Two outdated source comments are left, so that the product code stays the one the evidence names.
 
 ## Questions to the owner
 
