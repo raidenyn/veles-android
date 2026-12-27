@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import census, fixture, ids, macdiff, probes, rig as rig_mod, winaudit
+from . import census, conditions, fixture, ids, macdiff, probes, rig as rig_mod, winaudit
 from .chrome import ChromeSession, clean_env
 from .errors import Blocked, Refused
 from .registration import WORK_PREFIX
@@ -48,12 +48,13 @@ class RigSetup:
         counters = fixture.LinkCounters(phone_rig)
         phone_rig.capacity_probe, phone_rig.gatt_write_probe = counters.capacity, counters.writes
         phone_rig.unrelated_advertiser = fixture.UnrelatedAdvertiser()
+        phone_rig.conditions = conditions.Conditions(family, run, scratch=scratch, radio_app=self.doc.get("radio_app"))
         return {"rig": phone_rig, "pipe_tap": None, "windows_census": census.Census(family, run),
-                "write_monitor": _write_monitor_factory(self.doc, commit, run),
+                "write_monitor": _write_monitor_factory(self.doc, commit, run, phone_rig.conditions),
                 "adapter": lambda fam, adapter_run: probes.adapter_context(fam, adapter_run)}
 
 
-def _write_monitor_factory(doc, commit, run):
+def _write_monitor_factory(doc, commit, run, switches):
     """Makes the write monitor once the run has its work folder: the audit log on Windows (only when its monitor's
     exchange folder is configured), a comparison on macOS, whose control run is required."""
     def make(family, case, work, host):
@@ -65,6 +66,8 @@ def _write_monitor_factory(doc, commit, run):
         if not path:
             raise Blocked("no control run result: the rig configuration needs baseline_result")
         names = macdiff.load_baseline(path, commit, "macos")
+        if "radio_off" in case.get("required_actions", ()):
+            switches.prime()  # the radio app's registration must exist before the first snapshot
         return macdiff.MacWriteMonitor(host, work, Path.home(), tempfile.gettempdir(), run, names)
     return make
 

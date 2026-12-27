@@ -8,7 +8,7 @@ Everything with an external effect is INJECTED; this module owns no device, radi
                   else are Refused before the runner is called.
 * ``cert_reader`` - signing-certificate SHA-256 of APK bytes (``ApksignerCertReader`` wraps ``apksigner`` through an
                   injected runner).
-* ``capacity_probe``, ``link_failer``, ``conditions``, ``gatt_write_probe``, ``native_code_source``,
+* ``capacity_probe``, ``link_failer``, ``conditions``, ``gatt_write_probe``,
   ``unrelated_advertiser`` - measurements/actions the controller owns. Absent => Blocked with the exact reason.
 * the Chrome side is ``ctx.js`` (the disposable acceptance extension), never a second browser.
 
@@ -348,6 +348,9 @@ def parse_iso_ms(text):
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc).timestamp() * 1000
 
 
+END_WAIT_S = 15.0  # for the events that end a scan and a link at radio off
+
+
 def js_handle(value):
     if not isinstance(value, str) or not HANDLE_RE.match(value):
         raise Blocked("host handle is not a plain token")
@@ -419,10 +422,10 @@ class PhoneRig(UnattachedRig):
     """Rig actions for cases.json. Method names are the action names the case runner dispatches."""
 
     def __init__(self, adb, config, cert_reader, *, capacity_probe=None, link_failer=None, conditions=None, gatt_write_probe=None,
-                 native_code_source=None, unrelated_advertiser=None, wall_ms=lambda: time.time() * 1000):
+ unrelated_advertiser=None, wall_ms=lambda: time.time() * 1000):
         self.adb, self.cfg, self.cert_reader = adb, config, cert_reader
         self.capacity_probe, self.link_failer, self.conditions = capacity_probe, link_failer, conditions
-        self.gatt_write_probe, self.native_code_source, self.unrelated_advertiser = gatt_write_probe, native_code_source, unrelated_advertiser
+        self.gatt_write_probe, self.unrelated_advertiser = gatt_write_probe, unrelated_advertiser
         self.wall_ms = wall_ms
         # filled by the binding, read by the fixture probes
         self.peer_by_connection, self.peer_by_slot, self.clock_by_slot = {}, {}, {}
@@ -658,6 +661,7 @@ class PhoneRig(UnattachedRig):
                 raise
             self.peer_by_connection[conn] = self.peer_by_slot[slot] = peer
             rs["links"][slot] = {"connection": conn, "device": handle, "connected_at": ctx.rec.clock(), "peer": peer,
+                                 "hint": reply.get("platform_hint"),
                                  "capture_ref": rs["proofs"][-1]["capture_ref"]}
             if slot == want:
                 break
@@ -1242,7 +1246,10 @@ class PhoneRig(UnattachedRig):
     def _condition(self, ctx, st, name):
         if self.conditions is None:
             raise Blocked(f"{name}: no condition controller injected (radio/adapter/service control is owned by the controller)")
-        base = self._baseline_request(ctx, st)
+        running = name == "radio_off" and bool(self._rs(ctx, st)["links"]) and "scan_handle" in st
+        if name == "synthetic_service_denial":
+            st["hint"] = self._target_of_phone_a(ctx, st)
+        base = {"ok": True, "scan": "running", "link": "connected"} if running else self._baseline_request(ctx, st)
         ref = self._cap(ctx, "baseline-works", "chrome_cdp", base)
         ctx.rec.control("baseline_works_before_condition", "pass" if base["ok"] else "fail", ref)
         if not base["ok"]:
@@ -1250,12 +1257,45 @@ class PhoneRig(UnattachedRig):
         st["condition"] = name
         self.conditions.apply(name)
         st["condition_at"] = ctx.rec.clock()
+        if running:
+            self._await_ended(ctx, st)
+        if hasattr(self.conditions, "native_code"):
+            st["native_before"] = self.conditions.native_code(name)
         st["error_reply"] = self._elicit(ctx, st, name)
+
+    def _target_of_phone_a(self, ctx, st):
+        """Connects phone A once and lets it go again: the holder needs its hint, and it proves that A works."""
+        self._connect(ctx, st, "A")
+        link = self._rs(ctx, st)["links"].pop("A")
+        self._disconnect_quietly(ctx, st, link["connection"])
+        if not link.get("hint"):
+            raise Blocked("the bridge gave no hint for phone A")
+        self.conditions.set_target(link["hint"])
+        return link["hint"]
+
+    def _await_ended(self, ctx, st):
+        """The running scan and the link have to end by the bridge's own events."""
+        rs = self._rs(ctx, st)
+        scan, links = st["scan_handle"], {link["connection"] for link in rs["links"].values()}
+        deadline = ctx.clock() + END_WAIT_S
+        while True:
+            events = self._drain(ctx, st)
+            scan_ended = any(e.get("scan_handle") == scan and (e.get("status") == "stopped" or e.get("type") == "error")
+                             for e in events)
+            ended = {e.get("connection_handle") for e in events if e.get("type") in ("disconnected", "error")}
+            if scan_ended and links <= ended:
+                break
+            if ctx.clock() >= deadline:
+                raise ProductFailure(f"radio off did not end the scan and every link (scan ended: {scan_ended}, "
+                                     f"links ended: {len(links & ended)} of {len(links)})")
+            ctx.sleep(0.2)
+        st.pop("scan_handle")
+        rs["own_scan"] = False
+        rs["links"].clear()
 
     def _elicit(self, ctx, st, name):
         if name == "synthetic_service_denial":
-            raise Blocked("no sanctioned fixture command produces a synthetic service denial (the fixture only implements "
-                          "inject_duplicate_connected); a controller-injected elicitation is required")
+            return ctx.js(st, "velesAcceptance.connectDevice({platform_hint: %s})" % json.dumps(st["hint"]))
         reply = ctx.js(st, 'velesAcceptance.startScan("8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51")')
         if reply.get("type") == "scan_state" and reply.get("status") == "started":
             # the condition did not take effect: do not leave a scan running behind the case
@@ -1283,15 +1323,23 @@ class PhoneRig(UnattachedRig):
         ref = self._cap(ctx, "error-event", "host_events", {k: reply.get(k) for k in ("type", "code", "recoverability", "stage")})
         if reply.get("type") != "error":
             raise ProductFailure(f"condition {st.get('condition')!r} produced {reply.get('type')!r}, not an error event")
-        native = self.native_code_source(ctx, reply) if self.native_code_source else None
-        if native:
-            self._cap(ctx, "native-code-source", "host_events", {"native_code": str(native), "source": type(self.native_code_source).__name__,
-                                                                  "for_error": {k: reply.get(k) for k in ("code", "stage")}})
-        if not native:
-            raise Blocked("the host error event carries code/recoverability/stage only (protocol.rs Event::Error); the required "
-                          "native_code is not on the connector wire and no native_code_source was injected")
-        ctx.rec.callbacks.append({"code": reply.get("code"), "t": ctx.rec.clock(), "native_code": native, "classification": reply.get("stage"),
+        source = self._native_code_beside(ctx, st)
+        self._cap(ctx, "native-code-source", "host_events", {"native_code": str(source["value"]), "source": source,
+                                                              "for_error": {k: reply.get(k) for k in ("code", "stage")}})
+        ctx.rec.callbacks.append({"code": reply.get("code"), "t": ctx.rec.clock(), "native_code": str(source["value"]),
+                                  "native_code_source": source, "classification": reply.get("stage"),
                                   "recoverability": reply.get("recoverability"), "capture_ref": ref})
+
+    def _native_code_beside(self, ctx, st):
+        """Read before and after the bridge's error while the condition holds; both reads have to agree."""
+        before = st.get("native_before")
+        if before is None:
+            raise Blocked("the host error event carries code/recoverability/stage only (protocol.rs Event::Error); the required "
+                          "native_code is not on the connector wire and the condition controller has no source for it")
+        after = self.conditions.native_code(st["condition"])
+        if (before["name"], str(before["value"])) != (after["name"], str(after["value"])):
+            raise Blocked(f"the native code reads differ: {before['value']!r} before, {after['value']!r} after")
+        return {**after, "value": str(after["value"]), "read_beside_the_bridge": True}
 
     def restore_condition(self, ctx, st):
         if self.conditions is None:

@@ -322,8 +322,18 @@ class WorldChrome(AutoPhaseChrome):
 
 
 class Conditions:
-    def __init__(self, world, verify=True):
+    def __init__(self, world, verify=True, codes=()):
         self.world, self.verify, self.calls = world, verify, []
+        self.codes = list(codes)  # the native code of each read, the last one repeats; none: there is no source
+        if self.codes:
+            self.native_code = self._native_code
+
+    def _native_code(self, name):
+        value = self.codes.pop(0) if len(self.codes) > 1 else self.codes[0]
+        return {"value": value, "name": "RadioState", "source": "fake", "read_at": "2026-12-27T00:00:00Z"}
+
+    def set_target(self, hint):
+        self.calls.append(("target", hint))
 
     def apply(self, name):
         self.calls.append(("apply", name))
@@ -1299,7 +1309,7 @@ class ConditionTests(RigBase):
         self.assertEqual(ctx.rec.callbacks, [])
 
     def test_full_recovery_sequence_with_an_injected_native_code_source(self):
-        rig, ctx, st = self.start(native_code_source=lambda c, reply: "0x8000000E")
+        rig, ctx, st = self.start(Conditions(self.world, codes=["0x8000000E"]))
         rig.radio_off(ctx, st)
         self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["baseline_works_before_condition"], "pass")
         rig.observe_error_event(ctx, st)
@@ -1315,6 +1325,60 @@ class ConditionTests(RigBase):
         checker = ve.Checker(None, {"callbacks": ctx.rec.callbacks}, CASES[self.CASE], None, None)
         checker.check_callbacks()
         self.assertEqual(checker.defects, [])
+
+    def test_two_reads_of_the_native_code_that_differ_block(self):
+        rig, ctx, st = self.start(Conditions(self.world, codes=["off", "on"]))
+        rig.radio_off(ctx, st)
+        with self.assertRaisesRegex(Blocked, "differ"):
+            rig.observe_error_event(ctx, st)
+        self.assertEqual(ctx.rec.callbacks, [])
+
+    def test_the_native_code_names_its_source_and_says_it_was_read_beside_the_bridge(self):
+        rig, ctx, st = self.start(Conditions(self.world, codes=["off"]))
+        rig.radio_off(ctx, st)
+        rig.observe_error_event(ctx, st)
+        source = ctx.rec.callbacks[0]["native_code_source"]
+        self.assertEqual((source["value"], source["name"], source["read_beside_the_bridge"]), ("off", "RadioState", True))
+
+    def running(self, ends):
+        """A case with a running scan and a link; the fake radio reports `ends` when it is switched off."""
+        world = self.world
+
+        class Ending(Conditions):
+            def apply(self, name):
+                super().apply(name)
+                world.events += [{"message": event} for event in ends]
+
+        rig, ctx, st = self.start(Ending(self.world, codes=["off"]))
+        st["scan_handle"] = "scan9"
+        rig._rs(ctx, st)["links"]["A"] = {"connection": "conn-A", "device": "dev-A"}
+        ctx.clock = self.stepping_clock()
+        return rig, ctx, st
+
+    def stepping_clock(self):
+        now = {"t": 0.0}
+
+        def clock():
+            now["t"] += 1.0
+            return now["t"]
+        return clock
+
+    ENDS = [{"type": "scan_state", "status": "stopped", "scan_handle": "scan9"}, {"type": "disconnected", "connection_handle": "conn-A"}]
+
+    def test_radio_off_ends_the_running_scan_and_the_link_by_the_bridges_own_events(self):
+        rig, ctx, st = self.running(self.ENDS)
+        rig.radio_off(ctx, st)
+        self.assertNotIn("scan_handle", st)
+        self.assertEqual(rig._rs(ctx, st)["links"], {})
+        self.assertEqual(st["error_reply"]["type"], "error")
+
+    def test_radio_off_that_leaves_the_scan_or_the_link_running_is_a_failure(self):
+        for ends in (self.ENDS[:1], self.ENDS[1:]):
+            with self.subTest(ends=ends):
+                self.world = World()
+                rig, ctx, st = self.running(ends)
+                with self.assertRaisesRegex(ProductFailure, "did not end"):
+                    rig.radio_off(ctx, st)
 
     def test_unverified_restore_is_blocked(self):
         rig, ctx, st = self.start(Conditions(self.world, verify=False))
@@ -1347,11 +1411,12 @@ class ConditionTests(RigBase):
         with self.assertRaises(ProductFailure):
             rig.observe_recovery(ctx, st)
 
-    def test_service_denial_has_no_sanctioned_trigger_and_the_condition_is_still_restored(self):
+    def test_service_denial_without_a_holder_of_the_service_blocks_and_the_condition_is_still_restored(self):
         rig, ctx, st = self.start()
-        with self.assertRaises(Blocked) as e:
+        with self.assertRaises(Blocked):
             rig.synthetic_service_denial(ctx, st)
-        self.assertIn("inject_duplicate_connected", str(e.exception))
+        self.assertEqual(self.cond.calls, [])  # nothing was applied without a target
+        st["condition"] = "synthetic_service_denial"
         rig.cleanup(ctx, st)
         self.assertIn(("restore", "synthetic_service_denial"), self.cond.calls)
 
@@ -1517,8 +1582,8 @@ class ReviewFixTests(RigBase):
     def test_I2_the_historical_accessdenied_control_is_never_self_asserted(self):
         self.world = World()
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        cond = Conditions(self.world)
-        rig = self.make_rig(cfg, conditions=cond, native_code_source=lambda c, r: "0x1")
+        cond = Conditions(self.world, codes=["0x1"])
+        rig = self.make_rig(cfg, conditions=cond)
         ctx, st = self.ctx("windows.A.error-radio-off", rig)
         rig.radio_off(ctx, st)
         rig.observe_error_event(ctx, st)
@@ -1532,7 +1597,7 @@ class ReviewFixTests(RigBase):
     def test_I2_native_code_source_value_is_captured_as_evidence(self):
         self.world = World()
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        rig = self.make_rig(cfg, conditions=Conditions(self.world), native_code_source=lambda c, r: "0x8000000E")
+        rig = self.make_rig(cfg, conditions=Conditions(self.world, codes=["0x8000000E"]))
         ctx, st = self.ctx("windows.A.error-radio-off", rig)
         rig.radio_off(ctx, st)
         rig.observe_error_event(ctx, st)
@@ -1887,7 +1952,7 @@ class ReviewFixTests(RigBase):
         self.world = World()
         cond = Conditions(self.world)
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        rig = self.make_rig(cfg, conditions=cond, native_code_source=lambda c, r: None)
+        rig = self.make_rig(cfg, conditions=cond)
         ctx, _ = self.ctx("windows.A.error-radio-off", rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
         doc = lifecycle.run_case(ctx, RecordingRegistration())

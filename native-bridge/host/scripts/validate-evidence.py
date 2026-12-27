@@ -784,12 +784,21 @@ class Checker:
         for c in callbacks:
             if parse_ts(c.get("t")) is None:
                 self.bad("bad_timestamp", f"callback {c.get('code')!r} lacks a UTC timestamp")
+        for c in callbacks:
+            if c.get("native_code") is not None and not self._sourced(c):
+                self.bad("native_code_unsourced", f"callback {c.get('code')!r}: the native code names no source read beside the bridge")
         rc = self.case.get("required_callbacks")
         if rc:
             good = [c for c in callbacks if c.get("code") in rc["any_of_codes"] and nonempty(c.get("native_code"))
                     and nonempty(c.get("classification")) and c.get("recoverability") in ("retryable", "fatal")]
             if not good:
                 self.bad("missing_callback_code", f"need a host error event with code in {rc['any_of_codes']}, native_code, classification and recoverability")
+
+    @staticmethod
+    def _sourced(callback):
+        source = D(callback.get("native_code_source"))
+        return (source.get("value") == callback.get("native_code") and nonempty(source.get("name")) and nonempty(source.get("source"))
+                and parse_ts(source.get("read_at")) is not None and source.get("read_beside_the_bridge") is True)
 
     # ---- pending-request handling (option 2 for EOF triggers; strict host correlation otherwise) ------------------------------
     def check_pending_handling(self):
@@ -846,7 +855,7 @@ class Checker:
         refs = self.capture_names()
         controls = {c.get("name"): c for c in L(self.get("controls")) if isinstance(c, dict)}
         for name in self.case["required_controls"]:
-            if name == STATEMENT_CONTROL and name not in controls:
+            if name == STATEMENT_CONTROL:  # a statement of the adjudicator, never a measurement of the run
                 self._check_statement(name)
                 continue
             c = D(controls.get(name))
@@ -885,7 +894,7 @@ class Checker:
         except (PathError, ValueError):
             adj = {}
         statement = D(D(adj.get("statements")).get(name))
-        if statement.get("result") != "pass" or not nonempty(statement.get("text")):
+        if statement.get("result") != "pass" or not nonempty(statement.get("reason")):
             self.bad("missing_statement", f"control {name!r} needs the adjudicator's statement in adjudication.json")
 
     def check_wrapper(self):

@@ -137,6 +137,8 @@ def synthetic_callbacks(case):
     rc = case.get("required_callbacks")
     if rc:
         callbacks.append({"seq": 2, "source": "host", "code": rc["any_of_codes"][0], "native_code": "synthetic-0x1",
+                          "native_code_source": {"value": "synthetic-0x1", "name": "RadioState", "source": "synthetic", "read_at": ts(11),
+                                                 "read_beside_the_bridge": True},
                           "classification": "radio_unavailable", "recoverability": "retryable", "t": ts(14)})
     return callbacks
 
@@ -259,7 +261,8 @@ def build_valid_run(run, case):
     write(run / "run.json", json.dumps(manifest, indent=2))
     adj = {"adjudicator": "reviewer-synthetic", "at": ts(40), "verdict": "PASS", "reasons": ["synthetic fixture"],
            "run_manifest_sha256": "", "separate_from_operator": True,
-           "review_ref": "synthetic-review-ref-not-authenticated"}
+           "review_ref": "synthetic-review-ref-not-authenticated",
+           "statements": {"not_reinterpreting_historical_accessdenied": {"result": "pass", "reason": "synthetic statement"}}}
     write(run / "adjudication.json", json.dumps(adj, indent=2))
     seal(run)
     return cap_names
@@ -641,6 +644,13 @@ class CallbackControlTests(EvidenceTestBase):
         run = self.run_dir(MAC_ERR)
         self.edit(run, lambda m: m["callbacks"][1].pop("t"))
         self.assertRejected(run, "bad_timestamp")
+
+    def test_a_native_code_without_its_source_is_a_defect(self):
+        for change in (lambda s: None, lambda s: {**s, "value": "other"}, lambda s: {**s, "name": ""},
+                       lambda s: {**s, "read_beside_the_bridge": False}, lambda s: {**s, "read_at": "noon"}):
+            run = self.run_dir(MAC_ERR)
+            self.edit(run, lambda m: m["callbacks"][1].__setitem__("native_code_source", change(m["callbacks"][1]["native_code_source"])))
+            self.assertRejected(run, "native_code_unsourced")
 
     def test_missing_required_control(self):
         run = self.run_dir(WIN_LIFE)
@@ -2382,10 +2392,15 @@ class LaunchVerdictTests(EvidenceTestBase):
         run = self.run_dir(MAC_ERR)
         name = "not_reinterpreting_historical_accessdenied"
         self.edit(run, lambda m: m.update(controls=[c for c in m["controls"] if c["name"] != name]))
-        self.adjudicate(run)
+        self.adjudicate(run, statements={})
         self.assertEqual(self.codes(self.validate(run)), ["missing_statement"])
-        self.adjudicate(run, statements={name: {"result": "pass", "text": "the reading is only about this run"}})
+        self.adjudicate(run, statements={name: {"result": "pass", "reason": "the reading is only about this run"}})
         self.assertEqual(self.validate(run).verdict, "PASS", self.validate(run).defects)
+
+    def test_the_historical_control_is_never_taken_from_the_run_record(self):
+        run = self.run_dir(MAC_ERR)
+        self.adjudicate(run, statements={})  # the record of the fixture holds the control; only the adjudicator may give it
+        self.assertEqual(self.codes(self.validate(run)), ["missing_statement"])
 
 
 if __name__ == "__main__":
