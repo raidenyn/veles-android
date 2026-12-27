@@ -14,13 +14,13 @@ $References = @(
 $HelperCode = @'
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 public static class VelesGattVector {
-    public static object FirstService(object value) {
+    public static GattDeviceService FirstService(object value) {
         var result = (GattDeviceServicesResult)value;
         if (result.Status != GattCommunicationStatus.Success || result.Services.Count != 1)
             throw new System.InvalidOperationException("Expected one successful own service");
         return result.Services[0];
     }
-    public static object FirstCharacteristic(object value) {
+    public static GattCharacteristic FirstCharacteristic(object value) {
         var result = (GattCharacteristicsResult)value;
         if (result.Status != GattCommunicationStatus.Success || result.Characteristics.Count != 1)
             throw new System.InvalidOperationException("Expected one successful notify characteristic");

@@ -187,6 +187,12 @@ class VectorHelper(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / "acceptance" / "windows" / "vector-helper.ps1").read_text()
         self.assertIn("$_.Directory.Name -match '^\\d'", text)
 
+    def test_it_returns_typed_objects(self):
+        """PowerShell shows no members of a WinRT object that comes back typed as `object`."""
+        text = (Path(__file__).resolve().parents[1] / "acceptance" / "windows" / "vector-helper.ps1").read_text()
+        self.assertIn("public static GattDeviceService FirstService(", text)
+        self.assertIn("public static GattCharacteristic FirstCharacteristic(", text)
+
     def test_it_assigns_no_variable_that_is_a_parameter_of_the_holder(self):
         """The holder dot-sources the helper, so an assignment there overwrites the holder's parameter."""
         folder = Path(__file__).resolve().parents[1] / "acceptance" / "windows"
