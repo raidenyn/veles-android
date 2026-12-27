@@ -10,8 +10,18 @@
             "text": "Connector ready."
         },
         {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
             "do": "pair",
             "phone": "a"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOn"
         },
         {
             "do": "pair",
