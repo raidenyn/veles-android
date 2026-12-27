@@ -10,7 +10,7 @@
       "second_build": {
         "sha256": "0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
         "source": "the frozen commit, unchanged",
-        "used_for": "the NE2215 from the check of P.stop-during-start on; the earlier phone rows ran on the first build",
+        "used_for": "the NE2215 from the check of P.stop-during-start on (earlier phone rows ran on the first build); the OnePlus 6T, installed with adb install -r on 2026-12-27 before the rows with two phones",
         "note": "the two builds of the same source differ in file hash"
       }
     },
@@ -24,7 +24,8 @@
       "rustc": "1.98.0",
       "signed": false,
       "build": "VELES_ALLOWED_ORIGINS set to the test extension, cargo build --release --locked",
-      "allowed_origin": "chrome-extension://ckgfjmjllhiaofhpaabilcicikamppmh/"
+      "allowed_origin": "chrome-extension://ckgfjmjllhiaofhpaabilcicikamppmh/",
+      "second_build_sha256": "b59c139615e6f724fbe66d1beffeee8e21c3da20919813a17e61fd5763fa32cf"
     },
     "macos_host": {
       "built_sha256": "61ba0ec3a6e94144b786bd35ede6bee92d4f649356864efce4cb5709307712a2",
@@ -33,7 +34,8 @@
       "designated_requirement": "equal to the accepted baseline",
       "rustc": "1.98.0",
       "build": "VELES_ALLOWED_ORIGINS set to the test extension, cargo build --release --locked, native-bridge/host/scripts/macos-test-bundle.sh",
-      "allowed_origin": "chrome-extension://elggceleabbfngnfkohmddkfepiofhkk/"
+      "allowed_origin": "chrome-extension://elggceleabbfngnfkohmddkfepiofhkk/",
+      "second_build_signed_sha256": "6f154fd53ec0bd4fdeb3badd505bb2a84ebcb41b5e2c4d96c04213f211cac2cf"
     }
   },
   "computers": {
@@ -41,12 +43,14 @@
       "os": "Windows 11 Pro 26H2 build 26300.10251",
       "chrome_for_testing": "159.0.8154.112",
       "native_host_registration_before": "none with a Veles name under HKCU",
-      "native_host_registration_added_for_the_runs": "HKCU Chrome NativeMessagingHosts key me.nagaev.veles.bridge, to be removed after the runs"
+      "native_host_registration_added_for_the_runs": "HKCU Chrome NativeMessagingHosts key me.nagaev.veles.bridge, removed after the runs",
+      "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
     },
     "macos": {
       "os": "macOS 26.5.2 (25F84)",
       "chrome_for_testing": "159.0.8154.112",
-      "native_host_registration_before": "two manifests in the user's Chrome folder and one in an earlier test profile; the runs use their own profile and change none of them"
+      "native_host_registration_before": "two manifests in the user's Chrome folder and one in an earlier test profile; the runs use their own profile and change none of them",
+      "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
     }
   },
   "phones": {
@@ -59,7 +63,8 @@
         "version_code": 1,
         "version_name": "unknown",
         "installed": "2026-12-26",
-        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9"
+        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+        "installed_apk_sha256_after_the_runs": "0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e"
       },
       "granted": [
         "BLUETOOTH_ADVERTISE",
@@ -84,7 +89,8 @@
         "version_code": 1,
         "version_name": "unknown",
         "installed": "2026-12-26",
-        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9"
+        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+        "installed_apk_sha256_after_the_runs": "0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e"
       },
       "granted": [
         "BLUETOOTH_ADVERTISE",
@@ -100,5 +106,6 @@
       "backup_transport": "com.google.android.gms/.backup.BackupTransportService",
       "power": "USB"
     }
-  }
+  },
+  "restored": "Phones: debug pairing data reset, sharing off, listener access revoked, stay-on 0, backup transport restored. Computers: test folders and the registry key removed."
 }

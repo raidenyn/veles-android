@@ -1,0 +1,99 @@
+14:39:50 == step push
+14:39:58 push from phone A shown: True
+14:40:05 push from phone B shown: True
+14:40:05   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+14:40:05 == step pull
+14:40:12 both disconnected: True
+14:40:18 codes not on the page while disconnected: True
+14:40:41 reconnected: 2 phones; pulled A, B: [True, True]
+14:40:41   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 3 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+14:40:41 == step copy
+14:40:55 manual copy, clipboard holds the code: True
+14:41:12 automatic copy of a pushed code, clipboard holds it: True
+14:41:13   page about automatic copy: True
+14:41:16 automatic copy off again: True
+14:41:27 failing copy: page says: Could not copy. Select the code and copy it yourself. / Could not copy. Select the code and copy it yourself.
+14:41:29 failing copy, clipboard holds the code: False
+14:41:54   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down
+14:41:56 == step one-fails
+14:42:18 B sharing off; phones: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connecting… | Phone, <fp> did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone connects to at most 8 devices at once. | Remove | Pair a 
+14:42:25 A still delivers: True
+14:42:43 B connected again without a click after 5 s: True
+14:42:50 B delivers: True
+14:42:51   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+14:42:51 == step page-end
+14:43:23 new page: connected 2 ; code posted while no page shown: True
+14:43:23   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 1 recent code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+14:43:23 == step bridge-end
+14:43:30 bridge ended; page: Phones | Phone | <fp> | Connecting… | Remove | Phone | <fp> | Connecting… | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+14:44:02 after reconnect: connected 2 ; push A shown: True
+14:44:03   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 1 recent code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+14:44:13 == step browser-end
+14:44:24   hosts after browser end: 0 started
+14:44:59 new browser: connected 2 ; code posted meanwhile shown: True
+14:45:00   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 1 recent code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 4 new codes from Phone
+14:45:00 == step remove
+14:45:06 removed one phone: 2 -> 1
+14:45:06   page now: Phones | Phone | Connected | Received 1 recent code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 4 new codes from Phone
+14:50:33 == step radio-links
+14:50:42   links page while off: n and that sharing is on in Veles. A phone connects to at most 8 devices at once. If this keeps happening, remove Phone, <fp> from the Bluetooth devices in Windows settings. | Connect | Remove | Phone | <fp> | Not connec
+14:50:57   links switch: before On off Allowed 14:50:34 on Allowed 14:50:50 after On
+14:51:09   links both connected again without a click after about 11 s: True
+14:51:23 push A, B after radio: True True
+14:51:24   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+14:51:24 == step radio-search
+14:51:38   search page while off: > from the Bluetooth devices in Windows settings. | Connect | Remove | Phone | <fp> | Not connected | Phone, <fp> did not answer. Check that it is near, that Bluetooth is on and that sharing is on in Veles. A phone conne
+14:51:54   search switch: before On off Allowed 14:51:31 on Allowed 14:51:46 after On
+14:52:06   search both connected again without a click after about 10 s: True
+14:52:16 push A after radio during search: True
+14:52:16   page now: Phones | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+14:52:19 == step radio-pull
+14:52:29   pull and push page while off: n and that sharing is on in Veles. A phone connects to at most 8 devices at once. Choose Connect to search for this phone. If this keeps happening, remove Phone, <fp> from the Bluetooth devices in Windows settings. | Con
+14:52:45   pull and push switch: before On off Allowed 14:52:22 on Allowed 14:52:37 after On
+14:52:56   pull and push both connected again without a click after about 10 s: True
+14:53:06 codes posted while off are on the page after recovery, A, B: [True, True]
+14:53:06   page now: Phones | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+14:56:09 == step browser-end
+14:56:20   hosts after browser end: 0 started
+14:56:55 new browser: connected 2 ; code posted meanwhile shown: True
+14:56:55   page now: Phones | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 5 new codes from Phone
+14:56:55 == step remove
+14:57:02 removed one phone: 2 -> 1
+14:57:02   page now: Phones | Phone | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 5 new codes from Phone
+15:00:08 == step push
+15:00:15 push from phone A shown: True
+15:00:22 push from phone B shown: True
+15:00:22   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+15:00:22 == step pull
+15:00:29 both disconnected: True
+15:00:35 codes not on the page while disconnected: True
+15:00:58 reconnected: 2 phones; pulled A, B: [True, True]
+15:00:59   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone 
+15:00:59 == step copy
+15:01:12 manual copy, clipboard holds the code: True
+15:01:30 automatic copy of a pushed code, clipboard holds it: True
+15:01:31   page about automatic copy: True
+15:01:34 automatic copy off again: True
+15:01:45 failing copy: page says: Could not copy. Select the code and copy it yourself. / Could not copy. Select the code and copy it yourself.
+15:01:47 failing copy, clipboard holds the code: False
+15:02:12   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 4 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down
+15:07:15 == step push
+15:07:23 push from phone A shown: True
+15:07:30 push from phone B shown: True
+15:07:30   page now: Phones | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received a new code. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+15:07:30 == step pull
+15:07:40 both disconnected: True
+15:07:45 codes not on the page while disconnected: True
+15:08:13 reconnected: 2 phones; pulled A, B: [True, True]
+15:08:13   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down | 1 new code from Phone
+15:08:13 == step copy
+15:08:26 manual copy, clipboard holds the code: True
+15:08:44 automatic copy of a pushed code, clipboard holds it: True
+15:08:45   page about automatic copy: True
+15:08:48 automatic copy off again: True
+15:08:59 failing copy: page says: Could not copy. Select the code and copy it yourself. / Could not copy. Select the code and copy it yourself.
+15:09:01 failing copy, clipboard holds the code: False
+15:09:26   page now: Phones | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Phone | <fp> | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down
+15:09:26 == step remove
+15:09:32 removed one phone: 2 -> 1
+15:09:32   page now: Phones | Phone | Connected | Received 5 recent codes. | Disconnect | Refresh codes | Remove | Pair a phone | Reconnect | Shut down

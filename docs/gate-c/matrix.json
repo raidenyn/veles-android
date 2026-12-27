@@ -8,10 +8,26 @@
       "platform": "phone",
       "case": "20 minutes locked under the default policy: blocked, unlocked, retrieved, expired",
       "claim": "A code that arrives while the phone is locked is refused, kept in memory, retrieved after the unlock and gone at its expiry",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Another lock than a swipe lock",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/README.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/run.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/samples.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27, morning UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -20,10 +36,24 @@
       "platform": "phone",
       "case": "Bluetooth permission revoked during a protected session",
       "claim": "The session and its keys end, the bank's notification stays, and a new session works after the grant",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Direct proof of key erasure, which follows from the ended process",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -32,10 +62,24 @@
       "platform": "phone",
       "case": "App process ended during a protected session",
       "claim": "Nothing is restored from memory and the next session has a new session id",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. The reconnect time",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -44,10 +88,24 @@
       "platform": "phone",
       "case": "App force stopped",
       "claim": "Sharing stays off until the user starts it and no old code returns",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Sharing staying off for longer than about half a minute",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -56,10 +114,24 @@
       "platform": "phone",
       "case": "App task removed",
       "claim": "Sharing goes on in its foreground service",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A record of the removed task, which is stated in a note",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -68,10 +140,24 @@
       "platform": "phone",
       "case": "Bluetooth off and on during a pull",
       "claim": "The pull fails, keys are erased and a new pull after Bluetooth returns works",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Direct proof of key erasure; a new pull without \"Start again\"",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -80,10 +166,24 @@
       "platform": "phone",
       "case": "Bluetooth off and on during a push",
       "claim": "The push is lost without harm to the local notification and keys are erased",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Direct proof of key erasure; a push held without the debug hook",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -92,10 +192,24 @@
       "platform": "phone",
       "case": "Sharing stopped while it starts",
       "claim": "No advertisement or service stays",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A stored output of the two searches; the dump listed an entry under \"Ongoing advertising\"",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -104,10 +218,24 @@
       "platform": "phone",
       "case": "Service restored by the system after a kill",
       "claim": "A service restored by the system starts clean",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -128,10 +256,24 @@
       "platform": "phone",
       "case": "Identity key lost",
       "claim": "Trust is unusable, is not created again by itself, and pairing again recovers",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. The end of a session that was open when the key was deleted: it delivered one more code and ended only when closed",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -140,10 +282,24 @@
       "platform": "phone",
       "case": "Trust store damaged",
       "claim": "A damaged trust record fails closed and pairing again recovers",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A record of the app message and of no connection reaching the phone, which are notes",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -152,10 +308,24 @@
       "platform": "phone",
       "case": "Revoked computer connects again",
       "claim": "A revoked computer gets no session",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. The log lines showing that the connection reached the phone, which are a note",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -178,10 +348,24 @@
       "platform": "phone",
       "case": "Notifications of Veles blocked",
       "claim": "The bank's notification is not removed when Veles cannot show its own",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -190,10 +374,24 @@
       "platform": "phone",
       "case": "Local code while sharing has failed",
       "claim": "The local code appears although sharing has failed",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:50-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -202,10 +400,25 @@
       "platform": "phone",
       "case": "Two computers, one link fails",
       "claim": "The second computer goes on when the first link fails",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A link lost by a fault: the links were ended with Disconnect",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3; unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Android 15 phone; computer macOS 26.5.2 (25F84); Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2; Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:53-14:55 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -226,10 +439,24 @@
       "platform": "phone",
       "case": "App data holds no code, name or pairing code",
       "claim": "The app's data folder holds none of them",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A pass with the old peer-trace files, which match codes by coincidence and were left out; about a dozen earlier pairing codes",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15 phone; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -238,10 +465,24 @@
       "platform": "phone",
       "case": "Backup holds no excluded setting",
       "claim": "A backup does not carry the test text, the raw-log setting or the sharing switch",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. A stored record that the test text and the raw-log setting were set before the backup",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, OnePlus 6T userdebug; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27, after 14:56 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -296,10 +537,26 @@
       "platform": "windows",
       "case": "Phone service held by another program",
       "claim": "The held phone is refused and the other phone stays connected",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A record of the holding process",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/service-held/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/service-held/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -356,10 +613,26 @@
       "platform": "windows",
       "case": "Extension service worker restarted",
       "claim": "One connector page keeps the bridge after the worker restarts",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A toolbar click by mouse; the tab count stored",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/worker-restarted/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/worker-restarted/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -400,10 +673,26 @@
       "platform": "windows",
       "case": "Bridge removed while connected",
       "claim": "The page says that the bridge is not installed and recovers after it returns",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -412,10 +701,26 @@
       "platform": "windows",
       "case": "Bridge replaced while connected",
       "claim": "The page goes on with the new bridge and no request is sent twice",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A stored record that the new process is the second build; a replacement without Shut down and Retry",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-replaced/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-replaced/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -436,10 +741,26 @@
       "platform": "windows",
       "case": "Remembered address is stale",
       "claim": "A stale remembered address leads to a search, not to a wrong phone",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/stale-address/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/stale-address/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -448,10 +769,26 @@
       "platform": "windows",
       "case": "Remembered address matches more than one phone",
       "claim": "An address that matches several phones never authenticates one by itself",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. Two phones answering at one address: one address was put in two records",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/ambiguous-address/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/ambiguous-address/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -460,10 +797,26 @@
       "platform": "windows",
       "case": "Stored trust record of the extension damaged",
       "claim": "A damaged trust record fails closed and pairing again recovers",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A log of pairing again",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/damaged-trust-store/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/damaged-trust-store/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -498,10 +851,25 @@
       "platform": "windows",
       "case": "Pair, pull, push, disconnect and reconnect",
       "claim": "Pairing, pull, push, disconnect and reconnect work on the commit under test",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A logged pairing step",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -510,10 +878,25 @@
       "platform": "windows",
       "case": "Manual copy",
       "claim": "Manual copy puts the code on the clipboard",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -522,10 +905,25 @@
       "platform": "windows",
       "case": "Automatic copy",
       "claim": "Automatic copy puts a new code on the clipboard",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -534,10 +932,25 @@
       "platform": "windows",
       "case": "A failed copy is visible",
       "claim": "A copy that fails is shown as failed",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A copy failing for a real operating system reason: it was injected in the page",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -546,10 +959,25 @@
       "platform": "windows",
       "case": "One regression pass",
       "claim": "The listed regression steps pass once",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. The radio switched off while a message is in flight",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -558,10 +986,25 @@
       "platform": "windows",
       "case": "Two phones, one fails",
       "claim": "The second phone goes on when the first fails",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A phone failing by another cause than sharing turned off",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -570,10 +1013,24 @@
       "platform": "windows",
       "case": "Bridge output holds no code, name or pairing code",
       "claim": "The bridge's output holds none of the runs' codes, names or pairing codes",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. More than one short run",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -582,10 +1039,24 @@
       "platform": "windows",
       "case": "Page and worker consoles hold no code, name or pairing code",
       "claim": "The page and worker consoles hold none of them",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. More than one short run",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -714,10 +1185,26 @@
       "platform": "macos",
       "case": "Extension service worker restarted",
       "claim": "One connector page keeps the bridge after the worker restarts",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A toolbar click by mouse; the tab count stored",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/worker-restarted/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/worker-restarted/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -758,10 +1245,26 @@
       "platform": "macos",
       "case": "Bridge removed while connected",
       "claim": "The page says that the bridge is not installed and recovers after it returns",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -770,10 +1273,26 @@
       "platform": "macos",
       "case": "Bridge replaced while connected",
       "claim": "The page goes on with the new bridge and no request is sent twice",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A different program: the two builds are the same before signing",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-replaced/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-replaced/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -782,10 +1301,26 @@
       "platform": "macos",
       "case": "Connect to a phone that stopped sharing after it was found",
       "claim": "The page shows the bridge's error after its limit and the second phone stays connected",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/connect-to-absent-phone/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/connect-to-absent-phone/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -794,10 +1329,26 @@
       "platform": "macos",
       "case": "Remembered address is stale",
       "claim": "A stale remembered address leads to a search, not to a wrong phone",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/stale-address/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/stale-address/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -820,10 +1371,26 @@
       "platform": "macos",
       "case": "Stored trust record of the extension damaged",
       "claim": "A damaged trust record fails closed and pairing again recovers",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A log of pairing again",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/damaged-trust-store/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/damaged-trust-store/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -846,10 +1413,24 @@
       "platform": "macos",
       "case": "No expired code is shown after a restart",
       "claim": "A restart of bridge or browser shows no expired code",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A stored output of the check: a dated note only",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -858,10 +1439,25 @@
       "platform": "macos",
       "case": "Pair, pull, push, disconnect and reconnect",
       "claim": "Pairing, pull, push, disconnect and reconnect work on the commit under test",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A logged pairing step",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -870,10 +1466,25 @@
       "platform": "macos",
       "case": "Manual copy",
       "claim": "Manual copy puts the code on the clipboard",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -882,10 +1493,25 @@
       "platform": "macos",
       "case": "Automatic copy",
       "claim": "Automatic copy puts a new code on the clipboard",
-      "status": "NOT RUN",
+      "status": "PASS",
       "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -894,10 +1520,25 @@
       "platform": "macos",
       "case": "A failed copy is visible",
       "claim": "A copy that fails is shown as failed",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A copy failing for a real operating system reason: it was injected in the page",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -906,10 +1547,25 @@
       "platform": "macos",
       "case": "One regression pass",
       "claim": "The listed regression steps pass once",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. The radio switched off while a message is in flight",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -918,10 +1574,25 @@
       "platform": "macos",
       "case": "Two phones, one fails",
       "claim": "The second phone goes on when the first fails",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. The other phone coming back every time: in two earlier tries it did not within the wait, one cause unknown (regression.md)",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:24-15:15 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -930,10 +1601,24 @@
       "platform": "macos",
       "case": "Bridge output holds no code, name or pairing code",
       "claim": "The bridge's output holds none of the runs' codes, names or pairing codes",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. More than one short run",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -942,10 +1627,24 @@
       "platform": "macos",
       "case": "Page and worker consoles hold no code, name or pairing code",
       "claim": "The page and worker consoles hold none of them",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. More than one short run",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
