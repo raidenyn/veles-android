@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `fix/257-native-bridge-on-macos-a-phone-stays-ref`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/260`
+- **Archive**: `openspec/changes/archive/2026-12-27-release-links-on-radio-off/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/fix-257-native-bridge-o-0df0d3c5f34d83b8`
