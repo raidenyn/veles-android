@@ -763,21 +763,41 @@ fn blocking_release_returning_before_the_deadline_succeeds() {
 
 #[test]
 fn broken_stdout_terminates_clean_bounded() {
-    // No stdout reader: the parent holds the raw read end, writes hello plus one follow-up
-    // request, then drops the read end so the child's next stdout delivery fails and the
-    // writer notice terminates the process clean.
-    let mut run = spawn_driver_ex(&[], &[DEVELOPMENT_ORIGIN], false);
+    // No stdout reader, from before the child exists, so that its first delivery fails and the
+    // writer notice terminates the process clean. Closing the read end after the spawn raced
+    // the child, which could answer both requests first and then wait on the open stdin.
+    let mut run = spawn_driver_without_stdout_reader();
     write_frames(
         &mut run,
         &[hello_frame(&[1]), unknown_handle_frame("probe")],
         false,
     );
-    drop(run.kept_stdout.take());
     let (code, elapsed, stdout, stderr) = finish(run, WATCHDOG);
     assert_eq!(code, 0, "the writer notice terminates the process clean");
     assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
     assert!(stdout.is_empty(), "nothing is readable after the break");
     assert_eq!(stderr, "");
+}
+
+/// The driver with a stdout pipe whose read end is closed before the spawn.
+fn spawn_driver_without_stdout_reader() -> ChildRun {
+    let (reader, writer) = std::io::pipe().expect("stdout pipe");
+    drop(reader);
+    let mut child = Command::new(driver_path())
+        .arg(DEVELOPMENT_ORIGIN)
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn host child");
+    let stderr = child.stderr.take().expect("child stderr piped");
+    ChildRun {
+        stdout: None,
+        stderr: read_loop(stderr, Arc::new(Mutex::new(Vec::new()))),
+        kept_stdout: None,
+        child,
+        started: Instant::now(),
+    }
 }
 
 #[test]
