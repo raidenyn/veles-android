@@ -14,7 +14,7 @@ case "$ACTION" in
     remove) if [ -f "$manifest" ]; then mv "$manifest" "$removed"; fi ;;
     replace)
         [ -f "$original" ] || cp "$manifest" "$original"
-        python3 - "$manifest" "$ROOT/host2/veles-native-host" <<'PYTHON'
+        python3 - "$manifest" "$ROOT/host2/VelesOtpDebug.app/Contents/MacOS/veles-native-host" <<'PYTHON'
 import json, sys
 value = json.load(open(sys.argv[1]))
 value['path'] = sys.argv[2]

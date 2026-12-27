@@ -95,6 +95,26 @@ function windowsInput(script: string): string {
     );
 }
 
+/** The text that the computer's shell reads: a file of `remote/` with its arguments. */
+export function remoteInput(
+    platform: Platform,
+    config: Computer,
+    call: { file: string; action: string; value: string },
+): string {
+    const values = {
+        Action: call.action,
+        Folder: config.folder,
+        Browser: config.browser,
+        Value: call.value,
+        ...(platform === 'macos' ? { Gui: config.gui ?? '' } : {}),
+    };
+    if (platform === 'windows') {
+        const script = `${remote('windows', 'common.ps1')}\n${remote('windows', call.file)}`;
+        return windowsInput(withArguments(platform, script, values));
+    }
+    return withArguments(platform, `${MAC_HEAD}\n${macBody(call.file)}\n`, values);
+}
+
 /** An action: the script of each platform, what it is told to do, and its opposite. */
 interface Action {
     files: Partial<Record<Platform, string>>;
@@ -164,18 +184,7 @@ class ShellComputer implements ComputerControl {
 
     private input(file: string, action: string, value: string): string {
         const { platform, config } = this.options;
-        const values = {
-            Action: action,
-            Folder: config.folder,
-            Browser: config.browser,
-            Value: value,
-            ...(platform === 'macos' ? { Gui: config.gui ?? '' } : {}),
-        };
-        if (platform === 'windows') {
-            const script = `${remote('windows', 'common.ps1')}\n${remote('windows', file)}`;
-            return windowsInput(withArguments(platform, script, values));
-        }
-        return withArguments(platform, `${MAC_HEAD}\n${macBody(file)}\n`, values);
+        return remoteInput(platform, config, { file, action, value });
     }
 
     private async send(file: string, action: string, value = ''): Promise<string> {

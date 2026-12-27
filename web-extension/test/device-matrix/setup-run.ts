@@ -36,18 +36,21 @@ function workTrees(): string[] {
 }
 
 /** The configuration with the chosen computer; null when there is no file. */
-export async function loadConfig(platform: Platform | null): Promise<Loaded | null> {
+export async function loadConfig(
+    platform: Platform | null,
+    options = { setup: false },
+): Promise<Loaded | null> {
     if (platform === null) return null;
     const path = configPath(process.env, homedir());
     refuseInside(path, workTrees());
     const text = await readFile(path, 'utf8');
-    const config = parseConfig(text);
+    const config = parseConfig(text, options);
     if (!config.computers[platform])
         throw new Error(`no ${platform} computer in the configuration`);
     return { config, text, platform };
 }
 
-function chosen({ config, platform }: Loaded): Computer {
+export function chosen({ config, platform }: Loaded): Computer {
     const found = config.computers[platform];
     if (!found) throw new Error(`no ${platform} computer in the configuration`);
     return found;
