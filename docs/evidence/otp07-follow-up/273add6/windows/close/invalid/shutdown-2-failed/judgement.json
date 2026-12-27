@@ -1,0 +1,32 @@
+{
+    "clean": false,
+    "completed": false,
+    "ports": 1,
+    "expectsNoPort": false,
+    "judgement": {
+        "violations": [],
+        "crossed": [],
+        "unfinished": [],
+        "openAtEnd": [],
+        "endedTwice": [],
+        "repeatedSends": [],
+        "beforeReady": [],
+        "connectWaits": [
+            {
+                "target": "target-2",
+                "waits": [
+                    2014,
+                    4006
+                ]
+            }
+        ]
+    },
+    "rawLog": "eb7a3b54ce85f7622999cd80f61a892c6da8ef64f1106c98f3baafbaef9afe86",
+    "sources": {
+        "tap.ts": "988b908feee316dd9162419480494ae3f5b78d94baa521c597991baec74fa8cf",
+        "judge.ts": "4ad0a4e46bf170296b41d80302dc1660d3f610595cc253ddd20399ed349286a9",
+        "page.ts": "7170a8ba8c24fb6dd6887d385504f273dee0e737a1078f8e01422372f51ccac1",
+        "picture.ts": "7987568ecbaabaa3820ce194ed457074f534e64ff11e1544dfa10aedd298027e",
+        "run.ts": "fce848dcedb89c88b437bb82726415c28da004b8de5928eacfade9c3f3c00278"
+    }
+}

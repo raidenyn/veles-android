@@ -1,0 +1,63 @@
+# Runs in the user's session: clicks the pinned toolbar button of the test Chrome, or reads the foreground window.
+$ErrorActionPreference = 'Stop'
+$dir = '<test folder>'
+$args1 = (Get-Content "$dir\ui-args.txt" -Raw).Trim().Split(' ')
+$action = $args1[0]; $count = [int]$args1[1]
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace V -Name W -MemberDefinition @'
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, System.UIntPtr e);
+[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);
+public struct LASTINPUT { public uint size; public uint time; }
+[DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUT i);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+'@
+$ids = @((Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*veles127*' }).ProcessId)
+$lines = @()
+function Fg {
+    $h = [V.W]::GetForegroundWindow(); $s = New-Object System.Text.StringBuilder 300
+    $null = [V.W]::GetWindowText($h, $s, 300); $w = [uint32]0; $null = [V.W]::GetWindowThreadProcessId($h, [ref]$w)
+    if ($ids -contains [int]$w) { "test chrome: $($s.ToString())" } else { 'another application' }
+}
+try {
+    $li = New-Object V.W+LASTINPUT; $li.size = 8; $null = [V.W]::GetLastInputInfo([ref]$li)
+    $lines += "idle_seconds=$([int](([uint32][Environment]::TickCount - $li.time) / 1000))"
+    if ($action -eq 'click') {
+        $null = [V.W]::SetProcessDPIAware()
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $button = $null
+        # A window whose active tab is not the connector is tried first, so that the click has to move the front.
+        $windows = @($root.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $ids -contains $_.Current.ProcessId })
+        $windows = @($windows | Sort-Object { [int]($_.Current.Name -like 'Veles OTP Connector*') })
+        foreach ($w in $windows) {
+            $isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            foreach ($b in $w.FindAll('Descendants', $isButton)) { if ($b.Current.Name -like 'Veles OTP*') { $button = $b; break } }
+            if ($button) { $lines += "clicked_window=$($w.Current.Name)"; break }
+        }
+        if (-not $button) { throw 'toolbar button not found' }
+        # Chrome's toolbar button offers no InvokePattern, so this clicks at its place. The test window goes to
+        # the front first, and nothing is clicked unless the element under the point belongs to the test Chrome.
+        $top = [System.IntPtr]$w.Current.NativeWindowHandle
+        [V.W]::keybd_event(0x12, 0, 0, [System.UIntPtr]::Zero); [V.W]::keybd_event(0x12, 0, 2, [System.UIntPtr]::Zero)
+        $null = [V.W]::ShowWindow($top, 9); $null = [V.W]::SetForegroundWindow($top); Start-Sleep -Milliseconds 400
+        $r = $button.Current.BoundingRectangle
+        $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+        $under = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($x, $y)))
+        if ($ids -notcontains $under.Current.ProcessId) { throw 'another window covers the button' }
+        $null = [V.W]::SetCursorPos($x, $y)
+        for ($i = 0; $i -lt $count; $i++) {
+            $lines += "click $($i+1) name=$($button.Current.Name) at=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+            [V.W]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero); [V.W]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 150
+        }
+        Start-Sleep -Seconds 3
+    }
+    $lines += "foreground=$(Fg)"
+    $lines += "hosts=$(@(Get-Process veles-native-host -ErrorAction SilentlyContinue).Count)"
+} catch { $lines += "error=$($_.Exception.Message)" }
+$lines | Set-Content "$dir\ui.out"

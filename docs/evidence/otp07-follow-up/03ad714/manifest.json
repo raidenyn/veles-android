@@ -1,0 +1,63 @@
+{
+  "extension_id": "fahgkmbookeicdncjmiopkhibpmgncoe",
+  "extension_channel": "development, unpacked",
+  "device_tool_source_sha256": {
+    "tap.ts": "988b908feee316dd9162419480494ae3f5b78d94baa521c597991baec74fa8cf",
+    "judge.ts": "4ad0a4e46bf170296b41d80302dc1660d3f610595cc253ddd20399ed349286a9",
+    "page.ts": "7170a8ba8c24fb6dd6887d385504f273dee0e737a1078f8e01422372f51ccac1",
+    "picture.ts": "7987568ecbaabaa3820ce194ed457074f534e64ff11e1544dfa10aedd298027e",
+    "run.ts": "fce848dcedb89c88b437bb82726415c28da004b8de5928eacfade9c3f3c00278"
+  },
+  "windows": {
+    "os": "Windows 10.0.26300, UBR 10251",
+    "account": "administrator",
+    "chrome": "Chrome for Testing 159.0.8154.112, a profile of its own",
+    "bluetooth_adapter": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter, driver 3.1.0.1407",
+    "host": {
+      "build": "cargo build --release --locked --bin veles-native-host, on the test PC, with the extension id as VELES_ALLOWED_ORIGINS",
+      "reports": "veles-native-host/0.1.0 · Windows · API 1",
+      "sha256": "0fa13a196391f09835407ce653c3764d3aabfdcaa58de24f9944ed37f161cf22",
+      "registration": "temporary per-user registry values for Chrome and Chrome for Testing",
+      "signed": false
+    },
+    "driven_by": "the device-matrix tool over CDP from the dev container, adb for the phones, PowerShell over SSH and scheduled tasks on the PC"
+  },
+  "phones": {
+    "A": {
+      "model": "OnePlus A6013",
+      "android": 15,
+      "security_patch": "2026-10-01"
+    },
+    "B": {
+      "model": "NE2215",
+      "android": 15,
+      "security_patch": "2025-11-01"
+    },
+    "app_apk_sha256": "b88d9d7e385cf88218d3e245b5090dfd5b63b4af3669c080b024ebdc5ce8cebd",
+    "signer_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+    "signer": "the repository fixture key, a debug build"
+  },
+  "macos": {
+    "os": "macOS 26.5.2 (25F84), arm64",
+    "chrome": "Chrome for Testing 159.0.8154.112, a profile of its own",
+    "extension_id": "bkhdbmjpmmpplimlpmldcejjcnlpngio (from the folder path, --load-extension)",
+    "host": {
+      "build": "cargo build --release --locked --bin veles-native-host on the Mac from 273add6 sources, with the extension id as VELES_ALLOWED_ORIGINS; native-bridge and rust are unchanged in 03ad714 and 34c2a40",
+      "bundle": "VelesOtpDebug.app, packaged by native-bridge/host/scripts/macos-test-bundle.sh in the logged-in session",
+      "reports": "veles-native-host/0.1.0 · macOS · API 1",
+      "source_sha256": "609621f6548a9b3abd808c6e7c5c9152e2f1cf15ff36784e0c8d925ccb8a8fd4",
+      "signed_sha256": "b12888a1f352b3c4646014665b0049c6367490b6231e8aefbd440d068f58e818",
+      "cdhash": "dbf8162b04e1ffbdca08122e20a6287b2fc81d33",
+      "designated_requirement": "equals the accepted baseline (identifier me.nagaev.veles.debug, the approved Apple Development identity)",
+      "registration": "NativeMessagingHosts inside the test profile only",
+      "bluetooth_permission": "an earlier grant was reused; no prompt appeared"
+    },
+    "driven_by": "the device-matrix tool over CDP from the dev container, adb for the phones through the PC, scripts over SSH and in the logged-in session on the Mac",
+    "owner_actions": "2026-12-26, at the Mac: unlocked it; allowed zsh to control System Events (Automation) and enabled zsh under Accessibility"
+  },
+  "commit": "03ad714",
+  "extension_version_name": "0.1.0-99-g03ad714",
+  "extension_tar_gz_sha256": "a6cdcade80f9835c0b8335a86785fd54f20453bcd56f05ffe71b76ec56007c1c",
+  "extension_dist_tree_sha256": "567c3fbd83e07e9e32e508646321bfcd393c580dd89e70e68e858d2ef825f7e7",
+  "use": "macOS closing runs after the shutdown fix"
+}

@@ -23,6 +23,7 @@ import {
 } from './fixtures';
 import type { MockNativePort } from './mock-port';
 import {
+    foundEarlier,
     type PhoneSide,
     type PostedSend,
     ackSend,
@@ -257,6 +258,7 @@ describe('connector app unsolicited host failures', () => {
             .emit(scanStartedEvent({ request_id: scanPosted.request_id as string }));
         await scan;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -354,6 +356,7 @@ describe('connector app search and connection actions', () => {
         });
         expect(context.view.last.scanStatusText).toContain('Searching');
 
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         const connectPosted = await context.currentPort().nextPosted();
         expect(connectPosted).toMatchObject({ type: 'connect', device_handle: HANDLE_DEVICE });
@@ -438,6 +441,46 @@ describe('connector app shutdown and stale work', () => {
         context.clock.advance(60_000);
         await flush();
         expect(context.currentPort().posted).toHaveLength(postedBefore);
+    });
+
+    it('offers Reconnect when the host is gone before the shutdown closed its port', async () => {
+        const context = await startReady(await setup());
+        const shut = context.app.handleAction({ type: 'shutdown' });
+        const port = context.currentPort();
+        const posted = await port.nextPosted();
+        // The host exits right after its last message; macOS Chrome reports that first.
+        await port.emitThenDisconnect(
+            shutdownCompleteEvent({ request_id: posted.request_id as string }),
+            'Native host has exited.',
+        );
+        await shut;
+        await flush();
+
+        expect(context.view.last.phase).toBe('shut_down');
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
+    });
+
+    it('keeps Reconnect usable after Shut down on a port that is already lost', async () => {
+        const context = await startReady(await setup());
+        await context.currentPort().disconnect();
+        await flush();
+
+        await context.app.handleAction({ type: 'shutdown' });
+        await flush();
+
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
+    });
+
+    it('keeps Reconnect usable when the host breaks the protocol during a shutdown', async () => {
+        const context = await startReady(await setup());
+        const shut = context.app.handleAction({ type: 'shutdown' });
+        await context.currentPort().nextPosted();
+
+        await context.currentPort().emit({ type: 'nonsense' });
+        await shut;
+        await flush();
+
+        expect(context.view.last.controls.reconnect.enabled).toBe(true);
     });
 
     it('cancels a scheduled reconnect on tab close and ignores a stale hello', async () => {
@@ -618,6 +661,7 @@ async function connectPhone(
 ): Promise<PhoneSide> {
     const connectionHandle = options.connectionHandle ?? HANDLE_CONNECTION;
     const deviceHandle = options.deviceHandle ?? HANDLE_DEVICE;
+    foundEarlier(context, deviceHandle);
     const connect = context.app.handleAction({
         type: 'connect',
         deviceHandle,
@@ -833,6 +877,49 @@ describe('connector app removal delivery hold', () => {
         ).toEqual([]);
     });
 
+    it('keeps the row of a link that the user disconnects as connected until it is gone', async () => {
+        const context = await startReady(await setup());
+        await connectPhone(context);
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(true);
+
+        const disconnect = context.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        const disconnectPosted = await context.currentPort().nextPosted();
+        await flush();
+        expect(context.controller.snapshot().connections[0]?.status).toBe('disconnecting');
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(true);
+
+        await context.currentPort().emit(
+            disconnectedEvent({
+                request_id: disconnectPosted.request_id as string,
+                connection_handle: HANDLE_CONNECTION,
+            }),
+        );
+        await disconnect;
+        await flush();
+        expect(context.app.phoneFacts()[0]?.connectionHandle).toBeNull();
+    });
+
+    it('drops the connected reading of a row when the disconnect times out', async () => {
+        const context = await startReady(await setup());
+        await connectPhone(context);
+        const disconnect = context.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION,
+        });
+        await context.currentPort().nextPosted();
+        await flush();
+
+        context.clock.advance(120_000);
+        await disconnect;
+        await flush();
+
+        expect(context.app.phoneFacts()[0]?.connectionHandle).toBe(HANDLE_CONNECTION);
+        expect(context.app.phoneFacts()[0]?.sessionFull).toBe(false);
+    });
+
     it('prunes a mark whose handle already left the tracked connections', async () => {
         const context = await startReady(await setup());
         await connectPhone(context);
@@ -883,6 +970,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -962,6 +1050,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connectB = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1125,6 +1214,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connectB = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1189,6 +1279,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,
@@ -1238,6 +1329,7 @@ describe('connector app automatic recovery regressions', () => {
             .emit(scanStartedEvent({ request_id: searchPosted.request_id as string }));
         await search;
         await context.currentPort().emit(deviceFoundEvent());
+        foundEarlier(context, HANDLE_DEVICE);
         const connect = context.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,

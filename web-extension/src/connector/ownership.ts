@@ -6,7 +6,9 @@
 // the authoritative mutual exclusion: it is released automatically if the page
 // crashes or is killed, so a hidden/dead owner cannot block the extension
 // forever. The service worker records the owner tab/window for the launcher and
-// focus policy, and serializes claims when Web Locks are unavailable.
+// focus policy, and serializes claims when Web Locks are unavailable. The record
+// lives in memory only: when a worker restart or a dead tab loses it, the worker
+// asks the open connector pages who owns the bridge.
 
 export const CONNECTOR_CLAIM_TYPE = 'veles.connector.claim';
 export const CONNECTOR_CLAIM_RESULT_TYPE = 'veles.connector.claim-result';
@@ -15,6 +17,7 @@ export const CONNECTOR_FOCUS_TYPE = 'veles.connector.focus';
 export const CONNECTOR_FOCUS_RESULT_TYPE = 'veles.connector.focus-result';
 export const CONNECTOR_OWNER_PROBE_TYPE = 'veles.connector.owner-probe';
 export const CONNECTOR_OWNER_HERE_TYPE = 'veles.connector.owner-here';
+export const CONNECTOR_OWNER_QUERY_TYPE = 'veles.connector.owner-query';
 export const CONNECTOR_OWNER_LOCK = 'veles.connector.owner';
 
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
@@ -111,6 +114,8 @@ export interface ConnectorOwnershipApi {
     };
     locks?: OwnershipLockManager | null;
     documentId?: string;
+    /** The tab of this page, for the answer to the worker's owner query. */
+    currentTab?: () => Promise<{ id?: number; windowId?: number } | undefined>;
     setTimeout?: (fn: () => void, ms: number) => unknown;
     clearTimeout?: (handle: unknown) => void;
     requestTimeoutMs?: number;
@@ -168,6 +173,13 @@ function focusResponse(focused: boolean, owner?: ConnectorOwnerTabRef): Ownershi
     return owner === undefined
         ? { type: CONNECTOR_FOCUS_RESULT_TYPE, focused }
         : { type: CONNECTOR_FOCUS_RESULT_TYPE, focused, owner };
+}
+
+function parseOwnerHere(value: unknown): ConnectorOwner | null {
+    if (!isPlainObject(value) || value.type !== CONNECTOR_OWNER_HERE_TYPE) return null;
+    const { documentId, tabId, windowId } = value;
+    if (!isDocumentId(documentId) || !isTabRef({ tabId, windowId })) return null;
+    return { documentId, tabId: tabId as number, windowId: windowId as number };
 }
 
 function parseClaim(value: unknown): OwnershipClaimResponse | undefined {
@@ -248,15 +260,15 @@ export class ConnectorOwnershipCoordinator {
         const documentId = message.documentId;
         const holdsLock = message.holdsLock === true;
         const current = this.owner;
-        if (current !== null) {
-            if (current.documentId === documentId && current.tabId === ref.tabId) {
-                return claimResponse(true, ownerTab(current));
-            }
-            // A reload creates a new document in the same tab; the old
-            // document cannot still be alive in that tab.
-            const sameTab = current.tabId === ref.tabId;
-            if (!sameTab && holdsLock !== true && (await this.ownerIsAlive(current))) {
-                return claimResponse(false, ownerTab(current));
+        if (current?.documentId === documentId && current.tabId === ref.tabId) {
+            return claimResponse(true, ownerTab(current));
+        }
+        // A reload creates a new document in the same tab; the old
+        // document cannot still be alive in that tab.
+        if (!holdsLock && current?.tabId !== ref.tabId) {
+            const living = await this.livingOwner();
+            if (living !== null && living.documentId !== documentId) {
+                return claimResponse(false, ownerTab(living));
             }
         }
         this.owner = { documentId, tabId: ref.tabId, windowId: ref.windowId };
@@ -271,12 +283,8 @@ export class ConnectorOwnershipCoordinator {
     }
 
     private async focus(): Promise<OwnershipFocusResponse> {
-        const current = this.owner;
+        const current = await this.livingOwner();
         if (current === null) return focusResponse(false);
-        if (!(await this.ownerIsAlive(current))) {
-            this.owner = null;
-            return focusResponse(false);
-        }
         try {
             await this.api.windows.update(current.windowId, { focused: true });
             await this.api.tabs.update(current.tabId, { active: true });
@@ -286,27 +294,51 @@ export class ConnectorOwnershipCoordinator {
         }
     }
 
-    private async ownerIsAlive(owner: ConnectorOwner): Promise<boolean> {
+    /** The recorded owner when it lives, else the page that says it owns the bridge. */
+    private async livingOwner(): Promise<ConnectorOwner | null> {
+        const recorded = this.owner;
+        const alive = recorded === null ? null : await this.probeRecorded(recorded);
+        this.owner = alive ?? (await this.queryOwner());
+        return this.owner;
+    }
+
+    private async probeRecorded(owner: ConnectorOwner): Promise<ConnectorOwner | null> {
+        const present = await this.atPresentWindow(owner);
+        if (present === null) return null;
+        const response = await this.ask({
+            type: CONNECTOR_OWNER_PROBE_TYPE,
+            documentId: owner.documentId,
+        });
+        const answered =
+            isPlainObject(response) &&
+            response.type === CONNECTOR_OWNER_HERE_TYPE &&
+            response.documentId === owner.documentId;
+        return answered ? present : null;
+    }
+
+    private async queryOwner(): Promise<ConnectorOwner | null> {
+        const answer = parseOwnerHere(await this.ask({ type: CONNECTOR_OWNER_QUERY_TYPE }));
+        return answer === null ? null : this.atPresentWindow(answer);
+    }
+
+    /** The tab may have moved to another window since it was recorded. */
+    private async atPresentWindow(owner: ConnectorOwner): Promise<ConnectorOwner | null> {
         try {
-            await this.api.tabs.get(owner.tabId);
+            const { windowId } = await this.api.tabs.get(owner.tabId);
+            return typeof windowId === 'number' ? { ...owner, windowId } : owner;
         } catch {
-            return false;
+            return null;
         }
+    }
+
+    private async ask(message: unknown): Promise<unknown> {
         try {
-            const response = await this.withTimeout(
-                this.api.runtime.sendMessage({
-                    type: CONNECTOR_OWNER_PROBE_TYPE,
-                    documentId: owner.documentId,
-                }),
+            return await this.withTimeout(
+                this.api.runtime.sendMessage(message),
                 this.api.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
             );
-            return (
-                isPlainObject(response) &&
-                response.type === CONNECTOR_OWNER_HERE_TYPE &&
-                response.documentId === owner.documentId
-            );
         } catch {
-            return false;
+            return undefined;
         }
     }
 
@@ -448,11 +480,13 @@ export class ConnectorOwnership {
         if (response === undefined) {
             return { owner: false, reason: 'claim-failed' };
         }
-        return {
-            owner: false,
-            reason: response.owner === undefined ? 'unauthorized' : 'another-document',
-            ...(response.owner === undefined ? {} : { ownerTab: response.owner }),
-        };
+        return this.refused(response);
+    }
+
+    private async refused(response: OwnershipClaimResponse): Promise<OwnershipClaimOutcome> {
+        if (response.owner === undefined) return { owner: false, reason: 'unauthorized' };
+        const ownerTab = await this.focusOwner();
+        return { owner: false, reason: 'another-document', ownerTab };
     }
 
     async focusOwner(): Promise<ConnectorOwnerTabRef | undefined> {
@@ -463,7 +497,8 @@ export class ConnectorOwnership {
                     this.api.requestTimeoutMs ?? DEFAULT_CLAIM_TIMEOUT_MS,
                 ),
             );
-            return response?.owner;
+            // The page may say "focused" only when Chrome confirmed it.
+            return response?.focused === true ? response.owner : undefined;
         } catch {
             return undefined;
         }
@@ -522,20 +557,31 @@ export class ConnectorOwnership {
     }
 
     private installOwnerProbeResponder(): void {
-        this.api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-            if (
-                isPlainObject(message) &&
-                message.type === CONNECTOR_OWNER_PROBE_TYPE &&
-                message.documentId === this.documentId
-            ) {
-                sendResponse({
-                    type: CONNECTOR_OWNER_HERE_TYPE,
-                    documentId: this.documentId,
-                });
-                return false;
-            }
-            return false;
-        });
+        this.api.runtime.onMessage.addListener((message, _sender, sendResponse) =>
+            this.answerWorker(message, sendResponse),
+        );
+    }
+
+    /** True keeps the channel open: only an owner answers, so others never win the reply. */
+    private answerWorker(message: unknown, sendResponse: (response?: unknown) => void): boolean {
+        if (!isPlainObject(message)) return false;
+        if (message.type === CONNECTOR_OWNER_PROBE_TYPE && message.documentId === this.documentId) {
+            sendResponse({ type: CONNECTOR_OWNER_HERE_TYPE, documentId: this.documentId });
+        }
+        if (message.type !== CONNECTOR_OWNER_QUERY_TYPE || !this.owned) return false;
+        void this.answerOwnerQuery(sendResponse);
+        return true;
+    }
+
+    private async answerOwnerQuery(sendResponse: (response?: unknown) => void): Promise<void> {
+        const tab = await this.api.currentTab?.().catch(() => undefined);
+        const tabId = tab?.id;
+        const windowId = tab?.windowId;
+        const answer =
+            this.owned && isTabRef({ tabId, windowId })
+                ? { type: CONNECTOR_OWNER_HERE_TYPE, documentId: this.documentId, tabId, windowId }
+                : undefined;
+        sendResponse(answer);
     }
 
     private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

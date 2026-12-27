@@ -1,0 +1,1 @@
+host exit code (through a .cmd wrapper of the same binary): 3

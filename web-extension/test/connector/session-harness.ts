@@ -504,6 +504,7 @@ export async function connectForSession(
     connectionHandle: string = HANDLE_CONNECTION,
     deviceHandle: string = HANDLE_DEVICE,
 ): Promise<void> {
+    foundEarlier(context, deviceHandle);
     const request = context.controller.connect({ deviceHandle });
     const posted = await context.currentPort().nextPosted();
     await context.currentPort().emit(
@@ -753,6 +754,7 @@ export async function manualConnect(
 ): Promise<ManualConnect> {
     const deviceHandle = options.deviceHandle ?? HANDLE_DEVICE;
     const connectionHandle = options.connectionHandle ?? HANDLE_CONNECTION;
+    foundEarlier(fixture, deviceHandle);
     const action = fixture.app.handleAction({
         type: 'connect',
         deviceHandle,
@@ -790,4 +792,15 @@ export function decodeRecordHeader(record: Uint8Array): {
         sequence,
         prefix: record.slice(15, 23),
     };
+}
+
+/**
+ * For a test that connects to a device without playing the scan that found it: the fake host left
+ * out the `device_found` event, so the audit is told about the handle.
+ */
+export function foundEarlier(
+    context: { currentPort(): MockNativePort },
+    deviceHandle: string,
+): void {
+    context.currentPort().audit.issue('device', deviceHandle);
 }

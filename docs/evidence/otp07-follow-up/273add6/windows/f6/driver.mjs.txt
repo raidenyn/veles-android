@@ -1,0 +1,142 @@
+// F6: real clicks on the toolbar button (ui.ps1 on the PC), observed over CDP.
+import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { chromium } from 'playwright-core';
+
+const PC = `${homedir()}/.cache/veles127/pc.sh`;
+const ORIGIN = 'chrome-extension://fahgkmbookeicdncjmiopkhibpmgncoe/';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const pc = (script) => execFileSync('bash', [PC], { input: `${script}\n\n`, encoding: 'utf8' }).trim();
+const ui = (action, count) =>
+    pc(`Set-Content C:\\Users\\<user>\\veles127\\ui-args.txt '${action} ${count}'; Remove-Item C:\\Users\\<user>\\veles127\\ui.out -EA 0; Start-ScheduledTask veles127-ui; Start-Sleep 12; Get-Content C:\\Users\\<user>\\veles127\\ui.out`);
+
+let browser;
+const context = () => browser.contexts()[0];
+const attach = async () => {
+    browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
+};
+const connectors = () => context().pages().filter((p) => p.url() === `${ORIGIN}connector.html`);
+
+async function state() {
+    const tabs = [];
+    for (const page of connectors()) {
+        const seen = await page.evaluate(async () => ({
+            active: (await chrome.tabs.getCurrent()).active,
+            another: document.body.innerText.includes('already open in another tab'),
+            ready: document.body.innerText.includes('Connector ready.'),
+            connected: (document.body.innerText.match(/^Connected$/gm) ?? []).length,
+        }));
+        tabs.push(`[${seen.active ? 'active tab' : 'inactive tab'}${seen.another ? ', says another tab' : ''}${seen.ready ? ', ready' : ''}, connected phones ${seen.connected}]`);
+    }
+    return `connector tabs=${tabs.length} ${tabs.join(' ')}`;
+}
+
+async function report(row, action = 'look', count = 0) {
+    if (action === 'click') {
+        console.log(`-- ${row}: before: ${await state()}`);
+    }
+    const out = ui(action, count).split(/\r?\n/).filter((l) => !l.startsWith('idle_seconds'));
+    await wait(12_000);
+    console.log(`-- ${row}: ${out.join(' | ')}`);
+    console.log(`-- ${row}: after: ${await state()}`);
+}
+
+const blankPage = async () => {
+    const blank = context().pages().find((p) => p.url() === 'about:blank') ?? (await context().newPage());
+    await blank.bringToFront();
+    return blank;
+};
+const closeConnectors = async () => {
+    await blankPage();
+    for (const page of connectors()) await page.close();
+    await wait(6_000);
+};
+const newWindow = async (url) => {
+    const session = await browser.newBrowserCDPSession();
+    await session.send('Target.createTarget', { url, newWindow: true });
+    await session.detach();
+    await wait(8_000);
+};
+const stopWorkers = async () => {
+    const page = await blankPage();
+    const session = await context().newCDPSession(page);
+    const statuses = [];
+    session.on('ServiceWorker.workerVersionUpdated', (e) => {
+        for (const v of e.versions) if (v.scriptURL.startsWith(ORIGIN)) statuses.push(v.runningStatus);
+    });
+    await session.send('ServiceWorker.enable');
+    await wait(1_000);
+    const before = statuses.at(-1);
+    await session.send('ServiceWorker.stopAllWorkers');
+    await wait(3_000);
+    console.log(`extension worker before stop: ${before}; after: ${statuses.at(-1)}`);
+    await session.detach();
+};
+const duplicate = async () => {
+    await connectors()[0].evaluate(async () => chrome.tabs.duplicate((await chrome.tabs.getCurrent()).id));
+    await wait(8_000);
+};
+const restart = async () => {
+    const session = await browser.newBrowserCDPSession();
+    await session.send('Browser.close').catch(() => {});
+    console.log(pc("Start-Sleep 6; 'chrome left=' + @(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*veles127*' }).Count + ' hosts=' + @(Get-Process veles-native-host -EA 0).Count; Start-ScheduledTask veles127-chrome; Start-Sleep 12; 'restarted'"));
+    await attach();
+    await wait(20_000);
+};
+
+const rows = {
+    async nopage() {
+        await closeConnectors();
+        await report('no page, one click', 'click', 1);
+    },
+    async background() {
+        await blankPage();
+        await report('page in background, one click', 'click', 1);
+    },
+    async five() {
+        await closeConnectors();
+        await report('no page, five clicks', 'click', 5);
+        await blankPage();
+        await report('page in background, five clicks', 'click', 5);
+    },
+    async workers() {
+        await stopWorkers();
+        await report('after stopping the worker, page in background', 'click', 1);
+    },
+    async window() {
+        await closeConnectors();
+        await newWindow(`${ORIGIN}connector.html`);
+        await newWindow('about:blank');
+        await report('owner in a second window, another window in front', 'click', 1);
+    },
+    async duplicate() {
+        await closeConnectors();
+        await report('open for duplicate', 'click', 1);
+        await duplicate();
+        await report('tab duplicated');
+        await blankPage();
+        await report('tab duplicated, then one click', 'click', 1);
+    },
+    async restore1() {
+        await closeConnectors();
+        await report('one tab before closing the browser', 'click', 1);
+        await restart();
+        await report('restored with one connector tab');
+        await blankPage();
+        await report('restored with one connector tab, one click', 'click', 1);
+    },
+    async restore2() {
+        await closeConnectors();
+        await report('open before duplicate', 'click', 1);
+        await duplicate();
+        await report('two tabs before closing the browser');
+        await restart();
+        await report('restored with two connector tabs');
+        await blankPage();
+        await report('restored with two connector tabs, one click', 'click', 1);
+    },
+};
+
+await attach();
+for (const name of process.argv.slice(2)) await rows[name]();
+await browser.close().catch(() => {});

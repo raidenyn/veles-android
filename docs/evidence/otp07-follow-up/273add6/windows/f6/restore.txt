@@ -1,0 +1,22 @@
+chrome left=0 hosts=0
+restarted
+-- restored with one connector tab: foreground=another application | hosts=1
+-- restored with one connector tab: after: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- restored with one connector tab, one click: before: connector tabs=1 [inactive tab, ready, connected phones 2]
+-- restored with one connector tab, one click: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291154806 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- restored with one connector tab, one click: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- open before duplicate: before: connector tabs=0 
+-- open before duplicate: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291185350 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- open before duplicate: after: connector tabs=1 [active tab, ready, connected phones 2]
+-- two tabs before closing the browser: foreground=another application | hosts=1
+-- two tabs before closing the browser: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+chrome left=0 hosts=0
+restarted
+-- restored with two connector tabs: foreground=another application | hosts=1
+-- restored with two connector tabs: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- restored with two connector tabs, one click: before: connector tabs=2 [inactive tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- restored with two connector tabs, one click: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291305741 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- restored with two connector tabs, one click: after: connector tabs=2 [active tab, ready, connected phones 2] [inactive tab, says another tab, connected phones 0]
+-- one tab before closing the browser: before: connector tabs=0 
+-- one tab before closing the browser: clicked_window=about:blank - Google Chrome for Testing | click 1 name=Veles OTP at=1798291066942 | foreground=test chrome: Veles OTP Connector - Google Chrome for Testing | hosts=1
+-- one tab before closing the browser: after: connector tabs=1 [active tab, ready, connected phones 2]

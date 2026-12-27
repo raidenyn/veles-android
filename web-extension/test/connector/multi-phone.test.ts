@@ -18,6 +18,7 @@ import {
 
 import { HANDLE_CONNECTION, HANDLE_CONNECTION_2, HANDLE_DEVICE } from './fixtures';
 import {
+    foundEarlier,
     ackSend,
     answerPull,
     emitRecord,
@@ -212,6 +213,7 @@ describe('two phones on one page', () => {
         const other = fixture.extra[0].peerId;
         const b = await open(fixture, { second: true });
         await answerPull(fixture, b, { connectionHandle: HANDLE_CONNECTION_2 });
+        foundEarlier(fixture, HANDLE_DEVICE);
         void fixture.app.handleAction({
             type: 'connect',
             deviceHandle: HANDLE_DEVICE,

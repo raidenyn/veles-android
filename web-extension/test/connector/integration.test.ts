@@ -7,7 +7,6 @@ import type { PeerHint } from '../../src/connector/hints';
 import type { ConnectorViewModel } from '../../src/connector/view-model';
 import { decodeFrame } from '../../src/session/frames';
 import { FrameType, RecordType } from '../../src/session/wire';
-import { assertOutgoingEnvelope } from './contract-oracle';
 import { MockNativePort } from './mock-port';
 import {
     HANDLE_CONNECTION,
@@ -27,6 +26,7 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    foundEarlier,
     PhoneSide,
     ackDisconnect,
     ackSend,
@@ -138,6 +138,24 @@ async function openReady(context: Context = setup()): Promise<Context> {
     return context;
 }
 
+function postedTypes(context: Context): string[] {
+    return (context.currentPort().posted as { type: string }[]).map((message) => message.type);
+}
+
+/** Answers the next posted request, of the given type, with a correlated error. */
+async function refuseNext(context: Context, type: string): Promise<void> {
+    const posted = await context.currentPort().nextPosted();
+    expect(posted.type).toBe(type);
+    await context.currentPort().emit(
+        wireErrorEvent({
+            request_id: posted.request_id as string,
+            code: 'internal',
+            recoverability: 'retryable',
+            stage: type,
+        }),
+    );
+}
+
 async function startScan(context: Context, scanHandle = HANDLE_SCAN) {
     const request = context.controller.startScan();
     const posted = await context.currentPort().nextPosted();
@@ -154,6 +172,8 @@ async function startScan(context: Context, scanHandle = HANDLE_SCAN) {
 }
 
 async function connectDevice(context: Context, deviceHandle: string, connectionHandle: string) {
+    // Starts mid-session: the scan that found the device is not part of it.
+    context.currentPort().audit.issue('device', deviceHandle);
     const request = context.controller.connect({ deviceHandle });
     const posted = await context.currentPort().nextPosted();
     expect(posted).toMatchObject({
@@ -922,8 +942,8 @@ describe('OTP-07 integration — request identity lifetime', () => {
     }, 30_000);
 });
 
-describe('OTP-07 integration — independent outgoing envelope oracle', () => {
-    it('validates every captured post against the frozen contract', async () => {
+describe('OTP-07 integration — audited outgoing envelopes', () => {
+    it('posts each request type and its success answers in order', async () => {
         const context = await openReady();
         await startScan(context);
         await context.currentPort().emit(deviceFoundEvent());
@@ -970,9 +990,77 @@ describe('OTP-07 integration — independent outgoing envelope oracle', () => {
             'disconnect',
             'shutdown',
         ]);
-        for (const message of posted) {
-            assertOutgoingEnvelope(message, { postReady: message.type !== 'hello' });
-        }
+    });
+
+    it('posts a connect to a remembered address', async () => {
+        const context = await openReady();
+
+        await connectHint(context, 1);
+
+        expect(postedTypes(context)).toEqual(['hello', 'connect']);
+    });
+
+    it('posts nothing extra when each request type ends in a correlated error', async () => {
+        const context = await openReady();
+        const scan = context.controller.startScan();
+        await refuseNext(context, 'start_scan');
+        await scan;
+        await startScan(context);
+        await context.currentPort().emit(deviceFoundEvent());
+
+        const stop = context.controller.stopScan(HANDLE_SCAN);
+        await refuseNext(context, 'stop_scan');
+        await stop;
+        const connect = context.controller.connect({ deviceHandle: HANDLE_DEVICE });
+        await refuseNext(context, 'connect');
+        await connect;
+        await connectDevice(context, HANDLE_DEVICE, HANDLE_CONNECTION);
+
+        const send = context.controller.send(HANDLE_CONNECTION, bytes(3));
+        await refuseNext(context, 'send');
+        await send;
+        const disconnect = context.controller.disconnect(HANDLE_CONNECTION);
+        await refuseNext(context, 'disconnect');
+        await disconnect;
+        const shutdown = context.controller.shutdown();
+        await refuseNext(context, 'shutdown');
+        await shutdown;
+
+        expect(postedTypes(context)).toEqual([
+            'hello',
+            'start_scan',
+            'start_scan',
+            'stop_scan',
+            'connect',
+            'connect',
+            'send',
+            'disconnect',
+            'shutdown',
+        ]);
+    });
+
+    it('starts a new port with a hello after a loss with a send and a connect outstanding', async () => {
+        const context = await openReady();
+        await startScan(context);
+        await context.currentPort().emit(deviceFoundEvent());
+        await connectDevice(context, HANDLE_DEVICE, HANDLE_CONNECTION);
+        const lost = context.currentPort();
+        const send = context.controller.send(HANDLE_CONNECTION, bytes(3));
+        const connect = context.controller.connect({ platformHint: 'phone-1' });
+
+        await lost.disconnect();
+        await Promise.all([send, connect]);
+        await openReady(context);
+
+        expect(context.currentPort()).not.toBe(lost);
+        expect(postedTypes(context)).toEqual(['hello']);
+        expect((lost.posted as { type: string }[]).map((message) => message.type)).toEqual([
+            'hello',
+            'start_scan',
+            'connect',
+            'send',
+            'connect',
+        ]);
     });
 });
 
@@ -1061,6 +1149,7 @@ describe('OTP-09 integration — serialized authenticated sessions', () => {
         const phone = await TestPhone.create();
         const fixture = await createAppFixture({ trust: empty, phone });
         await startApp(fixture);
+        foundEarlier(fixture, HANDLE_DEVICE);
         await fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         await flush();
         expect(fixture.view.last.error?.code).toBe('authentication_failed');
@@ -1075,6 +1164,7 @@ describe('OTP-09 integration — serialized authenticated sessions', () => {
     it('manual connect with two trusted phones and no explicit id fails before connect', async () => {
         const fixture = await createAppFixture({ extraPhones: 1 });
         await startApp(fixture);
+        foundEarlier(fixture, HANDLE_DEVICE);
         await fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
         await flush();
         expect(fixture.view.last.error?.code).toBe('authentication_failed');

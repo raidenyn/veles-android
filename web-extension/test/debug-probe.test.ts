@@ -15,6 +15,7 @@ import {
     readyEvent,
 } from './connector/fixtures';
 import {
+    foundEarlier,
     TestView,
     ackSend,
     answerHandshake,
@@ -127,6 +128,7 @@ async function connectAndAuthenticate(
     peerState?: number,
 ) {
     const port = fixture.currentPort();
+    foundEarlier(fixture, HANDLE_DEVICE);
     const connecting = debugHook().connect(HANDLE_DEVICE, peerId);
     const posted = await port.nextPosted();
     if (posted.type !== 'connect') throw new Error('expected a connect request');

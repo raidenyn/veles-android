@@ -33,6 +33,7 @@ import {
     sessionEngineDeps,
 } from '../connector/session-harness';
 import { PEER_STATE_BELOW_ACTIVE, TestPhone } from '../session/client-harness';
+import { foundEarlier } from '../connector/session-harness';
 
 const PACKAGE_BYTES = new URL('../../rust-wasm/pkg/veles_crypto_bg.wasm', import.meta.url);
 
@@ -601,6 +602,7 @@ describe('pairing code containment', () => {
         await context.currentPort().emit(readyEvent({ request_id: hello.request_id }));
         await started;
 
+        foundEarlier(context, HANDLE_DEVICE);
         const pairing = app.startPairing(HANDLE_DEVICE, CODE);
         const connect = await context.currentPort().nextPosted();
         expect(connect.type).toBe('connect');

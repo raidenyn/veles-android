@@ -14,6 +14,7 @@ import {
     wireErrorEvent,
 } from './fixtures';
 import {
+    foundEarlier,
     PhoneSide,
     ackDisconnect,
     ackSend,
@@ -138,6 +139,7 @@ export async function scanStarted(fixture: AppFixture, handle = HANDLE_SCAN): Pr
 
 export async function chooseDevice(fixture: AppFixture): Promise<Posted> {
     await fixture.currentPort().emit(deviceFoundEvent());
+    foundEarlier(fixture, HANDLE_DEVICE);
     void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE });
     await flush();
     return last(fixture, 'connect');

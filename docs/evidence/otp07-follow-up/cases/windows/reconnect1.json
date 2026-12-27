@@ -1,0 +1,8 @@
+{"steps":[
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"after"},
+ {"do":"click","action":"retry"},{"do":"event","type":"ready","port":2},
+ {"do":"pause","text":"after"},
+ {"do":"click","action":"disconnect"},{"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},{"do":"pause","text":"settle"}
+]}

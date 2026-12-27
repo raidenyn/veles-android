@@ -1,0 +1,6 @@
+{"steps":[
+ {"do":"open"},{"do":"event","type":"ready"},
+ {"do":"pause","text":"after"},
+ {"do":"click","action":"disconnect"},{"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},{"do":"pause","text":"settle"}
+]}

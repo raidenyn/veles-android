@@ -1,0 +1,20 @@
+{"steps":[
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"connected"},
+ {"do":"click","action":"open_pairing"},{"do":"event","type":"scan_state"},
+ {"do":"pause","text":"radio_off"},
+ {"do":"text","text":"Turn Bluetooth on"},
+ {"do":"screenshot","name":"radio-off-search"},
+ {"do":"pause","text":"radio_on"},
+ {"do":"screenshot","name":"radio-on-search"},
+ {"do":"click","action":"close_search"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"open_pairing"},{"do":"event","type":"scan_state"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"close_search"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"}
+]}

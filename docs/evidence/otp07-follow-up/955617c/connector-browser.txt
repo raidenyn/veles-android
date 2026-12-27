@@ -1,0 +1,8 @@
+# npm run build && npm run test:connector-browser at 955617c (product code of 34c2a40), Chrome for Testing, exit 0
+ok: a pull and a push from a background tab are copied
+ok: a failed copy is shown, ends no connection and keeps the code
+BLOCKED: CDP freeze returned success but tabs.get reports frozen=false for this extension page. Following freeze/resume checks use explicit DOM event injection, not physical freeze acceptance.
+Discard observation: {"discarded":true,"frozen":false}, prior target closed=true
+BLOCKED: discarded target/tab was removed rather than resumable; reopening a connector proves new-document recovery only.
+ok: a second tab leads to the owner after a worker restart
+Packaged browser: missing-host UX, API overlap, simulated two-phone routing/bounds, real offscreen synthetic copy/cleanup, singleton ownership, lifecycle fresh-generation recovery and removal invalidation passed. See explicit BLOCKED lines for unobserved browser transitions. Not physical BLE or strict background acceptance.

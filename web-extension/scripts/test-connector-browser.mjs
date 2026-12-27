@@ -172,6 +172,77 @@ async function seedTrust(page) {
     });
 }
 
+/** Stops the real service worker; the next message to it starts a new one with no memory. */
+async function stopWorkers(context, page) {
+    const session = await context.newCDPSession(page);
+    let stopped = () => undefined;
+    const seen = new Promise((resolve) => (stopped = resolve));
+    session.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+        if (versions.some((version) => version.runningStatus === 'stopped')) stopped();
+    });
+    await session.send('ServiceWorker.enable');
+    await session.send('ServiceWorker.stopAllWorkers');
+    const limit = delay(5_000, 'timeout', { ref: false });
+    assert.notEqual(await Promise.race([seen, limit]), 'timeout', 'the worker did not stop');
+    await session.detach();
+}
+
+/** Also closes tabs that Playwright lost track of, such as a discarded one. */
+async function closeOtherTabs(context, extensionId) {
+    const keep = await context.newPage();
+    await keep.goto(`chrome-extension://${extensionId}/options.html`);
+    await keep.evaluate(async () => {
+        const own = (await chrome.tabs.getCurrent()).id;
+        const tabs = await chrome.tabs.query({});
+        await chrome.tabs.remove(tabs.map((tab) => tab.id).filter((id) => id !== own));
+    });
+}
+
+/**
+ * The restarted worker has no owner record: a second tab must still lead to the first one, also
+ * after the owner moved to another window. Runs last, because Playwright cannot evaluate in a
+ * worker that Chrome stopped.
+ */
+async function checkOwnerAfterRestart(context, extensionId) {
+    await closeOtherTabs(context, extensionId);
+    const ownerPage = await context.newPage();
+    await ownerPage.goto(`chrome-extension://${extensionId}/connector.html`);
+    await waitForHarness(ownerPage);
+    const hello = await nextPost(ownerPage);
+    await emit(ownerPage, readyFor(hello.request_id));
+    await waitForText(ownerPage, '#status', 'Connector ready.');
+    await stopWorkers(context, ownerPage);
+    await assertLeadsToOwner(context, extensionId, ownerPage);
+    const movedWindow = await ownerPage.evaluate(async () => {
+        const tab = await chrome.tabs.getCurrent();
+        return (await chrome.windows.create({ tabId: tab.id })).id;
+    });
+    await stopWorkers(context, ownerPage);
+    await assertLeadsToOwner(context, extensionId, ownerPage);
+    const tab = await ownerPage.evaluate(() => chrome.tabs.getCurrent());
+    assert.equal(tab.windowId, movedWindow);
+    console.log('ok: a second tab leads to the owner after a worker restart');
+}
+
+/** A second connector tab brings the owner to the front and opens no port. */
+async function assertLeadsToOwner(context, extensionId, ownerPage) {
+    const blank = await context.newPage();
+    await blank.goto('about:blank');
+    await blank.bringToFront();
+    const duplicate = await context.newPage();
+    await duplicate.goto(`chrome-extension://${extensionId}/connector.html`);
+    await waitForText(duplicate, '#host-guidance', 'The existing connector tab was focused.');
+    const tab = await ownerPage.evaluate(() => chrome.tabs.getCurrent());
+    assert.equal(tab.active, true, 'the owner tab must be active');
+    assert.equal(
+        await duplicate.evaluate(() => window.__velesConnectorHarness?.portCount() ?? 0),
+        0,
+    );
+    assert.equal(await ownerPage.evaluate(() => window.__velesConnectorHarness.portCount()), 1);
+    await duplicate.close();
+    await blank.close();
+}
+
 async function waitForHarness(page) {
     await page.waitForFunction(() => (window.__velesConnectorHarness?.portCount() ?? 0) > 0, null, {
         timeout: 15_000,
@@ -806,6 +877,7 @@ try {
     await waitForRevocation();
     await ordinary.close();
 
+    await checkOwnerAfterRestart(context, extensionId);
     console.log(
         'Packaged browser: missing-host UX, API overlap, simulated two-phone routing/bounds, real offscreen synthetic copy/cleanup, singleton ownership, lifecycle fresh-generation recovery and removal invalidation passed. See explicit BLOCKED lines for unobserved browser transitions. Not physical BLE or strict background acceptance.',
     );

@@ -1,0 +1,13 @@
+{"steps":[
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"connected"},
+ {"do":"pause","text":"disable"},
+ {"do":"text","text":"no Bluetooth adapter","timeout":45000},
+ {"do":"screenshot","name":"no-adapter"},
+ {"do":"pause","text":"enable"},
+ {"do":"screenshot","name":"adapter-back"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"}
+]}

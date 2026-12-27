@@ -1,0 +1,14 @@
+# Times of each ending, in milliseconds after it (the ending: the control, the shutdown post or the end of the port).
+# Page events and the host watcher are on the computer's clock; the phones' link ends are moved to it by the
+# measured offsets. "uncertainty ms" is half of the summed round trips of those two measurements.
+browser-1 {"from": "ending", "host exit after ms": 11, "phone A link end after ms": 3189, "phone B link end after ms": 3247, "uncertainty ms": 180}
+browser-2 {"from": "ending", "host exit after ms": 11, "phone A link end after ms": 3235, "phone B link end after ms": 3301, "uncertainty ms": 180}
+browser-3 {"from": "ending", "host exit after ms": 12, "phone A link end after ms": 3251, "phone B link end after ms": 3316, "uncertainty ms": 178}
+closeport-1 {"from": "ending", "host exit after ms": 12, "phone A link end after ms": 3213, "phone B link end after ms": 3215, "uncertainty ms": 188}
+closeport-2 {"from": "ending", "host exit after ms": 13, "phone A link end after ms": 3222, "phone B link end after ms": 3213, "uncertainty ms": 186}
+closetab-1 {"from": "ending", "host exit after ms": 11, "phone A link end after ms": 3285, "phone B link end after ms": 3288, "uncertainty ms": 177}
+closetab-2 {"from": "ending", "host exit after ms": 12, "phone A link end after ms": 3275, "phone B link end after ms": 3285, "uncertainty ms": 178}
+killhost-1 {"from": "ending", "host exit after ms": -2, "phone A link end after ms": 3212, "phone B link end after ms": 3200, "uncertainty ms": 178}
+killhost-2 {"from": "ending", "host exit after ms": -2, "phone A link end after ms": 3170, "phone B link end after ms": 3234, "uncertainty ms": 178}
+shutdown-1 {"from": "ending", "host exit after ms": 11, "phone A link end after ms": 3203, "phone B link end after ms": 3199, "uncertainty ms": 177}
+shutdown-2 {"from": "ending", "host exit after ms": 11, "phone A link end after ms": 3259, "phone B link end after ms": 3272, "uncertainty ms": 176}

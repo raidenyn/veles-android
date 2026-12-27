@@ -1,0 +1,9 @@
+F1 (the macOS Bluetooth permission) was NOT RUN.
+
+The switch VelesOtpDebug under Privacy & Security > Bluetooth was turned off and on once while the owner
+was at the Mac, to see that a script can do it; no connector check ran then. When the check itself ran
+later, System Settings asked for Touch ID or the password before it changed the switch. A password is the
+owner's to give. The dialog was cancelled and the switch was read back as on.
+
+f1-idle-log.jsonl is that attempt. The switch never changed, so the connections in it say nothing about a
+denied permission.

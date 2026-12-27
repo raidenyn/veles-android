@@ -1,0 +1,6 @@
+Runs that do not count, both faults of the driver scripts.
+
+- picture-failed: the screenshot step after the replay to the present port took no picture and ended
+  the run before Reconnect. The page had behaved as expected. The step was removed.
+- one-send: the phone script tapped Send twice in one visit of the Test tab, which repeats the same
+  code, so no new code arrived while the old events were replayed.

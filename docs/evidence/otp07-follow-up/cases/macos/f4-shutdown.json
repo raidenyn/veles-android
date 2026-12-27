@@ -1,0 +1,1 @@
+{"steps": [{"do": "open"}, {"do": "text", "text": "Connector ready."}, {"do": "pause", "text": "wait30"}, {"do": "click", "action": "shutdown"}, {"do": "event", "type": "shutdown_complete"}, {"do": "pause", "text": "wait60"}]}

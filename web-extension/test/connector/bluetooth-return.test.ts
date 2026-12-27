@@ -43,6 +43,14 @@ async function radioOff(fixture: AppFixture, peers = 1): Promise<void> {
     await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
 }
 
+/** The three attempts of the remembered phone, all without an answer. */
+async function exhaust(fixture: AppFixture): Promise<void> {
+    for (const delay of [0, 2_000, 4_000]) {
+        await tick(fixture, delay);
+        await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+    }
+}
+
 async function answerScan(fixture: AppFixture, handle = HANDLE_SCAN): Promise<void> {
     const request = last(fixture, 'start_scan');
     await fixture
@@ -97,6 +105,93 @@ describe('Bluetooth that comes back', () => {
         expect(scans(fixture)).toBe(2);
         await tick(fixture, 1);
         expect(scans(fixture)).toBe(3);
+    });
+
+    it('asks to turn Bluetooth on when the radio ended the scan of an open pairing panel', async () => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        // The radio goes off: the bridge ends the scan and names no failure.
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));
+        await flush();
+        for (const delay of [0, 2_000, 4_000]) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        }
+
+        expect(scans(fixture)).toBe(2);
+        await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
+        expect(JSON.stringify(fixture.view.last.error)).toContain('Turn Bluetooth on');
+
+        const connects = hints(fixture).length;
+        await tick(fixture, 5_000);
+        await answerScan(fixture, HANDLE_SCAN_2);
+        await tick(fixture, RELEASE_DELAY_MS);
+        expect(fixture.view.last.error).toBeNull();
+        expect(hints(fixture).slice(connects)).toEqual([HINT_A]);
+    });
+
+    it('does not restart a pairing search that the user stopped', async () => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        const stop = fixture.app.handleAction({ type: 'stop_scan', handle: HANDLE_SCAN });
+        await flush();
+        await answerStop(fixture);
+        await stop;
+        await exhaust(fixture);
+
+        await answerScan(fixture, HANDLE_SCAN_2);
+        expect(stops(fixture)).toBe(2);
+    });
+
+    it.each([
+        ['the page', BRIDGE_SCAN_MAX_MS],
+        ['the host, first', BRIDGE_SCAN_MAX_MS - 1],
+    ])('does not restart a pairing search that %s ended at its limit', async (_who, after) => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        await tick(fixture, after);
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));
+        await flush();
+        const stopped = stops(fixture);
+        await exhaust(fixture);
+
+        expect(scans(fixture)).toBe(2);
+        await answerScan(fixture, HANDLE_SCAN_2);
+        expect(stops(fixture)).toBe(stopped + 1);
+    });
+
+    it('keeps the address of a phone that did not answer because the radio was off', async () => {
+        const fixture = await automatic();
+        const open = fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture);
+        await open;
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));
+        await flush();
+        await exhaust(fixture);
+        await refuse(fixture, last(fixture, 'start_scan'), 'radio_off', 'scan_failed');
+
+        // The radio is back and the user pairs again, before the phone's new attempt.
+        void fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        await answerScan(fixture, HANDLE_SCAN_2);
+
+        expect(await savedHint(fixture)).toBe(HINT_A);
     });
 
     it('leaves a phone that the user disconnected', async () => {

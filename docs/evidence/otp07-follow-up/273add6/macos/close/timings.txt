@@ -1,0 +1,7 @@
+# Times of each ending, in milliseconds after it (the ending: the control, the shutdown post or the end of the port).
+# Page events and the host watcher are on the computer's clock; the phones' link ends are moved to it by the
+# measured offsets. "uncertainty ms" is half of the summed round trips of those two measurements.
+closeport-1 {"from": "ending", "host exit after ms": 6, "phone A link end after ms": 140, "phone B link end after ms": 133, "uncertainty ms": 120}
+closetab-1 {"from": "ending", "host exit after ms": 24, "phone A link end after ms": 141, "phone B link end after ms": 133, "uncertainty ms": 125}
+killhost-1 {"from": "ending", "host exit after ms": 0, "phone A link end after ms": 123, "phone B link end after ms": 109, "uncertainty ms": 115}
+shutdown-before-fix {"from": "ending", "host exit after ms": 3, "phone A link end after ms": 109, "phone B link end after ms": 129, "uncertainty ms": 124}

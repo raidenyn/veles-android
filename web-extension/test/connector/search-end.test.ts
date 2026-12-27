@@ -15,7 +15,7 @@ import {
     scanStoppedEvent,
     wireErrorEvent,
 } from './fixtures';
-import { flush, type AppFixture, type AppFixtureOptions } from './session-harness';
+import { foundEarlier, flush, type AppFixture, type AppFixtureOptions } from './session-harness';
 import {
     HINT_B,
     NEW_HINT,
@@ -248,6 +248,7 @@ describe('a phone that waits for its search', () => {
         await found(fixture);
         await found(fixture, HANDLE_DEVICE_2);
         const tried = last(fixture, 'connect');
+        foundEarlier(fixture, HANDLE_DEVICE_2);
         void fixture.app.handleAction({ type: 'connect', deviceHandle: HANDLE_DEVICE_2 });
         await flush();
         await scanEnds(fixture);

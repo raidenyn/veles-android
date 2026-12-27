@@ -1,0 +1,21 @@
+{"steps":[
+ {"do":"pause","text":"hold"},
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"tried"},
+ {"do":"click","action":"close_search"},
+ {"do":"pause","text":"short"},
+ {"do":"click","action":"connect_phone","row":0},
+ {"do":"pause","text":"tried2"},
+ {"do":"pause","text":"send_b"},
+ {"do":"screenshot","name":"held"},
+ {"do":"pause","text":"release"},
+ {"do":"click","action":"close_search"},
+ {"do":"pause","text":"short"},
+ {"do":"click","action":"connect_phone","row":0},
+ {"do":"pause","text":"recovered"},
+ {"do":"screenshot","name":"released"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"},
+ {"do":"click","action":"disconnect"},
+ {"do":"pause","text":"settle"}
+]}

@@ -315,6 +315,8 @@ const HOST_PROOF_MS = 60_000;
 const MESSAGE_MS = 5_000;
 /** How often the ages of live codes are redrawn. */
 const AGE_TICK_MS = 10_000;
+/** An unasked scan stop this close to the scan's limit is the limit itself, not the radio. */
+const SCAN_END_SLACK_MS = 10_000;
 
 function readySummary(event: ReadyEvent): ReadySummary {
     return {
@@ -544,6 +546,8 @@ export class ConnectorApp {
     private resetChain: Promise<void> = Promise.resolve();
     private readonly unsubscribers: (() => void)[] = [];
     private readonly userDisconnectHandles = new Set<string>();
+    /** Full links that the user's disconnect is closing: their session ends before the link does. */
+    private readonly leavingFull = new Set<string>();
     private readonly sessionFailedHandles = new Set<string>();
     /**
      * Handles the session manager holds open after a `removal_response` (design D4). Their
@@ -569,6 +573,7 @@ export class ConnectorApp {
     /** Links whose connect has not finished: their loss is that connect's outcome. */
     private readonly openingHandles = new Set<string>();
     private readonly clockTimers: PullTimers;
+    private readonly now: () => number;
     /** A connect to an address waits here for a link that this side closed. */
     private readonly releases: LinkReleases;
     /** Looks for the radio again while the page says that it is off. */
@@ -662,8 +667,9 @@ export class ConnectorApp {
         const pullTimers = timersOrGlobal(deps);
         this.clockTimers = pullTimers;
         this.connects = new PhoneConnects(pullTimers);
+        this.now = deps.monotonic ?? (() => performance.now());
         this.releases = new LinkReleases({
-            now: deps.monotonic ?? (() => performance.now()),
+            now: this.now,
             setTimeout: pullTimers.setTimeout,
         });
         this.trials = new SearchTrials({
@@ -857,7 +863,8 @@ export class ConnectorApp {
             const cycle = this.reconnect.statusFor(`peer:${peerId}`);
             return {
                 connectionHandle: handle,
-                sessionFull: handle !== null && sessions.has(handle),
+                sessionFull:
+                    handle !== null && (sessions.has(handle) || this.leavingFull.has(handle)),
                 // A try is part of the search: the row keeps saying that it searches.
                 connecting:
                     this.connects.inFlight(peerId) &&
@@ -1853,9 +1860,29 @@ export class ConnectorApp {
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
             this.phoneStates.wait(peerId);
             this.render();
+            // An open pairing panel starts no search, and only a scan tells that the radio is off.
+            if (this.pairingFlow.busy) void this.lookForRadio();
             return;
         }
         void this.openSearch({ kind: 'phone', peerId }, false);
+    }
+
+    /** Shows a radio that is off; the watch then takes over. A scan that runs shows one that works. */
+    private async lookForRadio(): Promise<void> {
+        if (isBluetoothFailure(this.failure) || this.pairingFlow.view.step === 'running') return;
+        if (this.scanCalls > 0 || this.scanHandles().length > 0) return;
+        const token = this.session;
+        const result = await this.startScan();
+        if (token !== this.session || this.disposed) return;
+        if (result.ok) await this.useCheckScan(result.event.scan_handle);
+        else this.noteRadio(result.error);
+    }
+
+    private noteRadio(failure: FailureLike): void {
+        if (!isRadioFailure(failure)) return;
+        // The phones were not doubted for their addresses: the radio was off.
+        this.doubtedAddresses.clear();
+        this.applyFailure(failure);
     }
 
     /** True while no search may start by itself; an open pairing panel counts in every step. */
@@ -2022,7 +2049,7 @@ export class ConnectorApp {
             this.listScan = handle ?? null;
             return;
         }
-        if (this.pairingFlow.view.step === 'choose') {
+        if (this.pairingFlow.view.step === 'choose' && !this.searchStopped) {
             this.searchTarget = { kind: 'pair' };
             this.searchByUser = true;
             this.listScan = handle ?? null;
@@ -2419,14 +2446,20 @@ export class ConnectorApp {
         this.lastScans = new Map(snapshot.scans.map((scan) => [scan.handle ?? '', scan]));
         if (before !== undefined && !this.lastScans.has(this.listScan ?? '')) {
             // A stop of the page ends a scan too, but not one that ran out.
-            if (before.status !== 'stopping' || before.locallyExpired) this.endSearch();
+            if (before.status !== 'stopping' || before.locallyExpired) {
+                // The host has the same limit, and its stop can arrive before the page's timer.
+                const atLimit = this.now() >= before.expiresAt - SCAN_END_SLACK_MS;
+                this.endSearch(before.locallyExpired || atLimit);
+            }
         }
         if (this.waitsForScans && snapshot.scans.length === 0) this.offerWaiting();
     }
 
     /** No result: the row offers Connect, and no search starts by itself. */
-    private endSearch(): void {
+    private endSearch(ranOut: boolean): void {
         const target = this.searchTarget;
+        // A pairing search that reached its limit stays over: the radio check may not take it up.
+        if (ranOut && target?.kind === 'pair') this.searchStopped = true;
         if (target?.kind !== 'phone') return;
         this.searchTarget = null;
         this.phoneStates.stopWaiting(target.peerId);
@@ -2609,6 +2642,7 @@ export class ConnectorApp {
         const peer = this.connectionPeerTargets.get(connectionHandle);
         if (peer !== undefined) this.phoneStates.heldBack.add(peer.peerId);
         this.userDisconnectHandles.add(connectionHandle);
+        if (this.pullSessions().has(connectionHandle)) this.leavingFull.add(connectionHandle);
         this.reconnect.cancel(
             peer === undefined ? `connection:${connectionHandle}` : `peer:${peer.peerId}`,
             'user_disconnect',
@@ -2622,6 +2656,7 @@ export class ConnectorApp {
         }
 
         const result = await this.controller.disconnect(connectionHandle);
+        this.leavingFull.delete(connectionHandle);
         if (token !== this.session || this.disposed) return;
         if (result.ok) this.connectionPeerTargets.delete(connectionHandle);
         else this.disconnectFailed(connectionHandle, peer?.peerId, result.error);
@@ -2654,6 +2689,8 @@ export class ConnectorApp {
         const result = await this.controller.shutdown();
         if (token !== this.session || this.disposed) return;
         if (!result.ok) {
+            // No close may follow: the port can be lost already. Reconnect must stay usable.
+            this.shuttingDown = false;
             this.applyFailure(result.error);
             return;
         }
@@ -2761,7 +2798,7 @@ export class ConnectorApp {
             this.render();
             return;
         }
-        if (close.reason === 'shutdown') {
+        if (this.endsShutdown(close)) {
             this.reconnect.suppress('shutdown');
             this.shuttingDown = false;
             this.phase = 'shut_down';
@@ -2795,6 +2832,14 @@ export class ConnectorApp {
         this.trackedConnections = new Map();
         this.applyFailure(synthesizePortClosed('hello'), 'disconnected');
         if (!this.shuttingDown) void this.scheduleAutomaticRecovery('host', { kind: 'host' });
+    }
+
+    /**
+     * The host exits right after `shutdown_complete`, and Chrome can report that before this
+     * page closes the port: the lost port is then the end of the shutdown the user asked for.
+     */
+    private endsShutdown(close: ConnectorClose): boolean {
+        return close.reason === 'shutdown' || (this.shuttingDown && close.reason === 'port_lost');
     }
 
     /** A link that left the snapshot gets a recovery cycle, unless its loss was expected. */
@@ -3037,6 +3082,7 @@ function createChromeConnectorOwnership(): ConnectorOwnership {
             onMessage: chrome.runtime
                 .onMessage as unknown as ConnectorOwnershipApi['runtime']['onMessage'],
         },
+        currentTab: () => chrome.tabs.getCurrent(),
     });
 }
 

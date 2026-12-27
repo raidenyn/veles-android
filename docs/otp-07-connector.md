@@ -45,7 +45,8 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
 - Connector ownership is extension-wide and is decided before any Native
   Messaging port exists. The owner holds a real Web Lock (Chrome 102 supports
   it; the lock is released automatically on page death) and registers the owner
-  tab/window with the service worker. Restored/duplicated connector documents
+  tab/window with the service worker. A worker that has started again and has no
+  owner record asks the open connector documents, and the owner answers. Restored/duplicated connector documents
   show a visible secondary state, request focus of the existing owner, answer no launcher
   ping, and never call `connectNative`. Without Web Locks the service worker
   serializes claims and probes the recorded owner's document before replacing
@@ -221,10 +222,34 @@ This evidence proves packaged extension wiring, protocol/controller/state
 behaviour, and DOM/UX under a simulated transport. It does **not** prove BLE,
 native-host registration, OS permissions, or real phone interoperability.
 
+## Deferred verification resolved (2026-12-27, #127)
+
+The handed-over matrix was run on the production host with two physical phones on Windows and macOS. Each item and
+platform has one line with its result in the [ledger](evidence/otp07-follow-up/ledger.md); the runs, their identities
+and the [adjudication](evidence/otp07-follow-up/adjudication.md) are beside it. Defects that the runs and reviews
+found were fixed test-first. What is not shown:
+
+- the macOS Bluetooth permission denial and recovery (the switch needs the owner's Touch ID or password), no
+  Bluetooth adapter on Windows, and the choice behind an ambiguous remembered address on macOS (Windows reuses the
+  earlier record). The owner accepted these three on 2026-12-27, with no follow-up;
+- no Bluetooth adapter on macOS, and a service held by another program on macOS: exceptions the owner approved on
+  2026-12-26;
+- macOS radio off and on **failed**: a phone can stay refused as already connected. It is not accepted; it stays
+  open as [#257](https://github.com/raidenyn/veles-android/issues/257);
+- the exact-once local `port_closed` outcome, which a unit test shows;
+- proof of the last stdout byte and pipe closure, which stays with
+  [#125](https://github.com/raidenyn/veles-android/issues/125).
+
+These results use debug app builds, an unsigned Windows host, a macOS test bundle and unpacked extensions. They are
+not installer or release acceptance. The older results above stay as they were recorded. The device runs end at
+34c2a40: the later review change to how a finished pairing search ends has a unit test and the packaged Chrome
+check, not a phone run.
+
 ## Remaining review follow-ups
 
 The final scoped review approved the fixes with two minor residuals, now owned
-by [#127](https://github.com/raidenyn/veles-android/issues/127):
+by [#127](https://github.com/raidenyn/veles-android/issues/127). Both are resolved there (2026-12-27): the worker
+asks the open connector documents for the owner, and one audit checks every posted envelope. As they were recorded:
 
 - After a service-worker restart, a duplicate connector page still cannot open
   another native port, but its focus request may fail because the worker's

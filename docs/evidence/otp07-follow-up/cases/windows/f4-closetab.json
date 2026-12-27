@@ -1,0 +1,1 @@
+{"steps": [{"do": "open"}, {"do": "text", "text": "Connector ready."}, {"do": "pause", "text": "wait30"}, {"do": "closeTab"}, {"do": "pause", "text": "wait60"}]}

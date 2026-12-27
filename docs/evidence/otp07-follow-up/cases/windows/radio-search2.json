@@ -1,0 +1,13 @@
+{"steps":[
+ {"do":"open"},{"do":"text","text":"Connector ready."},
+ {"do":"pause","text":"connected"},
+ {"do":"click","action":"open_pairing"},{"do":"event","type":"scan_state"},
+ {"do":"pause","text":"radio_off"},
+ {"do":"mark","text":"radio off for 8 s, now on"},
+ {"do":"pause","text":"radio_on"},
+ {"do":"mark","text":"40 s after radio on"},
+ {"do":"screenshot","name":"after-radio-on"},
+ {"do":"click","action":"close_pairing"},
+ {"do":"pause","text":"connected"},
+ {"do":"screenshot","name":"after-close"}
+]}

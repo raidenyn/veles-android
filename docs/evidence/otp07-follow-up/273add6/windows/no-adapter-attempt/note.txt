@@ -1,0 +1,1 @@
+Disable-PnpDevice on the Bluetooth adapter: "Generic failure"; DEVPKEY_Device_IsRebootRequired=True afterwards. Enable-PnpDevice run at once: status OK, radio On, both phones connect (next run). The computer was not restarted.

@@ -1,0 +1,13 @@
+F6 on Windows: the pinned toolbar button of the test Chrome was clicked with the mouse from a script
+in the interactive session (the button offers no UI Automation InvokePattern).
+
+- rows.txt: no page, page in background, five clicks, owner in a second window, tab duplicated.
+- worker-stopped.txt: a click after ServiceWorker.stopAllWorkers, with the worker's status before
+  and after. The row with two tabs is the earlier of the two.
+- restore.txt: browser quit (Browser.close) and started again with --restore-last-session, with one
+  and with two connector tabs. For these rows the extension was loaded by --load-extension, because
+  an extension loaded over the DevTools protocol does not survive a restart.
+
+Reading the lines: "clicked_window" is the title of the window before the click and "foreground" is
+read after it. A line without a click can read "foreground=another application": the helper task
+itself takes the focus. "connector tabs" lists each tab as Chrome reports it (active or not).

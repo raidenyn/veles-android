@@ -63,6 +63,8 @@ function setup(
     } = {},
 ) {
     const mock = new MockNativePort();
+    // Starts mid-session: these requests use a connection that no test event opened.
+    mock.audit.issue('connection', HANDLE_CONNECTION);
     const clock = new FakeClock();
     const connectNative = vi.fn(() => mock);
     let scans = new Map<string, { status: 'starting' | 'started' | 'stopping' | 'stopped' }>();
