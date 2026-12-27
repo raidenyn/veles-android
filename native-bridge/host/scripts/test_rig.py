@@ -1053,6 +1053,16 @@ class FailureTests(RigBase):
             rig.observe_link_release(ctx, st)
         self.assertIn("survivor_lost=['B']", str(e.exception))
 
+    def test_a_release_right_after_the_trigger_is_not_taken_for_an_earlier_one(self):
+        """The phone can see the link end within the uncertainty of its clock offset."""
+        rig = self.make_rig()
+        rs = {"phones": {"B": {"clock_offset_ms": 0, "clock_uncertainty_ms": 40}}, "links": {"B": {"peer": "host"}}}
+        states = [{"epoch_ms": 1000, "peers": ["host"]}, {"epoch_ms": 5012, "peers": []}]
+        released = rig._release_of(rs, "B", states, trig_ms=5000)
+        self.assertEqual(released.get("gap_ms"), 12)
+        gone_before = [states[0], {"epoch_ms": 4900, "peers": []}]
+        self.assertTrue(rig._release_of(rs, "B", gone_before, trig_ms=5000).get("not_connected_before_trigger"))
+
     def test_a_release_that_cannot_be_attributed_is_blocked(self):
         rig, ctx, st = self.linked()
         self.world.release("A")  # released BEFORE the trigger: not caused by it

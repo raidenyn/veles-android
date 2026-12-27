@@ -1220,7 +1220,7 @@ class PhoneRig(UnattachedRig):
     @staticmethod
     def _connected_before(phone, peer, states, trig_ms):
         off, unc = phone["clock_offset_ms"], phone["clock_uncertainty_ms"]
-        before = [s for s in states if s["epoch_ms"] - off <= trig_ms + unc]
+        before = [s for s in states if s["epoch_ms"] - off <= trig_ms - unc]  # later ones can show the release itself
         return bool(before) and peer in before[-1]["peers"]
 
     def _release_of(self, rs, slot, states, trig_ms, captured=False):
