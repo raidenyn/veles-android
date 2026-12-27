@@ -1,0 +1,25 @@
+{
+    "phones": { "a": { "serial": "<serial>" }, "b": { "serial": "<serial>" } },
+    "app": "me.nagaev.veles.otp23",
+    "computers": {
+        "windows": {
+            "shell": ["ssh", "<user>@<windows-host>", "powershell", "-Command", "-"],
+            "copy": ["scp", "{from}", "<user>@<windows-host>:{to}"],
+            "folder": "veles-devices",
+            "browser": "<path to Chrome for Testing>",
+            "tunnel": ["ssh", "-N", "-L", "9333:127.0.0.1:9555", "<user>@<windows-host>"],
+            "cdp": "http://127.0.0.1:9333",
+            "extensionId": "<id>"
+        },
+        "macos": {
+            "shell": ["ssh", "<user>@<mac-host>", "bash", "-l", "-s"],
+            "copy": ["scp", "{from}", "<user>@<mac-host>:{to}"],
+            "folder": "veles-devices",
+            "browser": "<path to Chrome for Testing>",
+            "gui": "<command that runs its arguments in the logged-in session>",
+            "tunnel": ["ssh", "-N", "-L", "9334:127.0.0.1:9556", "<user>@<mac-host>"],
+            "cdp": "http://127.0.0.1:9334",
+            "extensionId": "<id>"
+        }
+    }
+}
