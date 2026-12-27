@@ -14,7 +14,7 @@ use veles_ble_host::buffer::Payload;
 use veles_ble_host::core::{
     EXIT_HOST_FAILURE, EXIT_INCOMPATIBLE, EXIT_OK, EXIT_OUTPUT_OVERFLOW, EXIT_REJECTED, Input,
 };
-use veles_ble_host::fragment::LinkCapacity;
+use veles_ble_host::fragment::{self, LinkBudget, LinkCapacity};
 use veles_ble_host::ingress::{BackendPop, EmitStatus};
 
 use support::{Call, Rig, SCAN_UUID, ZERO, alias, failure, is_handle, types};
@@ -58,7 +58,9 @@ fn ingress_and_core_ceiling_constants_match_limits_json() {
                 .map(|value| (name.to_string(), value))
         })
         .collect();
-    let expect = |name: &str, value: usize| {
+    let mut enforced = std::collections::BTreeSet::new();
+    let mut expect = |name: &str, value: usize| {
+        enforced.insert(name.to_string());
         assert_eq!(
             limits.get(name).copied(),
             Some(value as u64),
@@ -193,6 +195,10 @@ fn ingress_and_core_ceiling_constants_match_limits_json() {
         veles_ble_host::ingress::DISCOVERY_STAGING_MAX,
     );
     expect(
+        "bridge_advertisement_max_bytes",
+        veles_ble_host::ingress::META_ADVERTISEMENT_MAX,
+    );
+    expect(
         "bridge_platform_hint_max_bytes",
         veles_ble_host::ingress::META_STRING_MAX,
     );
@@ -209,6 +215,42 @@ fn ingress_and_core_ceiling_constants_match_limits_json() {
         veles_ble_host::fragment::ATTRIBUTE_VALUE_MAX
     );
 
+    // Fragmentation and reassembly, the transport's own limits.
+    expect("gatt_mtu_min", fragment::MIN_MTU);
+    expect("gatt_mtu_max", fragment::MAX_MTU);
+    let payload_at = |mtu| LinkBudget::from_att_mtu(mtu).expect("mtu").payload();
+    expect(
+        "fragment_payload_bytes_at_min_mtu",
+        payload_at(fragment::MIN_MTU),
+    );
+    expect(
+        "fragment_payload_bytes_at_attribute_max",
+        payload_at(fragment::MAX_MTU),
+    );
+    expect("fragment_index_max", fragment::MAX_FRAGMENT_INDEX.into());
+    expect(
+        "fragment_transaction_id_min",
+        fragment::TRANSACTION_ID_MIN.into(),
+    );
+    expect(
+        "fragment_transaction_count_max_per_peer",
+        fragment::PEER_INCOMPLETE,
+    );
+    expect(
+        "reassembly_incomplete_max_per_peer",
+        fragment::PEER_INCOMPLETE,
+    );
+    expect("reassembly_bytes_max_per_peer", fragment::PEER_BYTES);
+    expect(
+        "reassembly_incomplete_max_global",
+        fragment::GLOBAL_INCOMPLETE,
+    );
+    expect("reassembly_bytes_max_global", fragment::GLOBAL_BYTES);
+    expect(
+        "fragment_timeout_seconds",
+        fragment::INACTIVITY.as_secs() as usize,
+    );
+
     // Output queue bounds (the writer-held reservation stays included).
     expect(
         "bridge_output_queue_messages_max",
@@ -218,6 +260,67 @@ fn ingress_and_core_ceiling_constants_match_limits_json() {
         "bridge_output_queue_bytes_max",
         veles_ble_host::outqueue::MAX_QUEUED_BYTES,
     );
+    assert_every_limit_is_named(&doc, &enforced);
+}
+
+/// The limits that the phone or the extension enforces. The host writes only fixed stage names,
+/// so the extension is the one that checks their length.
+const ELSEWHERE: [&str; 40] = [
+    "bridge_error_stage_max_bytes",
+    "pairing_window_seconds",
+    "pairing_attempts_per_pairing_id",
+    "pairing_rolling_attempts_interval_seconds",
+    "pairing_rolling_attempts_max",
+    "spake_operations_in_flight",
+    "fresh_pa_per_connection",
+    "fresh_pa_rolling_interval_seconds",
+    "fresh_pa_rolling_max",
+    "pairing_malformed_connections_rolling_max",
+    "pairing_malformed_rolling_interval_seconds",
+    "pairing_request_rolling_max",
+    "pairing_request_rolling_interval_seconds",
+    "pairing_request_inactivity_timeout_seconds",
+    "pending_record_expiry_seconds",
+    "reconnect_idle_timeout_seconds",
+    "heartbeat_min_interval_seconds",
+    "push_ack_timeout_seconds",
+    "push_max_retransmits",
+    "otp_events_global",
+    "otp_max_lifetime_seconds",
+    "record_ciphertext_max_bytes",
+    "sequence_max",
+    "gatt_max_clients",
+    "deliver_queue_messages_max_per_peer",
+    "deliver_queue_bytes_max_per_peer",
+    "deliver_queue_messages_max_global",
+    "deliver_queue_bytes_max_global",
+    "disconnect_cleanup_max_seconds",
+    "frame_total_max_bytes",
+    "spake_context_max_bytes",
+    "identity_label_max_bytes",
+    "otp_code_max_bytes",
+    "otp_merchant_max_bytes",
+    "otp_amount_scale_max",
+    "app_error_reason_max_bytes",
+    "pull_outstanding_max",
+    "push_outstanding_max",
+    "pending_record_max_bytes",
+    "pending_record_body_max_bytes",
+];
+
+fn assert_every_limit_is_named(
+    doc: &serde_json::Value,
+    enforced: &std::collections::BTreeSet<String>,
+) {
+    let all: std::collections::BTreeSet<String> = doc["limits"]
+        .as_array()
+        .expect("limits array")
+        .iter()
+        .map(|limit| limit["name"].as_str().expect("name").to_string())
+        .collect();
+    let mut named = enforced.clone();
+    named.extend(ELSEWHERE.iter().map(|name| name.to_string()));
+    assert_eq!(named, all);
 }
 
 // ---- section A: negotiation, pre-ready and fail-closed input paths ------------------------------
@@ -756,26 +859,49 @@ fn hostile_fragment_conflict_disconnects_the_link() {
     assert_eq!(rig.exit, None);
 }
 
+/// Injects one advertisement and returns what the core said about it.
+fn observe(rig: &mut Rig, token: u64, hint: &str) -> Vec<serde_json::Value> {
+    rig.inject(BackendEvent::Advertisement {
+        scan: token,
+        device: Discovered {
+            platform_hint: hint.to_string(),
+            label: "Label".to_string(),
+            advertisement: None,
+        },
+    });
+    rig.events()
+}
+
 #[test]
-fn discovered_1024_per_scan_cap_drops_further_observations() {
+fn the_1025th_device_of_a_scan_is_not_reported() {
     let mut rig = Rig::ready();
-    let (scan_handle, token) = rig.open_scan("s1");
-    // 1024 accepted discoveries in batches of 64 per rolling second.
+    let (_scan_handle, token) = rig.open_scan("s1");
+    // 1024 discoveries in batches of 64 per rolling second, each one reported.
     for second in 0..16 {
         for device in 0..64 {
-            rig.advertise(
-                token,
-                &format!("hint-{second:04}-{device:02}"),
-                &format!("Label {second}"),
-            );
+            rig.advertise(token, &format!("hint-{second:04}-{device:02}"), "Label");
         }
-        if second < 15 {
-            rig.advance(Duration::from_secs(1));
-        }
+        rig.advance(Duration::from_secs(1));
     }
-    assert_eq!(rig.calls().len(), 1, "one start_scan submission");
-    rig.req("stop_scan", "stop", json!({"scan_handle": scan_handle}));
-    let _ = rig.events();
+    assert_eq!(
+        observe(&mut rig, token, "hint-over"),
+        Vec::<serde_json::Value>::new()
+    );
+}
+
+#[test]
+fn the_65th_device_in_a_second_is_not_reported() {
+    let mut rig = Rig::ready();
+    let (_scan_handle, token) = rig.open_scan("s1");
+    for device in 0..64 {
+        rig.advertise(token, &format!("hint-{device:02}"), "Label");
+    }
+    assert!(observe(&mut rig, token, "hint-64").is_empty());
+    rig.advance(Duration::from_secs(1));
+    assert_eq!(
+        types(&observe(&mut rig, token, "hint-64")),
+        vec!["device_found"]
+    );
 }
 
 // ---- section D: connections -----------------------------------------------------------------------

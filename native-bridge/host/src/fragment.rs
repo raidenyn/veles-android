@@ -138,7 +138,7 @@ pub fn fragment(
     if record.len() > MAX_RECORD {
         return Err(FragmentError::OversizeRecord);
     }
-    if transaction_id == 0 {
+    if transaction_id < TRANSACTION_ID_MIN {
         return Err(FragmentError::BadTransactionId);
     }
     let chunk = budget.payload();
@@ -181,12 +181,17 @@ pub enum PushOutcome {
     Disconnect,
 }
 
-const INACTIVITY: Duration = Duration::from_secs(5);
+/// Time between two fragments after which a transaction is dropped.
+pub const INACTIVITY: Duration = Duration::from_secs(5);
+/// The highest fragment index; only the final fragment may carry it.
+pub const MAX_FRAGMENT_INDEX: u8 = 127;
+/// Transaction ids start here; zero is refused.
+pub const TRANSACTION_ID_MIN: u8 = 1;
 const CONFLICT_WINDOW: Duration = Duration::from_secs(60);
-const PEER_INCOMPLETE: usize = 2;
-const PEER_BYTES: usize = 8 * 1024;
-const GLOBAL_INCOMPLETE: usize = 16;
-const GLOBAL_BYTES: usize = 64 * 1024;
+pub const PEER_INCOMPLETE: usize = 2;
+pub const PEER_BYTES: usize = 8 * 1024;
+pub const GLOBAL_INCOMPLETE: usize = 16;
+pub const GLOBAL_BYTES: usize = 64 * 1024;
 
 /// Process-wide reassembly ceilings: 16 incomplete transactions and 64 KiB, reserved by each
 /// transaction's declared total (its full allocated capacity) at the first fragment.
@@ -260,7 +265,7 @@ impl Reassembler {
         let last = frame[0] & 0x80 != 0;
         let id = frame[1];
         let length = usize::from(u16::from_be_bytes([frame[2], frame[3]]));
-        if id == 0 {
+        if id < TRANSACTION_ID_MIN {
             return self.discard(DiscardReason::ZeroTransaction);
         }
         self.expire(now);
@@ -280,7 +285,7 @@ impl Reassembler {
         let valid_size = if last {
             payload == remaining
         } else {
-            payload == chunk && index < 127 && payload <= remaining
+            payload == chunk && index < MAX_FRAGMENT_INDEX && payload <= remaining
         };
         if !ordered {
             return self.discard(DiscardReason::Order);
