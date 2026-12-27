@@ -117,3 +117,15 @@ Answer: "Yes, same limits (Recommended)".
 
 Options: a build of the frozen commit, unsigned on Windows and in the `VelesOtpDebug` test app on macOS, with a short repeat on the signed installed version in #103; or wait for a signed version.
 Answer: "Build of the frozen commit (Recommended)".
+
+### 2026-12-27: Windows, a new registry key leaves no event
+
+Found in the trial: the Windows audit log records a changed value and a deleted key, but nothing when a program creates a new key by
+its path. The monitor's control for this fails, so no Windows run can be judged. Options: add a before/after comparison of the
+user's registry key names; accept and record that the creation of an empty key is not seen; allow ProcMon.
+
+### 2026-12-27: macOS, folders that the comparison cannot read
+
+Found in the trial: macOS refuses the test job 311 folders of the user's temporary folder and of `~/Library` (Apple's and other
+apps' data). The design says an unreadable place blocks the case. Options: compare the rest and record these folders as not
+compared; give the test job Full Disk Access; leave the macOS file observations unmeasured.
