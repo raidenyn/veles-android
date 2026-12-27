@@ -88,7 +88,7 @@ recovery is as `docs/otp-19-multi-peer.md` says and that the next session has a 
 |---|---|
 | `permission-revoked-in-session` | `adb shell pm revoke $APP android.permission.BLUETOOTH_CONNECT`; grant it again after |
 | `process-ended-in-session` | `adb shell am crash $APP` or `adb shell am kill $APP` |
-| `force-stop` | `adb shell am force-stop $APP` |
+| `force-stop` | `adb shell am force-stop $APP`; Android cancels the app's notifications, so the local code does not stay |
 | `task-removed` | Remove the app's task from Recents |
 | `bluetooth-off-in-pull`, `bluetooth-off-in-push` | `adb shell cmd bluetooth_manager disable` while the record is in flight, then `enable` |
 | `stop-during-start` | Turn sharing on and off again before it says that it is available |

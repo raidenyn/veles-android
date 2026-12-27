@@ -51,7 +51,7 @@
             "do": "expectState",
             "phone": "a",
             "name": "before",
-            "same": ["bank", "local"],
+            "same": ["bank"],
             "other": ["session"]
         },
         {
