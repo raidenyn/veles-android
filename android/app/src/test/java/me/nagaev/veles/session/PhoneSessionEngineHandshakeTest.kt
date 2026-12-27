@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -66,6 +67,29 @@ class PhoneSessionEngineHandshakeTest {
         assertTrue(engine.isOpen)
         assertEquals(SessionClass.FULL, engine.sessionClass)
         assertArrayEquals(client.installationId, engine.peerId)
+    }
+
+    @Test
+    fun teardownWhileSigningDropsTheEphemeralKey() = runTest {
+        val client = TestClient()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val signer = IdentitySigner { message ->
+            entered.complete(Unit)
+            release.await()
+            phone.signer.signDer(message)
+        }
+        val engine = TestPeers.engine(signer, lookupFor(client), clock)
+        val running = async { engine.onInbound(client.helloFrame) }
+        entered.await()
+
+        assertNotNull("the engine holds the key, not only the suspended call", engine.ephemeralKeyPairForTest)
+
+        engine.teardown()
+
+        assertNull(engine.ephemeralKeyPairForTest)
+        release.complete(Unit)
+        assertTrue(running.await().isEmpty())
     }
 
     @Test

@@ -1,5 +1,8 @@
 package me.nagaev.veles.session
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -118,6 +121,54 @@ class CloseAfterReplyTest {
         assertEquals("the composed handler's close reaches the engine", SessionEffect.Close, effects.last())
         assertTrue(effects.dropLast(1).last() is SessionEffect.Terminated)
         assertFalse("a missed forward would silently keep the session open", engine.isOpen)
+    }
+
+    @Test
+    fun aRemovalThatEndsAfterTheTeardownIsReported() = runTest {
+        val handler = WaitingHandler(closeAfterReply = true)
+
+        val effects = tornDownWhileHandling(handler)
+
+        assertEquals(listOf(SessionEffect.Terminated("removal")), effects)
+    }
+
+    @Test
+    fun anOrdinaryHandlerAfterTheTeardownReportsNothing() = runTest {
+        val handler = WaitingHandler(closeAfterReply = false)
+
+        val effects = tornDownWhileHandling(handler)
+
+        assertTrue(effects.isEmpty())
+    }
+
+    private suspend fun TestScope.tornDownWhileHandling(handler: WaitingHandler): List<SessionEffect> {
+        val client = TestClient()
+        val engine = engine(client, handler)
+        open(engine, client)
+        val running = async { engine.onInbound(client.record(RecordType.REMOVAL_REQUEST.wire, 1uL)) }
+        handler.entered.await()
+        engine.teardown()
+        handler.release.complete(Unit)
+        return running.await()
+    }
+
+    private class WaitingHandler(private val closeAfterReply: Boolean) : ApplicationHandler {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        override fun handles(type: Int): Boolean = type == RecordType.REMOVAL_REQUEST.wire
+
+        override suspend fun handle(
+            type: Int,
+            body: ByteArray,
+            reply: suspend (type: Int, body: ByteArray) -> Unit,
+        ) {
+            entered.complete(Unit)
+            release.await()
+            reply(RecordType.REMOVAL_RESPONSE.wire, ByteArray(0))
+        }
+
+        override fun closeAfterReply(type: Int): Boolean = closeAfterReply
     }
 
     /** Answers `removal_request` with the empty `removal_response`, as the removal handler does. */

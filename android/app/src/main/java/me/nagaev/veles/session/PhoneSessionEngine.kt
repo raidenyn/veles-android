@@ -207,6 +207,9 @@ class PhoneSessionEngine(
     @VisibleForTesting
     val recoveryKeysForTest: RecoveryKeys? get() = keys?.recovery
 
+    @VisibleForTesting
+    val ephemeralKeyPairForTest: KeyPair? get() = ephemeralKeyPair
+
     @Suppress("ReturnCount") // Each validation failure rejects before any state is applied.
     private suspend fun onClientHello(bytes: ByteArray): List<SessionEffect> {
         val frame = decodeFrame(bytes) ?: return rejectPreAuth()
@@ -229,6 +232,8 @@ class PhoneSessionEngine(
             return rejectPreAuth()
         }
         val transcript = ReconnectKeySchedule.rbase(phoneHelloPayload, frame.second)
+        // Held by the engine before the signer suspends, so that a teardown drops it (design D1).
+        synchronized(finality) { if (state != State.CLOSED) ephemeralKeyPair = keyPair }
         val signature = try {
             EcdsaP1363.normalizeLowS(EcdsaP1363.fromDer(signer.signDer(transcript)))
         } catch (_: SessionReject) {
@@ -409,7 +414,7 @@ class PhoneSessionEngine(
             return terminalReplyOrTerminate(replies, terminalError, STAGE_DEPENDENCY)
         }
         // A handler is suspending: it may return after teardown or after the idle deadline.
-        if (state == State.CLOSED) return emptyList()
+        if (state == State.CLOSED) return afterTeardown(closeAfterReply, opened.type)
         if (terminalError || closeAfterReply) {
             teardownInternal()
             return replies + listOf(SessionEffect.Terminated(terminalStage(terminalError, opened.type)), SessionEffect.Close)
@@ -417,6 +422,13 @@ class PhoneSessionEngine(
         expiryFailure()?.let { return terminate(it) }
         return listOf(SessionEffect.Deliver(opened.type, opened.body)) + replies
     }
+
+    /**
+     * A handler that succeeded and asked to close after a teardown from outside, such as a removal
+     * that both sides confirmed: only its terminal stage is reported; the replies are dropped.
+     */
+    private fun afterTeardown(closeAfterReply: Boolean, type: Int): List<SessionEffect> =
+        if (closeAfterReply) listOf(SessionEffect.Terminated(terminalStage(false, type))) else emptyList()
 
     /**
      * Keeps an already-sealed terminal `app_error` when the handler also fails afterwards.
@@ -493,7 +505,9 @@ class PhoneSessionEngine(
      */
     @Suppress("ThrowsCount") // One generic rejection for every §7.3/§11.4 authorization failure.
     private fun sealApplication(type: Int, body: ByteArray): ByteArray? = synchronized(finality) {
-        if (state == State.CLOSED || outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
+        // After an external teardown there is no one to answer; a running handler still finishes.
+        if (state == State.CLOSED) return null
+        if (outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
         val now = clock()
         if (type == RecordType.APP_HEARTBEAT.wire && heartbeatSendTooEarly(now)) return null
         val open = keys ?: throw SessionReject()
