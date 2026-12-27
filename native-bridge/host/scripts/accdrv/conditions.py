@@ -136,44 +136,38 @@ class Conditions:
 
     # -- held service (Windows) ---------------------------------------------------------------------------------------
     def _files(self):
-        return {name: self.scratch / f"holder-{name}.private.json" for name in ("hint", "service", "status", "release", "probe")}
+        return {name: self.scratch / f"holder-{name}.private.json" for name in ("hint", "status", "release", "probe")}
 
-    def _holder_argv(self, mode, source, out, release):
-        work = self.scratch / "holder-build"
+    def _holder_argv(self, mode, out):
+        files, work = self._files(), self.scratch / "holder-build"
         work.mkdir(exist_ok=True)
-        return _powershell("service-holder.ps1", "-Mode", mode, "-Input", str(source), "-Output", str(out), "-Release",
-                           str(release), "-WorkDir", str(work))
+        return _powershell("service-holder.ps1", "-Mode", mode, "-Input", str(files["hint"]), "-Output", str(out),
+                           "-Release", str(files["release"]), "-WorkDir", str(work))
 
     def _apply_service(self):
         if not self.hint:
             raise Blocked("the hint of phone A is not known; the holder has no target")
         files = self._files()
         files["release"].unlink(missing_ok=True)
-        files["hint"].write_text(json.dumps({"platform_hint": self.hint}), encoding="utf-8")
-        try:
-            code, _, _ = self.run(self._holder_argv("find", files["hint"], files["service"], files["release"]))
-        finally:
-            files["hint"].unlink(missing_ok=True)
-        found = _read_json(files["service"])
-        if code != 0 or found.get("status") != "IDENTIFIED":
-            raise Blocked(f"the holder did not identify the service of phone A (rc {code}, {found.get('error_type')}, {found.get('error_script')} line {found.get('error_line')}, {found.get('detail')})")
-        self.holder = self.spawn(self._holder_argv("hold", files["service"], files["status"], files["release"]))
+        files["hint"].write_text(json.dumps({"platform_hint": self.hint}), encoding="utf-8")  # removed at release
+        self.holder = self.spawn(self._holder_argv("hold", files["status"]))
         self._await_held(files["status"])
 
     def _await_held(self, status):
         deadline = self.clock() + HOLDER_WAIT_S
         while True:
-            state = _read_json(status).get("status")
-            if state == "HELD":
+            record = _read_json(status)
+            if record.get("status") == "HELD":
                 return
-            if state == "ERROR" or self.holder.poll() is not None or self.clock() >= deadline:
+            if record.get("status") == "ERROR" or self.holder.poll() is not None or self.clock() >= deadline:
                 self._release()
-                raise Blocked(f"the holder did not report HELD (status {state!r})")
+                raise Blocked(f"the holder did not report HELD (status {record.get('status')!r}, {record.get('error_type')}, "
+                              f"{record.get('error_script')} line {record.get('error_line')}, {record.get('detail')})")
             self.sleep(0.2)
 
     def _probe(self):
         files = self._files()
-        code, _, _ = self.run(self._holder_argv("probe", files["service"], files["probe"], files["release"]))
+        code, _, _ = self.run(self._holder_argv("probe", files["probe"]))
         status = _read_json(files["probe"]).get("open_status")
         if code != 0 or not status:
             raise Blocked("the open status of the held service could not be read")

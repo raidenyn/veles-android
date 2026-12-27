@@ -122,13 +122,9 @@ class ServiceHeld(Base):
 
     def run_command(self, argv):
         self.commands.append(argv)
-        mode = argv[argv.index("-Mode") + 1]
         out = Path(argv[argv.index("-Output") + 1])
-        if mode == "find":
-            self.seen_hint = json.loads(Path(argv[argv.index("-Input") + 1]).read_text())["platform_hint"]
-            out.write_text(json.dumps({"status": "IDENTIFIED", "device_id": "BluetoothLE#secret"}))
-        else:
-            out.write_text(json.dumps({"status": "PROBED", "open_status": "SharingViolation"}))
+        self.seen_hint = json.loads(Path(argv[argv.index("-Input") + 1]).read_text())["platform_hint"]
+        out.write_text(json.dumps({"status": "PROBED", "open_status": "SharingViolation"}))
         return 0, "", ""
 
     def spawn(self, argv, **kw):
@@ -141,24 +137,26 @@ class ServiceHeld(Base):
         service.apply("synthetic_service_denial")
         return service
 
-    def test_one_process_finds_and_another_holds(self):
+    def test_one_process_holds_and_another_probes(self):
         service = self.held()
-        self.assertEqual([argv[argv.index("-Mode") + 1] for argv in self.commands], ["find"])
-        self.assertEqual(len(self.holders), 1)
-        self.assertEqual(self.holders[0].argv[self.holders[0].argv.index("-Mode") + 1], "hold")
-        self.assertEqual(self.seen_hint, HINT)
+        self.assertEqual(self.commands, [])
+        holder = self.holders[0]
+        self.assertEqual(holder.argv[holder.argv.index("-Mode") + 1], "hold")
+        self.assertEqual(json.loads(Path(holder.argv[holder.argv.index("-Input") + 1]).read_text())["platform_hint"], HINT)
         code = service.native_code("synthetic_service_denial")
         self.assertEqual((code["value"], code["name"]), ("SharingViolation", "GattOpenStatus"))
+        self.assertEqual(self.commands[0][self.commands[0].index("-Mode") + 1], "probe")
+        self.assertEqual(self.seen_hint, HINT)
         service.restore("synthetic_service_denial")
         self.assertTrue(service.verify_restored("synthetic_service_denial"))
-        self.assertEqual(self.holders[0].ended, 0)
+        self.assertEqual(holder.ended, 0)
 
-    def test_the_hint_and_the_identifier_are_left_in_no_file(self):
+    def test_the_hint_is_left_in_no_file(self):
         service = self.held()
+        service.native_code("synthetic_service_denial")
         service.restore("synthetic_service_denial")
         text = "".join(p.read_text() for p in self.scratch.rglob("*") if p.is_file())
         self.assertNotIn("0123456789ab", text)
-        self.assertNotIn("BluetoothLE#secret", text)
 
     def test_a_holder_that_does_not_report_held_blocks_and_is_ended(self):
         self.status = "ERROR"
@@ -166,14 +164,16 @@ class ServiceHeld(Base):
             self.held()
         self.assertIsNotNone(self.holders[0].poll())
 
-    def test_a_failed_find_names_the_error_type(self):
-        def fails(argv):
-            Path(argv[argv.index("-Output") + 1]).write_text(json.dumps({"status": "ERROR", "error_type": "SomeException", "error_line": 42, "error_script": "x.ps1", "detail": "InvalidOperationException Unreachable 0"}))
-            return 0, "", ""
-        service = self.make("windows", spawn=self.spawn)
-        service.run = fails
+    def test_a_failed_hold_names_where_and_why(self):
+        class Failed(Holder):
+            def __init__(self, argv):
+                super().__init__(argv, "ERROR")
+                Path(argv[argv.index("-Output") + 1]).write_text(json.dumps({
+                    "status": "ERROR", "error_type": "SomeException", "error_line": 42, "error_script": "x.ps1",
+                    "detail": "InvalidOperationException own service: Unreachable 0"}))
+        service = self.make("windows", spawn=lambda argv, **kw: Failed(argv))
         service.set_target(HINT)
-        with self.assertRaisesRegex(Blocked, "SomeException, x.ps1 line 42, InvalidOperationException Unreachable 0"):
+        with self.assertRaisesRegex(Blocked, "SomeException, x.ps1 line 42, InvalidOperationException own service: Unreachable 0"):
             service.apply("synthetic_service_denial")
 
     def test_without_the_hint_of_phone_a_it_blocks(self):
@@ -187,14 +187,15 @@ class VectorHelper(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / "acceptance" / "windows" / "vector-helper.ps1").read_text()
         self.assertIn("$_.Directory.Name -match '^\\d'", text)
 
-    def test_it_reads_the_members_of_winrt_objects_itself(self):
-        """PowerShell shows no members of the objects in a WinRT list, so the helper returns what the holder needs."""
+    def test_it_holds_the_service_that_it_discovered(self):
+        """Windows gives no identifier for the service of an unpaired phone, and PowerShell shows no members of the
+        objects in a WinRT list: the helper opens what the discovery returned."""
         folder = Path(__file__).resolve().parents[1] / "acceptance" / "windows"
         helper, holder = (folder / "vector-helper.ps1").read_text(), (folder / "service-holder.ps1").read_text()
-        self.assertIn("public static string FirstDeviceId(", helper)
-        self.assertIn("public static IAsyncOperation<GattCommunicationStatus> Subscribe(", helper)
-        self.assertIn("[VelesGattVector]::FirstDeviceId($Result)", holder)
-        self.assertIn("[VelesGattVector]::Subscribe($Chars)", holder)
+        for call in ("HoldAndSubscribe", "Probe"):
+            self.assertIn(f"public static string {call}(object value)", helper)
+            self.assertIn(f"[VelesGattVector]::{call}($Result)", holder)
+        self.assertNotIn("FromIdAsync", holder)
 
     def test_it_assigns_no_variable_that_is_a_parameter_of_the_holder(self):
         """The holder dot-sources the helper, so an assignment there overwrites the holder's parameter."""

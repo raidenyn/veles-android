@@ -12,21 +12,33 @@ $References = @(
     (Join-Path $Runtime 'System.Core.dll')
 )
 $HelperCode = @'
+using System;
+using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
-using Windows.Foundation;
 public static class VelesGattVector {
-    public static string FirstDeviceId(object value) {
+    static GattDeviceService held;
+    static GattDeviceService Own(object value) {
         var result = (GattDeviceServicesResult)value;
         if (result.Status != GattCommunicationStatus.Success || result.Services.Count != 1)
-            throw new System.InvalidOperationException("own service: " + result.Status + " " + result.Services.Count);
-        return result.Services[0].DeviceId;
+            throw new InvalidOperationException("own service: " + result.Status + " " + result.Services.Count);
+        return result.Services[0];
     }
-    public static IAsyncOperation<GattCommunicationStatus> Subscribe(object value) {
-        var result = (GattCharacteristicsResult)value;
-        if (result.Status != GattCommunicationStatus.Success || result.Characteristics.Count != 1)
-            throw new System.InvalidOperationException("notify characteristic: " + result.Status + " " + result.Characteristics.Count);
-        return result.Characteristics[0].WriteClientCharacteristicConfigurationDescriptorAsync(
-            GattClientCharacteristicConfigurationDescriptorValue.Notify);
+    public static string HoldAndSubscribe(object value) {
+        held = Own(value);
+        var opened = held.OpenAsync(GattSharingMode.Exclusive).AsTask().GetAwaiter().GetResult();
+        if (held.SharingMode != GattSharingMode.Exclusive)
+            throw new InvalidOperationException("open: " + opened + " " + held.SharingMode);
+        var chars = held.GetCharacteristicsForUuidAsync(new Guid("8e400002-8f3c-4d1a-b64a-8e3c9b0d2a51"),
+            BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+        if (chars.Status != GattCommunicationStatus.Success || chars.Characteristics.Count != 1)
+            throw new InvalidOperationException("notify characteristic: " + chars.Status + " " + chars.Characteristics.Count);
+        var status = chars.Characteristics[0].WriteClientCharacteristicConfigurationDescriptorAsync(
+            GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask().GetAwaiter().GetResult();
+        if (status != GattCommunicationStatus.Success) throw new InvalidOperationException("subscription: " + status);
+        return opened.ToString();
+    }
+    public static string Probe(object value) {
+        return Own(value).OpenAsync(GattSharingMode.SharedReadAndWrite).AsTask().GetAwaiter().GetResult().ToString();
     }
 }
 '@
