@@ -7,15 +7,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import me.nagaev.veles.common.VelesLog
 import me.nagaev.veles.otp.config.BankConfigValidator
 import me.nagaev.veles.otp.config.BankHandlerConfig
-import java.util.logging.Level
-import java.util.logging.Logger
 import java.util.regex.PatternSyntaxException
 
 class HandlerChainReloader(
     private val configs: Flow<List<BankHandlerConfig>>,
     private val notifier: OtpMessageHandler,
+    private val log: VelesLog,
     private val restartBackoffMs: Long = 1000L,
 ) {
     @Volatile
@@ -42,7 +42,7 @@ class HandlerChainReloader(
                     // Restart on any flow-level failure (e.g. a cursor/DB error during the
                     // invalidation-tracker re-query). CancellationException is rethrown above.
                     failed = true
-                    logger().log(Level.WARNING, "Config flow failed, restarting collector", e)
+                    log.d(TAG, "handler reload failed: ${e.javaClass.simpleName}")
                     delay(restartBackoffMs)
                 }
             }
@@ -62,11 +62,7 @@ class HandlerChainReloader(
             merchantRegex = config.merchantRegex,
         )
         if (invalidFields.isNotEmpty()) {
-            logger().log(
-                Level.WARNING,
-                "Skipping invalid handler config {0}: {1}",
-                arrayOf(config.name, invalidFields.joinToString()),
-            )
+            log.d(TAG, "skipped a handler config: ${invalidFields.size} invalid fields")
             return null
         }
         return try {
@@ -78,14 +74,12 @@ class HandlerChainReloader(
                 notifier = notifier,
             )
         } catch (e: PatternSyntaxException) {
-            logger().log(
-                Level.WARNING,
-                "Skipping handler config {0}: construction failed",
-                config.name,
-            )
+            log.d(TAG, "skipped a handler config: ${e.javaClass.simpleName}")
             null
         }
     }
 
-    private fun logger(): Logger = Logger.getLogger("HandlerChainReloader")
+    private companion object {
+        const val TAG = "HandlerChainReloader"
+    }
 }

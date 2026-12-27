@@ -105,6 +105,23 @@ class CheckRawLogTest(unittest.TestCase):
         self.assertIn("android/app/src/main/java/me/nagaev/veles/Bare.kt", result.stdout)
         self.assertIn(BARE_LOG_MESSAGE, result.stdout)
 
+    def test_other_log_channels_exit_1(self):
+        lines = (
+            "val logger = java.util.logging.Logger.getLogger(\"x\")",
+            "fun a() = println(\"x\")",
+            "fun a(e: Exception) = e.printStackTrace()",
+            "val out = System.out",
+            "val err = System.err",
+            "// println( in a comment is found as the other rules find theirs",
+        )
+        for line in lines:
+            with self.subTest(line=line):
+                result = self.run_guard(
+                    [source("android/app/src/main/java/me/nagaev/veles/Other.kt", line + "\n")]
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("android/app/src/main/java/me/nagaev/veles/Other.kt", result.stdout)
+
     def test_logsink_exempt(self):
         result = self.run_guard(
             [

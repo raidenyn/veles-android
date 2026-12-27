@@ -8,6 +8,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.common.LogConfig
+import me.nagaev.veles.common.LogSink
+import me.nagaev.veles.common.VelesLog
 import me.nagaev.veles.otp.config.BankHandlerConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +40,20 @@ class HandlerChainReloaderTest {
     private val msgA = Message("k", "src", "t", "Use SMS-OTP-123456 pay THB100.00 at SHOP")
     private val msgB = Message("k", "src", "t", "Use CODE-OTP-4321 pay USD50.00 at STORE")
 
-    private fun reloader(flow: kotlinx.coroutines.flow.Flow<List<BankHandlerConfig>>) = HandlerChainReloader(flow, notifier)
+    private val lines = mutableListOf<String>()
+    private val log = VelesLog(
+        object : LogSink {
+            override fun d(tag: String, msg: String) {
+                lines += msg
+            }
+        },
+        object : LogConfig {
+            override val rawContentEnabled get() = false
+        },
+        debugEnabled = true,
+    )
+
+    private fun reloader(flow: kotlinx.coroutines.flow.Flow<List<BankHandlerConfig>>) = HandlerChainReloader(flow, notifier, log)
 
     @Test
     fun `messageHandler defaults to an empty composite that filters everything before start`() {
@@ -207,7 +223,7 @@ class HandlerChainReloaderTest {
             }
         }
 
-        val r = HandlerChainReloader(flakyFlow, notifier, restartBackoffMs = 0L)
+        val r = HandlerChainReloader(flakyFlow, notifier, log, restartBackoffMs = 0L)
         r.start(this)
         try {
             // First collection: bankA is emitted, then the flow throws. The collector catches
@@ -218,9 +234,21 @@ class HandlerChainReloaderTest {
                 r.messageHandler.onMessageReceived(msgB).status,
             )
             assertEquals("BankB", r.messageHandler.onMessageReceived(msgB).matchedTemplateName)
+            assertEquals("the class only", listOf("handler reload failed: IOException"), lines)
         } finally {
             r.stop()
         }
+    }
+
+    @Test
+    fun `a skipped config is logged without its name`() = runTest(UnconfinedTestDispatcher()) {
+        val r = reloader(MutableStateFlow(listOf(config("SecretBank", "[", "x", "y"))))
+
+        r.start(this)
+        r.stop()
+
+        assertEquals(1, lines.size)
+        assertFalse(lines.single(), "SecretBank" in lines.single())
     }
 
     @Test
@@ -251,7 +279,7 @@ class HandlerChainReloaderTest {
             throw java.io.IOException("always fails")
         }
 
-        val r = HandlerChainReloader(alwaysFailing, notifier, restartBackoffMs = 1000L)
+        val r = HandlerChainReloader(alwaysFailing, notifier, log, restartBackoffMs = 1000L)
         r.start(this)
 
         // Advance virtual time enough to trigger a few retry cycles. Each collection throws,

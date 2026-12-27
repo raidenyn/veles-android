@@ -16,4 +16,9 @@ if grep -rnE "Log\.[dweiv]\(" android/app/src/main android/app/src/debug --inclu
   echo "::error::Bare Log.d/w/e/i/v call found outside LogSink.kt. Use VelesLog instead."
   fail=1
 fi
+# Catch the other channels that reach the system log without VelesLog
+if grep -rnE "java\.util\.logging|println\(|printStackTrace\(|System\.(out|err)" android/app/src/main android/app/src/debug --include=*.kt | grep -v "LogSink.kt"; then
+  echo "::error::java.util.logging, println, printStackTrace or System.out/err found outside LogSink.kt. Use VelesLog instead."
+  fail=1
+fi
 exit $fail
