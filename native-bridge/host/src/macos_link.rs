@@ -9,15 +9,19 @@
 //!   explicit overflow gap — or an ended stream is a [`Notification::Lost`] that ends the link
 //!   through the gate's exactly-once terminal. No later fragment is admitted after it.
 //! - **Release**: [`release`] counts only an authoritative native completion — the OS
-//!   acknowledging the disconnect, or a native completion already observed (`didFailToConnect`,
-//!   the delegate's disconnect event). A state poll is never evidence: a pending connect whose
-//!   cancellation is not acknowledged, an unavailable adapter or an exhausted budget is NOT a
-//!   release (fence kept, identity registered, nothing announced).
+//!   acknowledging the disconnect, a native completion already observed (`didFailToConnect`,
+//!   the delegate's disconnect event), or a state callback below powered-on that the OS
+//!   delivered after this link's connect was issued ([`PowerLedger`]). That callback is the OS
+//!   itself reporting the end of every link and pending connect, not a state poll: it is counted
+//!   on the queue that issues the connects, so it can never release a link newer than itself.
+//!   A state poll is never evidence: a pending connect whose cancellation is neither
+//!   acknowledged nor ended by that callback, an unavailable adapter or an exhausted budget is
+//!   NOT a release (fence kept, identity registered, nothing announced).
 //! - **Isolation**: [`spawn_isolated`] gives every scan and link its own thread, so a wedged
 //!   synchronous native call blocks only its own worker.
 
-use std::future::Future;
-use std::pin::Pin;
+use std::future::{Future, poll_fn};
+use std::pin::{Pin, pin};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -233,16 +237,30 @@ impl Drop for LostSince<'_> {
 /// What the worker holds in the OS and must release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Held {
-    /// Nothing was acquired, or the OS already completed the connection attempt unsuccessfully
+    /// Nothing was acquired or no connect was ever issued, or the OS already completed the connection attempt unsuccessfully
     /// (`didFailToConnect`), or the OS itself reported the disconnect (`didDisconnectPeripheral`
     /// event): an authoritative native completion has been observed.
     Nothing,
     /// A connect was issued but never confirmed (cancelled, timed out or interrupted
     /// mid-flight). CoreBluetooth gives no completion for a cancelled pending connect, so this is
-    /// released only if the OS acknowledges a disconnect.
+    /// released only if the OS acknowledges a disconnect or reports a power loss.
     PendingConnect,
     /// The OS connection was established and no native disconnect was observed yet.
     Established,
+}
+
+/// What the worker holds, from what it saw: whether it `acquired` a device, whether the OS
+/// reported the end, whether the connect succeeded and whether it was ever issued.
+pub fn held_kind(acquired: bool, os_ended: bool, connected: bool, issued: bool) -> Held {
+    if !acquired || os_ended {
+        Held::Nothing
+    } else if connected {
+        Held::Established
+    } else if issued {
+        Held::PendingConnect
+    } else {
+        Held::Nothing
+    }
 }
 
 /// Time source of the release operation (tokio in production, paused time in tests).
@@ -262,6 +280,9 @@ pub trait OsLink {
     /// Issues the disconnect/cancel and resolves `true` only on the OS acknowledgement (the
     /// delegate's disconnect event for this peripheral).
     fn disconnect(&self) -> impl Future<Output = bool> + Send;
+    /// Resolves once the OS reported a power loss after this link's connect was issued, and
+    /// never otherwise ([`PowerLedger::lost_since`]).
+    fn power_lost(&self) -> impl Future<Output = ()> + Send;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -272,11 +293,32 @@ pub struct ReleaseBudgets {
     pub disconnect: Duration,
 }
 
+/// Resolves on the first native completion; a refused disconnect alone never resolves it.
+async fn completion<O: OsLink + Sync>(os: &O) {
+    let mut lost = pin!(os.power_lost());
+    let mut disconnect = pin!(os.disconnect());
+    let mut refused = false;
+    poll_fn(|cx| {
+        if lost.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(());
+        }
+        if !refused && let Poll::Ready(acknowledged) = disconnect.as_mut().poll(cx) {
+            if acknowledged {
+                return Poll::Ready(());
+            }
+            refused = true;
+        }
+        Poll::Pending
+    })
+    .await
+}
+
 /// Releases `held` and reports whether the release was OBSERVED. A release counts only through
-/// an authoritative native completion: [`Held::Nothing`], or the OS acknowledging the
-/// disconnect. A state poll is never evidence, so a pending connect whose cancellation is never
-/// acknowledged, an unavailable adapter, an unanswered or failed disconnect, or an exhausted
-/// budget is `false`: the caller must keep the target fenced, keep the closing identity
+/// an authoritative native completion: [`Held::Nothing`], the OS acknowledging the disconnect,
+/// or the OS reporting a power loss after the connect ([`OsLink::power_lost`], asked first, so
+/// that with a loss already reported no disconnect is issued). A state poll is never evidence,
+/// so a pending connect whose cancellation is never acknowledged, an unavailable adapter, an
+/// unanswered or failed disconnect without a power loss, or an exhausted budget is `false`: the caller must keep the target fenced, keep the closing identity
 /// registered and announce nothing (the process-exit watchdog then fails the exit closed).
 pub async fn release<O: OsLink + Sync, C: Clock + Sync>(
     os: &O,
@@ -290,7 +332,10 @@ pub async fn release<O: OsLink + Sync, C: Clock + Sync>(
     clock
         .timeout(budgets.whole, async {
             os.prepare().await
-                && clock.timeout(budgets.disconnect, os.disconnect()).await == Some(true)
+                && clock
+                    .timeout(budgets.disconnect, completion(os))
+                    .await
+                    .is_some()
         })
         .await
         .unwrap_or(false)

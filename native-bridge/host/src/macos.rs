@@ -633,6 +633,10 @@ impl OsLink for NativeLink<'_> {
             Err(_) => false,
         }
     }
+
+    fn power_lost(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
 }
 
 /// Releases whatever the worker holds and **observes** the release; see
