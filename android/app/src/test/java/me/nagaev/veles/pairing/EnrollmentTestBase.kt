@@ -26,6 +26,9 @@ internal abstract class EnrollmentTestBase : PairingTestBase() {
     protected val fake = EnrollmentCore()
     override val core: PairingCore = fake
 
+    /** The core of the phone's side; the campaigns take the real one. */
+    protected open val machineCore: PairingCore get() = fake
+
     // -----------------------------------------------------------------------------------------
     // Harness
     // -----------------------------------------------------------------------------------------
@@ -73,7 +76,7 @@ internal abstract class EnrollmentTestBase : PairingTestBase() {
             private set
         private lateinit var phonePoint: ByteArray
         private var clientNonce: ByteArray = ByteArray(16) { (it + 1).toByte() }
-        private val clientConfirm = ByteArray(32) { 0x0b }
+        private var clientConfirm = ByteArray(32) { 0x0b }
         private var phoneConfirm: ByteArray = ByteArray(0)
         private val clientIdentityKey = P256.generate()
 
@@ -88,12 +91,32 @@ internal abstract class EnrollmentTestBase : PairingTestBase() {
             runBlocking { repository.identity().installationId },
         )
 
+        /** The context of an offer that a test read itself. */
+        fun useOffer(offer: Offer) {
+            context = contextOf(offer.pairingId, offer.phoneNonce, clientNonce, offer.caps, CLIENT_CAPS)
+            phonePoint = offer.point
+        }
+
+        fun useClientBody(body: ByteArray) {
+            lastClientBody = body.copyOf()
+        }
+
+        /** Takes over an exchange that a test ran with another core, so that the records match it. */
+        fun adoptExchange(point: ByteArray, phoneCa: ByteArray, clientCb: ByteArray, ke: ByteArray, record: ByteArray) {
+            clientPoint = point
+            phoneConfirm = phoneCa
+            clientConfirm = clientCb
+            clientKeys = EnrollmentSchedule.derive(ke, context)
+            clientPrefix = EnrollmentSchedule.sessionIdPrefix(context)
+            phoneRecord = record
+        }
+
         fun newMachine(conn: Long): PhonePairingMachine = PhonePairingMachine(
             window,
             admission,
             conn,
             wrap(if (failPersist) FailingTrust(trust) else trust),
-            { fake },
+            { machineCore },
             { now },
             PairingLimits(),
             { ByteArray(16) { _ -> (++nonceCounter).toByte() } },
