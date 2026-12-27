@@ -3,12 +3,14 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from accdrv import conditions as C  # noqa: E402
+from accdrv import macid  # noqa: E402
 from accdrv.errors import Blocked  # noqa: E402
 
 HINT = "winrt:0123456789ab:1"
@@ -69,6 +71,20 @@ class Radio(Base):
                 radio.restore("radio_off")
                 self.assertTrue(radio.verify_restored("radio_off"))
                 self.assertEqual(self.power, "on")
+
+    def test_the_app_is_checked_again_at_each_switch(self):
+        folders = []
+
+        def read_signing(exe, run, cert_dir):  # like the real one, it never reuses a folder
+            Path(cert_dir).mkdir(parents=True, exist_ok=False)
+            folders.append(cert_dir)
+
+        with mock.patch.object(macid, "read_signing", read_signing):
+            radio = self.make("macos", verify_app=None)
+            radio.apply("radio_off")
+            radio.restore("radio_off")
+        self.assertGreater(len(folders), 1)
+        self.assertEqual(self.power, "on")
 
     def test_an_apply_without_effect_is_restored_and_blocked(self):
         self.stuck = True

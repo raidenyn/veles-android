@@ -44,7 +44,7 @@ class Conditions:
         self.scratch = Path(scratch or ".")
         self.radio_app = Path(radio_app) if radio_app else None
         self.verify_app = verify_app or self._verify_identity
-        self.hint, self.holder, self.reads = None, None, 0
+        self.hint, self.holder, self.reads, self.checks = None, None, 0, 0
 
     def set_target(self, hint):
         """The `platform_hint` of phone A, whose service the holder takes. It is private."""
@@ -111,7 +111,8 @@ class Conditions:
     def _verify_identity(self, app):
         from . import macid
 
-        macid.read_signing(app / "Contents" / "MacOS" / "veles-native-host", self.run, self.scratch / "radio-certs")
+        self.checks += 1  # the certificates are extracted into a new folder each time
+        macid.read_signing(app / "Contents" / "MacOS" / "veles-native-host", self.run, self.scratch / f"radio-certs-{self.checks}")
 
     def _mac_radio(self, action):
         """Only inside the approved test app, started through LaunchServices; anything else asks for a permission."""
