@@ -186,7 +186,9 @@ describe('outside actions', () => {
     ])('%s keeps its opposite before it acts', async (action, _, opposite, value, command) => {
         const { phone: a, device, added } = setup('on');
         await a.run(action);
-        expect(added).toEqual([step(opposite, value)]);
+        // A revoked permission ends the process, so the app is started too, after the grant.
+        const first = action === 'revokePermission' ? [step('startApp')] : [];
+        expect(added).toEqual([...first, step(opposite, value)]);
         const acted = device.calls.indexOf(`shell ${command}`);
         expect(acted).toBeGreaterThan(device.calls.indexOf(`undo ${opposite}`));
     });
@@ -282,6 +284,18 @@ describe('codes and reads', () => {
         expect(Object.values(before).every((value) => /^[0-9a-f]{16}$/.test(value))).toBe(true);
         expect(after.process).not.toBe(before.process);
         expect(after.bank).toBe(before.bank);
+    });
+
+    it('counts the notifications of codes as local, not the one of sharing', async () => {
+        const { phone: a, device } = setup('on');
+        device.answers.DELIVERY_TIMES = TIMES;
+        const note = (id: number, channel: string) =>
+            `NotificationRecord(0x1: pkg=me.example.app user=0 id=${id} tag=null importance=3 key=k: Notification(channel=${channel}))`;
+        device.answers['dumpsys notification'] = note(7, 'Codes');
+        const before = await a.state();
+        device.answers['dumpsys notification'] =
+            `${note(7, 'Codes')}\n${note(204, 'VelesSharing')}`;
+        expect((await a.state()).local).toBe(before.local);
     });
 
     it('reads the clock, the version and the trace', async () => {

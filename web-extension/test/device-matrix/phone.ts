@@ -239,6 +239,8 @@ class AdbPhone implements Phone {
     }
 
     private async revokePermission(permission: string = BLUETOOTH): Promise<void> {
+        // Restored in reverse order: the grant first, then the app that the revoke ended.
+        await this.options.undo.add(this.step('startApp'));
         await this.options.undo.add(this.step('grantPermission', permission));
         await this.shell('pm', 'revoke', this.options.app, permission);
     }
@@ -361,7 +363,10 @@ class AdbPhone implements Phone {
             ),
         ];
         const bank = records.filter((r) => r[1] === 'com.android.shell' && r[3].startsWith('dc-'));
-        const local = records.filter((r) => r[1] === this.options.app);
+        // The sharing service's own notification comes and goes with the process.
+        const local = records.filter(
+            (r) => r[1] === this.options.app && !r[4].startsWith('VelesSharing'),
+        );
         const codes = (await this.readTimes())?.events ?? [];
         return {
             process: hash(pid.trim()),

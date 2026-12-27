@@ -526,7 +526,8 @@
         },
         {
             "do": "codeAbsent",
-            "name": "locked"
+            "name": "locked",
+            "needsTime": true
         }
     ]
 }
