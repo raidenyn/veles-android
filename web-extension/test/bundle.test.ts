@@ -77,11 +77,19 @@ describe('dist/ contents (post-build artifact)', () => {
             'offscreen.html',
             'offscreen.js',
             'options.html',
-            'options.js',
             'popup.html',
-            'popup.js',
             'trust.js',
         ]);
+    });
+
+    it('writes nothing to the storage that the browser syncs', () => {
+        const scripts = walk(DIST).filter((file) => file.endsWith('.js'));
+        const syncing = scripts.filter((file) =>
+            /storage\s*(\??\.\s*sync\b|\[\s*['"`]sync)/.test(
+                readFileSync(join(DIST, file), 'utf8'),
+            ),
+        );
+        expect(syncing).toEqual([]);
     });
 
     it('bundles the WASM core for the connector tab only', () => {
