@@ -5,9 +5,9 @@ import contextlib
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
-from pathlib import Path
 
 import gate_c_timing
 
@@ -102,11 +102,12 @@ class JudgeTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def run_main(self, text):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "run.json"
-            path.write_text(text, encoding="utf-8")
+            path = os.path.join(folder, "run.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                code = gate_c_timing.main([str(path)])
+                code = gate_c_timing.main([path])
         return code, output.getvalue()
 
     def test_exit_codes(self):

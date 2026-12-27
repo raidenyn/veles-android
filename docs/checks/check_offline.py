@@ -21,9 +21,11 @@ STDLIB_ALLOWED = frozenset(
         "__future__",
         "argparse",
         "ast",
+        "base64",
         "collections",
         "contextlib",
         "copy",
+        "gzip",
         "importlib",
         "io",
         "json",
@@ -34,8 +36,11 @@ STDLIB_ALLOWED = frozenset(
         "shutil",
         "subprocess",
         "sys",
+        "tarfile",
         "tempfile",
         "unittest",
+        "zipfile",
+        "zlib",
     )
 )
 
