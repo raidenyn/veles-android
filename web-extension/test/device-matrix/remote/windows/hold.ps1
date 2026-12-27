@@ -9,7 +9,8 @@ $holder = {
     function Save($Status) { [IO.File]::WriteAllText($record, "{`"status`":`"$Status`"}") }
     try {
         $runtime = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-        $winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\*\Windows.winmd' | Sort-Object FullName | Select-Object -Last 1
+        # The versioned folders only: the Facade folder's file has no types and sorts last.
+        $winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.*\Windows.winmd' | Sort-Object FullName | Select-Object -Last 1
         $references = @($winmd.FullName, (Join-Path $runtime 'System.Runtime.WindowsRuntime.dll'),
             'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2\Facades\System.Runtime.dll',
             (Join-Path $runtime 'System.dll'), (Join-Path $runtime 'System.Core.dll'))
