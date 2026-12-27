@@ -271,7 +271,8 @@ def _refuse_old(ctx, st, old):
 def _new_device(ctx, st, scan):
     deadline = ctx.clock() + REOPEN_SCAN_S
     while ctx.clock() < deadline:
-        for event in ctx.js(st, "velesAcceptance.drainEvents()") or []:
+        for entry in ctx.js(st, "velesAcceptance.drainEvents()") or []:
+            event = entry.get("message", entry)  # the connector keeps each event with the time it arrived
             if event.get("type") == "device_found" and event.get("scan_handle") in (None, scan):
                 return event["device_handle"]
         ctx.sleep(0.2)

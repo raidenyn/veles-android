@@ -1511,7 +1511,7 @@ class ReopenTests(LiveContext):
             if "hello()" in expr:
                 return {"type": "ready"}
             if "drainEvents" in expr:
-                return [{"type": "device_found", "device_handle": "dev-new"}]
+                return [{"at": 1, "message": {"type": "device_found", "device_handle": "dev-new"}}]
             if "startScan" in expr:
                 return {"type": "scan_state", "status": "started", "scan_handle": "scan-old" if self.same_handle else "scan-new"}
             if "-old" in expr:

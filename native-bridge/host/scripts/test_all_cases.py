@@ -81,7 +81,7 @@ class CaseChrome(T.WorldChrome):
         if "startScan(" in expr:
             return {"type": "scan_state", "status": "started", "scan_handle": "scan-new"}
         if "drainEvents()" in expr:
-            return [{"type": "device_found", "device_handle": "dev-new", "scan_handle": "scan-new"}]
+            return [{"at": 1, "message": {"type": "device_found", "device_handle": "dev-new", "scan_handle": "scan-new"}}]
         if '"dev-new"' in expr:
             return {"type": "connected", "connection_handle": "conn-new"}
         if "shutdown()" in expr:
