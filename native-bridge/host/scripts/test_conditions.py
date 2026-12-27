@@ -168,12 +168,12 @@ class ServiceHeld(Base):
 
     def test_a_failed_find_names_the_error_type(self):
         def fails(argv):
-            Path(argv[argv.index("-Output") + 1]).write_text(json.dumps({"status": "ERROR", "error_type": "SomeException", "error_line": 42}))
+            Path(argv[argv.index("-Output") + 1]).write_text(json.dumps({"status": "ERROR", "error_type": "SomeException", "error_line": 42, "error_script": "x.ps1"}))
             return 0, "", ""
         service = self.make("windows", spawn=self.spawn)
         service.run = fails
         service.set_target(HINT)
-        with self.assertRaisesRegex(Blocked, "SomeException, line 42"):
+        with self.assertRaisesRegex(Blocked, "SomeException, x.ps1 line 42"):
             service.apply("synthetic_service_denial")
 
     def test_without_the_hint_of_phone_a_it_blocks(self):

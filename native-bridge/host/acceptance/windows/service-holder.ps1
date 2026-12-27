@@ -60,6 +60,7 @@ try {
     $Record.status = 'ERROR'
     $Record.error_type = $_.Exception.GetType().Name
     $Record.error_line = $_.InvocationInfo.ScriptLineNumber
+    $Record.error_script = Split-Path -Leaf "$($_.InvocationInfo.ScriptName)"
 } finally {
     Save-Record
 }
