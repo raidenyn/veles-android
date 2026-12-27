@@ -105,6 +105,12 @@ interface PeerSessions {
     /** Terminates every generation bound to [peerIdHex] and awaits each one's end. */
     suspend fun closePeer(peerIdHex: String)
 
+    /**
+     * [closePeer] for a removal that a handler step is still answering: nobody asked for a
+     * disconnect, so the step keeps its keys until the reply is sent.
+     */
+    suspend fun closePeerAfterReply(peerIdHex: String) = closePeer(peerIdHex)
+
     /** Terminates every generation, non-destructively; durable enrollment records are kept. */
     suspend fun closeAll()
 
@@ -520,28 +526,35 @@ class SessionHost(
      * has a pairing machine.
      */
     suspend fun cancelPairings() {
-        val lives = synchronized(registry) {
-            sessions.values.filter { !it.ended && it.pairing != null }
+        val cancels = synchronized(registry) {
+            sessions.values.filter { !it.ended }.mapNotNull { live -> live.pairing?.let { live to it } }
         }
-        watchEndings(lives)
-        lives.forEach { live ->
-            live.mutex.withLock {
-                if (!isCurrent(live)) return@withLock
-                val pairing = live.pairing ?: return@withLock
-                try {
-                    applyPairing(live, pairing.cancel())
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    failedLocked(live)
-                }
-                // The machine returns a disconnect, which [applyPairing] already applies. A
-                // machine that returns no terminal item is still torn down here.
-                if (isCurrent(live)) {
-                    teardownLocked(live)
-                    transport.close(live.gen)
-                }
-            }
+        watchEndings(cancels.map { it.first })
+        cancels.forEach { (live, pairing) ->
+            live.mutex.withLock { cancelLocked(live, pairing) }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // A failed cancel still ends the generation.
+    private suspend fun cancelLocked(
+        live: Live,
+        pairing: PairingConnection,
+    ) {
+        // The step that held the generation may have ended it; the incomplete record is still deleted.
+        val current = isCurrent(live)
+        try {
+            val outgoing = pairing.cancel()
+            if (current) applyPairing(live, outgoing)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            if (current) failedLocked(live)
+        }
+        // The machine returns a disconnect, which [applyPairing] already applies. A machine that
+        // returns no terminal item is still torn down here.
+        if (isCurrent(live)) {
+            teardownLocked(live)
+            transport.close(live.gen)
         }
     }
 
@@ -560,9 +573,14 @@ class SessionHost(
      * generation: the call would wait for the step it is running inside.
      */
     override suspend fun closePeer(peerIdHex: String) {
-        val lives = synchronized(registry) { all.filter { it.isBoundTo(peerIdHex) } }
+        val lives = boundTo(peerIdHex)
+        watchEndings(lives)
         endAll(lives)
     }
+
+    override suspend fun closePeerAfterReply(peerIdHex: String) = endAll(boundTo(peerIdHex))
+
+    private fun boundTo(peerIdHex: String): List<Live> = synchronized(registry) { all.filter { it.isBoundTo(peerIdHex) } }
 
     /**
      * Non-destructive teardown of every generation (design D6): keys are erased and the
@@ -572,6 +590,7 @@ class SessionHost(
      */
     override suspend fun closeAll() {
         val lives = synchronized(registry) { all.toList() }
+        watchEndings(lives)
         endAll(lives)
     }
 
@@ -583,7 +602,6 @@ class SessionHost(
      */
     @Suppress("TooGenericExceptionCaught") // A disconnect failure of one generation never aborts another.
     private suspend fun endAll(lives: List<Live>) {
-        watchEndings(lives)
         var failure: Exception? = null
         for (live in lives) {
             try {

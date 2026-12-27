@@ -150,6 +150,7 @@ internal class HangingTrust(
     private val identity: Hang? = null,
     private val addPending: Hang? = null,
     private val confirm: Hang? = null,
+    private val confirmAck: Hang? = null,
 ) : InstallationTrustRepository by delegate {
     override suspend fun identity(): InstallationIdentity {
         identity?.await()
@@ -163,6 +164,7 @@ internal class HangingTrust(
 
     override suspend fun confirm(peerId: String, step: ActivationStep, proof: ByteArray) {
         confirm?.await()
+        if (step == ActivationStep.ACK) confirmAck?.await()
         delegate.confirm(peerId, step, proof)
     }
 }

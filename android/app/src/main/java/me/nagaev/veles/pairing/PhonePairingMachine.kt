@@ -163,6 +163,9 @@ class PhonePairingMachine(
     @Volatile
     private var boundPeerIdHex: String? = null
 
+    /** The record of an enrollment that an outside erasure cut short; a later cancel still deletes it. */
+    private var cutShortPeerId: String? = null
+
     @Volatile
     var state: PairingState = PairingState.IDLE
         private set
@@ -223,7 +226,7 @@ class PhonePairingMachine(
     override suspend fun cancel(): List<Outgoing> = mutex.withLock {
         // Only a record this enrollment persisted may be deleted: an earlier active or
         // unrelated peer record is never touched by a cancel.
-        val peerId = enrollment?.persistedPeerId
+        val peerId = enrollment?.writtenPeerId ?: cutShortPeerId
         eraseExecution()
         eraseEnrollment()
         eraseSecrets()
@@ -522,6 +525,8 @@ class PhonePairingMachine(
         eraseExecution()
         eraseEnrollment()
         eraseSecrets()
+        // The record is active: a cancel no longer owns it.
+        cutShortPeerId = null
         state = PairingState.ACTIVE
         lastActivity = clock()
         // The enrollment connection ends when activation completes (states.json ack row).
@@ -679,6 +684,7 @@ class PhonePairingMachine(
     }
 
     private fun eraseEnrollment() = synchronized(keyGuard) {
+        if (erased) cutShortPeerId = enrollment?.writtenPeerId ?: cutShortPeerId
         enrollment?.erase()
         enrollment = null
         // The connection can no longer be selected by that peer once its enrollment is gone.

@@ -1271,6 +1271,55 @@ class SessionHostTest {
         assertExplicitEndingErases { it.closePeer(BOUND_PEER) }
     }
 
+    @Test
+    fun cancellingReachesAPairingWhoseOwnStepEndedTheConnection() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val pairing = EndingPairingConnection(gate)
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), RecordingAdmission())
+        runCurrent()
+        val cancelling = async { host.cancelPairings() }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+
+        gate.complete(Unit)
+        runCurrent()
+
+        assertTrue(cancelling.isCompleted)
+        assertEquals("the incomplete record is still deleted", 1, pairing.cancels)
+    }
+
+    @Test
+    fun aRemovalThatIsStillBeingAnsweredKeepsItsKeys() = runTest {
+        val client = TestClient()
+        val gate = CompletableDeferred<Unit>()
+        val handler = object : ApplicationHandler {
+            override fun handles(type: Int): Boolean = type == RecordType.REMOVAL_REQUEST.wire
+
+            override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit) {
+                gate.await()
+                reply(RecordType.REMOVAL_RESPONSE.wire, ByteArray(0))
+            }
+        }
+        val host = host { engine(client, handler = handler) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client)
+        host.onRecord(gen, client.record(RecordType.REMOVAL_REQUEST.wire, 1uL), admission())
+        runCurrent()
+
+        val closing = async { host.closePeerAfterReply(TrustEncoding.hex(client.installationId)) }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertTrue("the reply is sent", wire.sent.any { wireTypeOf(it.bytes) == RecordType.REMOVAL_RESPONSE.wire })
+        assertTrue(closing.isCompleted)
+        host.shutdown()
+    }
+
     /** A disconnect that was asked for does not wait for a step that never returns to erase keys. */
     private suspend fun TestScope.assertExplicitEndingErases(end: suspend (SessionHost) -> Unit) {
         val pairing = HungPairingConnection(bound = BOUND_PEER)
@@ -1313,6 +1362,30 @@ class SessionHostTest {
         override suspend fun onDisconnect() = Unit
 
         override suspend fun cancel(): List<Outgoing> = emptyList()
+    }
+
+    /** A frame step that waits and then ends its own connection, as a failed enrollment step. */
+    private class EndingPairingConnection(private val gate: CompletableDeferred<Unit>) : PairingConnection {
+        var cancels = 0
+            private set
+
+        override fun boundPeerId(): String? = null
+
+        override fun eraseNow() = Unit
+
+        override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
+            gate.await()
+            return listOf(Outgoing.Disconnect)
+        }
+
+        override suspend fun onTick(): List<Outgoing> = emptyList()
+
+        override suspend fun onDisconnect() = Unit
+
+        override suspend fun cancel(): List<Outgoing> {
+            cancels++
+            return emptyList()
+        }
     }
 
     private class FakePairingConnection(

@@ -117,6 +117,57 @@ internal class EnrollmentErasureTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun aCancelDeletesTheRecordThatWasWrittenAfterTheErasure() = runBlocking {
+        val hang = Hang()
+        val h = Harness(wrap = { HangingTrust(it, addPending = hang) })
+        try {
+            h.runToCb()
+            hang.whileSuspended({ h.sendClientIdentityNow() }) { h.machine.eraseNow() }
+
+            h.machine.cancel()
+
+            assertTrue(h.trust.peers().isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun aCancelDeletesTheIncompleteRecordOfAnErasedEnrollment() = runBlocking {
+        val h = Harness()
+        try {
+            h.runToCb()
+            h.sendClientIdentity()
+            h.machine.eraseNow()
+
+            h.machine.cancel()
+
+            assertTrue(h.trust.peers().isEmpty())
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun aCancelKeepsARecordThatBecameActiveAfterTheErasure() = runBlocking {
+        val hang = Hang()
+        val h = Harness(wrap = { HangingTrust(it, confirmAck = hang) })
+        try {
+            h.runToCb()
+            h.sendClientIdentity()
+            h.sendCommit()
+            val ack = h.clientRecord(RecordType.ACTIVATION_ACK, 2uL, h.clientProof(STAGE_ACK))
+            hang.whileSuspended({ h.machine.onFrame(ack) }) { h.machine.eraseNow() }
+
+            h.machine.cancel()
+
+            assertEquals(TrustState.ACTIVE, h.trust.peers().single().state)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
     fun erasedWhileACommitIsConfirmed() = runBlocking {
         val hang = Hang()
         val h = Harness(wrap = { HangingTrust(it, confirm = hang) })

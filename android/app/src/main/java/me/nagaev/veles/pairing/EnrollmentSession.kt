@@ -60,6 +60,10 @@ internal class EnrollmentSession private constructor(
     var persistedPeerId: String? = null
         private set
 
+    /** The peer whose record this enrollment wrote: a durable fact, not a secret, so [erase] keeps it. */
+    var writtenPeerId: String? = null
+        private set
+
     /** The session id the proof registry binds this enrollment's activation MACs to. */
     val sessionIdHex: String get() = TrustEncoding.hex(sessionIdPrefix)
 
@@ -153,6 +157,7 @@ internal class EnrollmentSession private constructor(
         }
         return try {
             trust.addPending(pending)
+            writtenPeerId = peerId
             // Nothing is installed after an erasure; the durable record stays for recovery.
             synchronized(lock) {
                 if (!erased) {
