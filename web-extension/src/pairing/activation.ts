@@ -26,6 +26,7 @@ const STAGE_PREPARE = 0x00;
 const STAGE_COMMIT = 0x01;
 const STAGE_COMPLETE = 0x02;
 const STAGE_ACK = 0x03;
+const INCOMPLETE_STATES: ReadonlySet<string> = new Set(['pending', 'active_activation_pending']);
 
 /** The store surface the activation flow needs; `ChromeTrustRepository` satisfies it. */
 export interface ActivationTrustRepository {
@@ -199,7 +200,7 @@ class SessionActivation implements ApplicationHandler {
             const peer = peers.find(
                 (candidate) => candidate.installationId === this.#context.peerId,
             );
-            if (peer !== undefined && peer.state === 'pending') {
+            if (peer !== undefined && INCOMPLETE_STATES.has(peer.state)) {
                 await this.#trust.revoke(peer.installationId);
             }
         } catch {

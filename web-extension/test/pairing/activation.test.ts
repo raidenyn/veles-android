@@ -142,6 +142,47 @@ describe('chrome activation engine', () => {
         expect(await trust.peers()).toEqual([]);
     });
 
+    /** Sends one activation record with a wrong proof to a mirror stored as [stored]. */
+    async function wrongProof(type: number, stage: number, stored: string) {
+        const trust = new FakeTrust();
+        const activation = new ActivationEngine({ trust, proofs: new ProofRegistry() });
+        const harness = await PhoneHarness.create({
+            state: 'active_activation_pending',
+            et: ET,
+            handler: activation,
+        });
+        trust.peerId = harness.peerId;
+        trust.state = stored;
+        await harness.openSession({ peerState: PEER_STATE_BELOW_ACTIVE });
+        const recovery = harness.keys?.recovery;
+        if (recovery === null || recovery === undefined) throw new Error('no recovery keys');
+        const proof = await activationMac(recovery.kRecPhone, stage);
+        proof[0] ^= 0x01;
+        await harness.engine.onInbound(await harness.phoneRecord(type, 1n, proof));
+        return trust;
+    }
+
+    const PROOFS = [
+        [RecordType.ENROLLMENT_PREPARE, 0],
+        [RecordType.ACTIVATION_COMPLETE, 2],
+    ] as const;
+
+    it.each(PROOFS)(
+        'a wrong proof in record %s deletes a pending and an activation-pending record',
+        async (type, stage) => {
+            for (const stored of ['pending', 'active_activation_pending']) {
+                expect((await wrongProof(type, stage, stored)).state).toBe('deleted');
+            }
+        },
+    );
+
+    it.each(PROOFS)(
+        'a wrong proof in record %s never deletes an active one',
+        async (type, stage) => {
+            expect((await wrongProof(type, stage, 'active')).state).toBe('active');
+        },
+    );
+
     it('step5_ack_only_for_active_family', async () => {
         const trust = new FakeTrust();
         const proofs = new ProofRegistry();

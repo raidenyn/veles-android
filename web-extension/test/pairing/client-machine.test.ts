@@ -1090,9 +1090,8 @@ describe('client enrollment machine', () => {
             expect(run.machine.failed).toBe(true);
             expect(run.machine.closed).toBe(true);
             expect(run.machine.fingerprint()).toBeUndefined();
-            // Only the active-family mirror survives a post-activation refusal;
-            // this pre-active refusal keeps the pending record for recovery.
-            expect(await run.repo.peers()).toHaveLength(1);
+            // A type that pairing does not allow leaves no incomplete record behind.
+            expect(await run.repo.peers()).toEqual([]);
         } finally {
             run.phone.close();
         }
@@ -1510,6 +1509,66 @@ describe('eraseNow', () => {
             await processing;
 
             expect(revoked).toHaveBeenCalledWith(registered.mock.calls[0][0]);
+        } finally {
+            run.phone.close();
+        }
+    });
+});
+
+describe('the pending record after a refused record', () => {
+    const states = async (run: Run) => (await run.repo.peers()).map((peer) => peer.state);
+
+    it('a wrong activation_complete proof deletes it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingComplete(run);
+
+            await run.machine.onFrame(await run.phone.completeFrame({ macOk: false }));
+
+            expect(await states(run)).toEqual([]);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a record that does not open keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            await run.machine.onFrame(await run.phone.prepareFrame({ tagOk: false }));
+
+            expect(await states(run)).toEqual(['pending']);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a failing MAC function keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+            const prepare = await run.phone.prepareFrame();
+            vi.spyOn(crypto.subtle, 'sign').mockRejectedValueOnce(new Error('unavailable'));
+
+            await run.machine.onFrame(prepare);
+
+            expect(run.machine.failed).toBe(true);
+            expect(await states(run)).toEqual(['pending']);
+        } finally {
+            vi.restoreAllMocks();
+            run.phone.close();
+        }
+    });
+
+    it('a lost link keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            await run.machine.onDisconnect();
+
+            expect(await states(run)).toEqual(['pending']);
         } finally {
             run.phone.close();
         }

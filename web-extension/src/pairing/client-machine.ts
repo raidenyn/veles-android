@@ -658,6 +658,8 @@ export class ClientMachine {
             case RecordType.APP_HEARTBEAT:
                 return opened.body.length === 0 ? [] : this.#failPostAuthentication();
             default:
+                // An authenticated record of a type that pairing does not allow.
+                await this.#deletePendingRecord();
                 return this.#rejectUnauthorized();
         }
     }
@@ -808,8 +810,8 @@ export class ClientMachine {
         }
         if (!equalConstantTime(expected, body)) {
             expected.fill(0);
-            // A MAC failure never leaves a half-activated trust state; the pending
-            // record stays for the signed recovery protocol.
+            // A MAC failure never leaves a half-activated trust state (states.json).
+            await this.#deletePendingRecord();
             return this.#failPostAuthentication();
         }
         expected.fill(0);
@@ -997,7 +999,9 @@ export class ClientMachine {
         this.#pendingPeerId = null;
         if (peerId === null) return;
         try {
-            await this.#repo.revoke(peerId);
+            // The conditional write leaves a record alone that a recovery made active.
+            if (this.#repo.revokePending !== undefined) await this.#repo.revokePending(peerId);
+            else await this.#repo.revoke(peerId);
         } catch {
             // The record stays inactive; no enrollment material survives either way.
         }
