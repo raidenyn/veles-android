@@ -1,0 +1,95 @@
+{
+  "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+  "date": "2026-12-27",
+  "artifacts": {
+    "apk": {
+      "id": "me.nagaev.veles.otp23",
+      "sha256": "3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f",
+      "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "build": "assembleDebug with the fixture signing init script"
+    },
+    "extension": {
+      "sha256_of_sorted_file_hashes": "732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+      "build": "npm run build"
+    },
+    "windows_host": {
+      "sha256": "1ae15d5a4a6be8ae38c09b990939e2ed14e954584c900293138901298f902e97",
+      "bytes": 769536,
+      "rustc": "1.98.0",
+      "signed": false,
+      "build": "cargo build --release --locked"
+    },
+    "macos_host": {
+      "built_sha256": "ee8ea19b90754a13c7efc43c9121aeba2a4cc2f1e45c51df53c87e356ff69bcb",
+      "signed_sha256": "e1aa28afd4828d19ceff49ea91dae1b3af372ba27131972725d7ce0f5d86e872",
+      "identifier": "me.nagaev.veles.debug",
+      "designated_requirement": "equal to the accepted baseline",
+      "rustc": "1.98.0",
+      "build": "cargo build --release --locked, native-bridge/host/scripts/macos-test-bundle.sh"
+    }
+  },
+  "computers": {
+    "windows": {
+      "os": "Windows 11 Pro 26H2 build 26300.10251",
+      "chrome_for_testing": "159.0.8154.112",
+      "native_host_registration_before": "none with a Veles name under HKCU"
+    },
+    "macos": {
+      "os": "macOS 26.5.2 (25F84)",
+      "chrome_for_testing": "159.0.8154.112",
+      "native_host_registration_before": "two manifests in the user's Chrome folder and one in an earlier test profile; the runs use their own profile and change none of them"
+    }
+  },
+  "phones": {
+    "NE2215": {
+      "model": "NE2215",
+      "android": "15",
+      "build_type": "user",
+      "app": {
+        "id": "me.nagaev.veles.otp23",
+        "version_code": 1,
+        "version_name": "unknown",
+        "installed": "2026-12-26",
+        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9"
+      },
+      "granted": [
+        "BLUETOOTH_ADVERTISE",
+        "BLUETOOTH_CONNECT",
+        "POST_NOTIFICATIONS"
+      ],
+      "notification_listener_access": false,
+      "receive_sensitive_notifications_appop": "ignore",
+      "screen_off_timeout_ms": 600000,
+      "stay_on_while_plugged_in": 0,
+      "lock_screen_disabled": false,
+      "bluetooth_on": true,
+      "backup_transport": "com.google.android.gms/.backup.BackupTransportService",
+      "power": "USB"
+    },
+    "OnePlus 6T": {
+      "model": "OnePlus 6T",
+      "android": "15",
+      "build_type": "userdebug",
+      "app": {
+        "id": "me.nagaev.veles.otp23",
+        "version_code": 1,
+        "version_name": "unknown",
+        "installed": "2026-12-26",
+        "certificate_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9"
+      },
+      "granted": [
+        "BLUETOOTH_ADVERTISE",
+        "BLUETOOTH_CONNECT",
+        "POST_NOTIFICATIONS"
+      ],
+      "notification_listener_access": false,
+      "receive_sensitive_notifications_appop": "ignore",
+      "screen_off_timeout_ms": 1800000,
+      "stay_on_while_plugged_in": 0,
+      "lock_screen_disabled": true,
+      "bluetooth_on": true,
+      "backup_transport": "com.google.android.gms/.backup.BackupTransportService",
+      "power": "USB"
+    }
+  }
+}

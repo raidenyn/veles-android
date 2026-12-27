@@ -1,7 +1,8 @@
 # Long campaign run
 
 Commit: `01ca1f268286236bbabd34d754b9281e5067f2fa`, clean working tree. Computer: the Linux development container (not a phone or a
-browser), 2026-12-27. rustc 1.100.1, Node 26.15.1, OpenJDK 21.0.13.1.
+browser), 2026-12-27. The frozen commit
+of the device runs, `7707b4f131b477c084bce02d0acbb4189cecf519`, adds only this record to it. rustc 1.100.1, Node 26.15.1, OpenJDK 21.0.13.1.
 
 Result: no finding. A clean bounded run is not proof that no failing input exists.
 
