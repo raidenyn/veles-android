@@ -7,13 +7,16 @@ import gzip
 import io
 import json
 import os
+import sys
 import tarfile
 import tempfile
 import unittest
 import zipfile
 import zlib
 
-import leak_scan
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import leak_scan  # noqa: E402
 
 PLANTED = "834012-planted"
 PADDING = b"\x00\x01before "

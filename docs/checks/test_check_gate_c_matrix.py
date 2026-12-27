@@ -7,10 +7,13 @@ import hashlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 
-import check_gate_c_matrix as gate_c
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import check_gate_c_matrix as gate_c  # noqa: E402
 
 ROOT = gate_c.ROOT
 EVIDENCE = "docs/evidence/gate-c/abc1234"

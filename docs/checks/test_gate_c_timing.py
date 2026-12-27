@@ -6,10 +6,13 @@ import copy
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 
-import gate_c_timing
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import gate_c_timing  # noqa: E402
 
 MINUTE = 60_000
 START = 5_000_000
