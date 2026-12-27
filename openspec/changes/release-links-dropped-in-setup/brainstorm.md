@@ -69,6 +69,9 @@ Source: criteria
 - `didFailToConnectPeripheral` is recorded too, although its race was not measured.
 - The evidence of the runs before the change is committed with the plan, because the logs of the last change's probe were lost.
 - The worktree has no git identity, so the commits are made as `Shadow`, the author of the earlier commits.
+- Apply, whole-branch review: round 1 found 0 critical, 1 high, 2 low; round 2 found none. All three are fixed. High: the `bluest` patch records did not match the source after a last import fix.
+- The verify gate did not run the vendored-patch check for that change: `tooling.verify-tests` in `scripts/verify-commands.json` does not take `vendor/bluest` as input. Not changed here.
+- On the Mac, one existing wall-clock test (`frozen_stdout_duplicate_request_id_rejected_bounded`) failed once in the first run and passed in 3 reruns and in every later full run. Not changed here.
 
 ## Open Questions
 
