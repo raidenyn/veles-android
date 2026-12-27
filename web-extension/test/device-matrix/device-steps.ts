@@ -8,7 +8,7 @@ import type { PhoneRole, Platform, StateField, Step } from './case.ts';
 import { shows, type Codes } from './codes.ts';
 import type { ComputerControl } from './computer.ts';
 import type { Sample } from './locked.ts';
-import { forbidden, quietLeft, openSession } from './observed.ts';
+import { forbidden, quietLeft, openSession, pairedPeer } from './observed.ts';
 import type { Phone, Undo } from './phone.ts';
 import type { Run } from './steps.ts';
 import { waitFor } from './waits.ts';
@@ -23,10 +23,12 @@ export interface Devices {
 
 interface Peer {
     installationId: string;
+    state: string;
     platformHint?: string;
 }
 
 interface Stored {
+    identity: { installationId: string };
     peers: Peer[];
 }
 
@@ -264,7 +266,8 @@ export class DeviceSteps {
 
     private async pair(step: Step): Promise<void> {
         const role = step.phone ?? 'a';
-        const known = new Set((await this.stored().catch(() => ({ peers: [] }))).peers.map(idOf));
+        const before = await this.stored().catch(() => null);
+        if (before) await this.phoneOf(step).forget(before.identity.installationId);
         const code = await this.phoneOf(step).pairingCode();
         const page = this.run.page;
         const close = page.locator('[data-action="close_pairing"]:visible');
@@ -276,7 +279,7 @@ export class DeviceSteps {
         let added: string | undefined;
         await this.until(step, 'the paired phone', async () => {
             const stored = await this.stored().catch(() => ({ peers: [] }));
-            added = stored.peers.map(idOf).find((id) => !known.has(id));
+            added = pairedPeer(before?.peers ?? [], stored.peers);
             return added !== undefined;
         });
         await this.write({ [ROLES_KEY]: { ...(await this.roles()), [added as string]: role } });
@@ -504,8 +507,4 @@ export class DeviceSteps {
             expectAddress: (step) => this.expectAddress(step),
         };
     }
-}
-
-function idOf(peer: Peer): string {
-    return peer.installationId;
 }

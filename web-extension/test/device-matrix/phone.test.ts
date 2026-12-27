@@ -32,6 +32,10 @@ const SCREENS: Record<string, Node[]> = {
         ['Start again', 540, 972],
     ),
     testTab: [['Send', 540, 1200], ...TABS],
+    unfinished: sharing(
+        ['On. Paired devices nearby can connect.', 500, 696],
+        ['New code', 540, 960],
+    ),
     code: sharing(['123 456', 540, 931], ['Cancel', 540, 1370]),
 };
 
@@ -42,6 +46,7 @@ const TAPS: Record<string, string> = {
     'off:Share with paired devices': 'on',
     'on:Share with paired devices': 'off',
     'on:Pair device': 'code',
+    'unfinished:New code': 'code',
     'stopped:Start again': 'on',
     'stopped:Share with paired devices': 'off',
     'code:Back': 'homeDown',
@@ -237,6 +242,11 @@ describe('codes and reads', () => {
         expect(secrets).toEqual(['123456']);
     });
 
+    it('asks for a new pairing code after a pairing that did not finish', async () => {
+        const { phone: a } = setup('unfinished');
+        expect(await a.pairingCode()).toBe('123456');
+    });
+
     it('posts a bank notification', async () => {
         const { phone: a, device } = setup('on');
         device.answers['enabled_notification_listeners'] = 'me.example.app/x.Listener';
@@ -296,6 +306,14 @@ describe('codes and reads', () => {
         device.answers['dumpsys notification'] =
             `${note(7, 'Codes')}\n${note(204, 'VelesSharing')}`;
         expect((await a.state()).local).toBe(before.local);
+    });
+
+    it('removes a computer from the phone by its id', async () => {
+        const { phone: a, device } = setup('on');
+        await a.forget('abc');
+        expect(device.calls).toContain(
+            'shell am broadcast -n me.example.app/me.nagaev.veles.debugprobe.ProbeReceiver -a me.nagaev.veles.debug.REVOKE_PEER --es id abc',
+        );
     });
 
     it('reads the clock, the version and the trace', async () => {

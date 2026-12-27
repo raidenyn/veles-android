@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { forbidden, nextMessage, openSession, quietLeft } from './observed.ts';
+import { forbidden, nextMessage, openSession, pairedPeer, quietLeft } from './observed.ts';
 import type { LogEntry } from './tap.ts';
 
 const entry = (at: number, dir: LogEntry['dir'], data: object, port = 1): LogEntry => ({
@@ -57,5 +57,19 @@ describe('openSession', () => {
     it('passes a session on and fails on any other error', async () => {
         await expect(openSession(Promise.resolve('1.2'))).resolves.toBe('1.2');
         await expect(openSession(Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    });
+});
+
+describe('pairedPeer', () => {
+    const peer = (installationId: string, state: string) => ({ installationId, state });
+
+    it('does not count a pairing that is still pending', () => {
+        expect(pairedPeer([], [peer('p', 'pending')])).toBeUndefined();
+    });
+
+    it('takes the new active phone, also one that had a pending record', () => {
+        const before = [peer('b', 'active'), peer('p', 'pending')];
+        const after = [peer('b', 'active'), peer('p', 'active_activation_pending')];
+        expect(pairedPeer(before, after)).toBe('p');
     });
 });

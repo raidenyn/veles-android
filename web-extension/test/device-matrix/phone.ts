@@ -35,6 +35,8 @@ export interface Phone {
     run(action: string, value?: string): Promise<unknown>;
     post(code: Code): Promise<void>;
     pairingCode(): Promise<string>;
+    /** Takes a computer off the phone's list; a phone that keeps it refuses a new pairing. */
+    forget(computerId: string): Promise<void>;
     events(): Promise<Events>;
     state(): Promise<Record<Exclude<StateField, 'session'>, string>>;
     clock(): Promise<number>;
@@ -318,7 +320,9 @@ class AdbPhone implements Phone {
 
     async pairingCode(): Promise<string> {
         const screen = await this.openSharing();
-        const open = screen.find((label) => /^Pair (a|another )?device$/.test(label.text));
+        const open = screen.find((label) =>
+            /^(Pair (a|another )?device|New code)$/.test(label.text),
+        );
         if (open) await this.tap(open);
         const code = await this.waitScreen('the pairing code', async (seen) => {
             const found = seen.find((label) => /^\d{3} \d{3}$/.test(label.text));
@@ -326,6 +330,10 @@ class AdbPhone implements Phone {
         });
         this.options.secret(code);
         return code;
+    }
+
+    async forget(computerId: string): Promise<void> {
+        await this.probe('ProbeReceiver', 'REVOKE_PEER', '--es', 'id', computerId);
     }
 
     private probe(receiver: string, action: string, ...extra: string[]): Promise<string> {

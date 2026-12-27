@@ -51,3 +51,16 @@ export async function openSession(pulled: Promise<string>): Promise<string> {
         throw error;
     }
 }
+
+interface Pairing {
+    installationId: string;
+    state: string;
+}
+
+/** The phone that a pairing added: one that is active now and was not before. */
+export function pairedPeer(before: Pairing[], after: Pairing[]): string | undefined {
+    const active = (peers: Pairing[]) =>
+        peers.filter((peer) => peer.state !== 'pending').map((peer) => peer.installationId);
+    const known = new Set(active(before));
+    return active(after).find((id) => !known.has(id));
+}
