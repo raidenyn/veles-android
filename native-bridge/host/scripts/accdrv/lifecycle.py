@@ -18,7 +18,7 @@ import threading
 import time
 
 from .errors import Blocked, Refused
-from .recorder import ProductFailure
+from .recorder import NOT_OBSERVABLE, ProductFailure
 from .registration import RestoreFailed
 
 SERVICE_UUID = "8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51"
@@ -40,11 +40,13 @@ class UnattachedRig:
 
 class Ctx:
     def __init__(self, case, rec, chrome=None, observer=None, host_exe=None, host_name=None, ext_dir=None, ext_id=None,
-                 origin=None, rig=None, pipe_tap=None, clock=time.time, sleep=time.sleep, popen=subprocess.Popen, env=None, guard=None):
+                 origin=None, rig=None, pipe_tap=None, clock=time.time, sleep=time.sleep, popen=subprocess.Popen, env=None, guard=None,
+                 write_monitor=None):
         self.guard = guard  # callable(where): raises Blocked unless the host executable still has the anchored bytes
         self.case, self.rec, self.chrome, self.observer = case, rec, chrome, observer
         self.host_exe, self.host_name, self.ext_dir, self.ext_id, self.origin = host_exe, host_name, ext_dir, ext_id, origin
         self.rig = rig or UnattachedRig()
+        self.write_monitor = write_monitor
         self.pipe_tap, self.clock, self.sleep, self.popen, self.env = pipe_tap, clock, sleep, popen, env or {}
 
     def js(self, st, expression, timeout=60):
@@ -164,6 +166,9 @@ def observe_hygiene(ctx, st):
 def _trigger(ctx, st, how, fn):
     st["host_pid"] = _need(st, "host_pid", "no host process")
     st["trigger"] = how
+    bind = getattr(ctx.pipe_tap, "bind", None)
+    if bind is not None:
+        bind(st["host_pid"])
     hook = getattr(ctx.rig, "before_trigger", None)
     if hook is not None:  # lets the rig arm an in-flight request and prove it pending immediately before the trigger fires
         hook(ctx, st, how)
@@ -199,6 +204,8 @@ def observe_last_json(ctx, st):
         ctx.rec.capture("last-json", "host_events", st["shutdown_reply"])
     elif ctx.pipe_tap is not None:
         ctx.rec.capture("last-json", "host_events", ctx.pipe_tap.last_json())
+    elif ctx.case.get("pipe_tap") == "relay_companion":
+        return NOT_OBSERVABLE
     else:
         raise Blocked("the connector is detached once the port/tab/Chrome is gone and Chrome owns the stdout pipe: "
                       "last JSON needs an independent pipe tap, which is not available")
@@ -217,6 +224,8 @@ def observe_stdout_close(ctx, st):
         raise ProductFailure("no port disconnect (stdout close) after shutdown_complete")
     if ctx.pipe_tap is not None:
         ctx.rec.capture("stdout-close", "host_events", ctx.pipe_tap.stdout_closed())
+    elif ctx.case.get("pipe_tap") == "relay_companion":
+        return NOT_OBSERVABLE
     else:
         raise Blocked("stdout close is not observable under Chrome-owned launching without an independent pipe tap")
 
@@ -227,8 +236,9 @@ def observe_process_exit(ctx, st):
     deadline = start + EXIT_WAIT_S
     while ctx.clock() < deadline:
         if not ctx.observer.alive(st.get("host_row") or pid):
-            ctx.rec.capture("process-exit", "process", {"host_pid": pid, "gone_after_s": round(ctx.clock() - start, 3),
-                                                        "trigger": st.get("trigger"), "exit_code": "not observable (Chrome-owned)"})
+            gone_after = round(ctx.clock() - start, 3)
+            code = ctx.pipe_tap.exit_code() if hasattr(ctx.pipe_tap, "exit_code") else {"exit_code": "not observable (Chrome-owned)"}
+            ctx.rec.capture("process-exit", "process", {"host_pid": pid, "gone_after_s": gone_after, "trigger": st.get("trigger"), **code})
             return
         ctx.sleep(0.1)
     ctx.rec.capture("process-exit", "process", {"host_pid": pid, "survived_s": EXIT_WAIT_S, "trigger": st.get("trigger")})

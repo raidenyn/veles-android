@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .errors import Blocked, Refused
-from .lifecycle import UnattachedRig
+from .lifecycle import SERVICE_UUID, UnattachedRig
 from .recorder import ProductFailure
 
 SOURCE_CONTEXT = "veles-otp24-phone-source:"  # HMAC message prefix; the KEY is private to the controller/run
@@ -74,17 +74,17 @@ class CmdResult(NamedTuple):
 class FixtureLayout:
     """File names of the OTP-23 synthetic fixture (SharingInteropPhysicalTest.holdObservedPeripheral)."""
 
-    def __init__(self, server_file="otp23-a01-server.json", ready_file="otp23-a01-ready"):
-        for name in (server_file, ready_file):
+    def __init__(self, server_file="otp23-a01-server.json", ready_file="otp23-a01-ready", ack_file="otp23-a01-ack.json"):
+        for name in (server_file, ready_file, ack_file):
             if not isinstance(name, str) or not LAYOUT_NAME_RE.match(name) or ".." in name:
                 raise Refused("fixture layout file names must be plain single path components")
         if server_file == ready_file:
             raise Refused("fixture layout file names must be distinct")
-        self.server_file, self.ready_file = server_file, ready_file
+        self.server_file, self.ready_file, self.ack_file = server_file, ready_file, ack_file
 
     @property
     def readable(self):
-        return {self.server_file, self.ready_file}
+        return {self.server_file, self.ready_file, self.ack_file}
 
 
 class RigConfig:
@@ -357,6 +357,62 @@ def js_bytes(data):
     return f'Uint8Array.from(atob("{base64.b64encode(data).decode()}"), c => c.charCodeAt(0))'
 
 
+# ---- the one write to a phone --------------------------------------------------------------------------------------------
+COMMAND_FILE = "otp23-a01-command.json"
+ALLOWED_COMMAND = "drop_links"
+CONFIG_KEYS = ("serials", "run_id", "expected_cert_sha256", "adb", "apksigner")
+
+
+class FixtureCommand:
+    """The one write to a phone: `drop_links` into the fixture's command file. Separate from the read-only SafeAdb."""
+
+    def __init__(self, rig, clock=time.time, sleep=time.sleep):
+        self.rig, self.clock, self.sleep = rig, clock, sleep
+
+    def __call__(self, slot):
+        """Returns the phone's time of the acknowledged command."""
+        cfg = self.rig.cfg
+        nonce = os.urandom(8).hex()
+        body = base64.b64encode(json.dumps({"run_id": cfg.run_id, "nonce": nonce, "cmd": ALLOWED_COMMAND}).encode()).decode()
+        script = f"'echo {body} | base64 -d > files/{COMMAND_FILE}.tmp && mv files/{COMMAND_FILE}.tmp files/{COMMAND_FILE}'"
+        result = CmdResult(*self.rig.adb.runner(
+            [self.rig.adb.adb_path, "-s", cfg.serials[slot], "shell", "run-as", cfg.package, "sh", "-c", script]))
+        if result.rc != 0:
+            raise Blocked(f"phone {slot}: the fixture command could not be written (rc {result.rc})")
+        return self._await_ack(slot, nonce)
+
+    def _await_ack(self, slot, nonce):
+        deadline = self.clock() + self.rig.cfg.io_timeout_s
+        while True:
+            ack = self._ack(slot)
+            if ack.get("nonce") == nonce and ack.get("run_id") == self.rig.cfg.run_id and isinstance(ack.get("epoch_ms"), int):
+                return ack["epoch_ms"]
+            if self.clock() >= deadline:
+                raise Blocked(f"phone {slot}: the fixture did not acknowledge {ALLOWED_COMMAND}")
+            self.sleep(0.2)
+
+    def _ack(self, slot):
+        result = self.rig.adb(slot, "shell", "run-as", self.rig.cfg.package, "cat", "files/" + self.rig.cfg.layout.ack_file)
+        if result.rc != 0:
+            return {}
+        try:
+            doc = json.loads(result.out.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return {}  # written while it is read
+        return doc if isinstance(doc, dict) else {}
+
+
+def build_phone_rig(doc, private_key, scratch):
+    """The two-phone rig with real process runners, from the rig configuration; it can end a link by the one command."""
+    config = RigConfig(doc["serials"], doc["expected_cert_sha256"], run_id=doc["run_id"], source_key=private_key,
+                       expected_apk_sha256=doc.get("expected_apk_sha256"),
+                       **({"package": doc["package"]} if doc.get("package") else {}))
+    runner = subprocess_runner()
+    rig = PhoneRig(SafeAdb(runner, doc["adb"], config), config, ApksignerCertReader(runner, doc["apksigner"], scratch))
+    rig.link_failer = FixtureCommand(rig)
+    return rig
+
+
 # ---- the rig -----------------------------------------------------------------------------------------------------------
 class PhoneRig(UnattachedRig):
     """Rig actions for cases.json. Method names are the action names the case runner dispatches."""
@@ -367,6 +423,8 @@ class PhoneRig(UnattachedRig):
         self.capacity_probe, self.link_failer, self.conditions = capacity_probe, link_failer, conditions
         self.gatt_write_probe, self.native_code_source, self.unrelated_advertiser = gatt_write_probe, native_code_source, unrelated_advertiser
         self.wall_ms = wall_ms
+        # filled by the binding, read by the fixture probes
+        self.peer_by_connection, self.peer_by_slot, self.clock_by_slot = {}, {}, {}
 
     # -- shared state ------------------------------------------------------------------------------------------------
     @staticmethod
@@ -400,6 +458,11 @@ class PhoneRig(UnattachedRig):
         """Fixture telemetry. A slot whose link the rig itself failed may legitimately read CAPTURED (stop-file trigger)."""
         res = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.server_file)
         return parse_fixture(res, self.cfg.run_id, allow_captured=slot in self._rs(ctx, st)["stopped"])
+
+    def fixture_view(self, slot):
+        """The running fixture's telemetry of one phone."""
+        res = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.server_file)
+        return parse_fixture(res, self.cfg.run_id)
 
     def _read_all(self, ctx, st):
         return {slot: self._read(ctx, st, slot) for slot in self.cfg.serials}
@@ -444,6 +507,7 @@ class PhoneRig(UnattachedRig):
             apk_sha, cert = self._installed_apk(slot)
             version = parse_version(self.adb(slot, "shell", "dumpsys", "package", self.cfg.package))
             offset, unc, samples = self.measure_clock(slot)
+            self.clock_by_slot[slot] = (offset, unc)
             view = self._read(ctx, st, slot)
             rs["phones"][slot] = {"slot": slot, "source_hash": self.cfg.source_hash(slot), "apk_sha256": apk_sha, "apk_cert_sha256": cert,
                                   "fixture_version": version, "clock_offset_ms": offset, "clock_uncertainty_ms": unc,
@@ -591,6 +655,7 @@ class PhoneRig(UnattachedRig):
             except (Blocked, ProductFailure, Refused):
                 self._disconnect_quietly(ctx, st, conn)
                 raise
+            self.peer_by_connection[conn] = self.peer_by_slot[slot] = peer
             rs["links"][slot] = {"connection": conn, "device": handle, "connected_at": ctx.rec.clock(), "peer": peer,
                                  "capture_ref": rs["proofs"][-1]["capture_ref"]}
             if slot == want:
@@ -613,7 +678,7 @@ class PhoneRig(UnattachedRig):
         for slot, l in rs["links"].items():
             entry = {"slot": slot, "capture_ref": l["capture_ref"], "connected_at": l["connected_at"]}
             if self.capacity_probe is not None:
-                cap = self.capacity_probe(slot, l["connection"])
+                cap = self._capacity_or_none(slot, l["connection"])
                 if isinstance(cap, dict) and cap.get("kind") and isinstance(cap.get("value"), int):
                     entry["capacity"] = cap
                     try:
@@ -622,6 +687,13 @@ class PhoneRig(UnattachedRig):
                         pass
             links.append(entry)
         ctx.rec.fields["links"] = links
+
+    def _capacity_or_none(self, slot, connection):
+        """A link entry without a capacity: the size cases ask again and are Blocked there with the reason."""
+        try:
+            return self.capacity_probe(slot, connection)
+        except Blocked:
+            return None
 
     def connect_phone_A(self, ctx, st):
         self._connect(ctx, st, "A")
@@ -633,16 +705,21 @@ class PhoneRig(UnattachedRig):
     def observe_device_found(self, ctx, st):
         rs = self._rs(ctx, st)
         self.bind_phones(ctx, st)
-        found = self._candidates(ctx, st)
-        devices = [e for e in rs["events"] if e.get("type") == "device_found"]
+        service = getattr(self.unrelated_advertiser, "service_uuid", None)
+        if service is None:
+            found = self._candidates(ctx, st)
+            devices = [e for e in rs["events"] if e.get("type") == "device_found"]
+        else:
+            devices = self._control_scans(ctx, st, service)
+            found = list(dict.fromkeys(e.get("device_handle") for e in devices))
         ref = self._cap(ctx, "device-found", "phone_telemetry", {
             "device_handles": len(set(e.get("device_handle") for e in devices)), "labels_sha256": sorted(
                 ctx.rec.redactor.identity("label", str(e.get("label"))) for e in devices),
-            "binding": "single_fixture_inference" if len(self._needed(ctx)) == 1 and len(self.cfg.serials) == 1 else "not_bound",
+            "binding": "single_fixture_inference" if len(self._needed(ctx)) == 1 and len(rs["phones"]) == 1 else "not_bound",
             "note": "a scan result is not byte-proven to be the adb-bound phone; no connection is made in this case"})
-        if len(self.cfg.serials) != 1 or len(found) != 1:
+        if len(rs["phones"]) != 1 or len(found) != 1:
             raise Blocked("device_found cannot be attributed to the adb-bound phone without a connection "
-                          f"(configured phones={len(self.cfg.serials)}, advertisers seen={len(found)}); exactly one fixture must advertise")
+                          f"(phones with a fixture={len(rs['phones'])}, advertisers seen={len(found)}); exactly one fixture must advertise")
         if self.unrelated_advertiser is None:
             raise Blocked("control unrelated_advertiser_not_reported: no unrelated advertiser source was injected")
         verdict = self.unrelated_advertiser(devices)
@@ -651,6 +728,34 @@ class PhoneRig(UnattachedRig):
         ctx.rec.control("unrelated_advertiser_not_reported", "pass" if verdict is True else "fail", ref)
         if verdict is not True:
             raise ProductFailure("an unrelated advertiser was reported as a device")
+
+    def _scan_for(self, ctx, st, service):
+        """The device_found events of a new scan for `service`; the scan is stopped again."""
+        reply = ctx.js(st, f"velesAcceptance.startScan({json.dumps(service)})")
+        if reply.get("type") != "scan_state" or reply.get("status") != "started":
+            raise ProductFailure(f"scan control: {reply.get('type')!r} code={reply.get('code')!r}")
+        handle = reply["scan_handle"]
+        deadline = ctx.clock() + self.cfg.io_timeout_s
+        while True:
+            mine = [e for e in self._drain(ctx, st) if e.get("type") == "device_found" and e.get("scan_handle") == handle]
+            if mine or ctx.clock() >= deadline:
+                break
+            ctx.sleep(0.2)
+        ctx.sleep(2.0)  # a second advertiser may be reported later than the first
+        mine = [e for e in self._drain(ctx, st) if e.get("type") == "device_found" and e.get("scan_handle") == handle]
+        ctx.js(st, f"velesAcceptance.stopScan({js_handle(handle)})")
+        return mine
+
+    def _control_scans(self, ctx, st, service):
+        """Find the unrelated advertiser with its own service, then scan for Veles; returns what the Veles scan showed."""
+        if "scan_handle" in st:
+            ctx.js(st, f"velesAcceptance.stopScan({js_handle(st.pop('scan_handle'))})")
+        other = self._scan_for(ctx, st, service)
+        if not other:
+            raise Blocked("control unrelated_advertiser_not_reported: the unrelated advertiser was not found with its own service, "
+                          "so its absence from the Veles scan would show nothing")
+        self.unrelated_advertiser.other = {(key, e[key]) for e in other for key in ("device_handle", "platform_hint") if e.get(key)}
+        return self._scan_for(ctx, st, SERVICE_UUID)
 
     # -- transfers -----------------------------------------------------------------------------------------------------------
     def _prove_send(self, ctx, st, slot, data, label, expect_reply=True):
@@ -733,28 +838,42 @@ class PhoneRig(UnattachedRig):
         link = rs["links"].get(slot)
         if link is None:
             raise Blocked(f"phone {slot} has no byte-bound link")
+        if self.gatt_write_probe is not None:
+            self._check_write_counter(ctx, st, slot, link)
         for size in ctx.case["sizes"]["reject_without_writes"]:
-            baseline = self._baseline(ctx, st)
-            data = fixture_record(size, seed_for(rs["nonce"], "reject", size))
-            writes_before = self.gatt_write_probe(slot) if self.gatt_write_probe else None
-            reply = ctx.js(st, f"velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(data)})")
-            views = self._read_all(ctx, st)
-            logged = sum(len(v["records"]) - baseline[s] for s, v in views.items())
-            if reply.get("type") != "error" or not reply.get("code"):
-                raise ProductFailure(f"size {size}: expected an error rejection, got {reply.get('type')!r}")
-            if logged:
-                raise ProductFailure(f"size {size}: rejected request still produced {logged} phone record(s)")
-            writes = None
-            if self.gatt_write_probe is not None:
-                writes = self.gatt_write_probe(slot) - writes_before
-            rs["rejections"].append({"size": size, "error_code": reply["code"], "gatt_writes": writes, "phone_records_delta": logged})
-            if writes:
-                raise ProductFailure(f"size {size}: {writes} GATT write(s) were observed for a request that must be rejected without writes")
-            if writes is None:
-                self._cap(ctx, f"rejected-{size}", "phone_telemetry", {"size": size, "error_code": reply["code"], "phone_records_delta": 0,
-                                                                          "gatt_writes": "not measurable"})
-                raise Blocked("zero GATT writes for rejected sizes is not observable: phones only log reassembled records and no "
-                              "gatt_write_probe was injected (phone record delta 0 is necessary, not sufficient)")
+            self._rejected_size(ctx, st, slot, link, size)
+
+    def _check_write_counter(self, ctx, st, slot, link):
+        """"No writes" is only worth something when an accepted record of 1 byte raises the same counter."""
+        before = self.gatt_write_probe(slot, None)
+        reply = self._send(ctx, st, link["connection"], b"\x01")
+        if reply.get("type") != "sent":
+            raise ProductFailure(f"write counter control: {reply.get('type')!r} code={reply.get('code')!r}")
+        if self.gatt_write_probe(slot, self.wall_ms()) - before < 1:
+            raise Blocked("the phone's write counter did not rise for an accepted record, so it cannot show \"no writes\"")
+
+    def _rejected_size(self, ctx, st, slot, link, size):
+        rs = self._rs(ctx, st)
+        baseline = self._baseline(ctx, st)
+        data = fixture_record(size, seed_for(rs["nonce"], "reject", size))
+        before = self.gatt_write_probe(slot, None) if self.gatt_write_probe else None
+        reply = ctx.js(st, f"velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(data)})")
+        answered_ms = self.wall_ms()
+        views = self._read_all(ctx, st)
+        logged = sum(len(v["records"]) - baseline[s] for s, v in views.items())
+        if reply.get("type") != "error" or not reply.get("code"):
+            raise ProductFailure(f"size {size}: expected an error rejection, got {reply.get('type')!r}")
+        if logged:
+            raise ProductFailure(f"size {size}: rejected request still produced {logged} phone record(s)")
+        writes = None if self.gatt_write_probe is None else self.gatt_write_probe(slot, answered_ms) - before
+        rs["rejections"].append({"size": size, "error_code": reply["code"], "gatt_writes": writes, "phone_records_delta": logged})
+        if writes:
+            raise ProductFailure(f"size {size}: {writes} GATT write(s) were observed for a request that must be rejected without writes")
+        if writes is None:
+            self._cap(ctx, f"rejected-{size}", "phone_telemetry", {"size": size, "error_code": reply["code"], "phone_records_delta": 0,
+                                                                      "gatt_writes": "not measurable"})
+            raise Blocked("zero GATT writes for rejected sizes is not observable: phones only log reassembled records and no "
+                          "gatt_write_probe was injected (phone record delta 0 is necessary, not sufficient)")
 
     def observe_phone_receipts(self, ctx, st):
         rs = self._rs(ctx, st)
@@ -814,8 +933,11 @@ class PhoneRig(UnattachedRig):
             raise Blocked("phone A has no byte-bound link")
         self._arm(ctx, st, "A")
         st["trigger"], st["trigger_wall"] = "fail_phone_A_link", ctx.rec.clock()
-        rs["stopped"].add("A")  # a stop-file trigger leaves A's telemetry CAPTURED; that is read as such, never as a fixture fault
-        self.link_failer("A")
+        ack_ms = self.link_failer("A")
+        if ack_ms is None:
+            rs["stopped"].add("A")  # a stop-file trigger leaves A's telemetry CAPTURED; that is read as such, never as a fixture fault
+        else:
+            rs["drop_ack"] = ack_ms  # the fixture keeps running; only Android's own end of the link counts
         self._cap(ctx, "trigger-fail-phone-A", "chrome_cdp", {"trigger": "fail_phone_A_link", "at": st["trigger_wall"], "armed_in_flight_send": True})
 
     def _arm(self, ctx, st, slot):
@@ -995,7 +1117,7 @@ class PhoneRig(UnattachedRig):
         while pending:
             for slot in sorted(pending):
                 view = self._read(ctx, st, slot)
-                results[slot] = self._release_of(rs, slot, view["states"], trig_ms, view["status"] == "CAPTURED")
+                results[slot] = self._release(rs, slot, view, trig_ms)
                 if results[slot].get("released_at_host_ms") is not None or results[slot].get("stopped_fixture_no_release_state"):
                     pending.discard(slot)
             if pending and ctx.clock() >= deadline:
@@ -1042,6 +1164,21 @@ class PhoneRig(UnattachedRig):
         self._record_release_controls(ctx, trigger, not unreleased and not late, ref)
         if unreleased or late or lost:
             raise ProductFailure(f"link release: unreleased={unreleased} late={late} survivor_lost={lost}")
+
+    def _release(self, rs, slot, view, trig_ms):
+        if slot == "A" and "drop_ack" in rs:
+            return self._release_by_link_end(rs, slot, view["transport"], trig_ms)
+        return self._release_of(rs, slot, view["states"], trig_ms, view["status"] == "CAPTURED")
+
+    def _release_by_link_end(self, rs, slot, transport, trig_ms):
+        """After the drop command the server's own lists change at once; only `link_ends` shows that the link ended."""
+        off, unc = rs["phones"][slot]["clock_offset_ms"], rs["phones"][slot]["clock_uncertainty_ms"]
+        peer = rs["links"][slot]["peer"]
+        ends = [t for p in transport or [] if p["peer"] == peer for t in p["link_ends"] if t >= rs["drop_ack"]]
+        if not ends:
+            return {"released_at_host_ms": None, "uncertainty_ms": unc}
+        at = min(ends) - off
+        return {"released_at_host_ms": at, "gap_ms": at - trig_ms, "uncertainty_ms": unc, "released_at": iso(at)}
 
     def _release_of(self, rs, slot, states, trig_ms, captured=False):
         p = rs["phones"][slot]

@@ -54,8 +54,9 @@ def _abs_ok(path, family):
     return path.startswith("/") and "\x00" not in path
 
 
-def build_manifest(name, exe, origin, family):
-    """The exact host manifest for `exe`. Refuses anything but the real production executable."""
+def build_manifest(name, exe, origin, family, program="veles-native-host"):
+    """The exact host manifest for `exe`. Refuses anything but the real production executable, or the relay in front of it
+    when `program` names it."""
     exe = str(exe)
     if not name.startswith(NAME_PREFIX) or not HOST_NAME_RE.match(name):
         raise Refused(f"host name must be {NAME_PREFIX}<run id>")
@@ -64,7 +65,7 @@ def build_manifest(name, exe, origin, family):
     if family not in ("windows", "posix") or not _abs_ok(exe, family):
         raise Refused(f"{exe!r} is not an absolute {family} path")
     base = re.split(r"[\\/]", exe)[-1]
-    if base.casefold() != ("veles-native-host.exe" if family == "windows" else "veles-native-host"):
+    if base.casefold() != (program + ".exe" if family == "windows" else program):
         raise Refused(f"{base!r} is not the production host name for {family}")
     if re.search(r"(^|[\\/])\.\.?([\\/]|$)", exe):
         raise Refused("executable path must be normalized")

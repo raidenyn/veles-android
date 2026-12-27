@@ -253,6 +253,7 @@ def build_valid_run(run, case):
     }
     if spec:
         manifest["pending_request_handling"] = synthetic_pending(spec)
+    manifest["launch"] = {"kind": "chrome_direct" if chrome_case else "direct", "relay_path": None, "relay_sha256": None}
     if chrome_case:
         add_chrome_blocks(run, manifest, plat)
     write(run / "run.json", json.dumps(manifest, indent=2))
@@ -2201,6 +2202,146 @@ class PendingHandlingTests(EvidenceTestBase):
     def test_pending_rule_is_evaluator_input(self):
         # cases.json is an evaluator file: weakening it changes the evaluator anchor, so a run built against the old rule cannot pass
         self.assertIn("acceptance/cases.json", self.v.EVALUATOR_FILES)
+
+
+class LaunchVerdictTests(EvidenceTestBase):
+    """A relay run never stands alone: who Chrome started decides what a record can prove (design D7)."""
+
+    RELAY = H("relay")
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        cases = json.loads(CASES_PATH.read_text())
+        for case in cases["cases"]:
+            if case["id"] == WIN_LIFE:
+                case["pipe_tap"] = "relay_companion"
+        self.cases_path = Path(td.name) / "cases.json"
+        write(self.cases_path, json.dumps(cases))
+
+    def run_dir(self, case_id):
+        run = super().run_dir(case_id)
+        digest = sha(self.cases_path.read_bytes())
+        self.edit(run, lambda m: m["evaluator"]["files"].update({"acceptance/cases.json": digest}))
+        self.adjudicate(run)
+        return run
+
+    def anchor_of(self, run):
+        anchor = super().anchor_of(run)
+        files = {**anchor["evaluator_files"], "acceptance/cases.json": sha(self.cases_path.read_bytes())}
+        return {**anchor, "evaluator_files": files}
+
+    def validate(self, run):
+        return self.check(run)
+
+    def check(self, run, relay=RELAY):
+        anchor = {**self.anchor_of(run), "relay_sha256": relay}
+        return self.v.validate_run(run, cases_path=self.cases_path, anchor=anchor)
+
+    def adjudicate(self, run, **changes):
+        path = run / "adjudication.json"
+        adj = json.loads(path.read_text())
+        adj.update(changes, run_manifest_sha256=sha((run / "run.json").read_bytes()))
+        write(path, json.dumps(adj))
+
+    def codes(self, result):
+        return sorted({code for code, _ in result.defects})
+
+    def abrupt_run(self, case_id=WIN_LIFE, declared="MEASURED"):
+        run = self.run_dir(case_id)
+
+        def unobservable(m):
+            m["declared_status"] = declared
+            for action in m["actions"]:
+                if action["name"] in ("observe_last_json", "observe_stdout_close"):
+                    action["result"] = "not_observable"
+        self.edit(run, unobservable)
+        self.adjudicate(run, verdict="PARTIAL")
+        return run
+
+    def relay_run(self, case_id=WIN_LIFE):
+        run = self.run_dir(case_id)
+        manifest = json.loads((run / "run.json").read_text())
+        folder = manifest["binary"]["path"].rsplit("\\", 1)[0]
+        relay_path = folder + "\\relay\\pipe-relay.exe"
+        content = json.loads((run / "test-manifest.json").read_text())
+        content["path"] = relay_path
+        write(run / "test-manifest.json", json.dumps(content))
+
+        def relayed(m):
+            m["declared_status"] = "MEASURED"
+            m["launch"] = {"kind": "relay", "relay_path": relay_path, "relay_sha256": self.RELAY}
+            m["test_manifest"]["sha256"] = sha(json.dumps(content).encode())
+        self.edit(run, relayed)
+        self.adjudicate(run)
+        return run
+
+    def test_a_run_without_the_relay_that_lacks_the_last_output_is_partial(self):
+        result = self.check(self.abrupt_run())
+        self.assertEqual((result.verdict, self.codes(result)), ("PARTIAL", ["pipe_not_observable"]))
+        self.assertEqual(self.v.EXIT[result.verdict], 5)
+
+    def test_before_the_adjudication_it_is_blocked(self):
+        run = self.abrupt_run()
+        (run / "adjudication.json").unlink()
+        result = self.check(run)
+        self.assertEqual((result.verdict, self.codes(result)), ("BLOCKED", ["adjudication_missing", "pipe_not_observable"]))
+
+    def test_a_complete_measured_run_needs_only_the_adjudication(self):
+        run = self.relay_run()
+        self.assertEqual(self.check(run).verdict, "PASS", self.check(run).defects)
+        (run / "adjudication.json").unlink()
+        self.assertEqual(self.codes(self.check(run)), ["adjudication_missing"])
+
+    def test_the_wrong_adjudication_word_fails(self):
+        for build, wrong in ((self.abrupt_run, "PASS"), (self.relay_run, "PARTIAL")):
+            with self.subTest(wrong=wrong):
+                run = build()
+                self.adjudicate(run, verdict=wrong)
+                result = self.check(run)
+                self.assertEqual(result.verdict, "FAIL")
+                self.assertIn("adjudication_not_pass", self.codes(result))
+
+    def test_a_further_defect_is_never_partial(self):
+        run = self.abrupt_run()
+        self.edit(run, lambda m: m["observations"].pop())
+        self.adjudicate(run, verdict="PARTIAL")
+        result = self.check(run)
+        self.assertEqual(result.verdict, "BLOCKED")
+        self.assertIn("missing_observation", self.codes(result))
+
+    def test_not_observable_is_a_defect_in_any_other_case(self):
+        result = self.check(self.abrupt_run("windows.AB.lifecycle-tab-close"))
+        self.assertIn("action_failed", self.codes(result))
+
+    def test_the_relay_needs_its_case_and_the_anchored_hash(self):
+        run = self.relay_run()
+        self.assertIn("relay_mismatch", self.codes(self.check(run, relay=None)))
+        other = self.relay_run("windows.AB.lifecycle-tab-close")
+        self.assertIn("relay_forbidden", self.codes(self.check(other)))
+
+    def test_a_manifest_that_names_the_bridge_is_refused_in_a_relay_run(self):
+        run = self.relay_run()
+        content = json.loads((run / "test-manifest.json").read_text())
+        content["path"] = json.loads((run / "run.json").read_text())["binary"]["path"]
+        write(run / "test-manifest.json", json.dumps(content))
+        self.edit(run, lambda m: m["test_manifest"].update(sha256=sha(json.dumps(content).encode())))
+        self.adjudicate(run)
+        self.assertIn("test_manifest_mismatch", self.codes(self.check(run)))
+
+    def test_a_record_without_a_launch_kind_is_refused(self):
+        run = self.run_dir(WIN_AB)
+        self.edit(run, lambda m: m.pop("launch"))
+        self.assertRejected(run, "launch_missing")
+
+    def test_the_historical_control_needs_the_adjudicators_statement(self):
+        run = self.run_dir(MAC_ERR)
+        name = "not_reinterpreting_historical_accessdenied"
+        self.edit(run, lambda m: m.update(controls=[c for c in m["controls"] if c["name"] != name]))
+        self.adjudicate(run)
+        self.assertEqual(self.codes(self.validate(run)), ["missing_statement"])
+        self.adjudicate(run, statements={name: {"result": "pass", "text": "the reading is only about this run"}})
+        self.assertEqual(self.validate(run).verdict, "PASS", self.validate(run).defects)
 
 
 if __name__ == "__main__":

@@ -37,15 +37,15 @@ sys.dont_write_bytecode = True
 sys.pycache_prefix = tempfile.mkdtemp(prefix="veles-accdrv-pyc-")
 sys.path.insert(0, str(HERE))  # -I drops the script directory; the accdrv package lives beside this file
 
-from accdrv import anchor as anchor_mod, ids, redact, registration, runner  # noqa: E402
+from accdrv import anchor as anchor_mod, ids, redact, registration, runner, wiring  # noqa: E402
 from accdrv.errors import Blocked, Refused  # noqa: E402
 
 CHECKOUT_ROOT = runner.HOST_DIR.parents[1]
 
 GAPS = [
-    "phones: connect_phone_*, prove_bytes_*, transfers, receipts, fail_phone_*, link-release and pending-cancellation need a controller-attached phone rig (default rig blocks every call)",
-    "conditions: radio_off / adapter_absent / synthetic_service_denial and their restore need a controller-attached rig",
-    "pipe tap: last JSON and stdout close are unobservable after port/tab/Chrome closure under Chrome-owned launching (shutdown_request excepted)",
+    "phones: phone actions need --rig-config and running fixtures; without it every one is Blocked",
+    "conditions: radio_off / adapter_absent / synthetic_service_denial and their restore have no controller yet",
+    "pipe tap: after port/tab/Chrome closure the last JSON and stdout close are only seen with --launch relay (shutdown_request excepted)",
     "hygiene monitors: file-write, registry-write and LaunchServices monitors are not implemented; window census must be injected",
     "adapter identity (adapter.id_sha256), phone bindings, wrapper_exception observation and adjudication are not produced by this driver",
     "process exit code is not observable for Chrome-owned launches (only for direct-launch cases)",
@@ -94,7 +94,7 @@ def emit(args):
     try:
         doc = anchor_mod.emit_anchor(args.repo, load_validator(), binary_path=args.binary_path, binary_sha256=args.binary_sha256,
                                      binary_size=args.binary_size, attest_built_from_tree=args.attest_built_from_tree,
-                                     checkout_root=args.checkout_root)
+                                     checkout_root=args.checkout_root, relay_sha256=args.relay_sha256)
         data = (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()
         with open(args.emit_anchor, "xb") as f:  # never overwrites
             f.write(data)
@@ -141,6 +141,9 @@ def main(argv=None):
     ap.add_argument("--confirm-no-active-run", action="store_true")
     ap.add_argument("--work-root", help="neutral folder for all working files (default: C:\\veles-acceptance, /Users/Shared/veles-acceptance)")
     ap.add_argument("--operator", default="agent-operator", help="role name recorded as the operator; never a login name")
+    ap.add_argument("--rig-config", metavar="FILE", help="private rig configuration: phones, probes, relay (never published)")
+    ap.add_argument("--launch", choices=("chrome-direct", "relay"), default="chrome-direct")
+    ap.add_argument("--relay-sha256", help="(emit) sha256 of the recording relay that relay runs use")
     ap.add_argument("--case")
     ap.add_argument("--host")
     ap.add_argument("--chrome")
@@ -191,8 +194,9 @@ def main(argv=None):
             doc = runner.blocked_record(case, host, Path(args.output), [str(e)])
             print(json.dumps({"case": case["id"], "declared_status": "BLOCKED", "output": args.output, "blocker": doc.get("blocker")}, indent=2))
             return 2
-        doc = runner.execute_case(case, host, args.chrome, args.output, anchor, attest=attest, operator=args.operator,
-                                  temp_root=resolve_work_root(args.work_root, runner.host_family()))
+        temp_root = resolve_work_root(args.work_root, runner.host_family())
+        doc = runner.execute_case(case, host, args.chrome, args.output, anchor, attest=attest, operator=args.operator, temp_root=temp_root,
+                                  **wiring.driver_options(args.rig_config, args.launch, runner.default_run, temp_root))
     except (Refused, ValueError) as e:
         print(f"lifecycle-driver: refused: {type(e).__name__}: {e}", file=sys.stderr)
         return 3
@@ -203,7 +207,7 @@ def main(argv=None):
                       "blocker": doc.get("blocker"), "failures": doc.get("failures")}, indent=2))
     if doc.get("driver_errors"):
         return 5
-    return {"FAIL": 1, "BLOCKED": 2}[doc["declared_status"]]
+    return {"MEASURED": 0, "FAIL": 1, "BLOCKED": 2}[doc["declared_status"]]
 
 
 if __name__ == "__main__":

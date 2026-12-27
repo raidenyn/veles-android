@@ -224,7 +224,8 @@ def _check_links(validator, links, files):
             raise Blocked(f"source tree contains a symlink ({rel}) and {problem}; refusing to anchor")
 
 
-def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, attest_built_from_tree=False, checkout_root=None):
+def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, attest_built_from_tree=False, checkout_root=None,
+                relay_sha256=None):
     """Anchor document for `repo` (a real git worktree). `validator` is the loaded validate-evidence module; its own
     `source_tree_sha256`/`norm_path` are used as the reference and cross-checked, so the two can never drift."""
     repo = str(repo)
@@ -247,6 +248,8 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
         raise Blocked("--binary-path must be a normalized absolute path (no '.', '..', UNC or relative components)")
     if not (isinstance(binary_sha256, str) and HEX64.match(binary_sha256)) or not isinstance(binary_size, int) or binary_size < 0:
         raise Blocked("binary sha256/size must come from the real executable")
+    if relay_sha256 is not None and not HEX64.match(relay_sha256):
+        raise Blocked("relay sha256 must come from the real relay executable")
     doc = {"schema": SCHEMA, "source_revision": revision, "source_tree_sha256": tree, "source_files": files, "links": links,
            "evaluator_files": evaluator,
            "binary_sha256": binary_sha256, "binary_path": canonical, "binary_path_platform": family, "binary_size": binary_size,
@@ -255,6 +258,8 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
         doc["build_attestation"] = {"built_from_source_revision": revision, "built_from_tree_sha256": tree, "binary_sha256": binary_sha256}
     if checkout_root:
         doc["checkout_root"] = str(checkout_root)
+    if relay_sha256:
+        doc["relay_sha256"] = relay_sha256
     return doc
 
 
@@ -388,6 +393,8 @@ def _check_document(doc):
         raise Blocked(f"anchor schema must be {SCHEMA}")
     _check_source_fields(doc)
     _check_binary_fields(doc)
+    if doc.get("relay_sha256") is not None and not HEX64.match(str(doc["relay_sha256"])):
+        raise Blocked("anchor relay_sha256 malformed")
     att = doc.get("build_attestation")
     if att is not None:
         want = {"built_from_source_revision": doc["source_revision"], "built_from_tree_sha256": doc["source_tree_sha256"],
@@ -475,4 +482,4 @@ def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
     return {"source_revision": doc["source_revision"], "source_tree_sha256": doc["source_tree_sha256"],
             "evaluator_files": dict(doc["evaluator_files"]), "binary_sha256": doc["binary_sha256"], "binary_path": anchored,
             "binary_path_platform": family, "binary_size": doc["binary_size"], "externally_attested": doc["build_attestation"] is not None,
-            "anchor_sha256": pinned_sha256, "cases_json_bytes": loaded["acceptance/cases.json"], "verified_file_count": len(actual), "schema": SCHEMA}
+            "anchor_sha256": pinned_sha256, "relay_sha256": doc.get("relay_sha256"), "cases_json_bytes": loaded["acceptance/cases.json"], "verified_file_count": len(actual), "schema": SCHEMA}

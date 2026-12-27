@@ -16,6 +16,8 @@ from .errors import Blocked, Refused
 SCHEMA = "veles-otp24-physical-evidence/1"
 CATALOG_EXCLUDED = {"run.json", "SHA256SUMS", "adjudication.json"}
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+NOT_OBSERVABLE = "not_observable"  # an action's answer when a launch cannot show it; allowed only where the validator says
+ADJUDICATOR_CONTROLS = {"not_reinterpreting_historical_accessdenied"}  # a statement of the adjudicator, never measured
 
 
 class ProductFailure(Exception):
@@ -74,7 +76,7 @@ class Recorder:
             entry.update(ended_at=self.clock(), result="error", detail=type(e).__name__)
             self.driver_error(name, e)
             raise
-        entry.update(ended_at=self.clock(), result="ok")
+        entry.update(ended_at=self.clock(), result=NOT_OBSERVABLE if value is NOT_OBSERVABLE else "ok")
         return value
 
     def driver_error(self, stage, exc):
@@ -95,8 +97,8 @@ class Recorder:
     def finalize(self):
         required_obs = set(self.case.get("observations", []))
         missing = sorted(required_obs - {o["name"] for o in self.observations})
-        missing_c = sorted(set(self.case.get("required_controls", [])) - {c["name"] for c in self.controls})
-        done = [a["name"] for a in self.actions if a["result"] == "ok"]
+        missing_c = sorted(set(self.case.get("required_controls", [])) - ADJUDICATOR_CONTROLS - {c["name"] for c in self.controls})
+        done = [a["name"] for a in self.actions if a["result"] in ("ok", NOT_OBSERVABLE)]
         missing_a = [a for a in self.case["required_actions"] if a not in done]
         blockers = list(self.blockers)
         if missing_a:
@@ -105,11 +107,7 @@ class Recorder:
             blockers.append(f"observations not measured: {missing}")
         if missing_c:
             blockers.append(f"controls not measured: {missing_c}")
-        if self.failures:
-            status, blocker = "FAIL", None
-        else:
-            status = "BLOCKED"
-            blocker = " | ".join(blockers) if blockers else "driver run complete; awaiting separate adjudication and validate-evidence.py (this driver never declares PASS)"
+        status, blocker = self._status(blockers)
         lines = [f"{c['sha256']}  {c['path']}" for c in sorted(self.captures, key=lambda c: c["path"])]
         extra = sorted(p for p in self._files() if p not in {c["path"] for c in self.captures} and p not in CATALOG_EXCLUDED)
         for rel in extra:
@@ -130,6 +128,14 @@ class Recorder:
         doc = self.redactor.structure(doc)
         files.write_new(self.out / "run.json", (json.dumps(doc, indent=2) + "\n").encode("utf-8"))
         return doc
+
+    def _status(self, blockers):
+        """MEASURED: everything was taken. It still needs the separate adjudication; this driver never declares PASS."""
+        if self.failures:
+            return "FAIL", None
+        if blockers:
+            return "BLOCKED", " | ".join(blockers)
+        return "MEASURED", None
 
     def _files(self):
         for root, _, files in os.walk(self.out):

@@ -58,7 +58,10 @@ DEFAULT_CASES = HOST_DIR / "acceptance" / "cases.json"
 SCHEMA = "veles-otp24-physical-evidence/1"
 SCOPE = "windows_chrome_never_visible_wrapper_only"
 CLOCK_SLACK_MS = 30_000  # BLE delivery + page scheduling between a phone event and the host receipt
-EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2, "NOT RUN": 4}
+EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2, "NOT RUN": 4, "PARTIAL": 5}
+RELAY_NAMES = {"pipe-relay", "pipe-relay.exe"}
+PIPE_ACTIONS = ("observe_last_json", "observe_stdout_close")  # a run without the relay may be unable to take these
+STATEMENT_CONTROL = "not_reinterpreting_historical_accessdenied"  # only the adjudicator can give it
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
@@ -78,7 +81,7 @@ FAIL_CODES = {
     "catalog_mismatch", "adjudication_mismatch", "adjudication_not_pass", "unexpected_exit_code", "action_failed",
     "production_identity_claimed", "binary_not_production", "binary_source_mismatch", "test_manifest_mismatch",
     "chrome_profile_not_disposable", "receipt_phone_mismatch", "phone_clock_outside_allowance", "duplicate_phone_source",
-    "wrapper_exception_overbroad", "source_mismatch", "evaluator_mismatch", "binary_hash_mismatch", "unsafe_path",
+    "wrapper_exception_overbroad", "relay_forbidden", "relay_mismatch", "source_mismatch", "evaluator_mismatch", "binary_hash_mismatch", "unsafe_path",
     "receipt_digest_mismatch", "malformed_evidence",
     "pending_claim_forbidden", "pending_cancellation_unproven", "pending_handling_mode_mismatch",
 }
@@ -530,6 +533,8 @@ class Checker:
         chrome_origin = self.get("chrome", "extension_origin")
         self._check_manifest_block(tm, b, chrome_origin)
         # The ACTUAL manifest file: parsed and bound, not merely hashed.
+        if D(self.get("launch")).get("kind") == "relay":
+            b = self._relay_as_program()
         data = self.read(tm.get("path"), "test manifest")
         if data is None:
             return
@@ -566,7 +571,7 @@ class Checker:
         path = doc.get("path")
         if not self._names_executable(path, b, family):
             problems.append("path must be a normalized absolute path equal to the production executable path recorded for the run")
-        elif self.anchor_path is not None and not same_path(path, self.anchor_path, family):
+        elif self.anchor_path is not None and b.get("name") not in RELAY_NAMES and not same_path(path, self.anchor_path, family):
             problems.append("path is not bound to the actual anchored --binary executable path")
         if not isinstance(doc.get("name"), str) or not re.match(r"^[a-z0-9_]+(\.[a-z0-9_]+)*$", doc["name"]):
             problems.append("name must be a valid native messaging host name")
@@ -584,6 +589,32 @@ class Checker:
         if family == "windows":
             return base.casefold() == str(b.get("name")).casefold()
         return base == b.get("name")
+
+    def _relay_as_program(self):
+        """The relay as the executable that the manifest must name."""
+        path = D(self.get("launch")).get("relay_path")
+        name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
+        return {"path": path, "name": name if name in RELAY_NAMES else None}
+
+    def check_launch(self):
+        """Who Chrome started. A relay run is only allowed for an abrupt end, with the anchored relay."""
+        launch = D(self.get("launch"))
+        kinds = ("chrome_direct", "relay") if self.case["kind"] == "chrome" else ("direct",)
+        if launch.get("kind") not in kinds:
+            self.bad("launch_missing", f"launch.kind must be one of {list(kinds)}")
+        elif launch["kind"] == "relay":
+            self._check_relay(launch)
+
+    def _check_relay(self, launch):
+        if self.case.get("pipe_tap") != "relay_companion":
+            self.bad("relay_forbidden", "this case must not be run through the relay")
+        sha = launch.get("relay_sha256")
+        if not (hex64(sha) and nonempty(launch.get("relay_path")) and D(self.anchor).get("relay_sha256") == sha):
+            self.bad("relay_mismatch", "the relay's path and sha256 must be recorded, and the hash must be the anchored one")
+
+    def _pipe_unobservable(self, name):
+        return (name in PIPE_ACTIONS and self.case.get("pipe_tap") == "relay_companion"
+                and D(self.get("launch")).get("kind") == "chrome_direct")
 
     def check_context(self):
         self._check_signing()
@@ -741,7 +772,9 @@ class Checker:
             return prev_start
         if prev_start is not None and s < prev_start:
             self.bad("bad_timestamp", f"action {a.get('name')!r} starts before the previous sequenced action")
-        if a.get("result") != "ok":
+        if a.get("result") == "not_observable" and self._pipe_unobservable(a.get("name")):
+            self.bad("pipe_not_observable", f"action {a.get('name')!r} needs the relay run beside this one")
+        elif a.get("result") != "ok":
             self.bad("action_failed", f"action {a.get('name')!r} result {a.get('result')!r}")
         return s
 
@@ -812,6 +845,9 @@ class Checker:
         refs = self.capture_names()
         controls = {c.get("name"): c for c in L(self.get("controls")) if isinstance(c, dict)}
         for name in self.case["required_controls"]:
+            if name == STATEMENT_CONTROL and name not in controls:
+                self._check_statement(name)
+                continue
             c = D(controls.get(name))
             if c.get("evidence_ref") not in refs:
                 self.bad("missing_control", f"control {name!r} missing or without evidence capture")
@@ -829,6 +865,15 @@ class Checker:
             code = D(self.get("process")).get("exit_code")
             if not is_int(code) or code not in expected:
                 self.bad("unexpected_exit_code", f"process.exit_code must be an integer in {expected}")
+
+    def _check_statement(self, name):
+        try:
+            adj = D(parse_json_strict(secure_read(self.run, "adjudication.json", MAX_JSON)))
+        except (PathError, ValueError):
+            adj = {}
+        statement = D(D(adj.get("statements")).get(name))
+        if statement.get("result") != "pass" or not nonempty(statement.get("text")):
+            self.bad("missing_statement", f"control {name!r} needs the adjudicator's statement in adjudication.json")
 
     def check_wrapper(self):
         w = self.m.get("wrapper_exception")
@@ -944,7 +989,8 @@ class Checker:
             return
         if parse_ts(adj.get("at")) is None:
             self.bad("bad_timestamp", "adjudication.at must be a UTC timestamp")
-        if adj.get("verdict") != "PASS":
+        expected = "PARTIAL" if any(code == "pipe_not_observable" for code, _ in self.defects) else "PASS"
+        if adj.get("verdict") != expected:
             self.bad("adjudication_not_pass", f"adjudication verdict {adj.get('verdict')!r}")
         try:
             bound = sha256_bytes(secure_read(self.run, "run.json"))
@@ -958,7 +1004,7 @@ class Checker:
             self.bad("authenticated_review_missing", "adjudication.review_ref must point at the separate authenticated review (not verified here)")
 
     def run_all(self):
-        for check in (self.check_provenance, self.check_binary, self.check_context, self.check_phones, self.check_actions,
+        for check in (self.check_provenance, self.check_binary, self.check_launch, self.check_context, self.check_phones, self.check_actions,
                       self.check_callbacks, self.check_pending_handling, self.check_controls_observations, self.check_wrapper, self.check_captures,
                       self.check_catalog, self.check_adjudication):
             try:
@@ -983,12 +1029,14 @@ def _load_manifest(run_dir):
 
 
 def _verdict(declared, defects):
-    if declared not in ("PASS", "FAIL"):
-        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/BLOCKED/NOT RUN"))
+    if declared not in ("PASS", "FAIL", "MEASURED"):
+        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/MEASURED/BLOCKED/NOT RUN"))
     if declared == "FAIL" and not defects:
         return Result("FAIL", [])
     if not defects:
         return Result("PASS", [])
+    if {code for code, _ in defects} == {"pipe_not_observable"}:
+        return Result("PARTIAL", defects)
     return Result("FAIL" if any(code in FAIL_CODES for code, _ in defects) else "BLOCKED", defects)
 
 
@@ -1022,6 +1070,7 @@ def main(argv=None):
     ap.add_argument("--cases", default=None)
     ap.add_argument("--repo", default=str(REPO_ROOT), help="checkout the anchor is computed from")
     ap.add_argument("--binary", help="the actual production executable (absolute path)")
+    ap.add_argument("--relay", help="the actual recording relay, for a relay run")
     ap.add_argument("--anchor", help="precomputed anchor JSON (from a trusted party) instead of --repo/--binary")
     args = ap.parse_args(argv)
     try:
@@ -1029,6 +1078,8 @@ def main(argv=None):
             anchor = json.loads(Path(args.anchor).read_text())
         elif args.binary:
             anchor = compute_anchor(args.repo, args.binary)
+            if args.relay:
+                anchor["relay_sha256"] = sha256_bytes(Path(args.relay).read_bytes())
         else:
             anchor = None
     except (OSError, ValueError, subprocess.SubprocessError, AnchorError) as e:

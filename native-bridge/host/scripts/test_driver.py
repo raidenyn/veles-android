@@ -1141,8 +1141,8 @@ class RecorderTests(Tmp):
         for c in case["required_controls"]:
             r.control(c, "pass", ref)
         doc = r.finalize()
-        self.assertEqual(doc["declared_status"], "BLOCKED")
-        self.assertIn("awaiting separate adjudication", doc["blocker"])
+        self.assertEqual(doc["declared_status"], "MEASURED")
+        self.assertNotIn("blocker", doc)
 
     def test_missing_measurements_are_listed_as_blockers(self):
         r = self.rec()
@@ -1410,6 +1410,41 @@ class LifecycleTests(Tmp):
             self.assertEqual(fired, [], f"{cid}: a lifecycle trigger fired without proven preconditions")
             self.assertTrue(self.chrome.disposed)
             self.assertEqual(reg_.events, ["register", "unregister"])
+
+    def abrupt_case(self):
+        return {**CASES["macos.AB.lifecycle-port-disconnect"], "pipe_tap": "relay_companion"}
+
+    def run_abrupt(self, pipe_tap=None):
+        ctx = self.ctx("macos.AB.lifecycle-port-disconnect", rig=AttachedRig(), pipe_tap=pipe_tap)
+        ctx.case = ctx.rec.case = self.abrupt_case()
+        doc = lifecycle.run_case(ctx, RecordingRegistration())
+        return doc, {a["name"]: a["result"] for a in doc["actions"]}
+
+    def test_without_the_relay_an_abrupt_end_goes_on_past_the_unobservable_output(self):
+        doc, results = self.run_abrupt()
+        self.assertEqual(results["observe_last_json"], "not_observable")
+        self.assertEqual(results["observe_stdout_close"], "not_observable")
+        self.assertEqual(results["observe_process_exit"], "ok")
+        self.assertNotIn("observe_last_json", doc.get("blocker", ""))
+
+    def test_the_relays_tap_is_bound_to_the_bridge_and_gives_the_output_and_exit_code(self):
+        class Tap:
+            def bind(s, pid):
+                s.pid = pid
+
+            def last_json(s):
+                return {"last_frame": {"type": "shutdown_complete"}}
+
+            def stdout_closed(s):
+                return {"stdout_eof": True}
+
+            def exit_code(s):
+                return {"exit_code": 0}
+        tap = Tap()
+        _, results = self.run_abrupt(pipe_tap=tap)
+        self.assertEqual(tap.pid, 4242)
+        self.assertEqual((results["observe_last_json"], results["observe_stdout_close"]), ("ok", "ok"))
+        self.assertEqual(json.loads((self.rec.out / "captures" / "process-exit").read_text())["exit_code"], 0)
 
     def test_cleanup_runs_even_when_chrome_fails_to_start(self):
         class Boom(FakeChrome):
@@ -1753,7 +1788,7 @@ class DirectLaunchTests(Tmp):
         self.assertEqual(self.argv[1:], [ORIGIN])
         done = [a["name"] for a in doc["actions"] if a["result"] == "ok"]
         self.assertEqual(done, CASES["macos.none.direct-eof-clean"]["required_actions"])
-        self.assertEqual(doc["declared_status"], "BLOCKED")  # context/adjudication still missing; never PASS
+        self.assertEqual(doc["declared_status"], "MEASURED")  # context/adjudication is the validator's part; never PASS
 
     def test_truncated_frame_exit_two_is_measured_and_partial_bytes_reported(self):
         doc, rec = self.run_direct("macos.none.direct-eof-truncated")
@@ -1897,6 +1932,49 @@ class RunnerTests(Tmp):
                                   home=str(self.home), system_root=str(self.sysroot), env={"PATH": "/bin"},
                                   temp_root=str(self.tmp / "tmp"), sleep=lambda s: None, clock=fake_clock(0.001))
         return doc, out
+
+    def relay_file(self):
+        relay = self.tmp / "built" / "pipe-relay"
+        relay.parent.mkdir(exist_ok=True)
+        relay.write_bytes(b"relay bytes")
+        relay.chmod(0o755)
+        return relay
+
+    def run_relay(self, anchored=None, case_id="macos.AB.lifecycle-port-disconnect", **kw):
+        self.mac_env()
+        relay = self.relay_file()
+        anchor = {**self.anchor(self.host), "relay_sha256": anchored or hashlib.sha256(relay.read_bytes()).hexdigest()}
+        out = self.tmp / "relayed"
+        case = {**CASES[case_id], "pipe_tap": "relay_companion"}
+        doc = runner.execute_case(case, self.host, str(self.host), out, anchor, family="macos", run=self.fake_run,
+                                  session_factory=self.Sess, home=str(self.home), system_root=str(self.sysroot), env={"PATH": "/bin"},
+                                  sleep=lambda s: None, temp_root=str(self.tmp / "tmp"), clock=fake_clock(), launch="relay",
+                                  relay=str(relay), **kw)
+        return doc, out
+
+    def test_a_relay_run_registers_the_relay_with_its_hash(self):
+        doc, out = self.run_relay()
+        launch = doc["launch"]
+        self.assertEqual(launch["kind"], "relay")
+        self.assertEqual(launch["relay_sha256"], hashlib.sha256(b"relay bytes").hexdigest())
+        manifest = json.loads(self.sessions[0].manifest_at_launch)
+        self.assertEqual(manifest["path"], launch["relay_path"])
+        self.assertEqual(Path(manifest["path"]).name, "pipe-relay")
+        self.assertEqual(doc["binary"]["path"], str(self.host))
+
+    def test_a_chrome_direct_run_says_so(self):
+        self.mac_env()
+        doc, _ = self.run_mac()
+        self.assertEqual(doc["launch"], {"kind": "chrome_direct", "relay_path": None, "relay_sha256": None})
+
+    def test_a_relay_is_refused_for_the_wrong_case_or_bytes(self):
+        self.mac_env()
+        with self.assertRaisesRegex(Refused, "does not use the relay"):
+            runner.execute_case(CASES["macos.none.ready-hygiene"], self.host, str(self.host), self.tmp / "no", self.anchor(self.host),
+                                family="macos", launch="relay", relay=str(self.relay_file()))
+        doc, _ = self.run_relay(anchored="0" * 64)
+        self.assertIn("differs from the anchored", doc["blocker"])
+        self.assertEqual(self.sessions, [], "Chrome was never started")
 
     def test_macos_direct_launch_records_a_hashed_adapter_identity(self):
         self.mac_env()

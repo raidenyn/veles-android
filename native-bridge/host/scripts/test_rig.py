@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from accdrv import lifecycle, rig as R  # noqa: E402
+from accdrv import fixture as F, lifecycle, rig as R  # noqa: E402
 from accdrv.errors import Blocked, Refused  # noqa: E402
 from accdrv.recorder import ProductFailure, Recorder  # noqa: E402
 from test_driver import (AutoPhaseChrome, CASES, EXT_ID, HOST_NAME, ORIGIN, RecordingRegistration, ScriptedObserver,  # noqa: E402
@@ -54,6 +54,9 @@ class World:
         self.ready_content = "r1\n"
         self.foreign = {}
         self.fixed_shell_output = {}
+        self.telemetry, self.mtu, self.peers_dropped, self.frozen_sample, self.late_writes = False, 247, 0, None, 0
+        self.link_ends, self.ack, self.ignore_commands, self.other_advertiser = {}, None, False, False
+        self.scans, self.samples = 0, 0
 
     # time ------------------------------------------------------------------------------------------------------------------
     def now(self):
@@ -77,22 +80,55 @@ class World:
         ph, args = self.phones[slot], tuple(argv[3:])
         if args in self.fixed_shell_output:
             return R.CmdResult(*self.fixed_shell_output[args])
-        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ready"):
-            return R.CmdResult(0, self.ready_content.encode(), b"")
-        if args == ("shell", "run-as", PKG, "ls", "files"):
-            return R.CmdResult(0, (b"otp23-a01-ready\n" if ph["ready"] else b""), b"")
-        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-server.json"):
-            doc = {"run_id": "r1", "status": "RUNNING" if ph["running"] else "CAPTURED", "states": ph["states"], "records": ph["records"]}
-            return R.CmdResult(0, json.dumps(doc).encode(), b"")
+        for model in (self._run_as, self._package):
+            answer = model(slot, ph, args)
+            if answer is not None:
+                return answer
+        if args == ("shell", "date", "+%s%3N"):
+            return R.CmdResult(0, str(int(self.now() + SKEW + self.clock_jitter * (len(self.argv_log) % 3))).encode() + b"\n", b"")
+        raise AssertionError(f"unmodelled adb command {args}")
+
+    def _package(self, slot, ph, args):
         if args == ("shell", "pm", "path", PKG):
             return R.CmdResult(0, b"package:/data/app/~~abc==/me.nagaev.veles.otp23-xyz==/base.apk\n", b"")
         if args[:2] == ("exec-out", "cat"):
             return R.CmdResult(0, ph["apk"], b"")
         if args == ("shell", "dumpsys", "package", PKG):
             return R.CmdResult(0, ph["versions"].encode(), b"")
-        if args == ("shell", "date", "+%s%3N"):
-            return R.CmdResult(0, str(int(self.now() + SKEW + self.clock_jitter * (len(self.argv_log) % 3))).encode() + b"\n", b"")
-        raise AssertionError(f"unmodelled adb command {args}")
+        return None
+
+    def _run_as(self, slot, ph, args):
+        if args[:5] == ("shell", "run-as", PKG, "sh", "-c"):
+            return self._command(args[5])
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ack.json"):
+            return R.CmdResult(0, json.dumps(self.ack).encode(), b"") if self.ack else R.CmdResult(1, b"", b"")
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ready"):
+            return R.CmdResult(0, self.ready_content.encode(), b"")
+        if args == ("shell", "run-as", PKG, "ls", "files"):
+            return R.CmdResult(0, (b"otp23-a01-ready\n" if ph["ready"] else b""), b"")
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-server.json"):
+            doc = {"run_id": "r1", "status": "RUNNING" if ph["running"] else "CAPTURED", "states": ph["states"], "records": ph["records"]}
+            if self.telemetry:
+                doc.update(self._transport(slot))
+            return R.CmdResult(0, json.dumps(doc).encode(), b"")
+        return None
+
+    def _command(self, script):
+        request = json.loads(base64.b64decode(re.search(r"echo (\S+) \|", script).group(1)))
+        if not self.ignore_commands:
+            self.sleep(0.3)
+            self.ack = {**request, "epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of("A")]}
+        return R.CmdResult(0, b"", b"")
+
+    def _transport(self, slot):
+        self.samples += 1
+        sampled = self.frozen_sample or int(self.now() + SKEW)
+        total = len(self.phones[slot]["records"])
+        if self.late_writes and self.samples % 2 == 0:
+            total += self.late_writes * (self.samples // 2)
+        peer = {"peer": self.peer_of(slot), "mtu": self.mtu, "connects": 1, "disconnects": 0, "inbound_total": total,
+                "inbound_dropped": 0, "link_ends": self.link_ends.get(slot, []), "truncated": False}
+        return {"transport": [peer], "sampled_ms": sampled, "peers_dropped": self.peers_dropped}
 
     # connector --------------------------------------------------------------------------------------------------------------
     def phone_record(self, slot, data):
@@ -163,7 +199,7 @@ class World:
 
     def _js_scan(self, expr):
         if "startScan(" in expr:
-            return self._start_scan()
+            return self._start_scan(expr)
         if "disconnectDevice(" in expr:
             self.disconnected = getattr(self, "disconnected", []) + [expr]
             return {"type": "disconnected"}
@@ -174,14 +210,21 @@ class World:
             return out
         return UNMODELLED
 
-    def _start_scan(self):
+    def _start_scan(self, service=""):
         if self.scan_error or self.condition:
             return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
+        self.scans += 1
+        handle = f"scan{self.scans}"
+        if F.UNRELATED_SERVICE_UUID in service:
+            if self.other_advertiser:
+                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": "dev-other", "label": "Other",
+                                                             "scan_handle": handle}, "orphan_correlated": False})
+            return {"type": "scan_state", "status": "started", "scan_handle": handle}
         for s in self.order:
             if self.phones[s]["ready"]:
-                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
+                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": handle},
                                     "orphan_correlated": False})
-        return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
+        return {"type": "scan_state", "status": "started", "scan_handle": handle}
 
     def _js_connect(self, expr):
         m = re.search(r'connectDevice\(\{device_handle: "([^"]+)"\}\)', expr)
@@ -298,6 +341,10 @@ class RigBase(unittest.TestCase):
         ctx = lifecycle.Ctx(case, rec, chrome=chrome, observer=obs, host_exe="/x/veles-native-host", host_name=HOST_NAME, ext_dir="/ext",
                             ext_id=EXT_ID, origin=ORIGIN, rig=rig, clock=self.world.clock_s, sleep=self.world.sleep, **kw)
         return ctx, {"session": "S1"}
+
+    def writes(self):
+        """A write counter that counts exactly the records the phones logged."""
+        return lambda slot, since_ms=None: len(self.world.phones[slot]["records"])
 
     def sent_count(self):
         return sum(1 for e in self.world.js_log if "velesAcceptance.send(" in e)
@@ -679,7 +726,7 @@ class TransferTests(RigBase):
             self.assertEqual((len(mine), len(other)), (1, 0))
 
     def test_recorded_fields_satisfy_the_real_validator_transfer_checks(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         rig.observe_phone_receipts(ctx, st)
@@ -738,7 +785,7 @@ class TransferTests(RigBase):
         self.assertEqual(st["rig"]["rejections"][0]["gatt_writes"], None)
 
     def test_rejected_sizes_with_a_probe_record_zero_writes_and_error_codes(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 7)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_rejected_sizes(ctx, st)
         self.assertEqual([(r["size"], r["gatt_writes"]) for r in st["rig"]["rejections"]], [(0, 0), (4097, 0), (5120, 0)])
         self.assertTrue(all(r["error_code"] == "invalid_request" for r in st["rig"]["rejections"]))
@@ -746,7 +793,7 @@ class TransferTests(RigBase):
     def test_a_probe_that_sees_writes_for_a_rejected_size_is_a_product_failure(self):
         counter = {"n": 0}
 
-        def probe(slot):
+        def probe(slot, since_ms=None):
             counter["n"] += 1
             return counter["n"] // 2 * 3  # grows between the before/after reads
         rig, ctx, st = self.linked(gatt=probe)
@@ -755,11 +802,12 @@ class TransferTests(RigBase):
         self.assertIn("GATT write(s) were observed", str(e.exception))
 
     def test_a_rejected_size_that_the_host_accepts_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         orig = self.world.js
 
         def js(expr):
-            if "send(" in expr and "armed" not in expr:
+            m = re.search(r'atob\("([^"]*)"\)', expr)
+            if m and len(base64.b64decode(m.group(1))) in (0, 4097, 5120):
                 return {"type": "sent", "connection_handle": "conn-A"}
             return orig(expr)
         self.world.js = js
@@ -767,7 +815,7 @@ class TransferTests(RigBase):
             rig.send_rejected_sizes(ctx, st)
 
     def test_a_rejected_size_that_still_reaches_a_phone_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         orig = self.world.js
 
         def js(expr):
@@ -781,7 +829,7 @@ class TransferTests(RigBase):
             rig.send_rejected_sizes(ctx, st)
 
     def test_receipts_controls_and_fragment_check_pass_only_with_evidence(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         rig.observe_phone_receipts(ctx, st)
@@ -793,7 +841,7 @@ class TransferTests(RigBase):
             self.assertIn(c["evidence_ref"], names)
 
     def test_fragment_sized_connector_messages_are_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         self.world.events.append({"at": "t", "message": {"type": "message", "connection_handle": "conn-A", "record_length": 28}})
         with self.assertRaises(ProductFailure) as e:
@@ -801,7 +849,7 @@ class TransferTests(RigBase):
         self.assertIn("fragments", str(e.exception))
 
     def test_no_connector_echo_means_the_fragment_claim_is_unproven(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         st["rig"]["events"] = [e for e in st["rig"]["events"] if e.get("type") != "message"]
         self.world.events = []
@@ -809,14 +857,14 @@ class TransferTests(RigBase):
             rig.observe_phone_receipts(ctx, st)
 
     def test_a_receipt_without_a_phone_record_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         st["rig"]["receipts"][0]["sha256"] = "f" * 64
         with self.assertRaises(ProductFailure):
             rig.observe_phone_receipts(ctx, st)
 
     def test_identical_per_phone_digests_fail_the_distinctness_control(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         for t in st["rig"]["transfers"]:
             t["expected_sha256"] = "d" * 64
@@ -1007,6 +1055,120 @@ class FailureTests(RigBase):
 
 
 # ---- scanning case ----------------------------------------------------------------------------------------------------------------------
+class FixtureProbeTests(RigBase):
+    """The probes read the running fixture's counters of the peer that was bound by bytes."""
+
+    def linked(self):
+        rig = self.make_rig()
+        counters = F.LinkCounters(rig, clock=self.world.clock_s, sleep=self.world.sleep)
+        rig.capacity_probe, rig.gatt_write_probe = counters.capacity, counters.writes
+        ctx, st = self.ctx(AB_TRANSFER, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def test_capacity_and_writes_come_from_the_bound_peer_also_beside_a_second_one(self):
+        self.world.telemetry = True
+        self.world.foreign = {"A": ["f" * 16]}
+        self.world.phones["A"]["states"] = [{"epoch_ms": int(self.world.t + SKEW), "peers": ["f" * 16]}]
+        rig, ctx, st = self.linked()
+        self.assertEqual({l["slot"]: l["capacity"] for l in ctx.rec.fields["links"]},
+                         {"A": {"kind": "att_mtu", "value": 247}, "B": {"kind": "att_mtu", "value": 247}})
+        rig.send_boundary_sizes(ctx, st)
+        rig.send_rejected_sizes(ctx, st)
+        self.assertEqual([r["gatt_writes"] for r in st["rig"]["rejections"]], [0, 0, 0])
+
+    def test_no_mtu_or_no_counters_is_blocked(self):
+        for telemetry, mtu, wanted in ((True, None, "no MTU"), (False, 247, "no link counters")):
+            with self.subTest(wanted=wanted):
+                self.world = World()
+                self.world.telemetry, self.world.mtu = telemetry, mtu
+                rig, ctx, st = self.linked()
+                with self.assertRaisesRegex(Blocked, wanted):
+                    rig.send_boundary_sizes(ctx, st)
+                self.assertEqual(self.sent_count(), 2, "only the two bind challenges")
+
+    def test_a_write_that_shows_up_only_in_a_later_sample_is_a_failure(self):
+        self.world.telemetry = True
+        rig, ctx, st = self.linked()
+        self.world.late_writes = 1  # every rejected size leaks a write that the next sample does not have yet
+        with self.assertRaisesRegex(ProductFailure, "GATT write"):
+            rig.send_rejected_sizes(ctx, st)
+
+    def test_no_sample_late_enough_is_blocked(self):
+        self.world.telemetry = True
+        rig, ctx, st = self.linked()
+        self.world.frozen_sample = int(self.world.t + SKEW)
+        with self.assertRaisesRegex(Blocked, "late enough"):
+            rig.send_rejected_sizes(ctx, st)
+
+    def test_dropped_peers_are_blocked(self):
+        self.world.telemetry, self.world.peers_dropped = True, 1
+        rig, ctx, st = self.linked()
+        with self.assertRaisesRegex(Blocked, "dropped"):
+            rig.send_rejected_sizes(ctx, st)
+
+
+class DropLinksTests(RigBase):
+    def linked(self):
+        self.world.telemetry = True
+        rig = self.make_rig()
+        rig.link_failer = R.FixtureCommand(rig, clock=self.world.clock_s, sleep=self.world.sleep)
+        ctx, st = self.ctx(AB_FAIL, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def writes_to_phones(self):
+        return [a for a in self.world.argv_log if "sh" in a]
+
+    def test_one_command_file_is_written_and_its_ack_is_waited_for(self):
+        rig, ctx, st = self.linked()
+        rig.fail_phone_A_link(ctx, st)
+        self.assertEqual(len(self.writes_to_phones()), 1)
+        self.assertIn("files/otp23-a01-command.json", self.writes_to_phones()[0][-1])
+        self.assertEqual(st["rig"]["drop_ack"], self.world.ack["epoch_ms"])
+        self.assertNotIn("A", st["rig"]["stopped"], "the fixture keeps running")
+
+    def test_without_an_ack_the_trigger_is_blocked(self):
+        rig, ctx, st = self.linked()
+        self.world.ignore_commands = True
+        with self.assertRaisesRegex(Blocked, "acknowledge"):
+            rig.fail_phone_A_link(ctx, st)
+
+    def test_the_link_counts_as_released_only_with_a_link_end_after_the_ack(self):
+        rig, ctx, st = self.linked()
+        rig.fail_phone_A_link(ctx, st)
+        self.world.phones["A"]["states"].append({"epoch_ms": int(self.world.now() + SKEW), "peers": []})  # the server's own list
+        with self.assertRaisesRegex(ProductFailure, "unreleased=..A.."):
+            rig.observe_link_release(ctx, st)
+        self.world.link_ends["A"] = [self.world.ack["epoch_ms"] + 100]
+        rig.observe_link_release(ctx, st)
+
+    def test_the_read_only_adb_still_refuses_the_write(self):
+        rig, _, _ = self.linked()
+        with self.assertRaises(Refused):
+            rig.adb("A", "shell", "run-as", PKG, "sh", "-c", "'echo x > files/otp23-a01-command.json'")
+
+
+class ScanControlTests(RigBase):
+    def scan(self, find_other=True):
+        self.world.other_advertiser = find_other
+        self.world.phones["B"]["ready"] = False  # phone B only advertises the other service
+        rig = self.make_rig(unrelated_advertiser=F.UnrelatedAdvertiser())
+        ctx, st = self.ctx("windows.A.scanning-hygiene", rig)
+        rig.observe_device_found(ctx, st)
+        return ctx
+
+    def test_the_advertiser_is_found_by_its_service_and_not_by_the_veles_scan(self):
+        ctx = self.scan()
+        self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["unrelated_advertiser_not_reported"], "pass")
+
+    def test_an_advertiser_that_was_never_found_shows_nothing(self):
+        with self.assertRaisesRegex(Blocked, "was not found"):
+            self.scan(find_other=False)
+
+
 class ScanningTests(RigBase):
     def setUp(self):
         super().setUp()
@@ -1236,7 +1398,7 @@ class ReviewFixTests(RigBase):
         return rig, ctx, st
 
     def full_transfer(self, **kw):
-        rig, ctx, st = self.linked(gatt_write_probe=lambda slot: 0, **kw)
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes(), **kw)
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         return rig, ctx, st
@@ -1284,7 +1446,7 @@ class ReviewFixTests(RigBase):
         self.assertIn("not every sent record produced its echo", str(e.exception))
 
     def test_I1_observing_receipts_without_any_rejection_run_is_blocked(self):
-        rig, ctx, st = self.linked(gatt_write_probe=lambda s: 0)
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes())
         rig.send_boundary_sizes(ctx, st)
         with self.assertRaises(Blocked) as e:
             rig.observe_phone_receipts(ctx, st)
@@ -1305,8 +1467,7 @@ class ReviewFixTests(RigBase):
         rig.observe_recovery(ctx, st)
         self.assertNotIn("not_reinterpreting_historical_accessdenied", self.controls(ctx))
         doc = ctx.rec.finalize()
-        self.assertEqual(doc["declared_status"], "BLOCKED")
-        self.assertIn("not_reinterpreting_historical_accessdenied", doc["blocker"])
+        self.assertNotIn("not_reinterpreting_historical_accessdenied", [c["name"] for c in doc["controls"]])
 
     def test_I2_native_code_source_value_is_captured_as_evidence(self):
         self.world = World()
