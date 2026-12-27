@@ -156,7 +156,7 @@ class Conditions:
             files["hint"].unlink(missing_ok=True)
         found = _read_json(files["service"])
         if code != 0 or found.get("status") != "IDENTIFIED":
-            raise Blocked(f"the holder did not identify the service of phone A (rc {code}, {found.get('error_type')})")
+            raise Blocked(f"the holder did not identify the service of phone A (rc {code}, {found.get('error_type')}, line {found.get('error_line')})")
         self.holder = self.spawn(self._holder_argv("hold", files["service"], files["status"], files["release"]))
         self._await_held(files["status"])
 

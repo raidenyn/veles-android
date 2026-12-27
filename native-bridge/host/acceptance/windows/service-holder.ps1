@@ -59,6 +59,7 @@ try {
 } catch {
     $Record.status = 'ERROR'
     $Record.error_type = $_.Exception.GetType().Name
+    $Record.error_line = $_.InvocationInfo.ScriptLineNumber
 } finally {
     Save-Record
 }
