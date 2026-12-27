@@ -59,8 +59,25 @@ fn encode(point: &ProjectivePoint) -> Vec<u8> {
 }
 
 fn scalar(bytes: &[u8]) -> Result<Scalar, Error> {
-    let bytes: [u8; 32] = bytes.try_into().map_err(|_| Error::Failed)?;
-    Option::<Scalar>::from(Scalar::from_repr(bytes.into())).ok_or(Error::Failed)
+    let bytes: &[u8; 32] = bytes.try_into().map_err(|_| Error::Failed)?;
+    let repr: Zeroizing<FieldBytes> = Zeroizing::new((*bytes).into());
+    Option::<Scalar>::from(Scalar::from_repr(*repr)).ok_or(Error::Failed)
+}
+
+/// Each part with its length takes eight bytes more than the part itself.
+fn transcript_len(parts: &[&[u8]]) -> usize {
+    parts.iter().map(|part| 8 + part.len()).sum()
+}
+
+/// The transcript holds the shared secret, so it gets its whole size before the first write and
+/// no earlier copy of it is left behind.
+fn transcript(parts: &[&[u8]]) -> Zeroizing<Vec<u8>> {
+    let mut tt = Zeroizing::new(Vec::with_capacity(transcript_len(parts)));
+    for part in parts {
+        tt.extend_from_slice(&(part.len() as u64).to_le_bytes());
+        tt.extend_from_slice(part);
+    }
+    tt
 }
 
 /// Frozen six-ASCII-digit to scalar transform; zero is valid for the password.
@@ -256,7 +273,6 @@ impl Pairing {
             k.zeroize();
             return Err(Error::Failed);
         }
-        let mut tt = Zeroizing::new(Vec::new());
         let k_bytes = Zeroizing::new(encode(&k));
         k.zeroize();
         let w_bytes: Zeroizing<FieldBytes> = Zeroizing::new(w.to_bytes());
@@ -265,17 +281,14 @@ impl Pairing {
         } else {
             (peer, self.public.as_slice())
         };
-        for part in [
+        let tt = transcript(&[
             self.ids.0.as_slice(),
             self.ids.1.as_slice(),
             pa,
             pb,
             k_bytes.as_slice(),
             &w_bytes[..],
-        ] {
-            tt.extend_from_slice(&(part.len() as u64).to_le_bytes());
-            tt.extend_from_slice(part);
-        }
+        ]);
         let digest = Zeroizing::new(<[u8; 32]>::from(Sha256::digest(tt.as_slice())));
         let mut keys = Zeroizing::new([0u8; 32]);
         let mut info = b"ConfirmationKeys".to_vec();
@@ -350,6 +363,22 @@ impl Pairing {
 #[cfg(test)]
 mod rng_tests {
     use super::*;
+
+    #[test]
+    fn the_transcript_never_moves() {
+        // Longer identities than any caller has, the two points, K and w.
+        let identity = [1u8; 255];
+        let point = [2u8; 65];
+        let scalar = [3u8; 32];
+        let parts: [&[u8]; 6] = [&identity, &identity, &point, &point, &point, &scalar];
+        let reserved = transcript_len(&parts);
+
+        let tt = transcript(&parts);
+
+        assert_eq!(tt.len(), reserved);
+        assert_eq!(tt.capacity(), reserved);
+    }
+
     #[test]
     fn entropy_failure_and_degenerate_scalar_are_bounded() {
         assert!(matches!(
