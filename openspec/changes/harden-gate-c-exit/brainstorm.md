@@ -110,6 +110,23 @@ Question: do the drops of macOS permission denial, Windows without an adapter an
 
 Answer: "Yes, they hold (Recommended)"
 
+### 2026-12-27: Six rows that the adjudication did not pass
+
+Question: Gate C has 47 PASS, 0 FAIL and 6 rows NOT RUN: `P.ninth-client` (a debug counter filled the slots),
+`P.log` (only the locked run and the last 19 minutes were captured), `W.connect-to-absent-phone` (the error came before
+the 20 s limit), `W.browser-storage` and `M.browser-storage` (`storage.session` holds codes by design) and
+`W.no-expired-code-after-restart` (no stored record). Narrow the first five claims to what was observed and rerun the
+sixth, then accept; or ask again after that; or reject Gate C. The question also listed the limits of the passed rows:
+the open session that delivered one more code after the key loss, the macOS phone that did not come back by itself in
+two of three tries, the old trace files left out of the app data scan, and what no run shows.
+
+Answer: "Fix rows, then accept (Recommended)": narrow the five claims, rerun the Windows check, and record ACCEPTED
+when it passes; when it does not, ask again.
+
+The rerun passed (`docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun.md`). The second adjudication
+found the narrowed `P.ninth-client` wording still wrong, because all eight slots were freed, not one; the claim now says
+"connects after the slots are free".
+
 ## Open Questions
 
-None. The Gate C acceptance is asked when the evidence is complete.
+None.

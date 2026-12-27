@@ -17,7 +17,7 @@ The tool took no pictures: it refuses one while the page keeps writing names. Co
 | `bridge-replaced` | pass | pass | Registration pointed at a second build of the frozen commit while connected: the old process served until Shut down, the new one after Retry (seen in the process list). On macOS the two unsigned builds have the same hash. |
 | `connect-to-absent-phone` | pass | pass | Disconnected, sharing turned off on that phone, then Connect: the bridge answered `connect_failed` (Windows `unreachable`, from Windows itself, 7.8 s after Connect; macOS `setup_timeout`, at the 20 s limit), and the second phone stayed connected and delivered. |
 | `damaged-trust-store` | pass | pass | The stored trust record was overwritten and read back, then the page reloaded: "The pairing data of this computer cannot be read", no phone, no code. After "Reset pairing data" both phones paired again. |
-| `no-expired-code-after-restart` | pass | pass | A code was shown, the browser and bridge were ended after its expiry and started again (12 to 14 min after the code): neither the code nor its merchant was on the page. |
+| `no-expired-code-after-restart` | pass, see `rerun.md` | pass | A code was shown, the browser and bridge were ended after its expiry and started again (12 to 14 min after the code): neither the code nor its merchant was on the page. |
 
 Attempts that did not count, both on macOS: `bridge-removed-invalid-locked` (the phone had locked under the default
 policy, so it correctly held the code back) and `connect-to-absent-phone-invalid-pairing-panel` (the case clicked

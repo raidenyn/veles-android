@@ -130,3 +130,42 @@ Rows judged: the 53 that `docs/gate-c/matrix.json` lists as `NOT RUN`.
 - The phone's log during the crash, key-loss, damaged-store and computer rows.
 - Direct proof of key erasure on the phone; it is inferred from ended processes and new sessions, and tested automatically.
 - An open session ending when the identity key is lost: it does not.
+
+# Second adjudication, 2026-12-27
+
+By the same adjudicator, after the five narrowed claims, the Windows rerun and the corrected notes. It ran no case and
+touched no device. It judged the six rows from the evidence, not from the status that `docs/gate-c/matrix.json` already
+had. **PASS: 5. NOT RUN as worded: 1.** The first section above is unchanged and describes the state before this.
+
+| Row | Verdict | Why |
+|---|---|---|
+| `P.ninth-client` | NOT RUN as worded | "Connects after one is free" was not observed: the debug counter went from eight to none, and the user then chose Connect. The adjudicator proposed that wording above, and it was wrong. With "A client is refused while all eight slots are taken, and connects after the slots are free" the row is a PASS, without a new run |
+| `P.log` | PASS | The claim now names the two windows and the line of the test's own command, and `not_shown` names the logs that were not kept |
+| `W.connect-to-absent-phone` | PASS | The port log shows the error 7.8 s after Connect, inside the 20 s limit, and the second phone delivering after it |
+| `W.browser-storage` | PASS | The claim is now about the profile's stored data, and `not_shown` names `storage.session`. The case text is fixed by the validator. A new search of the capture and its unpacked tables for any free-standing six-digit number found only parts of time stamps and file names, so the pairing codes missing from the scan list are not there either |
+| `M.browser-storage` | PASS | The same, with the same search |
+| `W.no-expired-code-after-restart` | PASS | The rerun: code seen on the page, browser and bridge ended 12.6 minutes later, no host left, new host process, phone connected again, neither code nor merchant on the page. The raw times agree with each other and with the stored time of the post |
+
+Limits of the rerun, none of which changes the verdict:
+
+- Browser and bridge were restarted together. A restart of the bridge alone, with the page open, is not shown. This also
+  holds for `M.no-expired-code-after-restart`; `not_shown` of both rows should say so.
+- The extension's hash differs from the first build. The adjudicator got the same new hash from the present build folder
+  and found no difference in the product sources between the frozen commit and the branch. The cause stays open.
+- The committed step lines leave out two error messages of a process-list command and two empty lines that the raw file
+  has. They do not affect the result, but `rerun.md` does not say that lines were removed.
+
+## Still wrong or incomplete
+
+- `docs/gate-c/matrix.json`, times: `P.locked-default-policy` says "morning UTC"; the run was 12:06 to 12:39 UTC. The
+  phone rows say 12:50 to 13:30; the first began at 12:40. The leak rows say 14:56 to 15:30; the phone logs end at 15:16.
+- `docs/gate-c/matrix.json`, `P.log`: "the last 19 minutes of the runs" is no longer exact, because the rerun came later.
+  "14:56 to 15:16 UTC" would be. The rerun's phone log was not scanned.
+- `computers.md`: the Windows result of `no-expired-code-after-restart` still rests there on the first run, which left no
+  record. It should point to `rerun.md`.
+- `manifest.json`: the app hash of the OnePlus 6T is now given. It agrees with the other evidence, but no stored raw
+  record shows how it was read.
+- `SHA256SUMS` must be made again, because this section changed this file.
+
+The other corrections asked for above are made and are right. The wording of the other 47 rows holds, with the limits
+that their `not_shown` now names.

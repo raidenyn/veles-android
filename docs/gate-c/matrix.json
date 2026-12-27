@@ -1,6 +1,10 @@
 {
-  "decision": "OPEN",
-  "decision_reference": null,
+  "decision": "ACCEPTED",
+  "decision_reference": {
+    "words": "Fix rows, then accept (Recommended)",
+    "date": "2026-12-27",
+    "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
+  },
   "rows": [
     {
       "id": "P.locked-default-policy",
@@ -26,7 +30,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27, morning UTC",
+        "time": "2026-12-27 12:06-12:39 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -52,7 +56,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -78,7 +82,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -104,7 +108,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -130,7 +134,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -156,7 +160,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -182,7 +186,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -208,7 +212,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -234,7 +238,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -243,11 +247,25 @@
       "area": "Lifecycle, phone",
       "platform": "phone",
       "case": "Ninth client connects",
-      "claim": "The ninth client is refused and the eight stay connected",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "claim": "A client is refused while all eight slots are taken, and connects after the slots are free",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. Eight real clients connected at once: a debug counter filled the slots",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f or, from P.stop-during-start on, me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15, NE2215 user build; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 12:40-13:30 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -272,7 +290,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -298,7 +316,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -324,7 +342,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -364,7 +382,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -390,7 +408,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 12:50-13:30 UTC",
+        "time": "2026-12-27 12:40-13:30 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -426,11 +444,26 @@
       "area": "Leaks",
       "platform": "phone",
       "case": "Phone log holds no code, name or pairing code",
-      "claim": "The phone log of the runs holds none of their codes, names or pairing codes",
-      "status": "NOT RUN",
-      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "claim": "The phone logs captured in the locked run and between 14:56 and 15:16 UTC hold none of their codes, names or pairing codes, apart from one line that the test's own adb command wrote in the locked run's log",
+      "status": "PASS",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release. The phone log of the other phone rows and of the computer rows, which was not kept",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/README.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 3f62ebd357ec65affb961d4faa445a3f280100a7d43904d4a773e48a07dc6b4f (locked run) and me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "Android 15 phone; computer macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27, locked run and 14:56-15:16 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -455,7 +488,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 14:56-15:30 UTC",
+        "time": "2026-12-27 14:56-15:16 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -728,11 +761,27 @@
       "area": "Computers",
       "platform": "windows",
       "case": "Connect to a phone that stopped sharing after it was found",
-      "claim": "The page shows the bridge's error after its limit and the second phone stays connected",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "claim": "The page shows the bridge's error within its limit and the second phone stays connected",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. The error arriving at the 20 s limit: Windows returned it after 7.8 s",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/connect-to-absent-phone/judgement.json",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/connect-to-absent-phone/log.jsonl"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 13:38-14:24 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -839,10 +888,25 @@
       "platform": "windows",
       "case": "No expired code is shown after a restart",
       "claim": "A restart of bridge or browser shows no expired code",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. A restart of the bridge alone: the browser and the bridge were ended together",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun/windows-no-expired-code.txt"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "rebuilt for the rerun, sorted file hashes sha256 d917a1de69020f3fd5dce36acd28b8b0f56e25c647d2af1b8a0f53c9e7678c34",
+          "host": "unsigned host rebuilt for the rerun, sha256 46e6ca71e425e1cb660ad799bb446aabd258f19972ca8cf7164204cc95a4238c",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 15:38-15:53 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -1029,7 +1093,7 @@
           "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 14:56-15:30 UTC",
+        "time": "2026-12-27 14:56-15:16 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -1055,7 +1119,7 @@
           "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 14:56-15:30 UTC",
+        "time": "2026-12-27 14:56-15:16 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -1064,11 +1128,25 @@
       "area": "Leaks",
       "platform": "windows",
       "case": "Browser storage holds no code, name or pairing code",
-      "claim": "The test profile's storage holds none of them",
-      "status": "NOT RUN",
-      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "claim": "The test profile's stored data holds none of them",
+      "status": "PASS",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge. storage.session, which is memory only and holds the recent codes by design",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "unsigned host sha256 b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
+          "os": "Windows 11 Pro 26H2 build 26300.10251",
+          "chrome": "159.0.8154.112",
+          "adapter": "Qualcomm FastConnect 7800 Dual Bluetooth, driver 3.1.0.1407"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:16 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {
@@ -1414,7 +1492,7 @@
       "case": "No expired code is shown after a restart",
       "claim": "A restart of bridge or browser shows no expired code",
       "status": "PASS",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A stored output of the check: a dated note only",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. A stored output of the check: a dated note only. A restart of the bridge alone: the browser and the bridge were ended together",
       "evidence": {
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
         "paths": [
@@ -1617,7 +1695,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 14:56-15:30 UTC",
+        "time": "2026-12-27 14:56-15:16 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -1643,7 +1721,7 @@
           "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
         },
         "clock": "computer UTC / phone local (UTC+7)",
-        "time": "2026-12-27 14:56-15:30 UTC",
+        "time": "2026-12-27 14:56-15:16 UTC",
         "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
@@ -1652,11 +1730,25 @@
       "area": "Leaks",
       "platform": "macos",
       "case": "Browser storage holds no code, name or pairing code",
-      "claim": "The test profile's storage holds none of them",
-      "status": "NOT RUN",
-      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "claim": "The test profile's stored data holds none of them",
+      "status": "PASS",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge. storage.session, which is memory only and holds the recent codes by design",
       "evidence": {
-        "reason": "Runs on the frozen commit"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/leaks.md"
+        ],
+        "identities": {
+          "app": "me.nagaev.veles.otp23 apk sha256 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e",
+          "extension": "sorted file hashes sha256 732eb82399ea9fcf6731399f54960dea1e68a24f75027e33be286bde2773bb34",
+          "host": "signed test host sha256 07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
+          "os": "macOS 26.5.2 (25F84)",
+          "chrome": "159.0.8154.112",
+          "adapter": "Built-in, chipset BCM_4387, MacBookPro18,2"
+        },
+        "clock": "computer UTC / phone local (UTC+7)",
+        "time": "2026-12-27 14:56-15:16 UTC",
+        "adjudication": "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
       }
     },
     {

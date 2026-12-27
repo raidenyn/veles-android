@@ -1,0 +1,10 @@
+15:38:42 pre: 1 phone connected
+shown on page 1 posted 15:38:49
+15:38:49 code posted and checked on the page
+15:51:27 browser ended and started: hosts after browser end: 0 started
+devtools 200
+15:52:10 new page:
+Recent codes  No recent codes.  Automatic copy  Automatic copy is off.  When this is on, each new code that a phone sends is copied to the clipboard at once, also while this tab is in the background. Each time a phone answers a request for its codes, for example after it connects, its newest code is copied again. This replaces what is on the clipboard, and other apps on this computer can read it. It applies to all phones.  Turn on automatic copy Phones Phone Connected No recent codes on this phone. Disconnect Refresh codes Remove Pair a phone Reconnect Shut down
+minutes since post 13.5 expired code shown 0 shop shown 0
+host processes: 1
+sha256 46e6ca71e425e1cb660ad799bb446aabd258f19972ca8cf7164204cc95a4238c started 15:51:44 UTC

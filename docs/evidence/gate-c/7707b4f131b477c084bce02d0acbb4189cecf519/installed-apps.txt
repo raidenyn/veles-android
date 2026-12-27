@@ -1,0 +1,3 @@
+Read on 2026-12-27 after the runs with `adb shell sha256sum` on the installed debug app:
+NE2215: 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e
+OnePlus 6T: 0a35c62a49c9a12ec1077f371c74fd06286dbf35f75bd2d43753e5f59e20e20e

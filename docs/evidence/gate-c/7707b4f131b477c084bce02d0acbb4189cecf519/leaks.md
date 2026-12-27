@@ -14,7 +14,7 @@ codes cannot be checked.
 | `W.page-and-worker-console`, `M.page-and-worker-console` | Every console message and exception of the page and the worker, over DevTools | pass |
 | `W.browser-storage`, `M.browser-storage` | `storage.local`, `storage.sync`, `localStorage`, `sessionStorage`, IndexedDB, and the profile's storage folders | pass, see below |
 
-- **Phone logs:** the captures cover only the last 19 minutes of the runs, and the locked run kept its own log. No
+- **Phone logs:** the captures cover only 14:56 to 15:16 UTC (the later rerun's log was not scanned), and the locked run kept its own log. No
   log was kept of the other phone rows or of the computer rows. The locked run's log holds one code and name, written
   there by the test's own `adb` command.
 - **App data:** four matches were found, each a run of six digits inside a longer number or a hex id in
