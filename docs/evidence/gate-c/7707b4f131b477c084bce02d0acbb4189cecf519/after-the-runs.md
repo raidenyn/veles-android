@@ -14,3 +14,8 @@ The changes are: the 1 second key erasure for explicit session endings, pairing 
 being answered; and Bluetooth stack errors at the server's start and close. They are proven by unit tests only, not on a
 device. The extension, the Rust core and the Native Messaging host did not change. By the owner's decision of
 2026-12-27 the rows are not run again.
+
+A short check, not a Gate C row, ran the new build on the NE2215 (debug app, apk sha256
+`cb797a618d37129b1d1b02bd6e627df1bf3ec68132a5815ba59e2ecce7f07110`): sharing turned on and off three times, and a
+pairing window opened and cancelled. The service started and stopped each time and the log held no crash. No computer
+took part, so no session, removal or revocation ran.
