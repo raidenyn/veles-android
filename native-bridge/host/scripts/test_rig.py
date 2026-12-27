@@ -57,6 +57,7 @@ class World:
         self.telemetry, self.mtu, self.peers_dropped, self.frozen_sample, self.late_writes = False, 247, 0, None, 0
         self.link_ends, self.ack, self.ignore_commands, self.other_advertiser = {}, None, False, False
         self.scans, self.samples = 0, 0
+        self.posted_ms, self.ended_ms, self.fed_too_late = None, None, False
 
     # time ------------------------------------------------------------------------------------------------------------------
     def now(self):
@@ -146,6 +147,7 @@ class World:
     def resolve_armed_by_host(self, code, stage, **kw):
         self.host_event(code=code, stage=stage, **kw)
         self.armed, self.pending = {"type": "error", "request_id": "r-armed", "code": code, "stage": stage}, []
+        self.ended_ms = int(self.now())
 
     def stop(self, slot):
         """Like the fixture's stop file: the server closes and the document becomes CAPTURED WITHOUT a final state."""
@@ -184,18 +186,32 @@ class World:
         self.pending = []
 
     def _js_armed(self, expr):
-        if expr == "window.__armedS.settled":
-            return self.armed != "pending"
-        if "window.__armedA = " in expr:
-            self.armed, self.pending = "pending", ["r-armed"]
+        if "startFeed(" in expr:
+            self.armed, self.pending, self.posted_ms, self.ended_ms = "pending", ["r-armed"], int(self.now()), None
+            self.sleep(0.2)
             return True
-        if "window.__armedA ?" in expr:
-            return self.armed if isinstance(self.armed, dict) else {"type": "still_pending"}
+        if expr == "velesAcceptance.stopFeed()":
+            return [] if self.fed_too_late else [self._feed_record()]
         if expr.endswith("snapshot().portOpen"):
             return self.port_open
         if expr.endswith("snapshot()"):
             return {"portOpen": self.port_open, "pending": list(self.pending), "disconnect": None}
         return UNMODELLED
+
+    def _feed_record(self):
+        end = self.armed if isinstance(self.armed, dict) else {"type": "error", "code": "timeout", "stage": "connector_timeout",
+                                                               "synthesized": True}
+        ended = self.ended_ms or int(self.now()) + 1000
+        return {"request_id": "r-armed", "posted_ms": self.posted_ms, "ended_ms": ended, "type": end["type"], "code": end.get("code"),
+                "stage": end.get("stage"), "synthesized": end.get("synthesized", False)}
+
+    def drop_link(self, slot):
+        """Like the fixture's command: acknowledged at once, and the host notices the lost link a little later."""
+        ack = int(self.now() + SKEW)
+        self.release(slot)
+        self.telemetry = True
+        self.link_ends[slot] = [int(self.now() + SKEW)]
+        return ack
 
     def _js_scan(self, expr):
         if "startScan(" in expr:
@@ -276,6 +292,10 @@ class WorldChrome(AutoPhaseChrome):
             return self.world.js(expr)
         if "shutdown()" in expr:
             return self._shutdown()
+        if "sendsThenShutdown(" in expr:
+            self.world.armed, self.world.pending = "pending", ["r-armed", "r-second"]
+            reply = self._shutdown()
+            return {"pending": ["r-armed", "r-second", "r-shutdown"], "reply": {**reply, "request_id": "r-shutdown"}}
         if expr == "velesAcceptance.snapshot()" and not self.world.port_open:
             return {"portOpen": False, "pending": [], "disconnect": {"at": "t", "message": None}}
         return self.world.js(expr)
@@ -292,6 +312,7 @@ class WorldChrome(AutoPhaseChrome):
             self.world.synthesize_port_closed()
         elif self.world.armed == "pending":
             self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
+            self.world.host_event(request_id="r-second", code="internal", stage="shutdown", connection_handle=None)
         self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
         self.world.port_open = False
         self._release_links()
@@ -906,7 +927,7 @@ class FailureTests(RigBase):
     def linked(self, case=AB_FAIL, failer="auto"):
         self.world = World()
         if failer == "auto":
-            failer = lambda slot: self.world.release(slot)  # noqa: E731
+            failer = lambda slot: self.world.drop_link(slot)  # noqa: E731
         rig = self.make_rig(link_failer=failer)
         ctx, st = self.ctx(case, rig)
         rig.connect_phone_A(ctx, st)
@@ -957,7 +978,7 @@ class FailureTests(RigBase):
         orig = self.world.js
 
         def js(expr):
-            if "send(" in expr and "conn-B" in expr and "__armedA" not in expr:
+            if "send(" in expr and "conn-B" in expr:
                 return {"type": "error", "code": "send_failed", "stage": "gatt_write"}
             return orig(expr)
         self.world.js = js
@@ -1028,22 +1049,6 @@ class FailureTests(RigBase):
         rig.observe_link_release(ctx, st)
         self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["release_measured_independently_of_process_exit"], "pass")
 
-    def armed_global(self, how="literal_port_disconnect", fast=False):
-        """A linked AB case with a request armed (and proven pending) by the case-runner hook, then the port gone."""
-        rig, ctx, st = self.linked(case=AB_PORT)
-        st["trigger"] = how
-        if fast:
-            orig = self.world.js
-
-            def js(expr):
-                if expr == "window.__armedS.settled":
-                    return True  # the request had already completed when we looked
-                return orig(expr)
-            self.world.js = js
-        rig.before_trigger(ctx, st, how)
-        self.world.port_open = False
-        return rig, ctx, st
-
     class Tap:
         def __init__(self, requests):
             self.requests = requests
@@ -1107,6 +1112,59 @@ class FixtureProbeTests(RigBase):
         rig, ctx, st = self.linked()
         with self.assertRaisesRegex(Blocked, "dropped"):
             rig.send_rejected_sizes(ctx, st)
+
+
+class PendingProofTests(RigBase):
+    """A request is armed only when it was provably open while the trigger took effect."""
+
+    def shut(self):
+        rig = self.make_rig()
+        ctx, st = self.ctx(AB_SHUTDOWN, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def fire(self, rig, ctx, st):
+        st["trigger"] = "shutdown_request"
+        return rig.fire_shutdown(ctx, st)
+
+    def test_two_sends_and_shutdown_of_one_step_are_the_proof(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        self.assertEqual(st["rig"]["armed"]["candidates"], ["r-armed", "r-second"])
+        rig.observe_pending_cancellation(ctx, st)
+        self.assertEqual(ctx.rec.fields["pending_request_handling"]["request_id"], "r-armed")
+
+    def test_the_other_send_counts_when_one_finished_first(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        self.world.log[0].update(type="sent", code=None, stage=None)
+        rig.observe_pending_cancellation(ctx, st)
+        self.assertEqual(ctx.rec.fields["pending_request_handling"]["request_id"], "r-second")
+
+    def test_both_finished_first_is_blocked(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        for entry in self.world.log[:2]:
+            entry.update(type="sent", code=None, stage=None)
+        with self.assertRaisesRegex(Blocked, "finished with `sent`"):
+            rig.observe_pending_cancellation(ctx, st)
+
+    def by_time(self, posted, ended, uncertainty=20):
+        rig = self.make_rig()
+        ctx, _ = self.ctx(AB_FAIL, rig)
+        rs = {"phones": {"A": {"clock_offset_ms": 5000, "clock_uncertainty_ms": uncertainty}}, "links": {"A": {"connection": "conn-A"}}}
+        record = {"request_id": "r1", "posted_ms": 1000 + posted, "ended_ms": 1000 + ended, "type": "error"}
+        return rig._armed_by_time(ctx, rs, "A", [record], 6000)
+
+    def test_a_request_open_around_the_acknowledged_time_is_the_armed_one(self):
+        armed = self.by_time(-200, 150)
+        self.assertEqual((armed["proven"], armed["candidates"]), (True, ["r1"]))
+
+    def test_margins_inside_the_clock_uncertainty_prove_nothing(self):
+        for posted, ended in ((-10, 150), (-200, 10), (30, 150), (-200, -30)):
+            with self.subTest(posted=posted, ended=ended):
+                self.assertFalse(self.by_time(posted, ended)["proven"])
 
 
 class DropLinksTests(RigBase):
@@ -1530,7 +1588,8 @@ class ReviewFixTests(RigBase):
         rig, ctx, st = self.linked(case=AB_FAIL, link_failer=self.stop_failer())
         rig.prove_bytes_both_links(ctx, st)
         rig.fail_phone_A_link(ctx, st)
-        rig.observe_pending_cancellation(ctx, st)  # the armed request is cancelled when the server closes
+        with self.assertRaisesRegex(Blocked, "acknowledged time"):  # a stop file gives no time to prove a request pending at
+            rig.observe_pending_cancellation(ctx, st)
         rig.survivor_transfer_phone_B(ctx, st)  # reads A as CAPTURED without treating it as a fixture fault
         self.assertEqual(self.controls(ctx)["survivor_progress_after_failure"], "pass")
         with self.assertRaises(Blocked) as e:
@@ -2002,6 +2061,11 @@ class Option2Tests(RigBase):
         rig.connect_phone_B(ctx, st)
         return rig, ctx, st
 
+    def arm_by_hand(self, st):
+        """A request proven pending on A, without running the trigger that proves it."""
+        self.world.armed, self.world.pending = "pending", ["r-armed"]
+        st["rig"]["armed"] = {"proven": True, "slot": "A", "connection": "conn-A", "candidates": ["r-armed"]}
+
     def check_block(self, ctx, case_id):
         """Run the REAL validator's pending-handling check over the record the rig produced."""
         ve = load_validator()
@@ -2012,14 +2076,13 @@ class Option2Tests(RigBase):
         return checker.defects
 
     def strict(self, case=AB_SHUTDOWN, arm=True, **kw):
-        """Linked shutdown case. arm=True arms+proves a pending request as the case-runner hook would; arm=False leaves that to the real
-        lifecycle._trigger hook when the test calls lifecycle.shutdown_request."""
+        """Linked shutdown case. arm=True sets the state of a proven pending request; arm=False leaves the proof to the real
+        lifecycle.shutdown_request."""
         rig, ctx, st = self.linked(case, **kw)
         rig.prove_bytes_both_links(ctx, st)
         st["host_pid"] = 4242
         if arm:
-            rig.before_trigger(ctx, st, "shutdown_request")
-            self.assertTrue(st["rig"]["armed"]["proven"], st["rig"]["armed"])
+            self.arm_by_hand(st)
         return rig, ctx, st
 
     # EOF: unknown ------------------------------------------------------------------------------------------------------------------
@@ -2042,7 +2105,8 @@ class Option2Tests(RigBase):
         for case_id, trigger in EOF_TRIGGERS.items():
             rig, ctx, st = self.linked(case_id)
             before = self.sent_count()
-            rig.before_trigger(ctx, st, trigger)
+            st["host_pid"] = 4242
+            lifecycle._trigger(ctx, st, trigger, lambda: None)
             self.assertEqual(self.sent_count(), before, case_id)
             self.assertNotIn("armed", st["rig"])
             self.assertNotIn("armed-pending-proof", {c["name"] for c in ctx.rec.captures})
@@ -2074,7 +2138,6 @@ class Option2Tests(RigBase):
     def test_a_synthesized_port_closed_never_becomes_a_host_claim_in_an_eof_case(self):
         rig, ctx, st = self.linked(AB_PORT)
         self.world.armed, self.world.pending = "pending", ["r-armed"]  # something the page happens to hold
-        rig.before_trigger(ctx, st, "literal_port_disconnect")
         st["trigger"] = "literal_port_disconnect"
         self.world.js("velesAcceptance.closePort()")  # only the page closes its port: the connector synthesizes port_closed, locally
         self.assertEqual(self.world.log, [])  # the host log has nothing
@@ -2220,12 +2283,7 @@ class Option2Tests(RigBase):
     def test_a_connector_synthesized_outcome_is_not_host_proof_even_with_the_allowed_signal(self):
         for strict_case, trigger in ((AB_SHUTDOWN, "shutdown_request"), (AB_FAIL, "fail_phone_A_link")):
             rig, ctx, st = self.linked(strict_case)
-            st["host_pid"] = 4242
-            if trigger == "shutdown_request":
-                rig.before_trigger(ctx, st, trigger)
-            else:
-                rig.link_failer = lambda slot: None
-                rig.fail_phone_A_link(ctx, st)
+            self.arm_by_hand(st)
             st["trigger"] = trigger
             code, stage = ("internal", "shutdown") if trigger == "shutdown_request" else ("send_failed", "link_lost")
             # the promise resolved with a synthesized error (never logged by the connector): the host log is empty
@@ -2243,14 +2301,20 @@ class Option2Tests(RigBase):
     def test_shutdown_needs_a_request_proven_pending_at_the_trigger(self):
         rig, ctx, st = self.linked(AB_SHUTDOWN)
         st["host_pid"] = 4242
-        orig = self.world.js
-        self.world.js = lambda expr: True if expr == "window.__armedS.settled" else orig(expr)  # already completed when checked
-        rig.before_trigger(ctx, st, "shutdown_request")
-        self.assertFalse(st["rig"]["armed"]["proven"])
+        orig = ctx.chrome.js
+
+        def one_already_done(session, expr, timeout=60):
+            out = orig(session, expr, timeout)
+            if "sendsThenShutdown(" in expr:
+                out["pending"].remove("r-second")
+            return out
+        ctx.chrome.js = one_already_done
         st["trigger"] = "shutdown_request"
+        rig.fire_shutdown(ctx, st)
+        self.assertFalse(st["rig"]["armed"]["proven"])
         with self.assertRaises(Blocked) as e:
             rig.observe_pending_cancellation(ctx, st)
-        self.assertIn("not provably pending", str(e.exception))
+        self.assertIn("not pending in one step", str(e.exception))
         rig2, ctx2, st2 = self.linked(AB_SHUTDOWN)
         st2["trigger"] = "shutdown_request"  # nothing armed at all
         with self.assertRaises(Blocked) as e2:
@@ -2303,10 +2367,11 @@ class Option2Tests(RigBase):
         rig.connect_phone_A(ctx, st)
         rig.connect_phone_B(ctx, st)
         before = self.sent_count()
-        rig.before_trigger(ctx, st, "shutdown_request")
+        st["host_pid"] = 4242
+        lifecycle.shutdown_request(ctx, st)
         self.assertEqual(self.sent_count(), before)
         self.assertNotIn("armed", st["rig"])
-        self.assertNotIn("window.__armedA", "".join(self.world.js_log))
+        self.assertNotIn("sendsThenShutdown", "".join(self.world.js_log))
 
     def test_only_explicit_shutdown_arms_among_the_global_triggers(self):
         armed_cases = []
@@ -2319,13 +2384,15 @@ class Option2Tests(RigBase):
     def per_phone(self, failer="auto"):
         self.world = World()
         if failer == "auto":
-            failer = lambda slot: self.world.release(slot)  # noqa: E731
+            failer = lambda slot: self.world.drop_link(slot)  # noqa: E731
         rig = self.make_rig(link_failer=failer)
         ctx, st = self.ctx(AB_FAIL, rig)
         rig.connect_phone_A(ctx, st)
         rig.connect_phone_B(ctx, st)
         rig.prove_bytes_both_links(ctx, st)
         rig.fail_phone_A_link(ctx, st)
+        if not st["rig"]["armed"]["proven"]:
+            self.arm_by_hand(st)
         return rig, ctx, st
 
     def test_per_phone_failure_accepts_only_send_failed_link_lost(self):

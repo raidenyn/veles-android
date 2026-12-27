@@ -30,7 +30,7 @@ class UnattachedRig:
     """Default rig: nothing is attached, so every phone/condition/link measurement is Blocked."""
 
     def __getattr__(self, name):
-        if name.startswith("_") or name in ("cleanup", "before_trigger"):
+        if name.startswith("_") or name in ("cleanup", "fire_shutdown"):
             raise AttributeError(name)
 
         def blocked(ctx, st):
@@ -169,9 +169,6 @@ def _trigger(ctx, st, how, fn):
     bind = getattr(ctx.pipe_tap, "bind", None)
     if bind is not None:
         bind(st["host_pid"])
-    hook = getattr(ctx.rig, "before_trigger", None)
-    if hook is not None:  # lets the rig arm an in-flight request and prove it pending immediately before the trigger fires
-        hook(ctx, st, how)
     st["trigger_wall"] = ctx.rec.clock()
     out = fn()
     ctx.rec.capture(f"trigger-{how}", "chrome_cdp", {"trigger": how, "at": st["trigger_wall"], "result": out})
@@ -191,7 +188,8 @@ def chrome_owned_pipe_closure(ctx, st):
 
 def shutdown_request(ctx, st):
     def go():
-        reply = ctx.js(st, "velesAcceptance.shutdown()")
+        fire = getattr(ctx.rig, "fire_shutdown", None)  # the rig may post requests in the same step, to prove them pending
+        reply = fire(ctx, st) if fire else ctx.js(st, "velesAcceptance.shutdown()")
         st["shutdown_reply"] = reply
         return reply
     _trigger(ctx, st, "shutdown_request", go)

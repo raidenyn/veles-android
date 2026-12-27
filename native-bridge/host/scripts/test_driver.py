@@ -1377,7 +1377,7 @@ class AttachedRig:
     """TEST-ONLY rig whose every call succeeds. It exists to prove the driver's own sequencing; it is not a phone."""
 
     def __getattr__(self, name):
-        if name.startswith("_") or name in ("cleanup", "before_trigger"):
+        if name.startswith("_") or name in ("cleanup", "fire_shutdown"):
             raise AttributeError(name)
         return lambda ctx, st: None
 

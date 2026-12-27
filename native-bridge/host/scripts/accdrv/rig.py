@@ -61,6 +61,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9._:~-]{1,128}$")
 RELEASE_BOUND_S = 30.0  # OTP-23 pre-declared link-release bound (package1_phone_bound.py); a parameter, not a new claim
 CLOCK_SAMPLES = 7
+PENDING_BYTES = 4096  # the largest record: the longest a send stays open
 BIND_CHALLENGE_BYTES = 64
 PROOF_BYTES = 128
 
@@ -931,51 +932,60 @@ class PhoneRig(UnattachedRig):
         link = rs["links"].get("A")
         if link is None:
             raise Blocked("phone A has no byte-bound link")
-        self._arm(ctx, st, "A")
         st["trigger"], st["trigger_wall"] = "fail_phone_A_link", ctx.rec.clock()
-        ack_ms = self.link_failer("A")
+        ack_ms = self._fail_under_load(ctx, st, "A")
         if ack_ms is None:
             rs["stopped"].add("A")  # a stop-file trigger leaves A's telemetry CAPTURED; that is read as such, never as a fixture fault
         else:
             rs["drop_ack"] = ack_ms  # the fixture keeps running; only Android's own end of the link counts
         self._cap(ctx, "trigger-fail-phone-A", "chrome_cdp", {"trigger": "fail_phone_A_link", "at": st["trigger_wall"], "armed_in_flight_send": True})
 
-    def _arm(self, ctx, st, slot):
-        """Start one real `send` on the slot's link WITHOUT awaiting it and prove it is still pending: exactly one new request id in the
-        connector's pending map and its settle flag still false, read immediately before the trigger. Never raises Blocked: the result
-        (proven or the reason it is not) is stored for observe_pending_cancellation, so a failed proof cannot silently pass."""
+    def fire_shutdown(self, ctx, st):
+        """Send `shutdown`. Where the case observes pending cancellation, two sends are posted in the same step of the page,
+        which proves that they were pending."""
         rs = self._rs(ctx, st)
-        rs["armed"] = {"proven": False, "slot": slot, "reason": "not armed"}
-        link = rs["links"].get(slot)
-        if link is None:
-            rs["armed"]["reason"] = f"phone {slot} has no byte-bound link to arm a request on"
-            return
-        try:
-            before = set(ctx.js(st, "velesAcceptance.snapshot()").get("pending") or [])
-            ctx.js(st, f"(window.__armedA = velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(fixture_record(64, 7))}), "
-                       "window.__armedS = {settled: false}, window.__armedA.then(() => { window.__armedS.settled = true; }), true)")
-            now = set(ctx.js(st, "velesAcceptance.snapshot()").get("pending") or [])
-            settled = ctx.js(st, "window.__armedS.settled")
-        except (RuntimeError, ConnectionError, TimeoutError, OSError) as e:
-            rs["armed"]["reason"] = f"arming failed ({type(e).__name__})"
-            return
-        new = sorted(now - before)
-        if len(new) != 1 or settled is not False:
-            rs["armed"]["reason"] = (f"the armed request was not provably pending before the trigger (new pending ids={len(new)}, "
-                                     f"settled={settled!r}): it completed too fast to exercise cancellation")
-            return
-        rs["armed"] = {"proven": True, "slot": slot, "connection": link["connection"], "request_id": new[0], "pending_before_trigger": sorted(now), "checked_at": ctx.rec.clock()}
-        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {k: v for k, v in rs["armed"].items()})
-
-    def before_trigger(self, ctx, st, how):
-        """Case-runner hook: immediately before a global lifecycle trigger fires, arm and prove a pending request on a bound link."""
-        # arm only where the case itself observes pending cancellation: e.g. teardown-hygiene must not gain an extra send
-        if how in GLOBAL_TRIGGERS and self._needed(ctx) and "observe_pending_cancellation" in ctx.case["required_actions"]:
-            rs = self._rs(ctx, st)
-            if rs["links"]:
-                self._arm(ctx, st, sorted(rs["links"])[0])
-            else:
+        wanted = self._needed(ctx) and "observe_pending_cancellation" in ctx.case["required_actions"]
+        if not wanted or not rs["links"]:
+            if wanted:
                 rs["armed"] = {"proven": False, "reason": "no byte-bound link existed to arm a request on"}
+            return ctx.js(st, "velesAcceptance.shutdown()")
+        slot = sorted(rs["links"])[0]
+        connection = rs["links"][slot]["connection"]
+        out = ctx.js(st, f"velesAcceptance.sendsThenShutdown({js_handle(connection)}, [{PENDING_BYTES}, {PENDING_BYTES}])")
+        reply = out["reply"]
+        sends = [i for i in out["pending"] if i != reply.get("request_id")]
+        if len(sends) != 2 or reply.get("request_id") not in out["pending"]:
+            rs["armed"] = {"proven": False, "reason": f"the sends and shutdown were not pending in one step (pending sends={len(sends)})"}
+            return reply
+        rs["armed"] = {"proven": True, "slot": slot, "connection": connection, "candidates": sends, "pending_before_trigger": out["pending"],
+                       "checked_at": ctx.rec.clock()}
+        self._cap(ctx, "armed-pending-proof", "chrome_cdp", rs["armed"])
+        return reply
+
+    def _fail_under_load(self, ctx, st, slot):
+        """End the slot's link while the page keeps sends open on it; the armed request is one that was open when the phone
+        acknowledged the command."""
+        rs = self._rs(ctx, st)
+        link = rs["links"][slot]
+        ctx.js(st, f"velesAcceptance.startFeed({js_handle(link['connection'])}, {PENDING_BYTES}, 2)")
+        ack_ms = self.link_failer(slot)
+        records = ctx.js(st, "velesAcceptance.stopFeed()") or []
+        rs["armed"] = self._armed_by_time(ctx, rs, slot, records, ack_ms)
+        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {**rs["armed"], "feed": records, "ack_phone_ms": ack_ms})
+        return ack_ms
+
+    def _armed_by_time(self, ctx, rs, slot, records, ack_ms):
+        if ack_ms is None:
+            return {"proven": False, "slot": slot, "reason": "the link failure gave no acknowledged time"}
+        phone = rs["phones"][slot]
+        at, margin = ack_ms - phone["clock_offset_ms"], phone["clock_uncertainty_ms"]
+        open_then = [r for r in records if r.get("posted_ms", at) < at - margin and (r.get("ended_ms") or 0) > at + margin]
+        if not open_then:
+            return {"proven": False, "slot": slot, "reason": "no request was open at the acknowledged time by more than the clock "
+                                                             "uncertainty"}
+        chosen = next((r for r in open_then if r.get("type") == "error"), open_then[0])
+        return {"proven": True, "slot": slot, "connection": rs["links"][slot]["connection"], "candidates": [chosen["request_id"]],
+                "checked_at": ctx.rec.clock()}
 
     @staticmethod
     def _allowed_cancellation(spec, entry, armed):
@@ -1018,15 +1028,25 @@ class PhoneRig(UnattachedRig):
             raise Blocked("pending-request cancellation was not exercised: " + (armed or {}).get("reason", "no request was armed before the trigger"))
         return armed
 
-    def _await_host_events(self, ctx, st, request_id):
-        """(host log, its events for the request), read until such an event arrives or the time limit passes."""
+    def _await_host_events(self, ctx, st, request_ids):
+        """The host log, read until it has an event for every request or the time limit passes."""
         deadline = ctx.clock() + self.cfg.io_timeout_s
         while True:
             log = ctx.js(st, "velesAcceptance.completionLog()") or []
-            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == request_id]
-            if mine or ctx.clock() >= deadline:
-                return log, mine
+            seen = {e.get("request_id") for e in log if isinstance(e, dict)}
+            if seen.issuperset(request_ids) or ctx.clock() >= deadline:
+                return log
             ctx.sleep(0.2)
+
+    @staticmethod
+    def _choose_armed(request_ids, log):
+        """(request id, its host events) of the first pending request that did not simply finish before the trigger."""
+        for request_id in request_ids:
+            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == request_id]
+            if not mine or mine[0].get("type") != "sent":
+                return request_id, mine
+        raise Blocked("pending-request cancellation was not exercised: every armed request finished with `sent` before the trigger "
+                      "took effect")
 
     @staticmethod
     def _raise_no_terminal(spec, still_pending, completes):
@@ -1055,10 +1075,11 @@ class PhoneRig(UnattachedRig):
         rs = self._rs(ctx, st)
         spec = ctx.case.get("pending_request_handling") or {}
         armed = self._armed_before_trigger(st, spec, rs.get("armed"))
-        rid = armed["request_id"]
         if not self._page_reachable(ctx, st):
             raise Blocked("the connector page is unreachable, so the host's correlated terminal event for the armed request cannot be read")
-        log, mine = self._await_host_events(ctx, st, rid)
+        log = self._await_host_events(ctx, st, armed["candidates"])
+        rid, mine = self._choose_armed(armed["candidates"], log)
+        armed = {**armed, "request_id": rid}
         snap = ctx.js(st, "velesAcceptance.snapshot()") or {}
         completes = [e for e in log if isinstance(e, dict) and e.get("type") == "shutdown_complete"]
         self._cap(ctx, "pending-cancellation", "host_events", {"armed": armed, "pending_after": snap.get("pending"), "host_log_for_armed": mine,
@@ -1167,25 +1188,32 @@ class PhoneRig(UnattachedRig):
 
     def _release(self, rs, slot, view, trig_ms):
         if slot == "A" and "drop_ack" in rs:
-            return self._release_by_link_end(rs, slot, view["transport"], trig_ms)
+            return self._release_by_link_end(rs, slot, view["transport"], view["states"], trig_ms)
         return self._release_of(rs, slot, view["states"], trig_ms, view["status"] == "CAPTURED")
 
-    def _release_by_link_end(self, rs, slot, transport, trig_ms):
+    def _release_by_link_end(self, rs, slot, transport, states, trig_ms):
         """After the drop command the server's own lists change at once; only `link_ends` shows that the link ended."""
         off, unc = rs["phones"][slot]["clock_offset_ms"], rs["phones"][slot]["clock_uncertainty_ms"]
         peer = rs["links"][slot]["peer"]
+        if not self._connected_before(rs["phones"][slot], peer, states, trig_ms):
+            return {"not_connected_before_trigger": True, "uncertainty_ms": unc}
         ends = [t for p in transport or [] if p["peer"] == peer for t in p["link_ends"] if t >= rs["drop_ack"]]
         if not ends:
             return {"released_at_host_ms": None, "uncertainty_ms": unc}
         at = min(ends) - off
         return {"released_at_host_ms": at, "gap_ms": at - trig_ms, "uncertainty_ms": unc, "released_at": iso(at)}
 
+    @staticmethod
+    def _connected_before(phone, peer, states, trig_ms):
+        off, unc = phone["clock_offset_ms"], phone["clock_uncertainty_ms"]
+        before = [s for s in states if s["epoch_ms"] - off <= trig_ms + unc]
+        return bool(before) and peer in before[-1]["peers"]
+
     def _release_of(self, rs, slot, states, trig_ms, captured=False):
         p = rs["phones"][slot]
         peer = rs["links"][slot]["peer"]
         off, unc = p["clock_offset_ms"], p["clock_uncertainty_ms"]
-        before = [s for s in states if s["epoch_ms"] - off <= trig_ms + unc]
-        if not before or peer not in before[-1]["peers"]:
+        if not self._connected_before(p, peer, states, trig_ms):
             return {"not_connected_before_trigger": True, "uncertainty_ms": unc}
         after = [s for s in states if s["epoch_ms"] - off > trig_ms - unc and peer not in s["peers"]]
         if not after:

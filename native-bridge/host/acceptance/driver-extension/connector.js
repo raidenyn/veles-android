@@ -91,11 +91,12 @@ function connect(hostName) {
     return { opened_at: wall() };
 }
 
-function request(type, fields = {}, timeoutMs = 40000) {
+// The id and the promise of one request; `request` is what most callers need.
+function post(type, fields = {}, timeoutMs = 40000) {
     const request_id = `r${(++state.counter).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const body = { envelope_version: ENVELOPE_VERSION, type, request_id, ...fields };
     if (state.apiVersion !== null && type !== "hello") body.api_version = state.apiVersion;
-    return new Promise((resolve) => {
+    const promise = new Promise((resolve) => {
         if (!state.port) {
             resolve(synthesizePortClosed(type, request_id));
             return;
@@ -113,6 +114,54 @@ function request(type, fields = {}, timeoutMs = 40000) {
             resolve({ type: "error", request_id, code: "internal", recoverability: "fatal", stage: "post_failed", synthesized: true, detail: String(error) });
         }
     });
+    return { request_id, promise };
+}
+
+function request(type, fields = {}, timeoutMs = 40000) {
+    return post(type, fields, timeoutMs).promise;
+}
+
+// Synthetic bytes of one size, for requests that must still be pending when a trigger takes effect.
+function sendRecord(connection_handle, size) {
+    const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 31 + 7) & 0xff);
+    return post("send", { connection_handle, record_base64: toBase64(bytes) });
+}
+
+// The sends and `shutdown` are posted in one synchronous step, so the ids listed here were pending together.
+async function sendsThenShutdown(connection_handle, sizes) {
+    for (const size of sizes) sendRecord(connection_handle, size);
+    const shutdown = post("shutdown");
+    const pending = [...state.pending.keys()];
+    return { pending, reply: await shutdown.promise };
+}
+
+let feed = null;
+
+// Posts one send and, when the host answers `sent`, the next one. A refused record is never sent again.
+function feedOne(current, connection_handle, size) {
+    const { request_id, promise } = sendRecord(connection_handle, size);
+    const record = { request_id, posted_ms: Date.now(), ended_ms: null };
+    current.records.push(record);
+    current.open.push(promise.then((reply) => {
+        Object.assign(record, {
+            ended_ms: Date.now(), type: reply.type, code: reply.code ?? null, stage: reply.stage ?? null,
+            synthesized: reply.synthesized === true,
+        });
+        if (reply.type === "sent" && !current.stopped) feedOne(current, connection_handle, size);
+    }));
+}
+
+function startFeed(connection_handle, size, open) {
+    feed = { stopped: false, records: [], open: [] };
+    for (let i = 0; i < open; i++) feedOne(feed, connection_handle, size);
+    return true;
+}
+
+async function stopFeed() {
+    if (!feed) return [];
+    feed.stopped = true;
+    await Promise.all(feed.open);
+    return feed.records;
 }
 
 async function hello() {
@@ -132,6 +181,9 @@ window.velesAcceptance = {
     // Synthetic bytes only; the caller supplies the array.
     send: (connection_handle, bytes) => request("send", { connection_handle, record_base64: toBase64(bytes) }),
     shutdown: () => request("shutdown"),
+    sendsThenShutdown,
+    startFeed,
+    stopFeed,
     // The literal port.disconnect() lifecycle trigger.
     closePort: () => {
         if (state.port) state.port.disconnect();
