@@ -1,14 +1,14 @@
 ## 1. Owner input
 
-- [ ] 1.1 `docs/device-runs.md` holds the checklist, the standing answers with words and dates, the comment template, what planning does, later questions and the work during a run; every item of design D8 is there
-- [ ] 1.2 `openspec/config.yaml` has the `brainstorm` rule, `openspec/decision-policy.md` the row for the owner's comment, and the body of `repo-real-device-testing.md` the pointer; `openspec instructions brainstorm` prints the page's path and the tests of the hooked rules and agent files pass
+- [x] 1.1 `docs/device-runs.md` holds the checklist, the standing answers with words and dates, the comment template, what planning does, later questions and the work during a run; every item of design D8 is there (evidence: check_agent_files and check_site at 645a678e)
+- [x] 1.2 `openspec/config.yaml` has the `brainstorm` rule, `openspec/decision-policy.md` the row for the owner's comment, and the body of `repo-real-device-testing.md` the pointer; `openspec instructions brainstorm` prints the page's path and the tests of the hooked rules and agent files pass (evidence: hooked-rules tests 17/17, openspec instructions brainstorm at 645a678e)
 
 ## 2. Case, waits and hold
 
-- [ ] 2.1 `case.ts` has the types, `checkCase` and `fixedSeconds`; tests show that all problems are listed together, that every earlier case file passes, and that a fixed wait without a reason, a wrong action, a wrong platform and a wrong `needsTime` are reported
-- [ ] 2.2 `waits.ts` waits with an injected clock; tests show success, timeout with the name of the state, and no use of the real clock
-- [ ] 2.3 `hold.ts` holds roles in a fixed order; tests show that a second holder is refused with the role and without the id, that a failed hold frees the earlier ones, and that a killed process frees its hold
-- [ ] 2.4 `config.ts` reads the private configuration and refuses a missing field and a file inside the work tree; `config.example.json` passes its check; `private-data.test.ts` fails on a made-up example of each kind and passes on the folder
+- [x] 2.1 `case.ts` has the types, `checkCase` and `fixedSeconds`; tests show that all problems are listed together, that every earlier case file passes, and that a fixed wait without a reason, a wrong action, a wrong platform and a wrong `needsTime` are reported (evidence: case.test.ts and waits.test.ts at 98315c9d)
+- [x] 2.2 `waits.ts` waits with an injected clock; tests show success, timeout with the name of the state, and no use of the real clock (evidence: case.test.ts and waits.test.ts at 98315c9d)
+- [x] 2.3 `hold.ts` holds roles in a fixed order; tests show that a second holder is refused with the role and without the id, that a failed hold frees the earlier ones, and that a killed process frees its hold (evidence: hold, config and private-data tests at 81009967)
+- [x] 2.4 `config.ts` reads the private configuration and refuses a missing field and a file inside the work tree; `config.example.json` passes its check; `private-data.test.ts` fails on a made-up example of each kind and passes on the folder (evidence: hold, config and private-data tests at 81009967)
 
 ## 3. Phones and computers
 
