@@ -34,6 +34,11 @@
             "since": "opened"
         },
         {
+            "do": "text",
+            "text": "Close",
+            "timeout": 60000
+        },
+        {
             "do": "click",
             "action": "close_search"
         },
@@ -68,6 +73,11 @@
             "do": "delay",
             "seconds": 10,
             "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "text",
+            "text": "Close",
+            "timeout": 60000
         },
         {
             "do": "click",

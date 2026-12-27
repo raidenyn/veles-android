@@ -57,7 +57,7 @@
         },
         {
             "do": "click",
-            "action": "close_pairing"
+            "action": "close_search"
         },
         {
             "do": "mark",

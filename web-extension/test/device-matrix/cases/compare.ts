@@ -14,6 +14,8 @@ export interface Replaced {
     at: number;
     state: string;
     reason: string;
+    /** For a click: the button that the new case takes instead. */
+    as?: string;
 }
 
 export interface Old {
@@ -135,8 +137,9 @@ class Comparison {
         if (this.disturbed && !replaced && !POSTS.has(step.text ?? '')) this.owed += pause.seconds;
     }
 
-    step(step: Step, at: number, replaced: boolean): void {
-        this.anchor(step, at, replaced);
+    step(step: Step, at: number, replaced: Replaced | undefined): void {
+        const need = replaced?.as ? { ...step, action: replaced.as } : step;
+        this.anchor(need, at, replaced !== undefined);
         this.disturbed ||= this.disturbs(step);
     }
 
@@ -163,7 +166,7 @@ export function lostSteps(
     for (const [index, step] of before.steps.entries()) {
         const entry = replaced.get(index + 1);
         if (step.do !== 'pause') {
-            comparison.step(step, index + 1, entry !== undefined);
+            comparison.step(step, index + 1, entry);
             continue;
         }
         const name = step.text ?? '';

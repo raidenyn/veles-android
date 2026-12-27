@@ -155,6 +155,12 @@ describe('lostSteps', () => {
         expect(lost(before, [click('retry')], { replaced: [bare] })).toHaveLength(1);
     });
 
+    it('takes another button for a replaced click that names it', () => {
+        const replaced = { at: 1, state: 'open', reason: 'the panel has another button', as: 'b' };
+        expect(lost([click('a')], [click('b')], { replaced: [replaced] })).toEqual([]);
+        expect(lost([click('a')], [click('c')], { replaced: [replaced] })).toHaveLength(1);
+    });
+
     it('does not count the wait after a posted code', () => {
         expect(lost([click('retry'), held('send_b')], [click('retry')])).toEqual([]);
     });
@@ -257,6 +263,18 @@ describe('the committed cases', () => {
         expect(test.checks?.length).toBeGreaterThan(0);
     });
 
+    /** Old steps that the page no longer allows, each with why the new case differs. */
+    const REPLACED: Record<string, Replaced[]> = {
+        'radio-search2.json': [
+            {
+                at: 11,
+                state: 'the search panel is open',
+                reason: 'the panel has no pairing button, so the case closes it with close_search',
+                as: 'close_search',
+            },
+        ],
+    };
+
     const converted = NAMES.flatMap((name) => olds(load(name)).map((from) => [name, from]));
 
     it.each(converted)('%s loses nothing of %s', (name, from) => {
@@ -268,7 +286,7 @@ describe('the committed cases', () => {
             {
                 platform: from.includes('/macos/') ? 'macos' : 'windows',
                 disturbed: file === 'reopen.json',
-                replaced: [],
+                replaced: REPLACED[file] ?? [],
             },
         );
         expect(lost).toEqual([]);
