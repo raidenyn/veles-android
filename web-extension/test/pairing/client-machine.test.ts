@@ -1574,3 +1574,56 @@ describe('the pending record after a refused record', () => {
         }
     });
 });
+
+describe('the pairing message queue', () => {
+    async function heldLink() {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const transport = new FakeTransport();
+        const link = await PairingLink.start({
+            controller: transport,
+            repo: trust.repository,
+            code: '000042',
+            clock: clock.now,
+            deviceHandle: 'device-queue',
+            tickIntervalMs: 0,
+        });
+        const gate = hang();
+        const onFrame = vi.spyOn(link.machine, 'onFrame').mockImplementation(async () => {
+            await gate.wait();
+            return [];
+        });
+        return { link, transport, gate, onFrame };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the 17th unfinished pairing message ends that pairing only', async () => {
+        const full = await heldLink();
+        const other = await heldLink();
+        for (let n = 0; n < 16; n += 1) full.transport.emit(Uint8Array.of(n));
+        await full.gate.entered;
+        expect(full.transport.disconnected).toBe(false);
+
+        full.transport.emit(Uint8Array.of(16));
+        full.gate.release();
+        await full.link.settled();
+
+        expect(full.transport.disconnected).toBe(true);
+        expect(full.onFrame).toHaveBeenCalledTimes(1);
+        expect(other.transport.disconnected).toBe(false);
+        await other.link.dispose();
+    });
+
+    it('terminate resolves with a full queue', async () => {
+        const full = await heldLink();
+        for (let n = 0; n < 16; n += 1) full.transport.emit(Uint8Array.of(n));
+        await full.gate.entered;
+
+        const ending = full.link.terminate();
+        full.gate.release();
+
+        await expect(ending).resolves.toBeUndefined();
+        expect(full.transport.disconnected).toBe(true);
+    });
+});

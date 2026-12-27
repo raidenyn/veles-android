@@ -16,6 +16,7 @@ import { PAIRING_FORCED_ERASURE_MS } from '../connector/limits';
 import { ClientMachine, type ClientTrustRepository } from './client-machine';
 import { PairingExecution, initPairingCore, type PairingCore } from './core';
 import type { ProofRegistry } from './proofs';
+import { QueueOverflow, SESSION_QUEUE_LIMIT, SerialQueue } from '../session/queue';
 import type { ConnectorResult } from '../connector/port';
 import type { WireEvent } from '../connector/protocol';
 
@@ -169,7 +170,7 @@ export class PairingLink {
     private disposed = false;
     private stopped = false;
     private ended = false;
-    private queue: Promise<unknown> = Promise.resolve();
+    private readonly queue = new SerialQueue(SESSION_QUEUE_LIMIT);
     /** The one shared teardown for every concurrent `terminate()` caller. */
     private termination: Promise<void> | null = null;
 
@@ -322,12 +323,13 @@ export class PairingLink {
 
     /** Processes one record or pairing frame from this link's connection. */
     receive(bytes: Uint8Array): Promise<void> {
-        const next = this.queue.then(() => this.process(bytes));
-        this.queue = next.then(
-            () => undefined,
-            () => undefined,
-        );
-        return next;
+        return this.queue
+            .run(() => this.process(bytes))
+            .catch((error: unknown) => {
+                if (!(error instanceof QueueOverflow)) throw error;
+                // A full queue ends this pairing like a lost link; other phones are not touched.
+                void this.terminate().catch(() => undefined);
+            });
     }
 
     private async process(bytes: Uint8Array): Promise<void> {
@@ -453,14 +455,11 @@ export class PairingLink {
         this.eraseInTime();
         this.unsubscribe?.();
         this.unsubscribe = null;
-        const task = this.queue.then(async () => {
+        // `drained` takes no queue slot, so a full queue does not refuse the teardown.
+        const task = this.queue.drained().then(async () => {
             if (!this.activationCompleted()) await this.machine.onDisconnect();
             await this.stop();
         });
-        this.queue = task.then(
-            () => undefined,
-            () => undefined,
-        );
         this.termination = task;
         return task;
     }
@@ -477,7 +476,8 @@ export class PairingLink {
 
     /** Waits for every inbound frame queued so far (tests and teardown sequencing). */
     async settled(): Promise<void> {
-        await this.queue;
+        await this.queue.drained();
+        await this.termination;
     }
 
     private async send(frame: Uint8Array): Promise<void> {
