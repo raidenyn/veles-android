@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `fix/259-native-bridge-on-macos-a-phone-that-drop`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/261`
+- **Archive**: `openspec/changes/archive/2026-12-27-release-links-dropped-in-setup/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/fix-259-native-bridge-o-918b9b2e79038d11`
