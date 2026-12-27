@@ -17,6 +17,11 @@ export default ts.config(
     {
         ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'rust-wasm/pkg/**'],
     },
+    // The extension writes nothing to the console: a message could carry pairing material.
+    {
+        files: ['src/**/*.ts'],
+        rules: { 'no-console': 'error' },
+    },
     // Node ES-module scripts (scripts/*.mjs) use Node globals (console,
     // process, Buffer, URL) that the default espree parser does not know
     // about. Declare the small set the packaging script touches rather than
