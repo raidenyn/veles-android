@@ -30,7 +30,7 @@ d01b4544e5033dc91c30a8ebc5fc0bbeb8ea3224bc7a60ae080f76b71fea6fb0  ./03ad714/maco
 557ba6bc3c72cc457bbc22175d83cc788f76f4831f0d5dd3238ea87cfd69de57  ./03ad714/macos/close/shutdown-2/trace-B-kinds.json
 1b8097f635b1271a468a77ac6a15994f911a63af38b4c9308d32f2234affc2b9  ./03ad714/macos/close/timings.txt
 87709f42dff9127e479eda7545b72ecc19ded391454258e56ea104d013c1c92b  ./03ad714/manifest.json
-98cdaef4fbf48e07526ef05f51fb8d585f390b6603f7c4f1c9cb561aa2d2e304  ./273add6/macos.md
+6aded18789486190cc95a04ec49eafcd5c3be41c8c664c22de210df665ea9f23  ./273add6/macos.md
 d125dd783e73c4e286b79cac959a33c609de7be57d3d84002cca0c8ae8be964d  ./273add6/macos/close/closeport-1/clock.json
 d5ef46db35ee06dd4152658a3208f020ebaf8939b274293c3b91d3f9d63eab56  ./273add6/macos/close/closeport-1/host.txt
 75de8d4f965587e7afa0233efdb4000d6c6e222e2f8621a055111bfa49877f5c  ./273add6/macos/close/closeport-1/judgement.json
@@ -462,4 +462,4 @@ ed819f0e9cbd81f1c0d7ff603b38cc914d3026408a1f73f7fb1705b9e92bf0f5  ./cases/window
 dc1f53a0e523d7b12fbb00c742c1df96d28d396551fab5b29b29985629363c5c  ./cases/windows/reconnect1.json
 d63cc736f2db080d7f3faf67698b3db4a0a7a5f681a89c02afd21a14ce5ea7e2  ./cases/windows/reopen.json
 1b0ee24e616a6e056212d4c46230660b3c9990739bffd5757ab0a4d79a320a18  ./cases/windows/step3.json
-c4a8b3c864dd34b6987c8d6f13acb594a6ab343df557d6e640ab19b51af505b0  ./ledger.md
+879307f792347244a6920d46ba79ed6d264b54b86809999992112abd5cbea8ed  ./ledger.md

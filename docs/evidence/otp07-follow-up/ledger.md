@@ -6,16 +6,16 @@ One line for each checkbox of #127 and platform. Results: `PASS`, `FAIL`, `NOT R
 | Item | Platform | Implementation | Unit test | Evidence | Result | What is not shown |
 |---|---|---|---|---|---|---|
 | 1.1 Denied Bluetooth access shows the guidance | Windows | — | — | — | NOT RUN | Not applicable: the case exists only on macOS |
-| 1.1 Denied Bluetooth access shows the guidance | macOS | PR #126 | connector-app.test.ts, view-model.test.ts | 34c2a40/macos/permission-attempt | NOT RUN | The switch needs the owner's Touch ID or password |
-| 1.2 Restored access works with the same profile, extension and trust | macOS | PR #126 | connector-app.test.ts | 34c2a40/macos/permission-attempt | NOT RUN | As 1.1 |
-| 1.3 Guidance stays until success; a non-Mac connection clears it | macOS | PR #126 | connector-app.test.ts, view-model.test.ts | 34c2a40/macos/permission-attempt | NOT RUN | As 1.1. The clearing by a known non-Mac bridge is shown only by the unit tests |
+| 1.1 Denied Bluetooth access shows the guidance | macOS | PR #126 | connector-app.test.ts, view-model.test.ts | 34c2a40/macos/permission-attempt | EXCEPTION | Owner, 2026-12-27: accepted and dropped. The switch needs the owner's Touch ID or password |
+| 1.2 Restored access works with the same profile, extension and trust | macOS | PR #126 | connector-app.test.ts | 34c2a40/macos/permission-attempt | EXCEPTION | Owner, 2026-12-27: accepted and dropped. As 1.1 |
+| 1.3 Guidance stays until success; a non-Mac connection clears it | macOS | PR #126 | connector-app.test.ts, view-model.test.ts | 34c2a40/macos/permission-attempt | EXCEPTION | Owner, 2026-12-27: accepted and dropped. As 1.1. The clearing by a known non-Mac bridge is shown only by the unit tests |
 | 1.4 Stable signing identity; owner actions recorded | macOS | test-app rule | — | 273add6/manifest.json | PASS | A debug identity; nothing is claimed for a release identity |
 | 2.1 Missing host, incompatible host, radio off, no adapter, service denied: guidance and classification | Windows | PR #126; 273add6 | bluetooth-return.test.ts, connector-app.test.ts | 273add6/windows.md F2 | PASS | All but the adapter, which has its own line |
-| 2.1 No Bluetooth adapter | Windows | PR #126 | connector-app.test.ts | 273add6/windows/no-adapter-attempt | NOT RUN | The behaviour without an adapter |
+| 2.1 No Bluetooth adapter | Windows | PR #126 | connector-app.test.ts | 273add6/windows/no-adapter-attempt | EXCEPTION | Owner, 2026-12-27: accepted and dropped. The behaviour without an adapter |
 | 2.1 Missing host, incompatible host, radio off: guidance and classification | macOS | PR #126 | bluetooth-return.test.ts, connector-app.test.ts | 273add6/macos.md F2 | PASS | No adapter and service held have their own line |
 | 2.1 No adapter; service held by another program | macOS | — | — | — | EXCEPTION | Owner, 2026-12-26: no adapter and service lock on macOS are not run |
 | 2.2 Radio or permission failure while scanning and while connected, with recovery | Windows | 273add6 | bluetooth-return.test.ts | 273add6/windows.md F2; 34c2a40/windows/radio-off-search-2 | PASS | Permission failure: macOS only. The first scanning run failed (83d35ae) and led to a fix |
-| 2.2 Radio or permission failure while scanning and while connected, with recovery | macOS | PR #126; 273add6 | bluetooth-return.test.ts | 273add6/macos.md F2 | FAIL | Radio: after off and on a phone is refused as already connected, #257. Permission: NOT RUN, see 1.1 |
+| 2.2 Radio or permission failure while scanning and while connected, with recovery | macOS | PR #126; 273add6 | bluetooth-return.test.ts | 273add6/macos.md F2 | FAIL | Radio: after off and on a phone is refused as already connected, #257. Permission: not run, see 1.1 |
 | 2.3 No Bluetooth work before negotiation, no ambiguous send replay, no harm to another phone | Windows | PR #126 | integration.test.ts, outgoing-audit.test.ts | 273add6/windows.md F2, F3 | PASS |  |
 | 2.3 No Bluetooth work before negotiation, no send replay, no harm to another phone | macOS | PR #126 | integration.test.ts, outgoing-audit.test.ts | 273add6/macos.md F2, F3 | PASS |  |
 | 3.1 Five endings as separate cases with two links and a pending request | Windows | PR #126 | integration.test.ts, lifecycle.test.ts | 273add6/windows.md F3 | PASS | The pending request is a connect to a device that never answers, made by the tool |
@@ -31,7 +31,7 @@ One line for each checkbox of #127 and platform. Results: `PASS`, `FAIL`, `NOT R
 | 4.2 Stale and invalid hints, fallback to search, hint saved only after authentication | Windows | PR #126 | remembered-phones.test.ts | 273add6/windows.md F4 | PASS |  |
 | 4.2 Ambiguous hint | Windows | reconnect-recovery change | — | ../reconnect-recovery/a5cd33e/ | REUSED | Not repeated on this commit |
 | 4.2 Stale and invalid hints, fallback to search, hint saved only after authentication | macOS | PR #126 | remembered-phones.test.ts | 273add6/macos.md F4 | PASS |  |
-| 4.2 Ambiguous hint | macOS | reconnect-recovery change | — | — | NOT RUN | The earlier record had one phone, so it shows no choice between phones |
+| 4.2 Ambiguous hint | macOS | reconnect-recovery change | — | — | EXCEPTION | Owner, 2026-12-27: accepted and dropped. The earlier record had one phone, so it shows no choice between phones |
 | 4.3 Another failure does not stop a recovery; obsolete work cannot post into a new generation | Windows | PR #126 | remembered-phones.test.ts 'drops the wait with its port' | 273add6/windows.md F4; 34c2a40/windows/f4 | PASS | A search for one phone delays the return of the other until it finds the first, at most 300 s |
 | 4.3 Another failure does not stop a recovery; obsolete work cannot post into a new generation | macOS | PR #126 | remembered-phones.test.ts | 273add6/macos.md F4; 34c2a40/macos/f4/kill-scheduled-2 | PASS | As on Windows, a running search delays another phone, at most 300 s |
 | 4.4 Disconnect, shutdown and closing suppress recovery; no send replayed | Windows | PR #126; 02d10a1 | connector-app.test.ts | 273add6/windows.md F3, F4 | PASS |  |

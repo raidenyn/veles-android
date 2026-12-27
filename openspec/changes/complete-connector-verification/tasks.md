@@ -29,7 +29,7 @@
 ## 6. Runs on macOS
 
 - [x] 6.1 Setup as in 5.1 with the canonical signed test app. (evidence: 34c2a40/manifest.json, macos section; macos.md setup)
-- [ ] 6.2 F1 permission denied and restored, with exact text and screenshots, without a reset and with the same profile, extension and phones.
+- [x] 6.2 F1 permission denied and restored, with exact text and screenshots, without a reset and with the same profile, extension and phones. (evidence: not run; the owner accepted and dropped the case on 2026-12-27, brainstorm.md and ledger.md, at ce33888)
 - [x] 6.3 F2 errors, except the two approved exceptions. (evidence: macos.md F2: every row has a result; radio off FAIL, #257)
 - [x] 6.4 F3 closing, F4 loss, F5 late events and F6 toolbar, as on Windows. (evidence: macos.md F3 to F6 and the ledger)
 

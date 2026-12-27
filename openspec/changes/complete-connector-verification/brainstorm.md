@@ -126,6 +126,13 @@ Question: are these approved as recorded exceptions: (1) no adapter on macOS, (2
 
 Answer: "Approve all three (Recommended)"
 
+### 2026-12-27: Three cases that were not run
+
+Question: how should #127 close the macOS permission case, Windows without an adapter and the macOS ambiguous
+address: a follow-up issue and ship (recommended), run the permission test first, or accept and drop them?
+
+Answer: "Accept and drop them"
+
 ## Open Questions
 
 None.

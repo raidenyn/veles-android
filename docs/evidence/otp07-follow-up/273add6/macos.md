@@ -65,7 +65,7 @@ owner, one host process, the owner's tab in front. Differences from the plan are
 
 ## The Bluetooth permission (F1 of the plan)
 
-NOT RUN. See [the note of the attempt](../34c2a40/macos/permission-attempt/note.txt): System Settings asks
+Not run, and accepted by the owner on 2026-12-27. See [the note of the attempt](../34c2a40/macos/permission-attempt/note.txt): System Settings asks
 for Touch ID or the password before it changes the switch, and that is the owner's to give.
 
 ## Defects the runs showed
