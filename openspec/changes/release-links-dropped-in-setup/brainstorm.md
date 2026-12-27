@@ -59,6 +59,7 @@ Source: criteria
 - Review mode: batch, by the criteria.
 - Reviewer: claudeAgent/claude-opus-5-6#medium for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Review cap: 5, as the conductor's instruction and the default say.
+- Reviewer: claudeAgent/claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - The issue has no Start section and no task file, so there was no reconcile step. Its acceptance list is used as the task.
