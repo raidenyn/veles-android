@@ -51,8 +51,29 @@ data class RecoveryKeys(
     val kRecClient: ByteArray,
     val kRecPhone: ByteArray,
 ) {
+    private var erased = false
+
+    /** HMAC-SHA-256 under `K_rec_client`; refused after [erase], so no zeroed key is ever used. */
+    fun clientMac(message: ByteArray): ByteArray = mac(kRecClient, message)
+
+    /** HMAC-SHA-256 under `K_rec_phone`; refused after [erase]. */
+    fun phoneMac(message: ByteArray): ByteArray = mac(kRecPhone, message)
+
+    private fun mac(key: ByteArray, message: ByteArray): ByteArray = synchronized(this) {
+        if (erased) throw SessionReject()
+        try {
+            Mac.getInstance("HmacSHA256").run {
+                init(SecretKeySpec(key, "HmacSHA256"))
+                doFinal(message)
+            }
+        } catch (_: GeneralSecurityException) {
+            throw SessionReject()
+        }
+    }
+
     /** OTP2-CRY-019f: zero both directional keys, in place. */
-    fun erase() {
+    fun erase() = synchronized(this) {
+        erased = true
         kRecClient.fill(0)
         kRecPhone.fill(0)
     }

@@ -46,6 +46,55 @@ class NotificationListenerTest {
         debugEnabled = true,
     )
 
+    private fun gate(open: Boolean) = mockk<OtpNotificationGate> { every { canPost() } returns open }
+
+    /** A listener that reads one notification with [status] behind a gate; returns the spy. */
+    private fun postThroughGate(status: MessageHandlingResult.Status, open: Boolean): NotificationListener {
+        val messageHandler = mockk<MessageHandler>(relaxed = true)
+        val sbn = mockk<StatusBarNotification>(relaxed = true)
+        every { sbn.key } returns "key"
+        every { sbn.packageName } returns "com.external.bank"
+        every { messageHandler.onMessageReceived(any()) } returns MessageHandlingResult(status, null)
+        val service = spyk(
+            NotificationListener(
+                mockk(relaxed = true),
+                messageHandler,
+                ownPackageName = "me.nagaev.veles",
+                velesLog = testLog,
+                testResultFlow = TestResultFlow(),
+                redactionStateFlow = RedactionStateFlow(),
+                notificationGate = gate(open),
+            ),
+        )
+        service.onCreate()
+        every { service.cancelNotification(any()) } returns Unit
+        service.onNotificationPosted(sbn)
+        return service
+    }
+
+    @Test
+    fun `an accepted notification is kept when Veles cannot post`() {
+        val service = postThroughGate(MessageHandlingResult.Status.ACCEPTED, open = false)
+
+        verify(exactly = 0) { service.cancelNotification(any()) }
+    }
+
+    @Test
+    fun `an accepted notification is cancelled when Veles can post`() {
+        val service = postThroughGate(MessageHandlingResult.Status.ACCEPTED, open = true)
+
+        verify { service.cancelNotification("key") }
+    }
+
+    @Test
+    fun `a notification that was not accepted is kept`() {
+        MessageHandlingResult.Status.entries.filter { it != MessageHandlingResult.Status.ACCEPTED }.forEach {
+            val service = postThroughGate(it, open = true)
+
+            verify(exactly = 0) { service.cancelNotification(any()) }
+        }
+    }
+
     @Before
     fun beforeTest() {
         mockkObject(RedactionDetector)
@@ -67,6 +116,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = TestResultFlow(),
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
         service.onCreate()
     }
@@ -77,6 +127,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = TestResultFlow(),
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
 
         val intent = mockk<Intent>(relaxed = true)
@@ -94,6 +145,7 @@ class NotificationListenerTest {
                 velesLog = testLog,
                 testResultFlow = TestResultFlow(),
                 redactionStateFlow = RedactionStateFlow(),
+                notificationGate = gate(open = true),
             ),
         )
         every { service.requestUnbind() } returns Unit
@@ -112,6 +164,7 @@ class NotificationListenerTest {
                 velesLog = testLog,
                 testResultFlow = TestResultFlow(),
                 redactionStateFlow = RedactionStateFlow(),
+                notificationGate = gate(open = true),
             ),
         )
         every { service.requestUnbind() } returns Unit
@@ -131,6 +184,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = TestResultFlow(),
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
 
         every { state.saveConnectionState(any()) } returns Unit
@@ -149,6 +203,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = TestResultFlow(),
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
 
         every { state.saveConnectionState(any()) } returns Unit
@@ -186,6 +241,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = TestResultFlow(),
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(statusBarNotification)
@@ -229,6 +285,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -268,6 +325,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = RedactionStateFlow(),
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -307,6 +365,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -346,6 +405,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -378,6 +438,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -411,6 +472,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -447,6 +509,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -483,6 +546,7 @@ class NotificationListenerTest {
             velesLog = testLog,
             testResultFlow = testResultFlow,
             redactionStateFlow = redactionStateFlow,
+            notificationGate = gate(open = true),
         )
         service.onCreate()
         service.onNotificationPosted(sbn)
@@ -519,6 +583,7 @@ class NotificationListenerTest {
                 velesLog = testLog,
                 testResultFlow = TestResultFlow(),
                 redactionStateFlow = RedactionStateFlow(),
+                notificationGate = gate(open = true),
             ),
         )
         service.onCreate()

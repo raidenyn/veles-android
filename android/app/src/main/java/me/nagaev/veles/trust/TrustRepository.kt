@@ -10,8 +10,8 @@ import java.security.SecureRandom
 
 internal const val INSTALLATION_ID_BYTES = 16
 internal const val HASH_BYTES = 32
-private const val PENDING_LIFETIME_MILLIS = 86_400_000L
-private const val MAX_LABEL_BYTES = 32
+internal const val PENDING_LIFETIME_MILLIS = 86_400_000L
+internal const val MAX_LABEL_BYTES = 32
 
 open class TrustException : IllegalStateException("Trust unavailable; re-pairing required")
 

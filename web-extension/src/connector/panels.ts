@@ -113,7 +113,7 @@ export function searchPanel(
 export function resetPanel(status: TrustStatus | undefined): ResetPanel | null {
     if (status !== 're-pair-required') return null;
     return {
-        text: 'The pairing data of this computer cannot be read.',
+        text: 'The pairing data of this computer cannot be read. Reload this page first. If this message stays, reset the pairing data.',
         actionLabel: 'Reset pairing data',
     };
 }

@@ -301,6 +301,12 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(affected([script], CMAP)["tooling"])
         self.assertEqual(unaccounted([script], CMAP), [])
 
+    def test_recorded_evaluators_select_tooling(self):
+        path = "native-bridge/feasibility/scripts/evaluator-hashes.json"
+        self.assertIn("native-bridge/feasibility/scripts/", CMAP["nodes"]["tooling"]["ci-paths"])
+        self.assertTrue(affected([path], CMAP)["tooling"])
+        self.assertEqual(unaccounted([path], CMAP), [])
+
     def test_editorconfig_selects_prettier_and_ktlint_consumers(self):
         self.assertEqual(owner_nodes(".editorconfig", CMAP), {"web-extension", "bridge-scaffold"})
         a = affected([".editorconfig"], CMAP)

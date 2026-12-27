@@ -1,4 +1,4 @@
-import { beforeAll, describe, it, expect } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -26,6 +26,18 @@ import { SessionClock, createTestTrust } from '../connector/session-harness';
 import { API_VERSION } from '../connector/fixtures';
 import type { ConnectorResult } from '../../src/connector/port';
 import type { WireEvent } from '../../src/connector/protocol';
+
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+let consoleSpies: ReturnType<typeof vi.spyOn>[] = [];
+
+beforeEach(() => {
+    consoleSpies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
+});
+
+afterEach(() => {
+    for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+});
 
 // OTP-09 Task 10 cross-endpoint loopback: the production TypeScript client engine against
 // the real Kotlin phone engine in a child JVM (`PhoneLoopbackMainKt <seed>`). Skipped when

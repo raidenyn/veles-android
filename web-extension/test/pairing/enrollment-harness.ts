@@ -394,6 +394,20 @@ export class PhonePeer {
         this.rxSequence += 1n;
     }
 
+    /** Opens the client's next protected record, its commit and last acknowledgement. */
+    async openClientRecord(frame: Uint8Array): Promise<number> {
+        const opened = await openRecord(
+            checkNotNull(this.bToAKey),
+            checkNotNull(this.keys).bToANoncePrefix,
+            checkNotNull(this.prefix),
+            Direction.CLIENT_TO_PHONE,
+            this.rxSequence,
+            frame,
+        );
+        this.rxSequence += 1n;
+        return opened.type;
+    }
+
     /** `ET` over both canonical bodies and the complete SPAKE2 exchange. */
     async expectedTranscript(): Promise<Uint8Array> {
         return transcript({

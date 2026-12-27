@@ -75,7 +75,7 @@ class PeerRevocationCoordinator(
                 cleanupHistory(peerId)
             } finally {
                 try {
-                    terminate(peerId)
+                    terminate { sessions.closePeer(peerId) }
                 } finally {
                     try {
                         sweep(peerId)
@@ -212,7 +212,7 @@ class PeerRevocationCoordinator(
      */
     private suspend fun finishRevocation(peerId: String) = withContext(NonCancellable) {
         try {
-            terminate(peerId)
+            terminate { sessions.closePeerAfterReply(peerId) }
         } finally {
             try {
                 sweep(peerId)
@@ -250,9 +250,9 @@ class PeerRevocationCoordinator(
     }
 
     /** Terminate every matching generation; a failing transport close is best-effort. */
-    private suspend fun terminate(peerId: String) {
+    private suspend fun terminate(close: suspend () -> Unit) {
         try {
-            sessions.closePeer(peerId)
+            close()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

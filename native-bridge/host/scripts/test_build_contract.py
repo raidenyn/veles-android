@@ -31,6 +31,7 @@ TASKS = (
     "bridgeHostFormat",
     "bridgeHostLint",
     "bridgeHostTest",
+    "bridgeHostFuzzSmoke",
     "bridgeHostBuild",
 )
 # The four verifier-run tasks (toolchain check, format, lint and test) run at every Stop through
@@ -208,6 +209,9 @@ def check_host_jobs(source, jobs):
         runners = [job_runner(body) for body in jobs.values() if re.search(r"\b%s\b" % task, body)]
         if sorted(runners) != ["macos-26", "ubuntu-latest", "windows-2025"]:
             errors.append("%s must run once on each of the three platforms (found %s)" % (task, runners))
+    fuzzed = [job_runner(body) for body in jobs.values() if "bridgeHostFuzzSmoke" in body]
+    if fuzzed != ["ubuntu-latest"]:
+        errors.append("bridgeHostFuzzSmoke must run once, on Linux (found %s)" % fuzzed)
     if source.count("bridgeHostBuild") != 2:
         errors.append("bridgeHostBuild must run exactly on Windows and macOS")
     compile_runners = sorted(job_runner(jobs[job]) for job in ("compile-windows", "compile-macos") if job in jobs)
@@ -536,7 +540,9 @@ class Workflows(unittest.TestCase):
             (".\\gradlew.bat bridgeHostToolchainCheck bridgeHostFormat bridgeHostLint bridgeHostTest",
              ".\\gradlew.bat bridgeHostToolchainCheck bridgeHostFormat bridgeHostTest"),
             ("python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'", "true"),
-            ("      - run: ./gradlew bridgeHostTest\n", "      - run: ./gradlew bridgeHostTest\n      - run: ./gradlew bridgeInstallerTest\n"),
+            ("bridgeHostTest bridgeHostFuzzSmoke\n", "bridgeHostTest\n"),
+            ("      - run: ./gradlew bridgeHostTest bridgeHostFuzzSmoke\n",
+             "      - run: ./gradlew bridgeHostTest bridgeHostFuzzSmoke\n      - run: ./gradlew bridgeInstallerTest\n"),
         ):
             self.assertIn(old, source, old)
             self.assertNotEqual(check_host_workflow(source.replace(old, new, 1)), [], old)

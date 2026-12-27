@@ -26,4 +26,6 @@ interface NotificationListenerEntryPoint {
     fun testResultFlow(): TestResultFlow
 
     fun redactionStateFlow(): RedactionStateFlow
+
+    fun otpNotificationGate(): OtpNotificationGate
 }

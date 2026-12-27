@@ -1,0 +1,17 @@
+{
+  "strict_background_core.py": {
+    "recorded": "54b5f4482b2f02a702a45898460ea6a1792d4af597c7082ea2a88edbd9684180",
+    "current": "e44f616c04054707beac175c5dd61c03e5741a5bdfa3405361342ebd8f232ce2",
+    "reason": "Changed after the re-evaluation by the trusted-platform and session fixes of the macOS strict run: evidence/post-grant-2026-10-26/strict-mac-20261027/README.md, F-1."
+  },
+  "strict_phone_validation.py": {
+    "recorded": "93057ec40c89529437c3ea3f81d6160324f6c1780770903c71f0dcef90fb9e11",
+    "current": "93057ec40c89529437c3ea3f81d6160324f6c1780770903c71f0dcef90fb9e11",
+    "reason": null
+  },
+  "strict_background_finalize.py": {
+    "recorded": "15e4d152c78a77bc60844b961b426e41c32baf55961d6ccb372eac778ac6b963",
+    "current": "96b24199bcbaad8cf29f35d1430bbf4a8fabc8c6bf371980adc4fbb06865a1f8",
+    "reason": "Changed after the re-evaluation: it passes the raw result's platform to the evaluator (strict-mac-20261027/README.md, F-1) and reports a revision only for a checkout that tracks the evaluator files. Neither changes a committed adjudication."
+  }
+}

@@ -1058,6 +1058,29 @@ val bridgeHostBuild = tasks.register<Exec>("bridgeHostBuild") {
         outputDir.resolve("SHA256SUMS").writeText("$digest  $productionHostExecutable\n")
     }
 }
+
+// The seeded mutation driver over the host's parsers, with a fixed number of runs per target so that
+// every run does the same work. A finding stops the driver with a failure.
+val bridgeHostFuzzRuns = mapOf("strict_envelope" to 20_000, "fragment_stream" to 20_000, "core_sequence" to 10_000)
+val bridgeHostFuzzTargets = bridgeHostFuzzRuns.map { (target, runs) ->
+    tasks.register<Exec>("bridgeHostFuzz_$target") {
+        dependsOn(bridgeHostToolchainCheck)
+        inputs.files(bridgeHostSources)
+        productionHostEnvironment()
+        workingDir(productionHostDir.dir("fuzz"))
+        environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("native-bridge/host/fuzz-target").get().asFile)
+        commandLine(
+            "cargo", "run", "--locked", "--release", "--bin", "smoke", "--",
+            "--target", target, "--seed", "1", "--execs", "$runs",
+        )
+    }
+}
+
+val bridgeHostFuzzSmoke = tasks.register("bridgeHostFuzzSmoke") {
+    group = "native-bridge"
+    description = "Runs the seeded parser driver of the production host over each target."
+    dependsOn(bridgeHostFuzzTargets)
+}
 // ---- OTP-24 production host (end) ----
 
 // ---- OTP-25 installer producers (begin) ----

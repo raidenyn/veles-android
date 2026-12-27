@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.debugprobe.dropIdentityKey
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -103,6 +104,21 @@ class AndroidTrustTest {
             repo().identity()
             fail("Key loss must reject")
         } catch (_: TrustException) { }
+        assertNull(keys.publicKey())
+    }
+
+    @Test fun droppedIdentityKeyLeavesTrustUnusable() = runTest {
+        repo().identity()
+
+        assertEquals("identity key dropped", dropIdentityKey(keys))
+        assertEquals("identity key missing", dropIdentityKey(keys))
+
+        repeat(2) {
+            try {
+                repo().identity()
+                fail("A dropped key must reject")
+            } catch (_: TrustException) { }
+        }
         assertNull(keys.publicKey())
     }
 

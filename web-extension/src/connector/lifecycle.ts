@@ -1,3 +1,4 @@
+import { BRIDGE_OUTPUT_QUEUE_BYTES_MAX, BRIDGE_OUTPUT_QUEUE_MESSAGES_MAX } from './limits';
 import type { NativePortLike } from './port';
 
 // Additional bounded queue at the asynchronous worker-generation boundary.
@@ -62,7 +63,10 @@ export function gateNativePort(
             close(true, true);
             return;
         }
-        if (queue.length >= 128 || bytes + size > 262144) {
+        if (
+            queue.length >= BRIDGE_OUTPUT_QUEUE_MESSAGES_MAX ||
+            bytes + size > BRIDGE_OUTPUT_QUEUE_BYTES_MAX
+        ) {
             close(true, true);
             return;
         }

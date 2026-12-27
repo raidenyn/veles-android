@@ -23,6 +23,12 @@ class PreAuthCodecTest {
         assertThrows(SessionReject::class.java) { PreAuthCodec.encode(FrameType.RECONNECT_HELLO.wire, payload) }
     }
 
+    @Test fun acceptsAFrameOfExactly4096Bytes() {
+        val encoded = PreAuthCodec.encode(FrameType.RECONNECT_HELLO.wire, ByteArray(4093))
+        assertEquals(4096, encoded.size)
+        PreAuthCodec.decode(encoded)
+    }
+
     @Test fun rejectsUnknownType() {
         for (type in listOf(0x08, 0x10)) {
             assertThrows("encode $type", SessionReject::class.java) {

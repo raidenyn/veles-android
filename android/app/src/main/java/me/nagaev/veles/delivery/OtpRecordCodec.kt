@@ -2,7 +2,6 @@ package me.nagaev.veles.delivery
 
 import java.nio.ByteBuffer
 
-private const val MAX_EVENTS = 5
 private const val INSTALLATION_ID_BYTES = 16
 private const val EVENT_ID_BYTES = 16
 private const val HEX_RADIX = 16

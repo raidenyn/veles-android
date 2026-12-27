@@ -298,7 +298,7 @@ class StrategyTest(FixturePlanTest):
         narrowed = [entry for entry in result.nodes["native-host"].steps
                     if entry.step.id == "native-host.test"]
         self.assertEqual(len(narrowed), 1)
-        self.assertEqual(narrowed[0].argv, ["./gradlew", "bridgeHostTest"])
+        self.assertEqual(narrowed[0].argv, ["./gradlew", "bridgeHostTest", "bridgeHostFuzzSmoke"])
         self.assertEqual(narrowed[0].step.cwd, ".")
 
     def test_within_filters_all_strategies(self):

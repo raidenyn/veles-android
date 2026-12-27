@@ -201,7 +201,7 @@ describe('panels and notices', () => {
         expect(resetPanel('ok')).toBeNull();
         expect(resetPanel(undefined)).toBeNull();
         expect(resetPanel('re-pair-required')).toEqual({
-            text: 'The pairing data of this computer cannot be read.',
+            text: 'The pairing data of this computer cannot be read. Reload this page first. If this message stays, reset the pairing data.',
             actionLabel: 'Reset pairing data',
         });
     });

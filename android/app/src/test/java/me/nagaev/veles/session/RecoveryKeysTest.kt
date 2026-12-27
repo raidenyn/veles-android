@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,6 +99,16 @@ class RecoveryKeysTest {
 
         assertArrayEquals(ByteArray(HASH_BYTES), holder.kRecClient)
         assertArrayEquals(ByteArray(HASH_BYTES), holder.kRecPhone)
+    }
+
+    @Test
+    fun erasedRecoveryKeysRefuseAMac() {
+        val holder = RecoveryKeys(ByteArray(HASH_BYTES) { 7 }, ByteArray(HASH_BYTES) { 9 })
+
+        holder.erase()
+
+        assertThrows(SessionReject::class.java) { holder.clientMac(ByteArray(1)) }
+        assertThrows(SessionReject::class.java) { holder.phoneMac(ByteArray(1)) }
     }
 
     private fun sharedSecret(): ByteArray = P256.ecdhX(

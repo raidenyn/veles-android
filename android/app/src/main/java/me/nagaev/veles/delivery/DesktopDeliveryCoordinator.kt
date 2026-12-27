@@ -111,6 +111,9 @@ class DesktopDeliveryCoordinator @Inject constructor(
 
     fun bufferedCount(): Int = synchronized(lock) { buffer.purge() }
 
+    /** For device checks: answers while delivery is blocked too. */
+    internal fun bufferedTimes(): List<BufferedEventTime> = synchronized(lock) { buffer.times() }
+
     private suspend fun decide(select: OtpEventBuffer.() -> List<LiveOtpEvent>): DeliveryDecision {
         val policy = settings.currentDeliveryPolicy()
         val state = phone.current()

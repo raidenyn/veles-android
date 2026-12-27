@@ -120,6 +120,19 @@ class PeerRevocationCoordinatorTest {
     }
 
     @Test
+    fun onlyAHandlerDrivenRemovalClosesAfterItsReply() = runTest {
+        val sessions = ClosingCalls(host { error("no session is opened") })
+        val coordinator = coordinator(host { error("no session is opened") }, backgroundScope, sessions)
+        val peerId = TrustEncoding.hex(TestClient().installationId)
+
+        coordinator.deleteFenced(peerId)
+        runCurrent()
+        coordinator.revoke(peerId)
+
+        assertEquals(listOf("closePeerAfterReply", "closePeer"), sessions.calls)
+    }
+
+    @Test
     fun revokeOrderIsFenceDeleteTerminateAwaitSweepRelease() = runTest {
         val client = TestClient()
         val gen = ConnectionGeneration("aa", 1)
@@ -925,6 +938,18 @@ class PeerRevocationCoordinatorTest {
     private class Sent(val gen: ConnectionGeneration, val bytes: ByteArray, val token: Long?)
 
     private class Closed(val gen: ConnectionGeneration)
+
+    private class ClosingCalls(private val delegate: PeerSessions) : PeerSessions by delegate {
+        val calls = mutableListOf<String>()
+
+        override suspend fun closePeer(peerIdHex: String) {
+            calls += "closePeer"
+        }
+
+        override suspend fun closePeerAfterReply(peerIdHex: String) {
+            calls += "closePeerAfterReply"
+        }
+    }
 
     /**
      * The production session seam with one body gate: `closeAll` is the first step of a reset body,

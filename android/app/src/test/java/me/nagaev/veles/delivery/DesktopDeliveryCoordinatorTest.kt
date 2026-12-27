@@ -121,6 +121,25 @@ class DesktopDeliveryCoordinatorTest {
         assertEquals(1, counted)
     }
 
+    @Test fun `times of a blocked event are its arrival and ten minutes later`() = harness {
+        state = LOCKED
+        advance(5_000)
+        offer()
+
+        val time = coordinator.bufferedTimes().single()
+
+        assertTrue(time.idPrefix, Regex("[0-9a-f]{8}").matches(time.idPrefix))
+        assertEquals(5_000L, time.receivedAtMillis)
+        assertEquals(605_000L, time.expiresAtMillis)
+    }
+
+    @Test fun `an expired event has no times`() = harness {
+        offer()
+        sleepOffset = 600_000
+
+        assertEquals(emptyList<BufferedEventTime>(), coordinator.bufferedTimes())
+    }
+
     @Test fun `observe answers without events`() = harness {
         offer()
 

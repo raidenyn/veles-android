@@ -10,7 +10,10 @@ import java.security.MessageDigest
  * Generic enrollment failure. It deliberately carries no message text: a record, a
  * confirmation or a fingerprint value must never reach a diagnostic through an exception.
  */
-class EnrollmentReject : Exception()
+open class EnrollmentReject : Exception()
+
+/** An authenticated record of a type that pairing does not allow (design D6a). */
+internal class EnrollmentTypeReject : EnrollmentReject()
 
 /**
  * OTP2-CRY-007a/007b: the enrollment salt, `enrollment_prk` and the six directional
@@ -23,7 +26,7 @@ object EnrollmentSchedule {
     private const val NONCE_PREFIX_BYTES = 4
     private const val ENROLLMENT_NONCE_BYTES = 12
     private const val SESSION_PREFIX_BYTES = 8
-    private const val MAX_CONTEXT_BYTES = 4096
+    internal const val MAX_CONTEXT_BYTES = EnrollmentRecords.MAX_CONTEXT_BYTES
     private const val U64_BYTES = 8
     private const val BYTE_MASK = 0xFFL
     private const val BITS_PER_BYTE = 8

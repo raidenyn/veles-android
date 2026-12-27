@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -198,6 +199,15 @@ class SessionHostTest {
         )
         assertArrayEquals("the unsent body is zeroed", ByteArray(32), body)
         assertTrue("the failed generation is torn down", transport.calls.any { it is Wire.Closed })
+    }
+
+    /** Never answers an `event_ack`, as a hung handler step. */
+    private class HangingAckHandler : ApplicationHandler {
+        override fun handles(type: Int): Boolean = type == RecordType.EVENT_ACK.wire
+
+        override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit) {
+            awaitCancellation()
+        }
     }
 
     private class FixedUnpromptedHandler(private val body: ByteArray) : ApplicationHandler {
@@ -519,6 +529,79 @@ class SessionHostTest {
         runCurrent()
         assertEquals("the admission is released exactly once after processing", 1, admission.releases)
         assertTrue(bytes.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun keysAreErasedWithinASecondWhenAStepHangs() = runTest {
+        val client = TestClient()
+        lateinit var created: PhoneSessionEngine
+        val host = host { engine(client, handler = HangingAckHandler()).also { created = it } }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client)
+        host.onRecord(gen, client.record(RecordType.EVENT_ACK.wire, 1uL, ackBody(1)), admission())
+        runCurrent()
+
+        host.onDisconnected(gen)
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS - 1)
+        runCurrent()
+        assertFalse(created.keysErasedForTest)
+        advanceTimeBy(1)
+        runCurrent()
+
+        assertTrue(created.keysErasedForTest)
+    }
+
+    @Test
+    fun pairingKeysAreErasedWithinASecond() = runTest {
+        val pairing = HungPairingConnection()
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), admission())
+        runCurrent()
+
+        host.onDisconnected(gen)
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+
+        assertEquals(1, pairing.erasures)
+    }
+
+    @Test
+    fun anOrderedTeardownStopsTheWatchdog() = runTest {
+        val pairing = HungPairingConnection(hang = false)
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), admission())
+        runCurrent()
+
+        host.onDisconnected(gen)
+        runCurrent()
+        advanceTimeBy(SessionLimits.DISCONNECT_CLEANUP_MAX_MS)
+        runCurrent()
+
+        assertEquals(0, pairing.erasures)
+    }
+
+    @Test
+    fun shutdownReturnsWhileAPairingStepHangs() = runTest {
+        val pairing = HungPairingConnection()
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        val admission = RecordingAdmission()
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), admission)
+        runCurrent()
+
+        val shutdown = async { host.shutdown() }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+
+        assertTrue("shutdown does not wait for the hung step", shutdown.isCompleted)
+        assertEquals(1, pairing.erasures)
+        assertEquals(1, admission.releases)
     }
 
     @Test
@@ -1173,6 +1256,138 @@ class SessionHostTest {
         stateChangedAtMillis = 0L,
     )
 
+    @Test
+    fun closingAllErasesAHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.closeAll() }
+    }
+
+    @Test
+    fun cancellingPairingsErasesAHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.cancelPairings() }
+    }
+
+    @Test
+    fun removingAPeerErasesItsHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.closePeer(BOUND_PEER) }
+    }
+
+    @Test
+    fun cancellingReachesAPairingWhoseOwnStepEndedTheConnection() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val pairing = EndingPairingConnection(gate)
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), RecordingAdmission())
+        runCurrent()
+        val cancelling = async { host.cancelPairings() }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+
+        gate.complete(Unit)
+        runCurrent()
+
+        assertTrue(cancelling.isCompleted)
+        assertEquals("the incomplete record is still deleted", 1, pairing.cancels)
+    }
+
+    @Test
+    fun aRemovalThatIsStillBeingAnsweredKeepsItsKeys() = runTest {
+        val client = TestClient()
+        val gate = CompletableDeferred<Unit>()
+        val handler = object : ApplicationHandler {
+            override fun handles(type: Int): Boolean = type == RecordType.REMOVAL_REQUEST.wire
+
+            override suspend fun handle(type: Int, body: ByteArray, reply: suspend (Int, ByteArray) -> Unit) {
+                gate.await()
+                reply(RecordType.REMOVAL_RESPONSE.wire, ByteArray(0))
+            }
+        }
+        val host = host { engine(client, handler = handler) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        authenticate(host, gen, client)
+        host.onRecord(gen, client.record(RecordType.REMOVAL_REQUEST.wire, 1uL), admission())
+        runCurrent()
+
+        val closing = async { host.closePeerAfterReply(TrustEncoding.hex(client.installationId)) }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertTrue("the reply is sent", wire.sent.any { wireTypeOf(it.bytes) == RecordType.REMOVAL_RESPONSE.wire })
+        assertTrue(closing.isCompleted)
+        host.shutdown()
+    }
+
+    /** A disconnect that was asked for does not wait for a step that never returns to erase keys. */
+    private suspend fun TestScope.assertExplicitEndingErases(end: suspend (SessionHost) -> Unit) {
+        val pairing = HungPairingConnection(bound = BOUND_PEER)
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), RecordingAdmission())
+        runCurrent()
+
+        val ending = launch { end(host) }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+
+        assertEquals("the keys do not wait for the hung step", 1, pairing.erasures)
+        ending.cancel()
+        host.onDisconnected(gen)
+    }
+
+    /** A pairing whose frame step never returns, as a hung trust store call. */
+    private class HungPairingConnection(
+        private val hang: Boolean = true,
+        private val bound: String? = null,
+    ) : PairingConnection {
+        var erasures = 0
+            private set
+
+        override fun boundPeerId(): String? = bound
+
+        override fun eraseNow() {
+            erasures++
+        }
+
+        override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
+            if (hang) awaitCancellation()
+            return emptyList()
+        }
+
+        override suspend fun onTick(): List<Outgoing> = emptyList()
+
+        override suspend fun onDisconnect() = Unit
+
+        override suspend fun cancel(): List<Outgoing> = emptyList()
+    }
+
+    /** A frame step that waits and then ends its own connection, as a failed enrollment step. */
+    private class EndingPairingConnection(private val gate: CompletableDeferred<Unit>) : PairingConnection {
+        var cancels = 0
+            private set
+
+        override fun boundPeerId(): String? = null
+
+        override fun eraseNow() = Unit
+
+        override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
+            gate.await()
+            return listOf(Outgoing.Disconnect)
+        }
+
+        override suspend fun onTick(): List<Outgoing> = emptyList()
+
+        override suspend fun onDisconnect() = Unit
+
+        override suspend fun cancel(): List<Outgoing> {
+            cancels++
+            return emptyList()
+        }
+    }
+
     private class FakePairingConnection(
         private val bound: String? = null,
         private val durable: MutableList<String>? = null,
@@ -1185,6 +1400,8 @@ class SessionHostTest {
             private set
 
         override fun boundPeerId(): String? = bound
+
+        override fun eraseNow() = Unit
 
         override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
             frames++
@@ -1209,6 +1426,7 @@ class SessionHostTest {
         const val SATURATION_ATTEMPTS = 33
 
         /** Any `0x02`-`0x05` first frame selects the pairing path. */
+        private const val BOUND_PEER = "00112233445566778899aabbccddeeff"
         const val PAIRING_FIRST_FRAME: Byte = 0x03
 
         /** The version byte every protected record starts with (pre-auth frames never carry it). */

@@ -31,11 +31,11 @@ const LENGTH_OFFSET = 13;
 const SESSION_OFFSET = 15;
 
 const APP_ERROR_HEADER_BYTES = 3;
-const APP_ERROR_MAX_REASON = 64;
+export const APP_ERROR_MAX_REASON = 64;
 const CONFIRM_BODY_BYTES = 33;
 const MAC_BODY_BYTES = 32;
 const ENROLL_IDENTITY_MIN = 132;
-const ENROLL_IDENTITY_MAX = 164;
+export const ENROLL_BODY_MAX_BYTES = 164;
 const POLICY_STATE_BYTES = 2;
 const POLICY_ALWAYS = 2;
 const POLICY_RESERVED_MASK = 0xf0;
@@ -170,7 +170,7 @@ export function requireBody(type: number, body: Uint8Array): void {
             if (body.length !== MAC_BODY_BYTES) reject();
             return;
         case RecordType.ENROLL_IDENTITY:
-            if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_IDENTITY_MAX) reject();
+            if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_BODY_MAX_BYTES) reject();
             return;
         case RecordType.APP_ERROR:
             requireAppErrorBody(body);
@@ -226,15 +226,13 @@ export async function sealRecord(
     return record;
 }
 
-export async function openRecord(
-    key: CryptoKey,
-    prefix: Uint8Array,
-    sessionIdPrefix: Uint8Array,
+/** Every check of a record's header, before any key is used. Returns the record type. */
+export function requireHeader(
+    record: Uint8Array,
     direction: Direction,
     expectedSeq: bigint,
-    record: Uint8Array,
-): Promise<OpenedRecord> {
-    requireKeyMaterial(prefix, sessionIdPrefix);
+    sessionIdPrefix: Uint8Array,
+): number {
     if (record.length < RECORD_HEADER_BYTES + RECORD_TAG_BYTES) reject();
     if (record.length > RECORD_MAX_BYTES) reject();
     if (u8(record, 0) !== PROTOCOL_VERSION || u8(record, 1) !== SCHEMA_VERSION) reject();
@@ -253,6 +251,20 @@ export async function openRecord(
     for (let index = 0; index < SESSION_PREFIX_BYTES; index += 1) {
         if (record[SESSION_OFFSET + index] !== sessionIdPrefix[index]) reject();
     }
+    return type;
+}
+
+export async function openRecord(
+    key: CryptoKey,
+    prefix: Uint8Array,
+    sessionIdPrefix: Uint8Array,
+    direction: Direction,
+    expectedSeq: bigint,
+    record: Uint8Array,
+): Promise<OpenedRecord> {
+    requireKeyMaterial(prefix, sessionIdPrefix);
+    const type = requireHeader(record, direction, expectedSeq, sessionIdPrefix);
+    const sequence = expectedSeq;
 
     const aad = record.slice(0, RECORD_HEADER_BYTES);
     let body: Uint8Array;

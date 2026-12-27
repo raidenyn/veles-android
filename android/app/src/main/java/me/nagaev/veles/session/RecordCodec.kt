@@ -36,11 +36,11 @@ object RecordCodec {
     private const val AES_KEY_BYTES = 32
     private const val GCM_TAG_BITS = 128
     private const val APP_ERROR_HEADER_BYTES = 3
-    private const val APP_ERROR_MAX_REASON = 64
+    internal const val APP_ERROR_MAX_REASON = 64
     private const val CONFIRM_BODY_BYTES = 33
     private const val MAC_BODY_BYTES = 32
     private const val ENROLL_IDENTITY_MIN = 132
-    private const val ENROLL_IDENTITY_MAX = 164
+    internal const val ENROLL_IDENTITY_MAX = 164
     private const val POLICY_STATE_BYTES = 2
     private const val POLICY_ALWAYS = 2
     private const val POLICY_RESERVED_MASK = 0xF0
@@ -74,6 +74,15 @@ object RecordCodec {
         record: ByteArray,
     ): OpenedRecord {
         requireKeyMaterial(key, prefix, sessionIdPrefix)
+        val type = requireHeader(record, direction, expectedSequence, sessionIdPrefix)
+        val header = record.copyOfRange(0, HEADER)
+        val body = decrypt(key, nonce(prefix, expectedSequence), header, record.copyOfRange(HEADER, record.size))
+        requireBody(type, body)
+        return OpenedRecord(type, expectedSequence, body)
+    }
+
+    /** Every check of a record's header, before any key is used. Returns the record type. */
+    internal fun requireHeader(record: ByteArray, direction: Direction, expectedSequence: ULong, sessionIdPrefix: ByteArray): Int {
         if (record.size < HEADER + TAG || record.size > MAX_RECORD) reject()
         if (u8(record, 0) != PROTOCOL_VERSION || u8(record, 1) != SCHEMA_VERSION) reject()
         if (u8(record, 2) != direction.wire) reject()
@@ -85,10 +94,7 @@ object RecordCodec {
         if (ciphertextLength > MAX_CIPHERTEXT) reject()
         if (record.size != HEADER + ciphertextLength + TAG) reject()
         if (!sessionIdPrefix.contentEquals(record.copyOfRange(SESSION_OFFSET, HEADER))) reject()
-        val header = record.copyOfRange(0, HEADER)
-        val body = decrypt(key, nonce(prefix, sequence), header, record.copyOfRange(HEADER, record.size))
-        requireBody(type, body)
-        return OpenedRecord(type, sequence, body)
+        return type
     }
 
     private fun header(

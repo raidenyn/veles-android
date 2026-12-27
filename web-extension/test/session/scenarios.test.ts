@@ -122,18 +122,21 @@ const FIXTURE_SELF_CHECK_IDS = [
     'st-neg-unknown-machine',
     'st-neg-step-expect-wrong',
 ];
-/** The OTP-09 inventory defers implementation work to a later change. */
-const OTP09_DEFERRAL = /^deferred:OTP-[0-9]+(?:\/[0-9]+)?$/;
-/** The OTP-10 inventory defers a scenario to the plan task that will execute it. */
-const OTP10_DEFERRAL = /^deferred:Task [0-9]+$/;
-
 function readInventory(path: string): Record<string, unknown> {
     return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
 }
 
-function classificationOf(entry: unknown, deferral: RegExp): boolean {
-    if (typeof entry === 'string') return entry === 'execute' || deferral.test(entry);
-    return engineEffectOf(entry) !== null;
+function classificationOf(entry: unknown): boolean {
+    if (typeof entry === 'string') return entry === 'execute';
+    return engineEffectOf(entry) !== null || deliveryTestOf(entry) !== null;
+}
+
+/** The `<file>#<test>` that shows a scenario of the delivery layer on this side. */
+function deliveryTestOf(entry: unknown): string | null {
+    if (typeof entry !== 'object' || entry === null) return null;
+    const delivery = (entry as { delivery?: { kotlin?: unknown; typescript?: unknown } }).delivery;
+    if (typeof delivery?.kotlin !== 'string') return null;
+    return typeof delivery.typescript === 'string' ? delivery.typescript : null;
 }
 
 /** True for every inventory id this suite executes (client traces plus the OTP-11 replays). */
@@ -409,7 +412,7 @@ async function sealPhoneRecord(
 
 const PEER_STATE_ACTIVE = 0x01;
 
-// Every key the in-scope step mapping consumes. Keys that appear only in deferred ids
+// Every key the in-scope step mapping consumes. Keys that appear only in ids that do not execute
 // (`act_mac_ok`, `pending_expiry`, `push_retransmit`) fail if an executed id ever uses them.
 const MAPPED_SIMULATE_KEYS = new Set([
     'record_exists',
@@ -1601,7 +1604,7 @@ describe('OTP-09 scenario inventory', () => {
     it('inventoryCoversEveryFixtureId', () => {
         // Coverage is per fixture file: the OTP-09 inventory owns records.json/reconnect.json,
         // the OTP-10 inventory owns enrollment.json (minus the five OTP-02 fixture self-checks)
-        // and the ids OTP-09 deferred to OTP-10.
+        // and the ids OTP-09 left to it.
         expect(Object.keys(INVENTORY_ENTRIES).every((id) => SESSION_IDS.has(id))).toBe(true);
         const coveredSessionIds = new Set([
             ...Object.keys(INVENTORY_ENTRIES),
@@ -1614,54 +1617,42 @@ describe('OTP-09 scenario inventory', () => {
         expect(otp10EnrollmentIds).toEqual(
             [...ENROLLMENT_IDS].filter((id) => !FIXTURE_SELF_CHECK_IDS.includes(id)).sort(),
         );
-        for (const [id, entry] of Object.entries(INVENTORY_ENTRIES)) {
-            expect(classificationOf(entry, OTP09_DEFERRAL), `OTP-09 ${id} classification`).toBe(
-                true,
-            );
-        }
-        for (const [id, entry] of Object.entries(OTP10_INVENTORY_ENTRIES)) {
-            expect(classificationOf(entry, OTP10_DEFERRAL), `OTP-10 ${id} classification`).toBe(
-                true,
-            );
+        for (const [id, entry] of Object.entries({
+            ...INVENTORY_ENTRIES,
+            ...OTP10_INVENTORY_ENTRIES,
+        })) {
+            expect(classificationOf(entry), `${id} classification`).toBe(true);
         }
         expect(
             Object.values(INVENTORY_ENTRIES).filter((entry) => entry === 'execute'),
         ).toHaveLength(24);
     });
 
-    it('otp10InventoryOwnsTheFormerOtp09DeferralsWithoutOverlap', () => {
-        // OTP-10 is implemented: the ten former OTP-09 deferrals now live only in the
-        // OTP-10 inventory (no OTP-09 entry may still override them).
-        const deferredToOtp10 = Object.entries(INVENTORY_ENTRIES)
-            .filter(([, entry]) => entry === 'deferred:OTP-10')
-            .map(([id]) => id)
-            .sort();
-        const overlapping = Object.keys(OTP10_INVENTORY_ENTRIES)
-            .filter((id) => id in INVENTORY_ENTRIES)
-            .sort();
-        expect(overlapping).toEqual(deferredToOtp10);
-        const executedOtp09 = Object.entries(INVENTORY_ENTRIES)
-            .filter(([, entry]) => entry === 'execute')
-            .map(([id]) => id);
+    it('otp10InventoryOverlapsNoOtp09Entry', () => {
         expect(
-            Object.keys(OTP10_INVENTORY_ENTRIES).filter((id) => executedOtp09.includes(id)),
+            Object.keys(OTP10_INVENTORY_ENTRIES).filter((id) => id in INVENTORY_ENTRIES),
         ).toEqual([]);
         expect(
             Object.keys(OTP10_INVENTORY_ENTRIES).filter((id) => SESSION_IDS.has(id)),
         ).toHaveLength(10);
     });
 
-    it('nothingIsDeferredToOtp10', () => {
-        // OTP-10 is implemented: the merged inventory owns every former deferral as an
-        // executed scenario or an explicit engine-effect assertion.
+    it('nothingIsDeferred', () => {
         expect(
-            Object.entries(INVENTORY_ENTRIES).filter(([, entry]) => entry === 'deferred:OTP-10'),
-        ).toEqual([]);
-        expect(
-            Object.values(OTP10_INVENTORY_ENTRIES).filter(
-                (entry) => typeof entry === 'string' && OTP10_DEFERRAL.test(entry),
+            Object.values(EFFECTIVE_INVENTORY).filter(
+                (entry) => typeof entry === 'string' && entry.startsWith('deferred:'),
             ),
         ).toEqual([]);
+    });
+
+    it('everyDeliveryScenarioNamesAnExtensionTestThatExists', () => {
+        for (const [id, entry] of Object.entries(EFFECTIVE_INVENTORY)) {
+            const named = deliveryTestOf(entry);
+            if (named === null) continue;
+            const [file = '', test = ''] = named.split('#');
+            const source = readFileSync(resolve(__dirname, '../delivery', file), 'utf8');
+            expect(source, `${id} names ${named}`).toContain(`it('${test}'`);
+        }
     });
 
     it('enrollmentTracesBelongToTheEnrollmentRunners', () => {
@@ -1796,16 +1787,6 @@ describe('client conformance scenarios', () => {
             });
         }
     }
-
-    it('deferred scenarios are printed with their owning task', () => {
-        const deferred = Object.entries(EFFECTIVE_INVENTORY)
-            .filter(([, entry]) => typeof entry === 'string' && entry.startsWith('deferred:'))
-            .sort(([left], [right]) => left.localeCompare(right));
-        for (const [id, owner] of deferred) {
-            console.log(`deferred ${id} -> ${(owner as string).replace('deferred:', '')}`);
-        }
-        expect(deferred.length).toBeGreaterThan(0);
-    });
 
     it('simulation flags change the bounded engine reason', async () => {
         const hello = step(1000, 'send_hello');

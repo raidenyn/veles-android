@@ -382,6 +382,12 @@ describe('protected records', () => {
         ).rejects.toBeInstanceOf(SessionReject);
     });
 
+    it('seals a ciphertext of exactly 4057 bytes into a record of 4096', async () => {
+        const v = await vector(RECORD_PUSH);
+        const record = await seal(v, new Uint8Array(RECORD_MAX_CIPHERTEXT_BYTES));
+        expect(record).toHaveLength(4096);
+    });
+
     it('rejects a control character in an app error reason', async () => {
         const v = await vector(RECORD_CONFIRM);
         const bodyOf = (code: number): Uint8Array =>

@@ -373,7 +373,8 @@
         "native-bridge/installer/scripts/test_build_contract.py",
         ".agents/harness/",
         ".agents/harness.json",
-        ".agents/hooked-rules/"
+        ".agents/hooked-rules/",
+        "native-bridge/feasibility/scripts/"
       ],
       "jobs": [
         "unit-tests"

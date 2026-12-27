@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OtpHistory } from '../../src/delivery/history';
 import { PullClient } from '../../src/delivery/pull';
@@ -24,6 +24,18 @@ import {
     type LoopbackProcess,
     type PhoneMessage,
 } from '../gate-b/transport';
+
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+let consoleSpies: ReturnType<typeof vi.spyOn>[] = [];
+
+beforeEach(() => {
+    consoleSpies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
+});
+
+afterEach(() => {
+    for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+});
 
 // OTP-14: the real phone coordinator, pull handler and session engine (DeliveryLoopbackMainKt)
 // against the real client engine, pull client and history. Both clocks are manual and only

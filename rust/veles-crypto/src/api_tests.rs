@@ -260,3 +260,184 @@ fn pairing_benchmark_baseline() {
         begin.elapsed() / 100
     );
 }
+
+const CAMPAIGN_SEED: u64 = 0x5645_4C45_5301;
+const CHANGED_EXCHANGES: usize = 300;
+const RANDOM_COMMANDS: usize = 20_000;
+
+/// A small xorshift generator: the same seed gives the same campaign on every machine.
+struct Seeded(u64);
+
+impl Seeded {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (self.next() % bound as u64) as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    FlippedPoint,
+    ShortPoint,
+    LongPoint,
+    ForeignPoint,
+    Confirmation,
+    Context,
+    Role,
+    Handle,
+    Order,
+}
+
+const CHANGES: [Change; 9] = [
+    Change::FlippedPoint,
+    Change::ShortPoint,
+    Change::LongPoint,
+    Change::ForeignPoint,
+    Change::Confirmation,
+    Change::Context,
+    Change::Role,
+    Change::Handle,
+    Change::Order,
+];
+
+fn flip(random: &mut Seeded, bytes: &mut [u8]) {
+    if !bytes.is_empty() {
+        let at = random.below(bytes.len());
+        bytes[at] ^= 1 << random.below(8);
+    }
+}
+
+fn changed_point(random: &mut Seeded, change: Change, point: &[u8], foreign: &[u8]) -> Vec<u8> {
+    let mut point = point.to_vec();
+    match change {
+        Change::FlippedPoint => flip(random, &mut point),
+        Change::ShortPoint => point.truncate(random.below(point.len())),
+        Change::LongPoint => point.resize(point.len() + 1 + random.below(8), 4),
+        Change::ForeignPoint => point = foreign.to_vec(),
+        _ => {}
+    }
+    point
+}
+
+/// Sends a command and takes only a documented answer: an error byte, or zero and a body.
+fn documented(r: &mut Registry, command: &[u8], what: &str) -> Vec<u8> {
+    let out = r.dispatch_at(command, Duration::ZERO);
+    let known = out.first() == Some(&0) || (out.len() == 1 && [1, 2, 4].contains(&out[0]));
+    assert!(known, "{what} input={command:02x?}");
+    out
+}
+
+/// Starts both sides; the change of the context or of the role goes into the second start.
+fn changed_start(
+    r: &mut Registry,
+    random: &mut Seeded,
+    change: Change,
+    what: &str,
+) -> [Vec<u8>; 2] {
+    let mut second = start(2);
+    match change {
+        Change::Context => flip(random, &mut second[9..]),
+        Change::Role => second[2] = 1,
+        _ => {}
+    }
+    [documented(r, &start(1), what), documented(r, &second, what)]
+}
+
+fn handle(started: &[u8]) -> &[u8] {
+    started.get(1..9).unwrap_or(&[0; 8])
+}
+
+/// One exchange with one change. It returns the second side's public point for a later run.
+fn changed_exchange(r: &mut Registry, random: &mut Seeded, foreign: &[u8], what: &str) -> Vec<u8> {
+    let change = CHANGES[random.below(CHANGES.len())];
+    let what = &format!("{what} change={change:?}");
+    let [a, b] = changed_start(r, random, change, what);
+    let (ah, mut bh) = (handle(&a).to_vec(), handle(&b).to_vec());
+    let point = changed_point(random, change, b.get(9..).unwrap_or(&[]), foreign);
+    let a_point = a.get(9..).unwrap_or(&[]).to_vec();
+    if matches!(change, Change::Order) {
+        documented(r, &op([3, 4][random.below(2)], &ah, &[]), what);
+    }
+    if matches!(change, Change::Handle) {
+        bh.clone_from(&ah);
+    }
+    let ca = documented(r, &op(2, &ah, &point), what);
+    documented(r, &op(2, &bh, &a_point), what);
+    let mut confirmation = ca.get(1..).unwrap_or(&[]).to_vec();
+    if matches!(change, Change::Confirmation) {
+        flip(random, &mut confirmation);
+    }
+    let cb = documented(r, &op(3, &bh, &confirmation), what);
+    documented(r, &op(3, &ah, cb.get(1..).unwrap_or(&[])), what);
+    let keys = [
+        documented(r, &op(4, &ah, &[]), what),
+        documented(r, &op(4, &bh, &[]), what),
+    ];
+    assert!(
+        keys.iter().any(|key| key == &[1]),
+        "{what} gave both keys after a change"
+    );
+    for started in [&a, &b] {
+        documented(r, &op(5, handle(started), &[]), what);
+    }
+    b.get(9..).unwrap_or(&[]).to_vec()
+}
+
+/// A random command; one in 64 names the live execution, which it may end.
+fn random_command(random: &mut Seeded, live: &[u8]) -> Vec<u8> {
+    let length = random.below(200);
+    let mut command: Vec<u8> = (0..length).map(|_| random.next() as u8).collect();
+    if length >= 10 {
+        command[0] = 1;
+        command[1] = [2, 3, 4, 5, 126, 255][random.below(6)];
+        if random.below(64) == 0 {
+            command[2..10].copy_from_slice(live);
+        }
+    }
+    command
+}
+
+fn random_commands(r: &mut Registry, random: &mut Seeded, count: usize) {
+    let what = "campaign random_commands seed=0x56454c455301";
+    let mut live = handle(&documented(r, &start(1), what)).to_vec();
+    for run in 0..count {
+        let command = random_command(random, &live);
+        let what = &format!("{what} run={run}");
+        documented(r, &command, what);
+        if command.get(2..10) == Some(live.as_slice()) {
+            documented(r, &op(5, &live, &[]), what);
+            live = handle(&documented(r, &start(1), what)).to_vec();
+        }
+    }
+    documented(r, &op(5, &live, &[]), what);
+}
+
+#[test]
+fn changed_exchanges_never_give_a_key() {
+    let times = std::env::var("VELES_CAMPAIGN_RUNS")
+        .ok()
+        .and_then(|runs| runs.parse::<usize>().ok())
+        .unwrap_or(1);
+    let mut r = Registry::default();
+    let mut random = Seeded(CAMPAIGN_SEED);
+    let mut foreign = vec![4; 65];
+    for run in 0..CHANGED_EXCHANGES * times {
+        let what = format!("campaign changed_exchanges seed={CAMPAIGN_SEED:#x} run={run}");
+        foreign = changed_exchange(&mut r, &mut random, &foreign, &what);
+    }
+    random_commands(&mut r, &mut random, RANDOM_COMMANDS * times);
+    // No execution stayed open: all eight places are free.
+    for _ in 0..8 {
+        assert_eq!(r.dispatch_at(&start(1), Duration::ZERO)[0], 0);
+    }
+    eprintln!(
+        "campaign changed_exchanges seed={CAMPAIGN_SEED:#x} runs={}",
+        (CHANGED_EXCHANGES + RANDOM_COMMANDS) * times
+    );
+}

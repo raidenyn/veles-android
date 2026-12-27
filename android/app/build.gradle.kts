@@ -486,3 +486,8 @@ protobuf {
 tasks.matching { it.name == "preBuild" }.configureEach {
     dependsOn(":installGitHooks")
 }
+
+// The long campaign run multiplies the run counts; without the input Gradle calls it up to date.
+tasks.withType<Test>().configureEach {
+    inputs.property("velesCampaignRuns", providers.environmentVariable("VELES_CAMPAIGN_RUNS").orElse("1"))
+}

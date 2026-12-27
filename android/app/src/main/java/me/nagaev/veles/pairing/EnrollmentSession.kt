@@ -5,6 +5,7 @@ import me.nagaev.veles.session.AppErrorCode
 import me.nagaev.veles.session.Direction
 import me.nagaev.veles.session.RecordCodec
 import me.nagaev.veles.session.RecordType
+import me.nagaev.veles.trust.InstallationIdentity
 import me.nagaev.veles.trust.InstallationTrustRepository
 import me.nagaev.veles.trust.PendingPeer
 import me.nagaev.veles.trust.TrustEncoding
@@ -46,8 +47,21 @@ internal class EnrollmentSession private constructor(
     private var txSequence = 0uL
     private var transcript: ByteArray? = null
 
+    /** Guards every use of the keys against [erase], which another thread may call. */
+    private val lock = Any()
+    private var erased = false
+
+    private fun <T> live(use: () -> T): T = synchronized(lock) {
+        if (erased) throw EnrollmentReject()
+        use()
+    }
+
     /** The peer id this enrollment persisted, or null when nothing was made durable. */
     var persistedPeerId: String? = null
+        private set
+
+    /** The peer whose record this enrollment wrote: a durable fact, not a secret, so [erase] keeps it. */
+    var writtenPeerId: String? = null
         private set
 
     /** The session id the proof registry binds this enrollment's activation MACs to. */
@@ -64,7 +78,7 @@ internal class EnrollmentSession private constructor(
     internal val keysForTest: EnrollmentKeys get() = keys
 
     /** The phone's own canonical `enroll_identity` body, sealed as the first record. */
-    fun ownIdentityFrame(): ByteArray {
+    fun ownIdentityFrame(): ByteArray = live {
         val frame = RecordCodec.seal(
             keys.aToBAesKey,
             keys.aToBNoncePrefix,
@@ -75,14 +89,14 @@ internal class EnrollmentSession private constructor(
             phoneIdentityBody,
         )
         txSequence += 1uL
-        return frame
+        frame
     }
 
     /**
      * Opens one client→phone record at the next expected sequence. The record type must be in
      * the OTP2-CRY-020a enrollment allow-list; anything else throws [EnrollmentReject].
      */
-    fun open(record: ByteArray): EnrollmentRecord {
+    fun open(record: ByteArray): EnrollmentRecord = live {
         val opened = RecordCodec.open(
             keys.bToAAesKey,
             keys.bToANoncePrefix,
@@ -94,22 +108,24 @@ internal class EnrollmentSession private constructor(
         val type = RecordType.fromWire(opened.type)
         if (type == null || type !in ALLOWED_TYPES) {
             opened.body.fill(0)
-            throw EnrollmentReject()
+            throw if (type == null) EnrollmentReject() else EnrollmentTypeReject()
         }
         rxSequence += 1uL
-        return EnrollmentRecord(type, opened.body)
+        EnrollmentRecord(type, opened.body)
     }
 
     /** OTP2-CRY-020b: `ET` over the context, both points, both confirmations and both bodies. */
-    fun transcript(clientIdentityBody: ByteArray): ByteArray = EnrollmentRecords.transcript(
-        context,
-        phonePoint,
-        clientPoint,
-        phoneConfirm,
-        clientConfirm,
-        phoneIdentityBody,
-        clientIdentityBody,
-    )
+    fun transcript(clientIdentityBody: ByteArray): ByteArray = live {
+        EnrollmentRecords.transcript(
+            context,
+            phonePoint,
+            clientPoint,
+            phoneConfirm,
+            clientConfirm,
+            phoneIdentityBody,
+            clientIdentityBody,
+        )
+    }
 
     /**
      * OTP2-STA-012 then OTP2-STA-010a: the duplicate check runs before [addPending], and only a
@@ -135,15 +151,21 @@ internal class EnrollmentSession private constructor(
         )
         // Computed from public values only and exposed only after the durable write succeeds.
         val fingerprint = try {
-            computePairFingerprintDisplay(client.identityPubkey)
+            live { computePairFingerprintDisplay(client.identityPubkey) }
         } catch (_: EnrollmentReject) {
             null
         }
         return try {
             trust.addPending(pending)
-            persistedPeerId = peerId
-            this.transcript = transcript.copyOf()
-            pairFingerprintDisplay = fingerprint
+            writtenPeerId = peerId
+            // Nothing is installed after an erasure; the durable record stays for recovery.
+            synchronized(lock) {
+                if (!erased) {
+                    persistedPeerId = peerId
+                    this.transcript = transcript.copyOf()
+                    pairFingerprintDisplay = fingerprint
+                }
+            }
             PersistResult.PERSISTED
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -153,10 +175,10 @@ internal class EnrollmentSession private constructor(
     }
 
     /** OTP2-CRY-019a `enrollment_prepare`: `HMAC-SHA-256(K_act_phone, ET || 0x00)`. */
-    fun prepareFrame(): ByteArray {
+    fun prepareFrame(): ByteArray = live {
         val et = transcript ?: throw EnrollmentReject()
         val mac = hmac(keys.phoneActivationKey, et + byteArrayOf(STAGE_PREPARE))
-        return try {
+        try {
             val frame = RecordCodec.seal(
                 keys.aToBAesKey,
                 keys.aToBNoncePrefix,
@@ -177,11 +199,11 @@ internal class EnrollmentSession private constructor(
      * OTP2-CRY-019a activation MAC check: `HMAC-SHA-256(K_act_client, ET || stage)` compared in
      * constant time with [body]. A mismatch never authorizes a store transition.
      */
-    fun verifyActivation(body: ByteArray, stage: Byte): Boolean {
-        if (body.size != AUTHENTICATOR_BYTES) return false
+    fun verifyActivation(body: ByteArray, stage: Byte): Boolean = live {
+        if (body.size != AUTHENTICATOR_BYTES) return@live false
         val et = transcript ?: throw EnrollmentReject()
         val expected = hmac(keys.clientActivationKey, et + byteArrayOf(stage))
-        return try {
+        try {
             MessageDigest.isEqual(expected, body)
         } finally {
             expected.fill(0)
@@ -189,10 +211,10 @@ internal class EnrollmentSession private constructor(
     }
 
     /** OTP2-CRY-019a `activation_complete`: `HMAC-SHA-256(K_act_phone, ET || 0x02)`. */
-    fun activationCompleteFrame(): ByteArray {
+    fun activationCompleteFrame(): ByteArray = live {
         val et = transcript ?: throw EnrollmentReject()
         val mac = hmac(keys.phoneActivationKey, et + byteArrayOf(STAGE_COMPLETE))
-        return try {
+        try {
             val frame = RecordCodec.seal(
                 keys.aToBAesKey,
                 keys.aToBNoncePrefix,
@@ -210,10 +232,10 @@ internal class EnrollmentSession private constructor(
     }
 
     /** OTP2-STA-012 protected refusal: `app_error` with code `0x04` `enrollment_rejected`. */
-    fun appErrorFrame(code: AppErrorCode): ByteArray {
+    fun appErrorFrame(code: AppErrorCode): ByteArray = live {
         val reason = ERROR_REASON.toByteArray(Charsets.US_ASCII)
         val body = byteArrayOf(code.wire.toByte(), 0, reason.size.toByte()) + reason
-        return try {
+        try {
             val frame = RecordCodec.seal(
                 keys.aToBAesKey,
                 keys.aToBNoncePrefix,
@@ -231,7 +253,8 @@ internal class EnrollmentSession private constructor(
     }
 
     /** OTP2-CRY-011/019e: zeroes every secret and every buffered enrollment value. */
-    fun erase() {
+    fun erase(): Unit = synchronized(lock) {
+        erased = true
         keys.wipe()
         context.fill(0)
         sessionIdPrefix.fill(0)
@@ -280,25 +303,24 @@ internal class EnrollmentSession private constructor(
         )
 
         /**
-         * Derives the §5.1 schedule from the core's `Ke`, resolves the local identity from the
-         * trust store, and builds the phone's own `enroll_identity` body. [shared] is zeroed by
-         * the caller. Any failure wipes the freshly derived keys before propagating.
+         * Derives the §5.1 schedule from the core's `Ke` and builds the phone's own
+         * `enroll_identity` body. [shared] is zeroed by the caller. Any failure wipes the freshly derived keys before propagating.
          */
         @Suppress("LongParameterList", "TooGenericExceptionCaught") // Wipes the fresh keys on any failure.
-        suspend fun create(
+        fun create(
             shared: ByteArray,
             context: ByteArray,
             phonePoint: ByteArray,
             clientPoint: ByteArray,
             phoneConfirm: ByteArray,
             clientConfirm: ByteArray,
+            identity: InstallationIdentity,
             trust: InstallationTrustRepository,
             label: String,
             identityNonce: ByteArray,
         ): EnrollmentSession {
             val keys = EnrollmentSchedule.derive(shared, context)
             return try {
-                val identity = trust.identity()
                 val record = EnrollmentRecords.create(
                     TrustEncoding.bytes(identity.installationId),
                     label,

@@ -264,6 +264,12 @@ class AcceptedFormTests(GuardTestCase):
         source = 'import shlex\n\nshlex.split("./gradlew lintDebug")\n'
         self.assertEqual(self.findings({"docs/checks/check_x.py": source}), [])
 
+    def test_capture_formats_allowed(self):
+        # The leak scan reads Base64 forms and compressed captures; no module here opens a connection.
+        for name in ("base64", "gzip", "hashlib", "tarfile", "zipfile", "zlib"):
+            self.assertIn(name, STDLIB_ALLOWED)
+            self.assertEqual(self.findings({"docs/checks/check_x.py": "import %s\n" % name}), [])
+
 
 class FindingTests(GuardTestCase):
     def test_finding_has_path_and_line(self):

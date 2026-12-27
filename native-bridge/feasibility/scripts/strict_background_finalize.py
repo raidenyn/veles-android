@@ -44,10 +44,12 @@ def _git(directory, *args):
 def evaluator_provenance(directory=SCRIPT_DIR):
     """Which evaluator code produced a verdict: git revision, whether the evaluator files differ from it, and
     their SHA256. The dirty flag covers ONLY the evaluator files (other uncommitted work is not reported as
-    evaluator change). Outside a git checkout the revision and dirty flag are null, never guessed; the hashes
+    evaluator change). Outside a git checkout that tracks them the revision and dirty flag are null, never guessed; the hashes
     are always computed from the files actually loaded."""
     directory = pathlib.Path(directory)
-    revision = (_git(directory, "rev-parse", "HEAD") or "").strip() or None
+    # A revision describes the evaluator only where that checkout tracks its files.
+    tracked = _git(directory, "ls-files", "--error-unmatch", "--", *EVALUATOR_FILES) is not None
+    revision = ((_git(directory, "rev-parse", "HEAD") or "").strip() or None) if tracked else None
     status = _git(directory, "status", "--porcelain", "--untracked-files=all", "--", *EVALUATOR_FILES) \
         if revision else None
     dirty_files = None if status is None else sorted(line[3:].strip() for line in status.splitlines() if line)

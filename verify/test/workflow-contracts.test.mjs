@@ -683,7 +683,7 @@ const CI_COMMAND_INVENTORY = [
   'protocolCheck',
   'npm run format:check', 'npm run lint', 'npm run typecheck', 'npm test', 'npm run test:bundle', 'npm run test:browser',
   'rustFormat', 'rustLint', 'rustTest', 'verify-apk-jni.sh', 'assert-clean.sh',
-  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostBuild', 'test_build_contract.py',
+  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', 'test_build_contract.py',
   'bridgeInstallerFormat', 'bridgeInstallerLint', 'bridgeInstallerTest', 'bridgeInstallerScriptsTest',
   'bridgeFormat', 'bridgeLint', 'bridgeTypecheck', 'bridgeNpmTest', 'bridgeRustFormat', 'bridgeRustLint', 'bridgeRustTest',
   'workflow-contracts.test.mjs',
@@ -3545,7 +3545,7 @@ function assertAndroidCheckLayout(source, scriptText, pairingScriptText) {
   assert.equal(stepRunText(log).trim(), 'android/scripts/check-raw-log.sh', 'the raw-Log guard must run its script');
   assert.equal(stepWorkingDirectory(log), null, 'the raw-Log guard must run from the repository root');
   const rawLogGreps = scriptText.split('\n').filter((line) => line.includes('--include=*.kt'));
-  assert.equal(rawLogGreps.length, 2, 'android/scripts/check-raw-log.sh must keep both greps');
+  assert.equal(rawLogGreps.length, 3, 'android/scripts/check-raw-log.sh must keep its three greps');
   for (const line of rawLogGreps) {
     assert.match(line, /android\/app\/src\/main android\/app\/src\/debug --include=\*\.kt/, 'each raw-Log grep must scan the relocated main and debug sources');
     assert.match(line, /grep -v "LogSink\.kt"/, 'each raw-Log grep must keep the LogSink.kt exemption');
@@ -3821,6 +3821,24 @@ test('tooling runs the alias check, its self-test and the MAC guard tests', asyn
     assert.notEqual(mutated, source, `removing "${expected}" must change check-tooling.yml`);
     assert.throws(() => assertToolingAliasSteps(mutated), `the contract must reject a missing "${expected}" step`);
   }
+});
+
+const EVALUATOR_TESTS = 'python3 -m unittest test_strict_background_finalize test_evaluator_hashes test_m6_phone_clock_adjudication test_scenario_matrix';
+
+test('tooling runs the tests of the recorded feasibility evaluators', async () => {
+  const check = (source) => {
+    const executable = executableYaml(source);
+    assertStepsCanFail(executable, 'check-tooling.yml');
+    assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    const step = stepContaining(workflowJobBlocks(executable)['unit-tests'], EVALUATOR_TESTS);
+    assert.ok(step.includes('        working-directory: native-bridge/feasibility/scripts'), 'the tests import each other from their folder');
+    assert.equal(shellCommands(executable).filter((command) => command.trim() === EVALUATOR_TESTS).length, 1, `tooling must run "${EVALUATOR_TESTS}" exactly once`);
+  };
+  const source = await workflow('check-tooling.yml');
+  check(source);
+  const mutated = source.replace(`        run: ${EVALUATOR_TESTS}\n`, '');
+  assert.notEqual(mutated, source, 'removing the step must change check-tooling.yml');
+  assert.throws(() => check(mutated), 'the contract must reject a missing evaluator test step');
 });
 
 // The docs node is plain Python against the system interpreter, plus three commands of the agent harness on

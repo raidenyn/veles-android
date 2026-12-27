@@ -105,6 +105,7 @@
               {
                 "group": "OTP delivery",
                 "pages": [
+                  "docs/dev/specs/local-otp-notification",
                   "docs/dev/specs/otp-delivery-buffer",
                   "docs/dev/specs/otp-delivery-policy",
                   "docs/dev/specs/otp-protected-pull",
@@ -122,6 +123,15 @@
                   "docs/dev/specs/gate-b-evidence-matrix",
                   "docs/dev/specs/gate-b-history-fixture",
                   "docs/dev/specs/gate-b-journey-harness"
+                ]
+              },
+              {
+                "group": "Gate C testing",
+                "pages": [
+                  "docs/dev/specs/gate-c-evidence-matrix",
+                  "docs/dev/specs/hostile-input-campaigns",
+                  "docs/dev/specs/protocol-limit-conformance",
+                  "docs/dev/specs/sensitive-data-containment"
                 ]
               },
               {

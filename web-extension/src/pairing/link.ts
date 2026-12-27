@@ -12,9 +12,11 @@
 // the link.
 
 import { DeviceType } from './enrollment';
+import { PAIRING_FORCED_ERASURE_MS } from '../connector/limits';
 import { ClientMachine, type ClientTrustRepository } from './client-machine';
 import { PairingExecution, initPairingCore, type PairingCore } from './core';
 import type { ProofRegistry } from './proofs';
+import { QueueOverflow, SESSION_QUEUE_LIMIT, SerialQueue } from '../session/queue';
 import type { ConnectorResult } from '../connector/port';
 import type { WireEvent } from '../connector/protocol';
 
@@ -157,6 +159,8 @@ export class PairingLink {
     private unsubscribeClose: (() => void) | null = null;
     private timer: unknown = null;
     private holdTimer: unknown = null;
+    private eraseTimer: unknown = null;
+    private erasureStarted = false;
     /** The link is holding after the ack: no records are processed until it finishes. */
     private draining = false;
     /** The transport reported this connection closed. */
@@ -166,7 +170,7 @@ export class PairingLink {
     private disposed = false;
     private stopped = false;
     private ended = false;
-    private queue: Promise<unknown> = Promise.resolve();
+    private readonly queue = new SerialQueue(SESSION_QUEUE_LIMIT);
     /** The one shared teardown for every concurrent `terminate()` caller. */
     private termination: Promise<void> | null = null;
 
@@ -233,6 +237,7 @@ export class PairingLink {
         link.unsubscribeClose = deps.controller.onConnectionClosed(handle, () => {
             link.peerClosed = true;
             if (link.draining) void link.finishHold(false);
+            else link.eraseInTime();
         });
         link.unsubscribe = deps.controller.onRecord((record) => {
             if (record.connectionHandle !== handle) return;
@@ -318,12 +323,13 @@ export class PairingLink {
 
     /** Processes one record or pairing frame from this link's connection. */
     receive(bytes: Uint8Array): Promise<void> {
-        const next = this.queue.then(() => this.process(bytes));
-        this.queue = next.then(
-            () => undefined,
-            () => undefined,
-        );
-        return next;
+        return this.queue
+            .run(() => this.process(bytes))
+            .catch((error: unknown) => {
+                if (!(error instanceof QueueOverflow)) throw error;
+                // A full queue ends this pairing like a lost link; other phones are not touched.
+                void this.terminate().catch(() => undefined);
+            });
     }
 
     private async process(bytes: Uint8Array): Promise<void> {
@@ -404,6 +410,7 @@ export class PairingLink {
     async cancel(): Promise<boolean> {
         if (this.disposed) return true;
         this.stopped = true;
+        this.eraseInTime();
         const cleaned = await this.machine.cancel();
         await this.stop();
         return cleaned;
@@ -418,6 +425,7 @@ export class PairingLink {
         this.disposed = true;
         this.stopped = true;
         this.clearTimers();
+        this.eraseInTime();
         this.unsubscribe?.();
         this.unsubscribe = null;
         // Even after `abandon()` closed a dead link, tab teardown still deletes the
@@ -444,16 +452,14 @@ export class PairingLink {
         // just before the teardown cannot cross the bridge after it (design D8).
         this.stopped = true;
         this.clearTimers();
+        this.eraseInTime();
         this.unsubscribe?.();
         this.unsubscribe = null;
-        const task = this.queue.then(async () => {
+        // `drained` takes no queue slot, so a full queue does not refuse the teardown.
+        const task = this.queue.drained().then(async () => {
             if (!this.activationCompleted()) await this.machine.onDisconnect();
             await this.stop();
         });
-        this.queue = task.then(
-            () => undefined,
-            () => undefined,
-        );
         this.termination = task;
         return task;
     }
@@ -470,7 +476,8 @@ export class PairingLink {
 
     /** Waits for every inbound frame queued so far (tests and teardown sequencing). */
     async settled(): Promise<void> {
-        await this.queue;
+        await this.queue.drained();
+        await this.termination;
     }
 
     private async send(frame: Uint8Array): Promise<void> {
@@ -484,6 +491,7 @@ export class PairingLink {
     private async stop(disconnect = true): Promise<void> {
         this.stopped = true;
         this.clearTimers();
+        this.clearEraseTimer();
         // Unsubscribe before the request: the `disconnected` reply to our own disconnect must not
         // re-enter the peer-close path.
         this.unsubscribe?.();
@@ -540,6 +548,26 @@ export class PairingLink {
         } catch {
             // A completion subscriber must not break teardown.
         }
+    }
+
+    /**
+     * The keys of a pairing that is ending are gone within the contract's cleanup limit, even
+     * while a step of it still runs (design D1). The ordered end, when it comes first, clears
+     * the timer; a second call changes nothing.
+     */
+    private eraseInTime(): void {
+        if (this.erasureStarted) return;
+        this.erasureStarted = true;
+        this.eraseTimer = this.setTimeoutFn(() => {
+            this.eraseTimer = null;
+            this.machine.eraseNow();
+        }, PAIRING_FORCED_ERASURE_MS);
+    }
+
+    private clearEraseTimer(): void {
+        if (this.eraseTimer === null) return;
+        this.clearTimeoutFn(this.eraseTimer);
+        this.eraseTimer = null;
     }
 
     private clearTimers(): void {

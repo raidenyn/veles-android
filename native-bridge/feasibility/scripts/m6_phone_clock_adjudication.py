@@ -3,6 +3,9 @@
 Input: the phone's ``otp23-transport-evidence`` JSON for an M6 run (two centrals on ONE phone). Everything is
 computed on the phone's single ``elapsed_realtime_ms`` clock, so no desktop clock offset is involved.
 
+A capture that is not clean, final and complete, holds an unsuccessful status or an API call without its
+callback, or has no disconnect is refused.
+
 Algorithm (per peer, events in ``seq`` order):
 1. every ``notify_api`` event is one 512-byte-class fragment; consecutive groups of ``FRAGMENTS_PER_RECORD`` (9)
    form one 4096-byte record (8 x 512 + 36 bytes, checked);
@@ -27,6 +30,22 @@ FRAGMENTS_PER_RECORD = 9
 RECORD_FRAGMENT_BYTES = [512] * 8 + [36]
 
 
+def require_complete(document):
+    """Refuses a capture whose numbers could be built on missing or failed events."""
+    if document.get("clean") is not True:
+        raise ValueError("the capture is not clean")
+    if document.get("final") is not True:
+        raise ValueError("the capture is not final")
+    cut = [document, *document["peers"]]
+    if any(part.get("truncated") for part in cut) or document.get("peers_dropped"):
+        raise ValueError("the capture is truncated")
+    events = [event for peer in document["peers"] for event in peer["events"]]
+    if any(e["kind"] in ("notify_api", "notify_callback") and e.get("code", 0) != 0 for e in events):
+        raise ValueError("a notification has an unsuccessful status")
+    if not any(e["kind"] == "disconnected" for e in events):
+        raise ValueError("the run has no disconnect")
+
+
 def peer_records(peer):
     events = sorted(peer["events"], key=lambda e: e["seq"])
     callbacks = {}
@@ -41,6 +60,8 @@ def peer_records(peer):
         group = api[start:start + FRAGMENTS_PER_RECORD]
         if [e["bytes"] for e in group] != RECORD_FRAGMENT_BYTES:
             raise ValueError("fragment sizes of record %d are not 8x512+36" % (start // FRAGMENTS_PER_RECORD))
+        if any(e["bound_op"] not in callbacks for e in group):
+            raise ValueError("a notify_api call is without callback")
         bound = [callbacks[e["bound_op"]] for e in group]
         records.append({"start": group[0]["elapsed_realtime_ms"],
                         "end": max(c["elapsed_realtime_ms"] for c in bound), "fragments": len(group)})
@@ -49,6 +70,7 @@ def peer_records(peer):
 
 
 def adjudicate(document):
+    require_complete(document)
     peers = {p["peer_sha256_prefix"]: peer_records(p) for p in document["peers"]}
     if len(peers) != 2:
         raise ValueError("M6 needs exactly two peers")

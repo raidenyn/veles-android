@@ -740,6 +740,14 @@ describe('client protected records and timing', () => {
         expect(awaited.engine.isOpen).toBe(false);
     });
 
+    it('keeps an idle session 1 ms before the idle timeout', async () => {
+        const harness = await PhoneHarness.create();
+        await harness.openSession();
+        harness.clock.advance(179_999);
+        await harness.engine.onTick();
+        expect(harness.engine.isOpen).toBe(true);
+    });
+
     it('phone signature timeout 30 s', async () => {
         const harness = await PhoneHarness.create();
         const started = await harness.start();

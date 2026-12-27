@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
     ConnectorApp,
@@ -27,6 +27,7 @@ import type { ChromeTrustRepository } from '../../src/trust/repository';
 import {
     SessionClock,
     createTestTrust,
+    deferred,
     flush,
     sessionEngineDeps,
 } from '../connector/session-harness';
@@ -45,7 +46,13 @@ interface Run {
 }
 
 async function setup(
-    options: { phoneCode?: string; code?: string; repo?: ClientTrustRepository } = {},
+    options: {
+        phoneCode?: string;
+        code?: string;
+        repo?: ClientTrustRepository;
+        proofs?: ProofRegistry;
+        validatePoint?: (point: Uint8Array) => Promise<unknown>;
+    } = {},
 ): Promise<Run> {
     const clock = new SessionClock();
     const trust = await createTestTrust(clock);
@@ -57,6 +64,8 @@ async function setup(
         repo,
         clock: clock.now,
         code,
+        ...(options.proofs === undefined ? {} : { proofs: options.proofs }),
+        ...(options.validatePoint === undefined ? {} : { validatePoint: options.validatePoint }),
     });
     return { clock, trust, phone, machine, repo };
 }
@@ -1081,9 +1090,8 @@ describe('client enrollment machine', () => {
             expect(run.machine.failed).toBe(true);
             expect(run.machine.closed).toBe(true);
             expect(run.machine.fingerprint()).toBeUndefined();
-            // Only the active-family mirror survives a post-activation refusal;
-            // this pre-active refusal keeps the pending record for recovery.
-            expect(await run.repo.peers()).toHaveLength(1);
+            // A type that pairing does not allow leaves no incomplete record behind.
+            expect(await run.repo.peers()).toEqual([]);
         } finally {
             run.phone.close();
         }
@@ -1360,5 +1368,262 @@ describe('client enrollment machine', () => {
         const source = readFileSync(new URL('../../src/pairing/link.ts', import.meta.url), 'utf8');
         expect(source).not.toContain("from '../connector/sessions'");
         expect(source).not.toContain('new SessionManager');
+    });
+});
+
+/** One store or crypto call that waits until the test lets it go. */
+function hang() {
+    const entered = deferred();
+    const release = deferred();
+    return {
+        entered: entered.promise,
+        release: () => release.resolve(),
+        wait: () => {
+            entered.resolve();
+            return release.promise;
+        },
+    };
+}
+
+/** The test trust store with a `confirm` that waits, then succeeds or fails. */
+function hungConfirm(
+    trust: ChromeTrustRepository,
+    gate: ReturnType<typeof hang>,
+    fails = false,
+): ClientTrustRepository {
+    return {
+        identity: () => trust.identity(),
+        peers: () => trust.peers(),
+        addPending: (peer) => trust.addPending(peer),
+        revoke: (peerId) => trust.revoke(peerId),
+        confirm: async (peerId, stage, proof) => {
+            await gate.wait();
+            if (fails) throw new Error('store unavailable');
+            await trust.confirm(peerId, stage, proof);
+        },
+    };
+}
+
+describe('eraseNow', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('during the key derivation installs no key', async () => {
+        const run = await setup();
+        const gate = hang();
+        const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+        try {
+            const cA = await toAwaitingCa(run);
+            vi.spyOn(crypto.subtle, 'importKey').mockImplementation((async (
+                ...args: Parameters<typeof importKey>
+            ) => {
+                if ((args[2] as { name?: string }).name === 'AES-GCM') await gate.wait();
+                return importKey(...args);
+            }) as typeof crypto.subtle.importKey);
+            const processing = run.machine.onFrame(caFrame(cA));
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).rejects.toBeTruthy();
+            expect(run.machine.enrollmentKeysForTest()).toBeNull();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('before authentication sends no reject frame', async () => {
+        const gate = hang();
+        const run = await setup({ validatePoint: () => gate.wait() });
+        try {
+            const processing = run.machine.onFrame(run.phone.offerFor(run.machine.start()));
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).rejects.toBeTruthy();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('keeps the pending record and the bound peer', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            run.machine.eraseNow();
+
+            expect(run.machine.enrollmentKeysForTest()).toBeNull();
+            expect(run.machine.boundPeerId()).toBe(hexOf(run.phone.installationId));
+            expect((await run.trust.repository.peers()).map((peer) => peer.state)).toEqual([
+                'pending',
+            ]);
+            await run.machine.cancel();
+            expect(await run.trust.repository.peers()).toEqual([]);
+            expect(run.machine.boundPeerId()).toBeUndefined();
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('an activation confirmed after the erasure ends active without an ack', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        trust.bindVerifier(async () => true);
+        const gate = hang();
+        const run = await setup({ repo: hungConfirm(trust.repository, gate) });
+        try {
+            await toAwaitingComplete(run);
+            const processing = run.machine.onFrame(await run.phone.completeFrame());
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+
+            await expect(processing).resolves.toEqual([]);
+            expect(run.machine.state).toBe('active');
+            expect(run.machine.closed).toBe(true);
+            expect(run.machine.failed).toBe(false);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a failed confirm after the erasure revokes the proof of the right session', async () => {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const gate = hang();
+        const proofs = new ProofRegistry();
+        const registered = vi.spyOn(proofs, 'register');
+        const revoked = vi.spyOn(proofs, 'revoke');
+        const run = await setup({ repo: hungConfirm(trust.repository, gate, true), proofs });
+        try {
+            await toAwaitingComplete(run);
+            const processing = run.machine.onFrame(await run.phone.completeFrame());
+            await gate.entered;
+
+            run.machine.eraseNow();
+            gate.release();
+            await processing;
+
+            expect(revoked).toHaveBeenCalledWith(registered.mock.calls[0][0]);
+        } finally {
+            run.phone.close();
+        }
+    });
+});
+
+describe('the pending record after a refused record', () => {
+    const states = async (run: Run) => (await run.repo.peers()).map((peer) => peer.state);
+
+    it('a wrong activation_complete proof deletes it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingComplete(run);
+
+            await run.machine.onFrame(await run.phone.completeFrame({ macOk: false }));
+
+            expect(await states(run)).toEqual([]);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a record that does not open keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            await run.machine.onFrame(await run.phone.prepareFrame({ tagOk: false }));
+
+            expect(await states(run)).toEqual(['pending']);
+        } finally {
+            run.phone.close();
+        }
+    });
+
+    it('a failing MAC function keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+            const prepare = await run.phone.prepareFrame();
+            vi.spyOn(crypto.subtle, 'sign').mockRejectedValueOnce(new Error('unavailable'));
+
+            await run.machine.onFrame(prepare);
+
+            expect(run.machine.failed).toBe(true);
+            expect(await states(run)).toEqual(['pending']);
+        } finally {
+            vi.restoreAllMocks();
+            run.phone.close();
+        }
+    });
+
+    it('a lost link keeps it', async () => {
+        const run = await setup();
+        try {
+            await toAwaitingPrepare(run);
+
+            await run.machine.onDisconnect();
+
+            expect(await states(run)).toEqual(['pending']);
+        } finally {
+            run.phone.close();
+        }
+    });
+});
+
+describe('the pairing message queue', () => {
+    async function heldLink() {
+        const clock = new SessionClock();
+        const trust = await createTestTrust(clock);
+        const transport = new FakeTransport();
+        const link = await PairingLink.start({
+            controller: transport,
+            repo: trust.repository,
+            code: '000042',
+            clock: clock.now,
+            deviceHandle: 'device-queue',
+            tickIntervalMs: 0,
+        });
+        const gate = hang();
+        const onFrame = vi.spyOn(link.machine, 'onFrame').mockImplementation(async () => {
+            await gate.wait();
+            return [];
+        });
+        return { link, transport, gate, onFrame };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the 17th unfinished pairing message ends that pairing only', async () => {
+        const full = await heldLink();
+        const other = await heldLink();
+        for (let n = 0; n < 16; n += 1) full.transport.emit(Uint8Array.of(n));
+        await full.gate.entered;
+        expect(full.transport.disconnected).toBe(false);
+
+        full.transport.emit(Uint8Array.of(16));
+        full.gate.release();
+        await full.link.settled();
+
+        expect(full.transport.disconnected).toBe(true);
+        expect(full.onFrame).toHaveBeenCalledTimes(1);
+        expect(other.transport.disconnected).toBe(false);
+        await other.link.dispose();
+    });
+
+    it('terminate resolves with a full queue', async () => {
+        const full = await heldLink();
+        for (let n = 0; n < 16; n += 1) full.transport.emit(Uint8Array.of(n));
+        await full.gate.entered;
+
+        const ending = full.link.terminate();
+        full.gate.release();
+
+        await expect(ending).resolves.toBeUndefined();
+        expect(full.transport.disconnected).toBe(true);
     });
 });

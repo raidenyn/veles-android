@@ -327,6 +327,36 @@ describe('PullClient', () => {
         expect(h.client.state('h1')).toEqual({ kind: 'empty' });
     });
 
+    it('st-rec-policy-response-flag-settles-pull', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        await handler.handle(RecordType.PHONE_POLICY_STATE, BLOCKED, replies());
+        expect(h.client.state('h1')).toEqual({ kind: 'blocked', policy: 0 });
+        const second = watch(h);
+
+        await handler.handle(RecordType.PHONE_POLICY_STATE, policy(0, 0x00), replies());
+        expect(h.client.state('h1')).toEqual({ kind: 'pulling' });
+        await handler.handle(RecordType.PULL_EVENTS, pullEvents(eventBytes(1)), replies());
+
+        await expect(second).resolves.toMatchObject({ kind: 'events' });
+        expect(h.client.state('h1')).toEqual({ kind: 'received', count: 1 });
+    });
+
+    it('st-neg-policy-notice-does-not-settle-pull', async () => {
+        const h = new Harness();
+        const handler = await h.open();
+        await handler.handle(RecordType.PHONE_POLICY_STATE, policy(0, 0x00), replies());
+
+        const second = watch(h);
+
+        // The notice settled nothing, so the second pull is the first one and sends nothing.
+        expect(h.client.state('h1')).toEqual({ kind: 'pulling' });
+        expect(h.send).not.toHaveBeenCalled();
+        expect(h.timers.size).toBe(1);
+        h.client.dispose();
+        await expect(second).rejects.toThrow('interrupted');
+    });
+
     it('blocked keeps older events', async () => {
         const h = new Harness();
         const handler = await h.open();

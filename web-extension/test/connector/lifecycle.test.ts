@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CONNECTOR_REQUEST_TIMEOUT_MS } from '../../src/connector/limits';
 import { gateNativePort } from '../../src/connector/lifecycle';
 import type { NativePortLike } from '../../src/connector/port';
 import { NativeConnectorPort } from '../../src/connector/port';
@@ -109,7 +110,7 @@ describe('native callback generation boundary', () => {
                 record_base64: 'AAAA',
             });
             await tick();
-            vi.advanceTimersByTime(30000);
+            vi.advanceTimersByTime(CONNECTOR_REQUEST_TIMEOUT_MS);
             expect(await sending).toMatchObject({ ok: false, error: { code: 'timeout' } });
             r.release();
             await tick();
@@ -202,6 +203,17 @@ describe('native callback generation boundary', () => {
         expect(r.closes()).toBe(1);
         expect(r.losses()).toBe(1);
         expect(r.emitted).toEqual([]);
+    });
+    it('keeps exactly 128 queued callbacks', () => {
+        const r = rig();
+        for (let i = 0; i < 128; i++) r.receive({ type: 'message', data: i });
+        expect(r.closes()).toBe(0);
+    });
+    it('keeps a queued callback of exactly the byte cap', () => {
+        const r = rig();
+        // Two quotes belong to the encoded string.
+        r.receive('x'.repeat(262142));
+        expect(r.closes()).toBe(0);
     });
     it('fails closed above the encoded byte cap', () => {
         const r = rig();

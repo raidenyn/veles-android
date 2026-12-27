@@ -85,6 +85,13 @@ sent to the same receiver, loses exactly one outbound `push_event` or inbound `e
 plain record header and reports success to the sender. It is refused until sharing was first switched on; after
 sharing is switched off again it is still accepted and drops the first matching record of the next session.
 
+`me.nagaev.veles.debug.DELIVERY_TIMES`, sent to the same receiver, prints one line with the phone's wall
+and monotonic time, the policy, the screen state and, for each buffered event, a short id with its arrival
+and expiry in monotonic milliseconds. It answers while delivery is blocked and reports `times disabled`
+while sharing is off. `me.nagaev.veles.debug.DROP_IDENTITY_KEY` deletes the installation's identity key and
+answers `identity key dropped` or `identity key missing`. The trust data is then unusable until the pairing
+data is deleted and the devices pair again.
+
 ### Bank Handler Configuration
 
 Bank configs live in a Room database (`bank_handler_configs.db`, entity `BankHandlerConfig`).

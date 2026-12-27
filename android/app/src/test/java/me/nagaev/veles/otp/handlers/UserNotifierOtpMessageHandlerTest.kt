@@ -1,5 +1,6 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -9,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.otp.CopyDataReceiver
@@ -23,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.math.BigDecimal
 
 @RunWith(RobolectricTestRunner::class)
@@ -57,6 +60,7 @@ class UserNotifierOtpMessageHandlerTest {
         settingsRepository = settingsRepository,
         otpClipboard = otpClipboard,
         applicationScope = scope,
+        logger = mockk(relaxed = true),
     )
 
     private fun postedActionTitle(): String {
@@ -104,6 +108,58 @@ class UserNotifierOtpMessageHandlerTest {
             "No notification should be posted when notifications are disabled",
             shadowOf(notificationManager).getNotification(defaultMessage.hashCode()),
         )
+    }
+
+    private suspend fun TestScope.receive() {
+        handler(this).onOtpMessageReceived(defaultMessage)
+        advanceUntilIdle()
+    }
+
+    private fun assertOnePostedNotCopied() {
+        assertEquals(1, shadowOf(notificationManager).allNotifications.size)
+        assertEquals("Copy 123456", postedActionTitle())
+    }
+
+    @Test
+    fun copiesWhenTheChannelIsBlocked() = runTest {
+        coEvery { settingsRepository.isAutoCopyEnabled() } returns true
+        every { otpClipboard.copy("123456") } returns true
+        notificationManager.createNotificationChannel(
+            NotificationChannel(OtpNotificationBuilder.CHANNEL_ID, "OTP", NotificationManager.IMPORTANCE_NONE),
+        )
+
+        receive()
+
+        verify { otpClipboard.copy("123456") }
+    }
+
+    @Test
+    fun postsWhenTheSettingsReadFails() = runTest {
+        coEvery { settingsRepository.isAutoCopyEnabled() } throws IOException("unreadable")
+
+        receive()
+
+        assertOnePostedNotCopied()
+    }
+
+    @Test
+    fun postsWhenTheCopyFails() = runTest {
+        coEvery { settingsRepository.isAutoCopyEnabled() } returns true
+        every { otpClipboard.copy("123456") } throws SecurityException("denied")
+
+        receive()
+
+        assertOnePostedNotCopied()
+    }
+
+    @Test
+    fun postsAsCopiedWhenTheCopyWorks() = runTest {
+        coEvery { settingsRepository.isAutoCopyEnabled() } returns true
+        every { otpClipboard.copy("123456") } returns true
+
+        receive()
+
+        assertEquals("Copy 123456 Copied ✓", postedActionTitle())
     }
 
     @Test

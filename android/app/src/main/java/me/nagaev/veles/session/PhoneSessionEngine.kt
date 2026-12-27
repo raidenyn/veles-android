@@ -3,10 +3,11 @@ package me.nagaev.veles.session
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CancellationException
 import me.nagaev.veles.trust.TrustEncoding
-import java.math.BigInteger
 import java.security.KeyPair
 import java.security.MessageDigest
-import java.security.interfaces.ECPublicKey
+
+private const val PEER_STATE_ACTIVE = 0x01
+private const val PEER_STATE_BELOW_ACTIVE = 0x02
 
 /**
  * Phone-role reconnect engine: bytes in, [SessionEffect]s out (veles-v1.md §11.3 phone rows).
@@ -207,6 +208,9 @@ class PhoneSessionEngine(
     @VisibleForTesting
     val recoveryKeysForTest: RecoveryKeys? get() = keys?.recovery
 
+    @VisibleForTesting
+    val ephemeralKeyPairForTest: KeyPair? get() = ephemeralKeyPair
+
     @Suppress("ReturnCount") // Each validation failure rejects before any state is applied.
     private suspend fun onClientHello(bytes: ByteArray): List<SessionEffect> {
         val frame = decodeFrame(bytes) ?: return rejectPreAuth()
@@ -229,6 +233,8 @@ class PhoneSessionEngine(
             return rejectPreAuth()
         }
         val transcript = ReconnectKeySchedule.rbase(phoneHelloPayload, frame.second)
+        // Held by the engine before the signer suspends, so that a teardown drops it (design D1).
+        synchronized(finality) { if (state != State.CLOSED) ephemeralKeyPair = keyPair }
         val signature = try {
             EcdsaP1363.normalizeLowS(EcdsaP1363.fromDer(signer.signDer(transcript)))
         } catch (_: SessionReject) {
@@ -409,13 +415,22 @@ class PhoneSessionEngine(
             return terminalReplyOrTerminate(replies, terminalError, STAGE_DEPENDENCY)
         }
         // A handler is suspending: it may return after teardown or after the idle deadline.
-        if (state == State.CLOSED) return emptyList()
+        if (state == State.CLOSED) return afterTeardown(closeAfterReply, opened.type)
         if (terminalError || closeAfterReply) {
             teardownInternal()
             return replies + listOf(SessionEffect.Terminated(terminalStage(terminalError, opened.type)), SessionEffect.Close)
         }
         expiryFailure()?.let { return terminate(it) }
         return listOf(SessionEffect.Deliver(opened.type, opened.body)) + replies
+    }
+
+    /**
+     * A handler that succeeded and asked to close after a teardown from outside, such as a removal
+     * that both sides confirmed: only its terminal stage is reported; the replies are dropped.
+     */
+    private fun afterTeardown(closeAfterReply: Boolean, type: Int): List<SessionEffect> {
+        if (!closeAfterReply) return emptyList()
+        return listOf(SessionEffect.Terminated(terminalStage(false, type)))
     }
 
     /**
@@ -493,7 +508,9 @@ class PhoneSessionEngine(
      */
     @Suppress("ThrowsCount") // One generic rejection for every §7.3/§11.4 authorization failure.
     private fun sealApplication(type: Int, body: ByteArray): ByteArray? = synchronized(finality) {
-        if (state == State.CLOSED || outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
+        // After an external teardown there is no one to answer; a running handler still finishes.
+        if (state == State.CLOSED) return null
+        if (outboundExhausted || !classAllows(type, Direction.PHONE_TO_CLIENT)) throw SessionReject()
         val now = clock()
         if (type == RecordType.APP_HEARTBEAT.wire && heartbeatSendTooEarly(now)) return null
         val open = keys ?: throw SessionReject()
@@ -592,7 +609,7 @@ class PhoneSessionEngine(
         val expected = ReconnectKeySchedule.confirmation(open.clientConfirmKey, input)
         if (!MessageDigest.isEqual(expected, body.copyOfRange(0, HASH_BYTES))) return null
         val stateByte = body[HASH_BYTES].toInt() and U8_MASK
-        return stateByte.takeIf { it == PEER_STATE_ACTIVE || it == PEER_STATE_BELOW_ACTIVE }
+        return confirmedPeerState(stateByte)
     }
 
     private fun deriveKeys(
@@ -615,38 +632,6 @@ class PhoneSessionEngine(
         }
     }
 
-    private fun verifySignature(publicKey: ByteArray, transcript: ByteArray, signature: ByteArray): Boolean = try {
-        EcdsaP1363.requireValid(publicKey, transcript, signature)
-        true
-    } catch (_: SessionReject) {
-        false
-    }
-
-    private fun decodeFrame(bytes: ByteArray): Pair<Int, ByteArray>? = try {
-        PreAuthCodec.decode(bytes)
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun decodeClientHello(payload: ByteArray): ReconnectHello? = try {
-        ReconnectHello.decode(payload, Role.CLIENT)
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun decodeSignature(payload: ByteArray): ByteArray? = try {
-        SignatureFrame.decode(payload, Role.CLIENT).signature
-    } catch (_: SessionReject) {
-        null
-    }
-
-    private fun sendFrame(type: Int, payload: ByteArray): SessionEffect.Send = SessionEffect.Send(PreAuthCodec.encode(type, payload))
-
-    private fun isPreAuthFrame(bytes: ByteArray): Boolean = bytes.isNotEmpty() && FrameType.fromWire(bytes[0].toInt() and U8_MASK) != null
-
-    @Suppress("MaxLineLength") // ktlint keeps this expression body on one line.
-    private fun isHelloFrame(bytes: ByteArray): Boolean = bytes.isNotEmpty() && (bytes[0].toInt() and U8_MASK) == FrameType.RECONNECT_HELLO.wire
-
     /** Plan "expiry first": evaluated before any inbound event or send completion is processed. */
     private fun expiryFailure(now: Long = clock()): String? = when (state) {
         State.AWAITING_CLIENT_HELLO,
@@ -668,24 +653,6 @@ class PhoneSessionEngine(
         state == State.CLOSED -> emptyList()
         state != expected -> terminate(STAGE_UNEXPECTED_FRAME)
         else -> expiryFailure()?.let { terminate(it) }
-    }
-
-    private fun point(keyPair: KeyPair): ByteArray {
-        val publicKey = keyPair.public as? ECPublicKey ?: throw SessionReject()
-        val point = ByteArray(POINT_BYTES)
-        point[0] = UNCOMPRESSED_TAG.toByte()
-        coordinate(publicKey.w.affineX).copyInto(point, 1)
-        coordinate(publicKey.w.affineY).copyInto(point, 1 + COORDINATE_BYTES)
-        return point
-    }
-
-    private fun coordinate(value: BigInteger): ByteArray {
-        val raw = value.toByteArray()
-        return when {
-            raw.size == COORDINATE_BYTES -> raw
-            raw.size > COORDINATE_BYTES -> raw.copyOfRange(raw.size - COORDINATE_BYTES, raw.size)
-            else -> ByteArray(COORDINATE_BYTES - raw.size) + raw
-        }
     }
 
     private fun rejectPreAuth(): List<SessionEffect> {
@@ -771,13 +738,8 @@ class PhoneSessionEngine(
         private const val HEARTBEAT_SILENCE_MS = 60_000L
         private const val CONFIRM_BODY_BYTES = 33
         private const val HASH_BYTES = 32
-        private const val COORDINATE_BYTES = 32
-        private const val POINT_BYTES = 65
         private const val SESSION_PREFIX_BYTES = 8
-        private const val UNCOMPRESSED_TAG = 0x04
         private const val U8_MASK = 0xFF
-        private const val PEER_STATE_ACTIVE = 0x01
-        private const val PEER_STATE_BELOW_ACTIVE = 0x02
         private const val CONFIRM_SEQUENCE: ULong = 0uL
 
         private const val STAGE_UNEXPECTED_FRAME = "unexpected_frame"
@@ -808,3 +770,6 @@ class PhoneSessionEngine(
         }
     }
 }
+
+/** The `peer_state` byte of a client confirm, or null when it names no state. */
+internal fun confirmedPeerState(value: Int): Int? = value.takeIf { it == PEER_STATE_ACTIVE || it == PEER_STATE_BELOW_ACTIVE }

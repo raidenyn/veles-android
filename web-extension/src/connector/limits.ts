@@ -6,11 +6,16 @@
 // admission bounds; they are equal to or stricter than the host bounds and
 // must never be widened without a contract change.
 
+import { RECORD_MAX_BYTES } from '../session/record';
+
 export const BRIDGE_OUTSTANDING_REQUESTS_MAX = 64;
 export const BRIDGE_OPEN_SCANS_MAX = 2;
 export const BRIDGE_OPEN_CONNECTIONS_MAX = 32;
 export const BRIDGE_REQUEST_TIMEOUT_SECONDS = 30;
 export const BRIDGE_REQUEST_TIMEOUT_MS = BRIDGE_REQUEST_TIMEOUT_SECONDS * 1_000;
+/** How long the page waits past the bridge's own limit, so that the bridge's answer decides. */
+export const BRIDGE_ANSWER_GRACE_MS = 5_000;
+export const CONNECTOR_REQUEST_TIMEOUT_MS = BRIDGE_REQUEST_TIMEOUT_MS + BRIDGE_ANSWER_GRACE_MS;
 export const BRIDGE_SCAN_MAX_SECONDS = 300;
 export const BRIDGE_SCAN_MAX_MS = BRIDGE_SCAN_MAX_SECONDS * 1_000;
 export const BRIDGE_DEVICE_FOUND_RATE_MAX = 64;
@@ -26,14 +31,19 @@ export const BRIDGE_PLATFORM_HINT_MAX_BYTES = 256;
 export const BRIDGE_ADVERTISEMENT_MAX_BYTES = 256;
 export const BRIDGE_ERROR_STAGE_MAX_BYTES = 32;
 export const BRIDGE_RECORD_MAX_BYTES = 5_120;
-export const RECORD_MAX_BYTES = 4_096;
+export { RECORD_MAX_BYTES };
+
+/** `disconnect_cleanup_max_seconds`: session and pairing keys are gone by then. */
+export const DISCONNECT_CLEANUP_MAX_MS = 1_000;
+/** When the forced erasure of a pairing starts, so that it is done in time. */
+export const PAIRING_FORCED_ERASURE_MS = 800;
 
 // Connector-owned stores. The send queue ceiling intentionally includes the
 // operation that is currently in flight, exactly like the host's
 // "pending + in-flight" send storage accounting.
-export const CONNECTOR_SEND_RECORDS_PER_CONNECTION = 16;
+export const CONNECTOR_SEND_RECORDS_PER_CONNECTION = BRIDGE_SEND_STORAGE_RECORDS_PER_LINK;
 export const CONNECTOR_SEND_BYTES_PER_CONNECTION = BRIDGE_SEND_STORAGE_BYTES_PER_LINK;
-export const CONNECTOR_SEND_RECORDS_GLOBAL = 128;
+export const CONNECTOR_SEND_RECORDS_GLOBAL = BRIDGE_SEND_STORAGE_RECORDS_GLOBAL;
 export const CONNECTOR_SEND_BYTES_GLOBAL = BRIDGE_SEND_STORAGE_BYTES_GLOBAL;
 export const CONNECTOR_DISCOVERED_DEVICES_MAX = BRIDGE_DISCOVERED_DEVICES_MAX;
 export const CONNECTOR_SCAN_TOMBSTONE_MAX = 256;

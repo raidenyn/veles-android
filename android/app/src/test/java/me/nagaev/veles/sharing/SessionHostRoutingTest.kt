@@ -104,6 +104,8 @@ class SessionHostRoutingTest {
 
         override fun boundPeerId(): String? = null
 
+        override fun eraseNow() = Unit
+
         override suspend fun onFrame(bytes: ByteArray): List<Outgoing> {
             frames += bytes.copyOf()
             return listOf(Outgoing.Frame(byteArrayOf(PAIRING_MARKER.toByte())), Outgoing.Disconnect)

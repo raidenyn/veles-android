@@ -550,7 +550,7 @@
           "id": "native-host.test",
           "kind": "test",
           "cwd": ".",
-          "run": ["./gradlew", "bridgeHostTest"],
+          "run": ["./gradlew", "bridgeHostTest", "bridgeHostFuzzSmoke"],
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
@@ -560,7 +560,7 @@
           "ci": "native-host / unit-tests (linux)",
           "related": {
             "strategy": "crate",
-            "crates": {"native-bridge/host/": ["./gradlew", "bridgeHostTest"]}
+            "crates": {"native-bridge/host/": ["./gradlew", "bridgeHostTest", "bridgeHostFuzzSmoke"]}
           }
         },
         {
@@ -733,6 +733,15 @@
             {"path": "scripts/check-mac-comparisons.mjs"},
             {"path": "scripts/check-mac-comparisons.test.mjs"}
           ],
+          "ci": "tooling / unit-tests"
+        },
+        {
+          "id": "tooling.feasibility-evaluators",
+          "kind": "test",
+          "cwd": "native-bridge/feasibility/scripts",
+          "run": ["python3", "-m", "unittest", "test_strict_background_finalize", "test_evaluator_hashes", "test_m6_phone_clock_adjudication", "test_scenario_matrix"],
+          "requires": ["python"],
+          "inputs": [{"path": "native-bridge/feasibility/scripts"}],
           "ci": "tooling / unit-tests"
         },
         {

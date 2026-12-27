@@ -56,6 +56,12 @@ interface PairingConnection {
      * enrollment connection; a label, address or native handle never selects.
      */
     fun boundPeerId(): String?
+
+    /**
+     * Erases the pairing keys from outside the machine's own serialization (design D1): it does
+     * not suspend, takes no coroutine mutex and is idempotent.
+     */
+    fun eraseNow()
 }
 
 /**
@@ -84,6 +90,8 @@ internal class RejectingPairingConnection : PairingConnection {
 
     /** This implementation never authenticates a peer identity. */
     override fun boundPeerId(): String? = null
+
+    override fun eraseNow() = Unit
 }
 
 /**
@@ -137,6 +145,13 @@ class PhonePairingMachine(
     private var clientPoint: ByteArray? = null
     private var phoneConfirm: ByteArray? = null
     private var clientConfirm: ByteArray? = null
+
+    /**
+     * Guards the keys, the operation slot and [erased] against [eraseNow], which runs outside
+     * [mutex]. It is held only for work that does not suspend (design D1).
+     */
+    private val keyGuard = Any()
+    private var erased = false
     private var holdsOperation = false
     private var lastActivity = 0L
 
@@ -148,6 +163,9 @@ class PhonePairingMachine(
     @Volatile
     private var boundPeerIdHex: String? = null
 
+    /** The record of an enrollment that an outside erasure cut short; a later cancel still deletes it. */
+    private var cutShortPeerId: String? = null
+
     @Volatile
     var state: PairingState = PairingState.IDLE
         private set
@@ -156,6 +174,14 @@ class PhonePairingMachine(
     internal fun enrollmentKeysForTest(): EnrollmentKeys? = enrollment?.keysForTest
 
     override fun boundPeerId(): String? = boundPeerIdHex
+
+    /** The peer binding stays: a revocation finds the connection by it until the teardown. */
+    override fun eraseNow() = synchronized(keyGuard) {
+        erased = true
+        eraseExecution()
+        enrollment?.erase()
+        Unit
+    }
 
     override suspend fun onFrame(bytes: ByteArray): List<Outgoing> = try {
         mutex.withLock {
@@ -200,7 +226,7 @@ class PhonePairingMachine(
     override suspend fun cancel(): List<Outgoing> = mutex.withLock {
         // Only a record this enrollment persisted may be deleted: an earlier active or
         // unrelated peer record is never touched by a cancel.
-        val peerId = enrollment?.persistedPeerId
+        val peerId = enrollment?.writtenPeerId ?: cutShortPeerId
         eraseExecution()
         eraseEnrollment()
         eraseSecrets()
@@ -246,9 +272,8 @@ class PhonePairingMachine(
         if (admission.requestAllowed(conn) == Decision.Reject) return reject()
         if (state != PairingState.WINDOW_OPEN && state != PairingState.IDLE) return reject()
         if (!window.isOpen()) return reject()
-        val request = Request.parse(payload) ?: return malformedReject()
-        if (!admission.beginOp()) return reject()
-        holdsOperation = true
+        val request = PairingRequest.parse(payload) ?: return malformedReject()
+        if (!takeOperationSlot()) return reject()
         if (admission.paAllowed(conn) == Decision.Reject) return reject()
 
         val currentId = window.pairingId
@@ -269,6 +294,12 @@ class PhonePairingMachine(
         } catch (_: Exception) {
             reject()
         }
+    }
+
+    private fun takeOperationSlot(): Boolean = synchronized(keyGuard) {
+        if (erased || !admission.beginOp()) return@synchronized false
+        holdsOperation = true
+        true
     }
 
     @Suppress("ReturnCount") // One branch per admission gate, in normative order.
@@ -327,7 +358,6 @@ class PhonePairingMachine(
         } catch (_: Exception) {
             return reject()
         }
-        enrollment = session
         state = PairingState.ENROLLMENT_PROTECTED
         lastActivity = clock()
         return try {
@@ -338,7 +368,11 @@ class PhonePairingMachine(
         }
     }
 
-    /** Derives `Ke`, the §5.1 schedule and the phone's own identity record from `cB`. */
+    /**
+     * Derives `Ke`, the §5.1 schedule and the phone's own identity record from `cB`. The identity
+     * is read first, so the keys are derived and installed in one step without a suspension and
+     * are never held only by a suspended call.
+     */
     private suspend fun openEnrollment(current: PairingExecution): EnrollmentSession {
         val pts = phonePoint
         val peer = clientPoint
@@ -346,23 +380,28 @@ class PhonePairingMachine(
         val cb = clientConfirm
         val ctx = context
         if (pts == null || peer == null || ca == null || cb == null || ctx == null) throw EnrollmentReject()
-        val shared = current.finish()
-        // The handle is consumed by `finish`; clear it before any later throw can try to close it.
-        execution = null
-        return try {
-            EnrollmentSession.create(
-                shared = shared,
-                context = ctx,
-                phonePoint = pts,
-                clientPoint = peer,
-                phoneConfirm = ca,
-                clientConfirm = cb,
-                trust = trust,
-                label = label(),
-                identityNonce = identityNonce(),
-            )
-        } finally {
-            shared.fill(0)
+        val identity = trust.identity()
+        return synchronized(keyGuard) {
+            if (erased) throw EnrollmentReject()
+            val shared = current.finish()
+            // The handle is consumed by `finish`; clear it before any later throw can try to close it.
+            execution = null
+            try {
+                EnrollmentSession.create(
+                    shared = shared,
+                    context = ctx,
+                    phonePoint = pts,
+                    clientPoint = peer,
+                    phoneConfirm = ca,
+                    clientConfirm = cb,
+                    identity = identity,
+                    trust = trust,
+                    label = label(),
+                    identityNonce = identityNonce(),
+                ).also { enrollment = it }
+            } finally {
+                shared.fill(0)
+            }
         }
     }
 
@@ -374,6 +413,8 @@ class PhonePairingMachine(
         val session = enrollment ?: return reject()
         val record = try {
             session.open(bytes)
+        } catch (_: EnrollmentTypeReject) {
+            return rejectForbidden(session)
         } catch (_: Exception) {
             return reject()
         }
@@ -382,6 +423,7 @@ class PhonePairingMachine(
                 RecordType.ENROLL_IDENTITY -> onClientIdentity(session, record.body)
                 RecordType.ACTIVATION_COMMIT -> onActivationCommit(session, record.body)
                 RecordType.ACTIVATION_ACK -> onActivationAck(session, record.body)
+                RecordType.APP_ERROR -> rejectForbidden(session)
                 // OTP2-CRY-020a framework records are authorized but carry no state here.
                 RecordType.APP_HEARTBEAT -> if (record.body.isEmpty()) emptyList() else reject()
                 // Any other authorized type has no handler on the enrollment connection:
@@ -398,6 +440,15 @@ class PhonePairingMachine(
     }
 
     /**
+     * `states.json`: an authenticated `app_error`, or a record of a type that pairing does not
+     * allow, deletes the incomplete record of this enrollment (design D6a).
+     */
+    private suspend fun rejectForbidden(session: EnrollmentSession): List<Outgoing> {
+        val peerId = session.persistedPeerId ?: return reject()
+        return eraseIncompleteFailure(session, peerId)
+    }
+
+    /**
      * OTP2-STA-010b step 1 on the enrollment connection: the verified commit moves the pending
      * record to `committed_waiting_ack` and the phone releases `activation_complete`. A wrong
      * MAC deletes this enrollment's incomplete record and terminates (OTP2-CRY-019g).
@@ -406,6 +457,8 @@ class PhonePairingMachine(
     private suspend fun onActivationCommit(session: EnrollmentSession, body: ByteArray): List<Outgoing> {
         val peerId = session.persistedPeerId ?: return reject()
         if (!session.verifyActivation(body, STAGE_COMMIT)) return eraseIncompleteFailure(session, peerId)
+        // Read once: an erasure during the store call zeroes the prefix the id comes from.
+        val sessionId = session.sessionIdHex
         val peer = try {
             trust.peers().firstOrNull { it.installationId == peerId }
         } catch (cancellation: CancellationException) {
@@ -414,7 +467,7 @@ class PhonePairingMachine(
             return reject()
         } ?: return reject()
         if (peer.state == TrustState.PENDING) {
-            proofs.register(session.sessionIdHex, listOf(ActivationProof(peerId, ActivationStep.COMMIT, body.copyOf())))
+            proofs.register(sessionId, listOf(ActivationProof(peerId, ActivationStep.COMMIT, body.copyOf())))
             val written = try {
                 trust.confirm(peerId, ActivationStep.COMMIT, body.copyOf())
                 true
@@ -424,7 +477,7 @@ class PhonePairingMachine(
                 false
             }
             if (!written) {
-                proofs.revoke(session.sessionIdHex)
+                proofs.revoke(sessionId)
                 return reject()
             }
         } else if (peer.state != TrustState.COMMITTED_WAITING_ACK) {
@@ -454,7 +507,8 @@ class PhonePairingMachine(
             return reject()
         } ?: return reject()
         if (peer.state != TrustState.COMMITTED_WAITING_ACK) return reject()
-        proofs.register(session.sessionIdHex, listOf(ActivationProof(peerId, ActivationStep.ACK, body.copyOf())))
+        val sessionId = session.sessionIdHex
+        proofs.register(sessionId, listOf(ActivationProof(peerId, ActivationStep.ACK, body.copyOf())))
         val written = try {
             trust.confirm(peerId, ActivationStep.ACK, body.copyOf())
             true
@@ -464,20 +518,22 @@ class PhonePairingMachine(
             false
         }
         if (!written) {
-            proofs.revoke(session.sessionIdHex)
+            proofs.revoke(sessionId)
             return reject()
         }
         // OTP2-CRY-019e: every enrollment key and remnant is erased once the record is active.
         eraseExecution()
         eraseEnrollment()
         eraseSecrets()
+        // The record is active: a cancel no longer owns it.
+        cutShortPeerId = null
         state = PairingState.ACTIVE
         lastActivity = clock()
         // The enrollment connection ends when activation completes (states.json ack row).
         return listOf(Outgoing.Disconnect)
     }
 
-    /** A wrong activation MAC deletes only this enrollment's incomplete record, then fails. */
+    /** Deletes only this enrollment's incomplete record, then fails. */
     private suspend fun eraseIncompleteFailure(
         session: EnrollmentSession,
         peerId: String,
@@ -579,10 +635,13 @@ class PhonePairingMachine(
             return null
         }
         return try {
-            val core = coreProvider()
-            val started = core.start(Role.PHONE, code, ctx)
-            execution = PairingExecution(core, started.handle)
-            started
+            synchronized(keyGuard) {
+                if (erased) return@synchronized null
+                val core = coreProvider()
+                val started = core.start(Role.PHONE, code, ctx)
+                execution = PairingExecution(core, started.handle)
+                started
+            }
         } catch (_: PairingCoreException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -615,7 +674,7 @@ class PhonePairingMachine(
         return reject()
     }
 
-    private fun eraseExecution() {
+    private fun eraseExecution() = synchronized(keyGuard) {
         execution?.close()
         execution = null
         if (holdsOperation) {
@@ -624,7 +683,8 @@ class PhonePairingMachine(
         }
     }
 
-    private fun eraseEnrollment() {
+    private fun eraseEnrollment() = synchronized(keyGuard) {
+        if (erased) cutShortPeerId = enrollment?.writtenPeerId ?: cutShortPeerId
         enrollment?.erase()
         enrollment = null
         // The connection can no longer be selected by that peer once its enrollment is gone.
@@ -670,17 +730,17 @@ private fun isPairingType(bytes: ByteArray): Boolean {
 }
 
 /** One validated `pairing_request` payload: the client nonce and its capability set. */
-private class Request(val clientNonce: ByteArray, val caps: ByteArray) {
+internal class PairingRequest(val clientNonce: ByteArray, val caps: ByteArray) {
     companion object {
         @Suppress("ReturnCount") // Fixed-length, version and caps are three distinct rejects.
-        fun parse(payload: ByteArray): Request? {
+        fun parse(payload: ByteArray): PairingRequest? {
             if (payload.size < REQUEST_FIXED) return null
             if (u16(payload, VERSION_OFFSET) != PROTOCOL_VERSION) return null
             val capsLength = u16(payload, CAPS_LEN_OFFSET)
             if (payload.size != REQUEST_FIXED + capsLength) return null
             val caps = payload.copyOfRange(REQUEST_FIXED, payload.size)
             if (!validCaps(caps)) return null
-            return Request(payload.copyOfRange(0, NONCE_BYTES), caps)
+            return PairingRequest(payload.copyOfRange(0, NONCE_BYTES), caps)
         }
 
         /** Sorted, duplicate-free, known capabilities with the mandatory tag first. */

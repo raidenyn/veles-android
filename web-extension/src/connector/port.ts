@@ -83,6 +83,7 @@ export interface NativeConnectorPortDeps {
 }
 
 type CloseIntent = 'user' | 'shutdown' | 'protocol';
+import { CONNECTOR_REQUEST_TIMEOUT_MS, BRIDGE_OUTSTANDING_REQUESTS_MAX } from './limits';
 
 interface PendingEntry {
     requestId: string;
@@ -94,9 +95,7 @@ interface PendingEntry {
     timer?: unknown;
 }
 
-const PENDING_MAX = 64;
 const TOMBSTONE_MAX = 256;
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_REQUEST_NUMBER = Number.MAX_SAFE_INTEGER;
 const RESERVED_REQUEST_FIELDS: ReadonlySet<string> = new Set([
     'envelope_version',
@@ -294,7 +293,7 @@ export class NativeConnectorPort {
 
     constructor(deps: NativeConnectorPortDeps) {
         this.deps = deps;
-        this.requestTimeoutMs = deps.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+        this.requestTimeoutMs = deps.requestTimeoutMs ?? CONNECTOR_REQUEST_TIMEOUT_MS;
     }
 
     open(): void {
@@ -395,7 +394,7 @@ export class NativeConnectorPort {
             return synthesizeProtocolViolation('repeated_hello');
         }
         if (!validRequestFields(kind, fields)) return synthesizeProtocolViolation('request_fields');
-        if (this.pending.size >= PENDING_MAX) return synthesizeCapExceeded();
+        if (this.pending.size >= BRIDGE_OUTSTANDING_REQUESTS_MAX) return synthesizeCapExceeded();
         return null;
     }
 
