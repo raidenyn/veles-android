@@ -165,6 +165,16 @@ class ServiceHeld(Base):
             self.held()
         self.assertIsNotNone(self.holders[0].poll())
 
+    def test_a_failed_find_names_the_error_type(self):
+        def fails(argv):
+            Path(argv[argv.index("-Output") + 1]).write_text(json.dumps({"status": "ERROR", "error_type": "SomeException"}))
+            return 0, "", ""
+        service = self.make("windows", spawn=self.spawn)
+        service.run = fails
+        service.set_target(HINT)
+        with self.assertRaisesRegex(Blocked, "SomeException"):
+            service.apply("synthetic_service_denial")
+
     def test_without_the_hint_of_phone_a_it_blocks(self):
         with self.assertRaisesRegex(Blocked, "hint"):
             self.make("windows", spawn=self.spawn).apply("synthetic_service_denial")

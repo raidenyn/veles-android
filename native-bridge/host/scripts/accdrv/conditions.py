@@ -154,8 +154,9 @@ class Conditions:
             code, _, _ = self.run(self._holder_argv("find", files["hint"], files["service"], files["release"]))
         finally:
             files["hint"].unlink(missing_ok=True)
-        if code != 0 or _read_json(files["service"]).get("status") != "IDENTIFIED":
-            raise Blocked("the holder did not identify the service of phone A")
+        found = _read_json(files["service"])
+        if code != 0 or found.get("status") != "IDENTIFIED":
+            raise Blocked(f"the holder did not identify the service of phone A (rc {code}, {found.get('error_type')})")
         self.holder = self.spawn(self._holder_argv("hold", files["service"], files["status"], files["release"]))
         self._await_held(files["status"])
 
