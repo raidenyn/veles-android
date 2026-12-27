@@ -31,11 +31,11 @@ const LENGTH_OFFSET = 13;
 const SESSION_OFFSET = 15;
 
 const APP_ERROR_HEADER_BYTES = 3;
-const APP_ERROR_MAX_REASON = 64;
+export const APP_ERROR_MAX_REASON = 64;
 const CONFIRM_BODY_BYTES = 33;
 const MAC_BODY_BYTES = 32;
 const ENROLL_IDENTITY_MIN = 132;
-const ENROLL_IDENTITY_MAX = 164;
+export const ENROLL_BODY_MAX_BYTES = 164;
 const POLICY_STATE_BYTES = 2;
 const POLICY_ALWAYS = 2;
 const POLICY_RESERVED_MASK = 0xf0;
@@ -170,7 +170,7 @@ export function requireBody(type: number, body: Uint8Array): void {
             if (body.length !== MAC_BODY_BYTES) reject();
             return;
         case RecordType.ENROLL_IDENTITY:
-            if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_IDENTITY_MAX) reject();
+            if (body.length < ENROLL_IDENTITY_MIN || body.length > ENROLL_BODY_MAX_BYTES) reject();
             return;
         case RecordType.APP_ERROR:
             requireAppErrorBody(body);

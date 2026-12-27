@@ -204,6 +204,17 @@ describe('native callback generation boundary', () => {
         expect(r.losses()).toBe(1);
         expect(r.emitted).toEqual([]);
     });
+    it('keeps exactly 128 queued callbacks', () => {
+        const r = rig();
+        for (let i = 0; i < 128; i++) r.receive({ type: 'message', data: i });
+        expect(r.closes()).toBe(0);
+    });
+    it('keeps a queued callback of exactly the byte cap', () => {
+        const r = rig();
+        // Two quotes belong to the encoded string.
+        r.receive('x'.repeat(262142));
+        expect(r.closes()).toBe(0);
+    });
     it('fails closed above the encoded byte cap', () => {
         const r = rig();
         r.receive('x'.repeat(262145));

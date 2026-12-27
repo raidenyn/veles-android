@@ -5,6 +5,14 @@
 // events. It never interprets record bytes: `record_base64` remains opaque
 // transport data and is only checked for canonical encoding and size.
 
+import {
+    BRIDGE_ADVERTISEMENT_MAX_BYTES,
+    BRIDGE_ERROR_STAGE_MAX_BYTES,
+    BRIDGE_PLATFORM_HINT_MAX_BYTES,
+    BRIDGE_RECORD_MAX_BYTES,
+    RECORD_MAX_BYTES,
+} from './limits';
+
 export const ENVELOPE_VERSION = 1;
 export const SUPPORTED_API_VERSIONS = [1] as const;
 export const HOST_NAME = 'me.nagaev.veles.bridge';
@@ -13,13 +21,13 @@ export const VELES_SERVICE_UUID = '8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51';
 // Envelope admission ceilings (OTP2-BRD-031): `send` records are admitted up to
 // 5120 decoded bytes at the envelope boundary; a complete `message` record is
 // still bounded by the Veles record maximum of 4096.
-export const RECORD_BASE64_MAX_BYTES = 5120;
-export const RECORD_MAX_BYTES = 4096;
-export const ADVERTISEMENT_MAX_BYTES = 256;
+export const RECORD_BASE64_MAX_BYTES = BRIDGE_RECORD_MAX_BYTES;
+export { RECORD_MAX_BYTES };
+export const ADVERTISEMENT_MAX_BYTES = BRIDGE_ADVERTISEMENT_MAX_BYTES;
 export const LABEL_MAX_BYTES = 64;
-export const PLATFORM_HINT_MAX_BYTES = 256;
+export const PLATFORM_HINT_MAX_BYTES = BRIDGE_PLATFORM_HINT_MAX_BYTES;
 export const BRIDGE_VERSION_MAX_BYTES = 64;
-export const ERROR_STAGE_MAX_BYTES = 32;
+export const ERROR_STAGE_MAX_BYTES = BRIDGE_ERROR_STAGE_MAX_BYTES;
 export const CAPABILITIES_MAX = 16;
 export const API_VERSION_MAX = 1048576;
 
@@ -173,7 +181,7 @@ const WIRE_ERROR_CODES: ReadonlySet<string> = new Set([
 
 const HANDLE_PATTERN = /^[0-9a-f]{16}$/;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-const STAGE_PATTERN = /^[a-z0-9_]{1,32}$/;
+const STAGE_PATTERN = new RegExp(`^[a-z0-9_]{1,${ERROR_STAGE_MAX_BYTES}}$`);
 const SERVICE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const B64_SHAPE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

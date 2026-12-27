@@ -108,7 +108,7 @@ export class ClientReject extends Error {
     }
 }
 
-const CLIENT_TIMEOUT_MS = 30_000;
+export const CLIENT_TIMEOUT_MS = 30_000;
 const PAIRING_ID_BYTES = 16;
 const NONCE_BYTES = 16;
 const POINT_BYTES = 65;

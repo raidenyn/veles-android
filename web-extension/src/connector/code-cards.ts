@@ -1,5 +1,6 @@
 // The stored codes as cards: who sent it, how old it is and how long it stays.
 
+import { MAX_LIFETIME_SECONDS } from '../delivery/event-bounds';
 import type { LiveEvent } from '../delivery/history';
 import type { OtpEventRecord } from '../delivery/records';
 import type { PhoneName } from './phones';
@@ -20,7 +21,6 @@ export interface CodeCard {
 }
 
 /** How long the phone lets a code live (OTP2-REC-014). */
-const LIFETIME_SECONDS = 600;
 export const UNKNOWN_PHONE: PhoneName = { label: 'Paired phone', fingerprint: null };
 const COPY_RESULTS = {
     copied: 'Copied',
@@ -66,7 +66,7 @@ export function codeCards(
         const key = `${event.phoneInstallationId}:${event.eventId}`;
         const phone = names.get(event.phoneInstallationId) ?? UNKNOWN_PHONE;
         const remaining = Math.floor(remainingMillis / 1_000);
-        const age = ageText(Math.max(0, LIFETIME_SECONDS - remaining));
+        const age = ageText(Math.max(0, MAX_LIFETIME_SECONDS - remaining));
         const several = (perPhone.get(event.phoneInstallationId) ?? 0) > 1;
         const from = `Copy code from ${fullName(phone)}`;
         return {

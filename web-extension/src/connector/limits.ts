@@ -6,6 +6,8 @@
 // admission bounds; they are equal to or stricter than the host bounds and
 // must never be widened without a contract change.
 
+import { RECORD_MAX_BYTES } from '../session/record';
+
 export const BRIDGE_OUTSTANDING_REQUESTS_MAX = 64;
 export const BRIDGE_OPEN_SCANS_MAX = 2;
 export const BRIDGE_OPEN_CONNECTIONS_MAX = 32;
@@ -29,7 +31,7 @@ export const BRIDGE_PLATFORM_HINT_MAX_BYTES = 256;
 export const BRIDGE_ADVERTISEMENT_MAX_BYTES = 256;
 export const BRIDGE_ERROR_STAGE_MAX_BYTES = 32;
 export const BRIDGE_RECORD_MAX_BYTES = 5_120;
-export const RECORD_MAX_BYTES = 4_096;
+export { RECORD_MAX_BYTES };
 
 /** `disconnect_cleanup_max_seconds`: session and pairing keys are gone by then. */
 export const DISCONNECT_CLEANUP_MAX_MS = 1_000;
@@ -39,9 +41,9 @@ export const PAIRING_FORCED_ERASURE_MS = 800;
 // Connector-owned stores. The send queue ceiling intentionally includes the
 // operation that is currently in flight, exactly like the host's
 // "pending + in-flight" send storage accounting.
-export const CONNECTOR_SEND_RECORDS_PER_CONNECTION = 16;
+export const CONNECTOR_SEND_RECORDS_PER_CONNECTION = BRIDGE_SEND_STORAGE_RECORDS_PER_LINK;
 export const CONNECTOR_SEND_BYTES_PER_CONNECTION = BRIDGE_SEND_STORAGE_BYTES_PER_LINK;
-export const CONNECTOR_SEND_RECORDS_GLOBAL = 128;
+export const CONNECTOR_SEND_RECORDS_GLOBAL = BRIDGE_SEND_STORAGE_RECORDS_GLOBAL;
 export const CONNECTOR_SEND_BYTES_GLOBAL = BRIDGE_SEND_STORAGE_BYTES_GLOBAL;
 export const CONNECTOR_DISCOVERED_DEVICES_MAX = BRIDGE_DISCOVERED_DEVICES_MAX;
 export const CONNECTOR_SCAN_TOMBSTONE_MAX = 256;

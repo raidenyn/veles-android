@@ -16,6 +16,9 @@ import {
     type TrustSnapshot,
 } from './model';
 
+/** `pending_record_expiry_seconds`. */
+export const PENDING_EXPIRY_MS = 86_400_000;
+
 export { TrustError, TrustStoreError, TrustUnavailableError } from './model';
 
 /** Must verify the stage-specific MAC/signature, ET and current authenticated session.
@@ -340,7 +343,7 @@ export class ChromeTrustRepository {
             return (
                 peer.pendingSince !== null &&
                 now >= peer.pendingSince &&
-                now - peer.pendingSince < 86_400_000
+                now - peer.pendingSince < PENDING_EXPIRY_MS
             );
         }
         // Another live connector owns this monotonic interval. Do not

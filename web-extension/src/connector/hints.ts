@@ -15,6 +15,7 @@
 // platform field, so a hint can be scoped to a peer but not to Windows/macOS.
 // Scoping by platform would require a contract change and is not invented here.
 
+import { BRIDGE_PLATFORM_HINT_MAX_BYTES } from './limits';
 import { ChromeTrustRepository } from '../trust/repository';
 import { isActiveFamily } from './phone-directory';
 
@@ -43,7 +44,6 @@ export interface TrustRepositoryReader {
     peers(): Promise<readonly (TrustPeerRecord & { state: string })[]>;
 }
 
-const HINT_MAX_BYTES = 256;
 const PEER_ID_MAX_CHARS = 128;
 const utf8 = new TextEncoder();
 
@@ -86,7 +86,7 @@ export function hintsFromPeers(peers: readonly PeerHint[]): PeerHint[] {
     const result: PeerHint[] = [];
     for (const peer of peers) {
         if (!isPeerId(peer.peerId)) continue;
-        if (!isBoundedText(peer.hint, HINT_MAX_BYTES)) continue;
+        if (!isBoundedText(peer.hint, BRIDGE_PLATFORM_HINT_MAX_BYTES)) continue;
         result.push({
             peerId: peer.peerId,
             label: displayLabel(peer.label),

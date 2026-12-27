@@ -35,6 +35,12 @@ describe('pre-auth framing', () => {
         expect(() => encodeFrame(HELLO, payload)).toThrow(SessionReject);
     });
 
+    it('accepts a frame of exactly 4096 bytes', () => {
+        const encoded = encodeFrame(HELLO, new Uint8Array(4093));
+        expect(encoded).toHaveLength(4096);
+        expect(decodeFrame(encoded)).toBeDefined();
+    });
+
     it('rejects unknown frame types', () => {
         for (const type of [0x08, 0x10]) {
             expect(() => encodeFrame(type, new Uint8Array(0))).toThrow(SessionReject);

@@ -1,3 +1,4 @@
+import { ENROLL_BODY_MAX_BYTES } from '../session/record';
 import { equalConstantTime } from '../session/engine';
 import { concat, hkdfExpand, hkdfExtract, sha256 } from '../session/schedule';
 
@@ -25,15 +26,14 @@ const HASH_BYTES = 32;
 const AES_KEY_BYTES = 32;
 const NONCE_PREFIX_BYTES = 4;
 const ENROLLMENT_NONCE_BYTES = 12;
-const MAX_CONTEXT_BYTES = 4096;
+export const MAX_CONTEXT_BYTES = 4096;
 
 const INSTALLATION_BYTES = 16;
-const LABEL_MAX_BYTES = 32;
+export const IDENTITY_LABEL_MAX_BYTES = 32;
 const PUBKEY_BYTES = 65;
 const FINGERPRINT_BYTES = 32;
 const NONCE_BYTES = 16;
 const BODY_MIN_BYTES = 132;
-const BODY_MAX_BYTES = 164;
 const POINT_TAG = 0x04;
 const LENGTH_OFFSET = 16;
 const LABEL_OFFSET = 18;
@@ -145,7 +145,7 @@ function requireSafeText(value: string): void {
 
 function encodeLabel(value: string): Uint8Array {
     const bytes = encoder.encode(value);
-    if (bytes.length > LABEL_MAX_BYTES) reject();
+    if (bytes.length > IDENTITY_LABEL_MAX_BYTES) reject();
     if (utf8Decoder.decode(bytes) !== value) reject();
     requireSafeText(value);
     return bytes;
@@ -307,15 +307,15 @@ export function encodeIdentityRecord(record: IdentityRecord, role: IdentityRole)
         record.fingerprint,
         record.nonce,
     );
-    if (body.length < BODY_MIN_BYTES || body.length > BODY_MAX_BYTES) reject();
+    if (body.length < BODY_MIN_BYTES || body.length > ENROLL_BODY_MAX_BYTES) reject();
     return body;
 }
 
 /** Decodes one body, enforcing bounds, role-bound device type, point format and safe text. */
 export function decodeIdentityRecord(body: Uint8Array, role: IdentityRole): IdentityRecord {
-    if (body.length < BODY_MIN_BYTES || body.length > BODY_MAX_BYTES) reject();
+    if (body.length < BODY_MIN_BYTES || body.length > ENROLL_BODY_MAX_BYTES) reject();
     const labelLength = readU16(body, LENGTH_OFFSET);
-    if (labelLength > LABEL_MAX_BYTES) reject();
+    if (labelLength > IDENTITY_LABEL_MAX_BYTES) reject();
     if (body.length !== BODY_MIN_BYTES + labelLength) reject();
     const labelValue = decodeLabel(body, LABEL_OFFSET, labelLength);
     const deviceOffset = LABEL_OFFSET + labelLength;
@@ -446,5 +446,5 @@ export async function transcript(input: EnrollmentTranscript): Promise<Uint8Arra
 }
 
 function requireIdentityBodySize(body: Uint8Array): void {
-    if (body.length < BODY_MIN_BYTES || body.length > BODY_MAX_BYTES) reject();
+    if (body.length < BODY_MIN_BYTES || body.length > ENROLL_BODY_MAX_BYTES) reject();
 }
