@@ -492,6 +492,20 @@ class BindingTests(RigBase):
         with self.assertRaises(Blocked):
             rig.bind_phones(ctx, st)
 
+    def test_fixture_parser_reads_the_live_transport_counters(self):
+        def parse(**extra):
+            doc = {"status": "RUNNING", "run_id": "r1", "records": [], "states": [], **extra}
+            return R.parse_fixture(R.CmdResult(0, json.dumps(doc).encode(), b""), "r1")
+        peer = {"peer": "p1", "mtu": None, "connects": 1, "disconnects": 0, "link_ends": [5], "inbound_total": 2,
+                "inbound_dropped": 0, "truncated": False}
+        view = parse(transport=[peer], sampled_ms=10, peers_dropped=0)
+        self.assertEqual((view["transport"], view["sampled_ms"], view["peers_dropped"]), ([peer], 10, 0))
+        self.assertIsNone(parse()["transport"])
+        for bad in ({"transport": [dict(peer, inbound_total="x")]}, {"transport": {}},
+                    {"transport": [peer], "sampled_ms": None, "peers_dropped": 0}):
+            with self.assertRaises(Blocked):
+                parse(**bad)
+
     def test_fixture_parser_rejects_malformed_documents(self):
         def res(doc):
             return R.CmdResult(0, json.dumps(doc).encode(), b"")

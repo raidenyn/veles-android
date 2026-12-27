@@ -173,6 +173,7 @@ internal class SharingGattServer(
             val gone = status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED
             // Also here, ahead of the looper: an old entry must not end the next link while the looper is late.
             if (gone) dismissed.remove(device.address)
+            if (BuildConfig.DEBUG && gone) SyntheticTransportFixture.telemetry?.linkEnded(device.address)
             post {
                 if (gone) {
                     // Again: a refusal that was still queued may have added the entry.
@@ -510,6 +511,7 @@ internal class SharingGattServer(
     /** Debug evidence only: callers guard it with [BuildConfig.DEBUG]. An oversized value is not hashed. */
     private fun reportFragmentReceived(id: String, value: ByteArray) {
         val telemetry = SyntheticTransportFixture.telemetry ?: return
+        telemetry.arrived(id)
         val header = if (value.size >= GattTransport.HEADER) {
             val index = value[0].toInt() and FRAME_INDEX_MASK
             val final = value[0].toInt() and FRAME_FINAL_FLAG != 0

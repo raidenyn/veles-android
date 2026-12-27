@@ -160,6 +160,27 @@ class SharingGattServerTest {
         }
     }
 
+    @Test fun aLinkEndIsOnlyWhatAndroidReportsAndEachWriteArrivesOnce() {
+        val telemetry = TransportTelemetry("test", { 1L }, { 2L })
+        SyntheticTransportFixture.telemetry = telemetry
+        try {
+            val peer = device("a")
+            subscribe(peer)
+            val write = service.captured.getCharacteristic(SharingGattServer.WRITE_UUID)
+            callback.captured.onCharacteristicWriteRequest(peer, 0, write, false, false, 0, ByteArray(600))
+            flush()
+            assertEquals(1L, telemetry.snapshot().peers.single().arrivals)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+            subject.close()
+            assertTrue(telemetry.snapshot().peers.single().linkEnds.isEmpty())
+            callback.captured.onConnectionStateChange(peer, 0, BluetoothProfile.STATE_DISCONNECTED)
+            assertEquals(1, telemetry.snapshot().peers.single().linkEnds.size)
+        } finally {
+            subject.close()
+            SyntheticTransportFixture.telemetry = null
+        }
+    }
+
     @Test fun replyQueueEvidenceNamesPeerByteLimit() {
         val telemetry = TransportTelemetry("test", { 1L }, { 2L })
         SyntheticTransportFixture.telemetry = telemetry

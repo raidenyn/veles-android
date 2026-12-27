@@ -264,18 +264,48 @@ def parse_fixture(res, run_id, allow_captured=False):
         raise Blocked(f"fixture telemetry is not a {'/'.join(ok_status)} server document with records and states")
     if not run_id or doc.get("run_id") != run_id:
         raise Blocked("fixture telemetry belongs to a different (stale) run id")
+    return {"run_id": doc.get("run_id"), "status": doc["status"], "records": _fixture_records(doc["records"]),
+            "states": _fixture_states(doc["states"]), **_fixture_transport(doc)}
+
+
+def _fixture_records(entries):
     records = []
-    for r in doc["records"]:
+    for r in entries:
         if not (isinstance(r, dict) and isinstance(r.get("bytes"), int) and isinstance(r.get("epoch_ms"), int)
                 and isinstance(r.get("sha256"), str) and HEX64.match(r["sha256"])):
             raise Blocked("fixture record entry malformed")
         records.append({"bytes": r["bytes"], "sha256": r["sha256"], "epoch_ms": r["epoch_ms"]})
+    return records
+
+
+def _fixture_states(entries):
     states = []
-    for s in doc["states"]:
+    for s in entries:
         if not (isinstance(s, dict) and isinstance(s.get("epoch_ms"), int) and isinstance(s.get("peers"), list)):
             raise Blocked("fixture state entry malformed")
         states.append({"epoch_ms": s["epoch_ms"], "peers": list(s["peers"])})
-    return {"run_id": doc.get("run_id"), "status": doc["status"], "records": records, "states": states}
+    return states
+
+
+TRANSPORT_COUNTERS = ("connects", "disconnects", "inbound_total", "inbound_dropped")
+
+
+def _transport_peer_ok(peer):
+    return (isinstance(peer, dict) and isinstance(peer.get("peer"), str)
+            and all(isinstance(peer.get(k), int) for k in TRANSPORT_COUNTERS)
+            and isinstance(peer.get("link_ends"), list) and isinstance(peer.get("truncated"), bool)
+            and isinstance(peer.get("mtu"), (int, type(None))))
+
+
+def _fixture_transport(doc):
+    """The per-peer counters of the live file; `transport` is None for a file of an older fixture."""
+    if "transport" not in doc:
+        return {"transport": None, "sampled_ms": None, "peers_dropped": None}
+    peers, sampled, dropped = doc["transport"], doc.get("sampled_ms"), doc.get("peers_dropped")
+    if not (isinstance(peers, list) and all(map(_transport_peer_ok, peers))
+            and isinstance(sampled, int) and isinstance(dropped, int)):
+        raise Blocked("fixture transport counters malformed")
+    return {"transport": peers, "sampled_ms": sampled, "peers_dropped": dropped}
 
 
 def budget_from(cap):

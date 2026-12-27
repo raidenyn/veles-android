@@ -152,4 +152,38 @@ class TransportTelemetryJsonTest {
         assertEquals(0, TransportTelemetryJson.events(empty).length())
         assertEquals(1, TransportTelemetryJson.events(telemetry.snapshot()).length())
     }
+
+    @Test fun liveCountersDescribeEachPeerWithoutAddressOrBytes() {
+        val telemetry = telemetry()
+        telemetry.mtu("AA:BB", 517)
+        telemetry.connected("AA:BB")
+        telemetry.arrived("AA:BB")
+        telemetry.inbound("AA:BB", "fragment_dropped", "ingress_limit", 9, null)
+        telemetry.linkEnded("AA:BB")
+        telemetry.arrived("CC:DD")
+
+        val live = TransportTelemetryJson.live(telemetry.snapshot())
+        val first = live.getJSONObject(0)
+        assertEquals(517, first.getInt("mtu"))
+        assertEquals(1, first.getInt("connects"))
+        assertEquals(0, first.getInt("disconnects"))
+        assertEquals(1, first.getInt("inbound_total"))
+        assertEquals(1, first.getInt("inbound_dropped"))
+        assertEquals(1, first.getJSONArray("link_ends").length())
+        assertFalse(first.getBoolean("truncated"))
+        assertTrue(live.getJSONObject(1).isNull("mtu"))
+        assertFalse(live.toString().contains("AA:BB"))
+        assertFalse(live.toString().contains("sha256"))
+    }
+
+    @Test fun theArrivalCounterIsNotStoppedByTheEventLimit() {
+        val telemetry = telemetry()
+        repeat(5000) {
+            telemetry.arrived("AA")
+            telemetry.inbound("AA", "fragment_received", null, 1, null)
+        }
+        val peer = TransportTelemetryJson.live(telemetry.snapshot()).getJSONObject(0)
+        assertEquals(5000, peer.getInt("inbound_total"))
+        assertTrue(peer.getBoolean("truncated"))
+    }
 }
