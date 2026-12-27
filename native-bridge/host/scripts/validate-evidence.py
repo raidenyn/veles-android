@@ -43,6 +43,7 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -266,27 +267,58 @@ def same_path(a, b, family):
     return na is not None and nb is not None and (na.casefold() == nb.casefold() if family == "windows" else na == nb)
 
 
+def link_target_problem(rel, text, anchored):
+    """Why the tracked link `rel` with the link text `text` cannot be bound by the tree hash, or None. It must be
+    relative, stay inside the repository and name an anchored file or a folder that holds one."""
+    if not text or text.startswith("/") or "\\" in text or ":" in text:
+        return "its target is not a relative path"
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(rel), text))
+    if target == "." or target == ".." or target.startswith("../"):
+        return "its target leaves the repository"
+    if target in anchored or any(name.startswith(target + "/") for name in anchored):
+        return None
+    return "its target is not an anchored file or a folder that holds one"
+
+
+def _git_paths(repo, *options):
+    out = subprocess.run(["git", "ls-files", "-z", *options], cwd=repo, capture_output=True, timeout=120, check=True).stdout
+    return sorted({p.decode("utf-8", "surrogateescape") for p in out.split(b"\0") if p})
+
+
+def _tree_entry(repo, rel, tracked):
+    """(bytes that the tree hash binds, link text or None) of one listed path, or None for a deleted tracked file."""
+    full = os.path.join(repo, rel)
+    try:
+        st = os.lstat(full)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        if rel not in tracked:
+            raise AnchorError(f"source tree contains an untracked symlink ({rel}) - refusing to anchor")
+        text = os.readlink(full)
+        return os.fsencode(text), text
+    if not stat.S_ISREG(st.st_mode):
+        raise AnchorError(f"source tree contains a non-regular file ({rel}) - refusing to anchor")
+    return Path(full).read_bytes(), None
+
+
 def source_tree_sha256(repo):
-    """Hash over every tracked and untracked non-ignored file's BYTES, excluding evidence/state dirs. Symlinks and special
-    files in the tree are REJECTED (AnchorError): their referents are outside what this hash can bind, and there are none
-    in the repository, so no provenance is faked by hashing only the link text."""
-    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=repo,
-                         capture_output=True, timeout=120, check=True).stdout
-    lines = []
-    for raw in sorted(set(p for p in out.split(b"\0") if p)):
-        rel = raw.decode("utf-8", "surrogateescape")
+    """Hash over every tracked and untracked non-ignored file's BYTES, excluding evidence/state dirs. A tracked symlink
+    counts as a file whose bytes are its link text, and only when it stays inside the anchored files; untracked links,
+    other links and special files are REJECTED (AnchorError): their referents are outside what this hash can bind."""
+    tracked = set(_git_paths(repo, "--cached"))
+    entries = {}
+    for rel in _git_paths(repo, "--cached", "--others", "--exclude-standard"):
         if rel.startswith(TREE_EXCLUDED_PREFIXES):
             continue
-        full = os.path.join(repo, rel)
-        try:
-            st = os.lstat(full)
-        except OSError:
-            continue  # tracked file deleted in the working tree
-        if stat.S_ISLNK(st.st_mode):
-            raise AnchorError(f"source tree contains a symlink ({rel}); referent bytes are not bound - refusing to anchor")
-        if not stat.S_ISREG(st.st_mode):
-            raise AnchorError(f"source tree contains a non-regular file ({rel}) - refusing to anchor")
-        lines.append(f"{sha256_bytes(Path(full).read_bytes())}  {rel}\n")
+        entry = _tree_entry(repo, rel, tracked)
+        if entry is not None:
+            entries[rel] = entry
+    for rel, (_, text) in entries.items():
+        problem = None if text is None else link_target_problem(rel, text, entries)
+        if problem:
+            raise AnchorError(f"source tree contains a symlink ({rel}) and {problem} - refusing to anchor")
+    lines = [f"{sha256_bytes(data)}  {rel}\n" for rel, (data, _) in sorted(entries.items())]
     return sha256_bytes("".join(lines).encode("utf-8", "surrogateescape"))
 
 

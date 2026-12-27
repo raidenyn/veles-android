@@ -1810,6 +1810,35 @@ class SourceSymlinkTests(unittest.TestCase):
         git(repo, "commit", "-q", "-m", "s")
         return repo
 
+    def linked_repo(self, text, name="link"):
+        repo = self.make_repo()
+        write(repo / "dir" / "inner.txt", "inner\n")
+        (repo / name).symlink_to(text)
+        git(repo, "add", "-A")
+        return repo
+
+    def test_links_to_a_tracked_folder_and_file_are_bound_by_their_text(self):
+        folder, file = self.linked_repo("dir"), self.linked_repo("a.txt")
+        self.v.source_tree_sha256(folder)
+        first = self.v.source_tree_sha256(file)
+        (file / "link").unlink()
+        (file / "link").symlink_to("dir/inner.txt")
+        self.assertNotEqual(first, self.v.source_tree_sha256(file))
+
+    def test_links_that_leave_the_anchored_files_are_refused_with_their_path(self):
+        for text in ("/etc/hostname", "../outside", "generated.rs", "dir/../../x", "nowhere"):
+            repo = self.linked_repo(text)
+            write(repo / "generated.rs", "ignored\n")
+            with self.assertRaisesRegex(self.v.AnchorError, "link"):
+                self.v.source_tree_sha256(repo)
+
+    def test_a_chain_that_leaves_the_repository_is_refused(self):
+        repo = self.linked_repo("second")
+        (repo / "second").symlink_to("../outside")
+        git(repo, "add", "-A")
+        with self.assertRaisesRegex(self.v.AnchorError, "second"):
+            self.v.source_tree_sha256(repo)
+
     def test_untracked_symlink_to_external_file_is_refused(self):
         repo = self.make_repo()
         out = repo.parent / "external.rs"

@@ -201,6 +201,48 @@ class VerifyTests(AnchorFixture):
         with self.assertRaisesRegex(Blocked, "main.rs"):
             self.verify()
 
+    def link_in_fixture(self, relink="main.rs"):
+        """A tracked link in the original; the copy holds a regular file with its text, as on Windows."""
+        rel = "native-bridge/host/src/alias.rs"
+        os.symlink("main.rs", self.orig / rel)
+        git(self.orig, "add", rel)
+        self.anchor_doc = self.emit()
+        self.write_anchor(self.anchor_doc)
+        self.assertEqual(self.anchor_doc["links"], {rel: "main.rs"})
+        (self.copy / rel).write_bytes(relink.encode())
+        return self.copy / rel
+
+    def test_a_link_as_a_regular_file_with_the_same_text_verifies(self):
+        self.link_in_fixture()
+        self.verify()
+
+    def test_a_real_link_that_the_anchor_lists_verifies(self):
+        link = self.link_in_fixture()
+        link.unlink()
+        os.symlink("main.rs", link)
+        self.verify()
+
+    def test_a_link_with_other_bytes_is_blocked(self):
+        self.link_in_fixture("other.rs")
+        with self.assertRaisesRegex(Blocked, "alias.rs"):
+            self.verify()
+
+    def test_a_folder_in_place_of_the_link_is_blocked(self):
+        link = self.link_in_fixture()
+        link.unlink()
+        link.mkdir()
+        (link / "f").write_text("x")
+        with self.assertRaisesRegex(Blocked, "alias.rs"):
+            self.verify()
+
+    def test_a_linked_folder_that_the_anchor_lists_is_not_walked_into(self):
+        rel = "native-bridge/host/alias"
+        os.symlink("src", self.orig / rel)
+        git(self.orig, "add", rel)
+        self.write_anchor(self.emit())
+        os.symlink("src", self.copy / rel)
+        self.verify()
+
     def test_symlinks_in_the_copy_are_blocked(self):
         os.symlink("main.rs", self.copy / "native-bridge/host/src/link.rs")
         with self.assertRaisesRegex(Blocked, "symlink"):
