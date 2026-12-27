@@ -31,11 +31,13 @@ const SCREENS: Record<string, Node[]> = {
         ['Turned on, but not running. This can happen after an app update.', 540, 768],
         ['Start again', 540, 972],
     ),
+    testTab: [['Send', 540, 1200], ...TABS],
     code: sharing(['123 456', 540, 931], ['Cancel', 540, 1370]),
 };
 
 /** What a tap on a label of a screen leads to. */
 const TAPS: Record<string, string> = {
+    'testTab:Home': 'homeDown',
     'homeDown:Desktop Sharing': 'on',
     'off:Share with paired devices': 'on',
     'on:Share with paired devices': 'off',
@@ -129,6 +131,12 @@ describe('labels', () => {
 });
 
 describe('sharing', () => {
+    it('finds the way from another tab', async () => {
+        const { phone: a, device } = setup('testTab');
+        await a.run('shareOff');
+        expect(device.screen).toBe('off');
+    });
+
     it('switches off from Home with one dump per screen and keeps the opposite', async () => {
         const { phone: a, device, added } = setup('home');
         await a.run('shareOff');

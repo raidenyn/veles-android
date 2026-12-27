@@ -170,9 +170,15 @@ class AdbPhone implements Phone {
         await this.wake();
         await this.launch();
         let scrolls = 0;
+        let atHome = false;
         return this.waitScreen(SWITCH, async (screen) => {
             if (screen.some((label) => label.text === SWITCH)) return screen;
             if (await this.tapIn(screen, 'Desktop Sharing')) return null;
+            // A scroll did not show it, so this may be another tab: go to Home, once.
+            if (scrolls === 1 && !atHome && (await this.tapIn(screen, 'Home'))) {
+                atHome = true;
+                return null;
+            }
             if (screen.some((label) => label.text === 'Home') && scrolls < 3) {
                 scrolls += 1;
                 await this.shell('input', 'swipe', '500', '1800', '500', '700', '300');
