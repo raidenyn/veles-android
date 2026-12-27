@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -185,6 +186,15 @@ class VectorHelper(unittest.TestCase):
         """The SDK's `Facade` folder sorts after the version folders and holds only forwards."""
         text = (Path(__file__).resolve().parents[1] / "acceptance" / "windows" / "vector-helper.ps1").read_text()
         self.assertIn("$_.Directory.Name -match '^\\d'", text)
+
+    def test_it_assigns_no_variable_that_is_a_parameter_of_the_holder(self):
+        """The holder dot-sources the helper, so an assignment there overwrites the holder's parameter."""
+        folder = Path(__file__).resolve().parents[1] / "acceptance" / "windows"
+        holder = (folder / "service-holder.ps1").read_text()
+        parameters = re.findall(r"\[string\]\$(\w+)", holder.split("$ErrorActionPreference")[0])
+        assigned = re.findall(r"^\s*\$(\w+)\s*=", (folder / "vector-helper.ps1").read_text(), re.M)
+        self.assertEqual(len(parameters), 5)
+        self.assertEqual({name.lower() for name in parameters} & {name.lower() for name in assigned}, set())
 
 
 if __name__ == "__main__":

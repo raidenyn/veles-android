@@ -11,7 +11,7 @@ $References = @(
     (Join-Path $Runtime 'System.dll'),
     (Join-Path $Runtime 'System.Core.dll')
 )
-$Source = @'
+$HelperCode = @'
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 public static class VelesGattVector {
     public static object FirstService(object value) {
@@ -30,7 +30,7 @@ public static class VelesGattVector {
 '@
 $SourcePath = Join-Path $WorkDir "VelesGattVector-$PID.cs"
 $Library = Join-Path $WorkDir "VelesGattVector-$PID.dll"
-[IO.File]::WriteAllText($SourcePath, $Source)
-$Output = & (Join-Path $Runtime 'csc.exe') /nologo /target:library "/out:$Library" (('/reference:' + ($References -join ';'))) $SourcePath 2>&1
-if ($LASTEXITCODE -ne 0) { throw ($Output -join "`n") }
+[IO.File]::WriteAllText($SourcePath, $HelperCode)
+$Compiled = & (Join-Path $Runtime 'csc.exe') /nologo /target:library "/out:$Library" (('/reference:' + ($References -join ';'))) $SourcePath 2>&1
+if ($LASTEXITCODE -ne 0) { throw ($Compiled -join "`n") }
 Add-Type -Path $Library
