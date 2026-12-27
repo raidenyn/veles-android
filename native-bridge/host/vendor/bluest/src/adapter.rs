@@ -33,6 +33,16 @@ impl Adapter {
         sys::adapter::AdapterImpl::default().await.map(Adapter)
     }
 
+    // VELES PATCH (see VELES-PATCH.md)
+    /// Like [`default`][Self::default], but `observer` is told of each state callback of the central, with `true` for
+    /// powered-on. It runs on the CoreBluetooth queue and must not call `bluest`.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub async fn with_state_observer(observer: impl Fn(bool) + Send + Sync + 'static) -> Option<Self> {
+        sys::adapter::AdapterImpl::with_state_observer(observer)
+            .await
+            .map(Adapter)
+    }
+
     /// A stream of [`AdapterEvent`] which allows the application to identify when the adapter is enabled or disabled.
     #[inline]
     pub async fn events(&self) -> Result<impl Stream<Item = Result<AdapterEvent>> + Send + Unpin + '_> {
@@ -123,6 +133,14 @@ impl Adapter {
     #[inline]
     pub async fn connect_device(&self, device: &Device) -> Result<()> {
         self.0.connect_device(device).await
+    }
+
+    // VELES PATCH (see VELES-PATCH.md)
+    /// Like [`connect_device`][Self::connect_device], but `on_issue` runs directly before the connect is issued, on the
+    /// CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub async fn connect_device_with(&self, device: &Device, on_issue: impl FnOnce() + Send) -> Result<()> {
+        self.0.connect_device_with(device, on_issue).await
     }
 
     /// Disconnects from the [`Device`]

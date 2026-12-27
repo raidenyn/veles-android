@@ -12,7 +12,7 @@ use objc2_core_bluetooth::{CBCentralManager, CBManager, CBManagerAuthorization, 
 use objc2_foundation::{NSArray, NSData, NSUUID};
 use tracing::{debug, error, info, warn};
 
-use super::delegates::{self, CentralDelegate};
+use super::delegates::{self, CentralDelegate, StateObserver};
 use super::dispatch::{self, Dispatched};
 use crate::error::ErrorKind;
 use crate::util::defer;
@@ -55,6 +55,17 @@ impl std::fmt::Debug for AdapterImpl {
 impl AdapterImpl {
     /// Creates an interface to the default Bluetooth adapter for the system
     pub async fn default() -> Option<Self> {
+        // VELES PATCH (see VELES-PATCH.md)
+        Self::create(StateObserver(None)).await
+    }
+
+    // VELES PATCH (see VELES-PATCH.md)
+    pub async fn with_state_observer(observer: impl Fn(bool) + Send + Sync + 'static) -> Option<Self> {
+        Self::create(StateObserver(Some(Box::new(observer)))).await
+    }
+
+    // VELES PATCH (see VELES-PATCH.md)
+    async fn create(observer: StateObserver) -> Option<Self> {
         match unsafe { CBManager::authorization_class() } {
             CBManagerAuthorization::AllowedAlways => info!("Bluetooth authorization is allowed"),
             CBManagerAuthorization::Denied => error!("Bluetooth authorization is denied"),
@@ -65,7 +76,7 @@ impl AdapterImpl {
             val => error!("Bluetooth authorization returned unknown value {:?}", val),
         }
 
-        let delegate = CentralDelegate::new();
+        let delegate = CentralDelegate::new(observer);
         let protocol = ProtocolObject::from_retained(delegate.clone());
         let central = unsafe {
             let this = CBCentralManager::alloc();
@@ -257,14 +268,32 @@ impl AdapterImpl {
     /// exist) and the application can then interact with the device. This connection will be maintained until either
     /// [`disconnect_device`][Self::disconnect_device] is called or the `Adapter` is dropped.
     pub async fn connect_device(&self, device: &Device) -> Result<()> {
+        // VELES PATCH (see VELES-PATCH.md)
+        self.connect_device_with(device, || {}).await
+    }
+
+    // VELES PATCH (see VELES-PATCH.md): `connect_device` with a hook that runs on the CoreBluetooth
+    // queue, directly before the connect is issued. It must not call `bluest`.
+    pub async fn connect_device_with(&self, device: &Device, on_issue: impl FnOnce() + Send) -> Result<()> {
         if self.state() != CBManagerState::PoweredOn {
             return Err(ErrorKind::AdapterUnavailable.into());
         }
 
         let mut events = self.delegate.sender().new_receiver();
         debug!("Connecting to {:?}", device);
-        self.central
-            .dispatch(|central| unsafe { central.connectPeripheral_options(device.0.peripheral.get(), None) });
+        // VELES PATCH (see VELES-PATCH.md): read the state in the block that issues, so that no state
+        // callback can come between the check, the hook and the connect.
+        let issued = self.central.dispatch(move |central| unsafe {
+            if central.state() != CBManagerState::PoweredOn {
+                return false;
+            }
+            on_issue();
+            central.connectPeripheral_options(device.0.peripheral.get(), None);
+            true
+        });
+        if !issued {
+            return Err(ErrorKind::AdapterUnavailable.into());
+        }
 
         let drop = defer(|| {
             self.central.dispatch(|central| unsafe {

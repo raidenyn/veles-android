@@ -25,6 +25,16 @@ test('accepts the repository vendored bluest: recorded hashes, reverse-applied p
   assert.match(report, /upstream crate sha256 a0c911a4/);
 });
 
+test('lists every patched file', () => {
+  assert.deepEqual([...VENDORED_BLUEST.patchedFiles].sort(), [
+    'src/adapter.rs',
+    'src/corebluetooth/adapter.rs',
+    'src/corebluetooth/characteristic.rs',
+    'src/corebluetooth/delegates.rs',
+    'src/lib.rs',
+  ]);
+});
+
 test('rejects a patched source file that no longer matches the recorded hash', async () => {
   const { directory, target } = await copy();
   await writeFile(join(target, 'src', 'lib.rs'), `${await readFile(join(target, 'src', 'lib.rs'), 'utf8')}\n// tamper\n`);

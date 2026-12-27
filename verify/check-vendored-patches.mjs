@@ -9,7 +9,7 @@ import { error, mismatch } from './lib/checksum-manifest.mjs';
 // Provenance gate for the vendored, patched bluest 0.6.9 that the OTP-24 production host links on macOS
 // (native-bridge/host/Cargo.toml `[patch.crates-io]`). A path-vendored crate has no registry checksum,
 // so the lockfile alone cannot prove it is the reviewed crate. This check proves, offline:
-//   1. the two patched files match the hashes recorded in VELES-PATCH.md;
+//   1. the patched files match the hashes recorded in VELES-PATCH.md;
 //   2. reverse-applying the recorded VELES-PATCH.diff reproduces the recorded pristine upstream hashes;
 //   3. the recorded upstream crates.io checksum equals the checksum the reviewed feasibility lockfile pins;
 //   4. the licence expression is unchanged and both licence texts ship with the crate;
@@ -21,7 +21,13 @@ export const VENDORED_BLUEST = {
   version: '0.6.9',
   license: 'BSD-2-Clause OR Apache-2.0',
   licenseFiles: ['LICENSE-APACHE', 'LICENSE-BSD'],
-  patchedFiles: ['src/lib.rs', 'src/corebluetooth/characteristic.rs'],
+  patchedFiles: [
+    'src/lib.rs',
+    'src/adapter.rs',
+    'src/corebluetooth/adapter.rs',
+    'src/corebluetooth/characteristic.rs',
+    'src/corebluetooth/delegates.rs',
+  ],
   // Provenance metadata that is not part of the reviewed upstream tree. Everything else under the
   // directory must be listed in VELES-MANIFEST.sha256 with its exact hash (and nothing else may exist).
   manifest: 'VELES-MANIFEST.sha256',
