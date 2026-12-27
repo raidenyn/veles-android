@@ -37,6 +37,6 @@
 
 - [x] 7.1 The ledger has a line for each item of the issue and platform with its result; the evidence has a manifest and checksums and holds no private data; failed attempts are kept. (evidence: ledger.md, manifests and SHA256SUMS; attempts named in windows.md and macos.md)
 - [x] 7.2 An agent that ran no case adjudicated the raw records, and the ledger agrees with it. (evidence: adjudication.md, two passes; the corrections of the second are applied)
-- [ ] 7.3 `docs/otp-07-connector.md` and the RFC paragraph point to the ledger and say what is not shown; #88, #102 and #125 have a comment with the link; both computers and both phones are as before.
+- [x] 7.3 `docs/otp-07-connector.md` and the RFC paragraph point to the ledger and say what is not shown; #88, #102 and #125 have a comment with the link; both computers and both phones are as before. (evidence: otp-07-connector.md and the RFC at 9dae6e6; comments on #88, #102, #125 for pull request #258; PC, phones and Mac restored, the Mac test folder removed; five test notifications remain on phone B, reported to the owner; b1f20a8)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

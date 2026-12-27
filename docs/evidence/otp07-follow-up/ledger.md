@@ -50,4 +50,4 @@ One line for each checkbox of #127 and platform. Results: `PASS`, `FAIL`, `NOT R
 | E2 Verdicts bound to sources, identities, context and times | both | manifest.json | — | 273add6/, 03ad714/, 34c2a40/ manifest.json | PASS | Windows host unsigned, extension unpacked, debug app. The 72aa368 manifest has no archive hash |
 | E3 Failed attempts kept, privacy-reviewed records, checksums | both | — | — | SHA256SUMS | PASS | Raw logs stay private; attempts that do not count are named in windows.md and macos.md |
 | E4 Independent adjudication of raw records | both | — | — | adjudication.md | PASS | An agent that ran no case; its findings and the second pass are in the file |
-| E5 #88, #102, #125 and the connector documentation reconciled | both | — | — | — | NOT RUN |  |
+| E5 #88, #102, #125 and the connector documentation reconciled | both | — | — | docs/otp-07-connector.md; comments of 2026-12-27, pull request #258 | PASS |  |
