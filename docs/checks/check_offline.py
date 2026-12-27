@@ -26,6 +26,7 @@ STDLIB_ALLOWED = frozenset(
         "contextlib",
         "copy",
         "gzip",
+        "hashlib",
         "importlib",
         "io",
         "json",

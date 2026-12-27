@@ -1,0 +1,1794 @@
+{
+  "decision": "OPEN",
+  "decision_reference": null,
+  "rows": [
+    {
+      "id": "P.locked-default-policy",
+      "area": "Locked phone",
+      "platform": "phone",
+      "case": "20 minutes locked under the default policy: blocked, unlocked, retrieved, expired",
+      "claim": "A code that arrives while the phone is locked is refused, kept in memory, retrieved after the unlock and gone at its expiry",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.permission-revoked-in-session",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Bluetooth permission revoked during a protected session",
+      "claim": "The session and its keys end, the bank's notification stays, and a new session works after the grant",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.process-ended-in-session",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "App process ended during a protected session",
+      "claim": "Nothing is restored from memory and the next session has a new session id",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.force-stop",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "App force stopped",
+      "claim": "Sharing stays off until the user starts it and no old code returns",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.task-removed",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "App task removed",
+      "claim": "Sharing goes on in its foreground service",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.bluetooth-off-in-pull",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Bluetooth off and on during a pull",
+      "claim": "The pull fails, keys are erased and a new pull after Bluetooth returns works",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.bluetooth-off-in-push",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Bluetooth off and on during a push",
+      "claim": "The push is lost without harm to the local notification and keys are erased",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.stop-during-start",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Sharing stopped while it starts",
+      "claim": "No advertisement or service stays",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.restoration",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Service restored by the system after a kill",
+      "claim": "A service restored by the system starts clean",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.ninth-client",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Ninth client connects",
+      "claim": "The ninth client is refused and the eight stay connected",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.key-loss",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Identity key lost",
+      "claim": "Trust is unusable, is not created again by itself, and pairing again recovers",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.damaged-trust-store",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Trust store damaged",
+      "claim": "A damaged trust record fails closed and pairing again recovers",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.revoked-peer",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Revoked computer connects again",
+      "claim": "A revoked computer gets no session",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.reboot",
+      "area": "Lifecycle, phone",
+      "platform": "phone",
+      "case": "Phone restarted",
+      "claim": "Behaviour after a restart of the phone",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "All, but no reboot (Recommended)",
+        "date": "2026-12-27",
+        "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
+      }
+    },
+    {
+      "id": "P.notifications-blocked",
+      "area": "Local notification",
+      "platform": "phone",
+      "case": "Notifications of Veles blocked",
+      "claim": "The bank's notification is not removed when Veles cannot show its own",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.local-otp-with-sharing-failed",
+      "area": "Local notification",
+      "platform": "phone",
+      "case": "Local code while sharing has failed",
+      "claim": "The local code appears although sharing has failed",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.two-computers-one-fails",
+      "area": "Regression",
+      "platform": "phone",
+      "case": "Two computers, one link fails",
+      "claim": "The second computer goes on when the first link fails",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.log",
+      "area": "Leaks",
+      "platform": "phone",
+      "case": "Phone log holds no code, name or pairing code",
+      "claim": "The phone log of the runs holds none of their codes, names or pairing codes",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.app-data",
+      "area": "Leaks",
+      "platform": "phone",
+      "case": "App data holds no code, name or pairing code",
+      "claim": "The app's data folder holds none of them",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "P.backup",
+      "area": "Leaks",
+      "platform": "phone",
+      "case": "Backup holds no excluded setting",
+      "claim": "A backup does not carry the test text, the raw-log setting or the sharing switch",
+      "status": "NOT RUN",
+      "not_shown": "A secure lock, a restart of the phone, battery operation and a signed release",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.bluetooth-off-scanning",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Bluetooth off and on while scanning",
+      "claim": "The page shows the radio state and the phones return",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.bluetooth-off-connected",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Bluetooth off and on while connected",
+      "claim": "The links end and the phones return without a click",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.adapter-unavailable",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "No Bluetooth adapter",
+      "claim": "The page says that there is no adapter",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "Yes, they hold (Recommended)",
+        "date": "2026-12-27",
+        "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
+      }
+    },
+    {
+      "id": "W.service-held",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Phone service held by another program",
+      "claim": "The held phone is refused and the other phone stays connected",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.port-closed",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Native port closed with a request open",
+      "claim": "Each open request ends once and the bridge exits",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.truncated-input",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Input to the bridge ends inside a message",
+      "claim": "The bridge fails closed on input that ends inside a message",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "native-bridge/host/tests/protocol.rs",
+          "native-bridge/host/tests/process.rs"
+        ],
+        "ci_job": "native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "W.page-ended",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Connector page closed",
+      "claim": "Keys end with the page and the bridge releases the links",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.worker-restarted",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Extension service worker restarted",
+      "claim": "One connector page keeps the bridge after the worker restarts",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.browser-ended",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Browser closed",
+      "claim": "The bridge exits and the phones see their links end",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.bridge-ended",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Bridge process ended",
+      "claim": "The page opens a new bridge and no request is sent twice",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "W.bridge-removed",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Bridge removed while connected",
+      "claim": "The page says that the bridge is not installed and recovers after it returns",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.bridge-replaced",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Bridge replaced while connected",
+      "claim": "The page goes on with the new bridge and no request is sent twice",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.connect-to-absent-phone",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Connect to a phone that stopped sharing after it was found",
+      "claim": "The page shows the bridge's error after its limit and the second phone stays connected",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.stale-address",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Remembered address is stale",
+      "claim": "A stale remembered address leads to a search, not to a wrong phone",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.ambiguous-address",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Remembered address matches more than one phone",
+      "claim": "An address that matches several phones never authenticates one by itself",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.damaged-trust-store",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Stored trust record of the extension damaged",
+      "claim": "A damaged trust record fails closed and pairing again recovers",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.last-output-byte",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "Last output byte and pipe closure of the bridge",
+      "claim": "The last output byte and the pipe closure of the bridge",
+      "status": "EXCEPTION",
+      "not_shown": "The last output byte and the pipe closure; issue #125 owns them",
+      "evidence": {
+        "words": "Approve all three (Recommended)",
+        "date": "2026-12-26",
+        "recorded_in": "openspec/changes/archive/2026-12-27-complete-connector-verification/brainstorm.md"
+      }
+    },
+    {
+      "id": "W.no-expired-code-after-restart",
+      "area": "Computers",
+      "platform": "windows",
+      "case": "No expired code is shown after a restart",
+      "claim": "A restart of bridge or browser shows no expired code",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.pull-push-reconnect",
+      "area": "Delivery and copy",
+      "platform": "windows",
+      "case": "Pair, pull, push, disconnect and reconnect",
+      "claim": "Pairing, pull, push, disconnect and reconnect work on the commit under test",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.manual-copy",
+      "area": "Delivery and copy",
+      "platform": "windows",
+      "case": "Manual copy",
+      "claim": "Manual copy puts the code on the clipboard",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.automatic-copy",
+      "area": "Delivery and copy",
+      "platform": "windows",
+      "case": "Automatic copy",
+      "claim": "Automatic copy puts a new code on the clipboard",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.copy-fails-visibly",
+      "area": "Delivery and copy",
+      "platform": "windows",
+      "case": "A failed copy is visible",
+      "claim": "A copy that fails is shown as failed",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.regression-pass",
+      "area": "Regression",
+      "platform": "windows",
+      "case": "One regression pass",
+      "claim": "The listed regression steps pass once",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.two-phones-one-fails",
+      "area": "Regression",
+      "platform": "windows",
+      "case": "Two phones, one fails",
+      "claim": "The second phone goes on when the first fails",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.bridge-output",
+      "area": "Leaks",
+      "platform": "windows",
+      "case": "Bridge output holds no code, name or pairing code",
+      "claim": "The bridge's output holds none of the runs' codes, names or pairing codes",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.page-and-worker-console",
+      "area": "Leaks",
+      "platform": "windows",
+      "case": "Page and worker consoles hold no code, name or pairing code",
+      "claim": "The page and worker consoles hold none of them",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "W.browser-storage",
+      "area": "Leaks",
+      "platform": "windows",
+      "case": "Browser storage holds no code, name or pairing code",
+      "claim": "The test profile's storage holds none of them",
+      "status": "NOT RUN",
+      "not_shown": "Other Windows versions, Bluetooth adapters and Chrome versions; a signed or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.bluetooth-off-scanning",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bluetooth off and on while scanning",
+      "claim": "The page shows the radio state and the phones return",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp-257-radio-off/README.md"
+        ],
+        "commit": "0d1b28b",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.bluetooth-off-connected",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bluetooth off and on while connected",
+      "claim": "The links end and the phones return without a click",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.adapter-unavailable",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "No Bluetooth adapter",
+      "claim": "The page says that there is no adapter",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "Approve all three (Recommended)",
+        "date": "2026-12-26",
+        "recorded_in": "openspec/changes/archive/2026-12-27-complete-connector-verification/brainstorm.md"
+      }
+    },
+    {
+      "id": "M.service-held",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Phone service held by another program",
+      "claim": "The held phone is refused and the other phone stays connected",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "Approve all three (Recommended)",
+        "date": "2026-12-26",
+        "recorded_in": "openspec/changes/archive/2026-12-27-complete-connector-verification/brainstorm.md"
+      }
+    },
+    {
+      "id": "M.port-closed",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Native port closed with a request open",
+      "claim": "Each open request ends once and the bridge exits",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.truncated-input",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Input to the bridge ends inside a message",
+      "claim": "The bridge fails closed on input that ends inside a message",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "native-bridge/host/tests/protocol.rs",
+          "native-bridge/host/tests/process.rs"
+        ],
+        "ci_job": "native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "M.page-ended",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Connector page closed",
+      "claim": "Keys end with the page and the bridge releases the links",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.worker-restarted",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Extension service worker restarted",
+      "claim": "One connector page keeps the bridge after the worker restarts",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.browser-ended",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Browser closed",
+      "claim": "The bridge exits and the phones see their links end",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.bridge-ended",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bridge process ended",
+      "claim": "The page opens a new bridge and no request is sent twice",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "M.regression-pass"
+      }
+    },
+    {
+      "id": "M.bridge-removed",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bridge removed while connected",
+      "claim": "The page says that the bridge is not installed and recovers after it returns",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.bridge-replaced",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bridge replaced while connected",
+      "claim": "The page goes on with the new bridge and no request is sent twice",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.connect-to-absent-phone",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Connect to a phone that stopped sharing after it was found",
+      "claim": "The page shows the bridge's error after its limit and the second phone stays connected",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.stale-address",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Remembered address is stale",
+      "claim": "A stale remembered address leads to a search, not to a wrong phone",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.ambiguous-address",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Remembered address matches more than one phone",
+      "claim": "An address that matches several phones never authenticates one by itself",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "Yes, they hold (Recommended)",
+        "date": "2026-12-27",
+        "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
+      }
+    },
+    {
+      "id": "M.damaged-trust-store",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Stored trust record of the extension damaged",
+      "claim": "A damaged trust record fails closed and pairing again recovers",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.last-output-byte",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Last output byte and pipe closure of the bridge",
+      "claim": "The last output byte and the pipe closure of the bridge",
+      "status": "EXCEPTION",
+      "not_shown": "The last output byte and the pipe closure; issue #125 owns them",
+      "evidence": {
+        "words": "Approve all three (Recommended)",
+        "date": "2026-12-26",
+        "recorded_in": "openspec/changes/archive/2026-12-27-complete-connector-verification/brainstorm.md"
+      }
+    },
+    {
+      "id": "M.no-expired-code-after-restart",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "No expired code is shown after a restart",
+      "claim": "A restart of bridge or browser shows no expired code",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.pull-push-reconnect",
+      "area": "Delivery and copy",
+      "platform": "macos",
+      "case": "Pair, pull, push, disconnect and reconnect",
+      "claim": "Pairing, pull, push, disconnect and reconnect work on the commit under test",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.manual-copy",
+      "area": "Delivery and copy",
+      "platform": "macos",
+      "case": "Manual copy",
+      "claim": "Manual copy puts the code on the clipboard",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.automatic-copy",
+      "area": "Delivery and copy",
+      "platform": "macos",
+      "case": "Automatic copy",
+      "claim": "Automatic copy puts a new code on the clipboard",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.copy-fails-visibly",
+      "area": "Delivery and copy",
+      "platform": "macos",
+      "case": "A failed copy is visible",
+      "claim": "A copy that fails is shown as failed",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.regression-pass",
+      "area": "Regression",
+      "platform": "macos",
+      "case": "One regression pass",
+      "claim": "The listed regression steps pass once",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.two-phones-one-fails",
+      "area": "Regression",
+      "platform": "macos",
+      "case": "Two phones, one fails",
+      "claim": "The second phone goes on when the first fails",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.bridge-output",
+      "area": "Leaks",
+      "platform": "macos",
+      "case": "Bridge output holds no code, name or pairing code",
+      "claim": "The bridge's output holds none of the runs' codes, names or pairing codes",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.page-and-worker-console",
+      "area": "Leaks",
+      "platform": "macos",
+      "case": "Page and worker consoles hold no code, name or pairing code",
+      "claim": "The page and worker consoles hold none of them",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.browser-storage",
+      "area": "Leaks",
+      "platform": "macos",
+      "case": "Browser storage holds no code, name or pairing code",
+      "claim": "The test profile's storage holds none of them",
+      "status": "NOT RUN",
+      "not_shown": "Other macOS versions, Macs and Chrome versions; a notarized or installed bridge",
+      "evidence": {
+        "reason": "Runs on the frozen commit"
+      }
+    },
+    {
+      "id": "M.bluetooth-permission-denied",
+      "area": "Computers",
+      "platform": "macos",
+      "case": "Bluetooth permission of the bridge denied",
+      "claim": "The page shows the macOS guidance and recovers after the grant",
+      "status": "EXCEPTION",
+      "not_shown": "This behaviour: it is not run, by the owner's decision",
+      "evidence": {
+        "words": "Yes, they hold (Recommended)",
+        "date": "2026-12-27",
+        "recorded_in": "openspec/changes/harden-gate-c-exit/brainstorm.md"
+      }
+    },
+    {
+      "id": "A.clipboard-fails",
+      "area": "Local notification",
+      "platform": "automated",
+      "case": "Clipboard throws on the phone",
+      "claim": "A failing clipboard never stops the local notification",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/otp/handlers/UserNotifierOtpMessageHandlerTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/otp/OtpClipboardTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "A.sync-storage",
+      "area": "Leaks",
+      "platform": "automated",
+      "case": "Nothing sensitive in synced browser storage",
+      "claim": "The built extension never writes to synced storage",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/bundle.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.content-scripts",
+      "area": "Leaks",
+      "platform": "automated",
+      "case": "No content script reads pages",
+      "claim": "The extension has no host permission and the built files are a fixed set",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/manifest-guard.test.ts",
+          "web-extension/test/bundle.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.release-files",
+      "area": "Leaks",
+      "platform": "automated",
+      "case": "Release files hold no debug hook",
+      "claim": "The release APK holds no debug hook",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/build.gradle.kts",
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt"
+        ],
+        "ci_job": "android / release-hook-guard"
+      }
+    },
+    {
+      "id": "A.answer-at-time-limit",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Bridge answers at its time limit",
+      "claim": "An answer at the bridge's time limit reaches the page",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/connector/port.test.ts",
+          "web-extension/test/connector/multi-phone.test.ts",
+          "native-bridge/host/tests/core.rs"
+        ],
+        "ci_job": "web-extension / unit-tests, native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "A.buffer-expiry-deduplication",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Buffered events expire and are not doubled",
+      "claim": "At most five events live ten minutes and are not doubled",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/delivery/OtpEventBufferTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/delivery/DesktopDeliveryCoordinatorTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "A.delivery-policies",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Delivery policies decide what leaves the phone",
+      "claim": "Each policy delivers only in its phone states",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/delivery/DeliveryPolicyTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/delivery/DesktopDeliveryCoordinatorTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "A.incomplete-record-deletion",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "An incomplete trust record is deleted",
+      "claim": "Malformed traffic during pairing deletes the incomplete record",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/pairing/ActivationEngineTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/pairing/ActivationInterruptionTest.kt",
+          "web-extension/test/pairing/client-machine.test.ts"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.campaign-phone",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Hostile input campaign, phone",
+      "claim": "Seeded hostile input changes no protected state on the phone",
+      "status": "AUTOMATED",
+      "not_shown": "Coverage-guided fuzzing and physical devices: the inputs are seeded",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/delivery/DeliveryCampaignTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/pairing/PairingCampaignTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/session/SessionCampaignTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/FragmentCampaignTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "A.campaign-extension",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Hostile input campaign, extension",
+      "claim": "Seeded hostile input changes no protected state in the extension",
+      "status": "AUTOMATED",
+      "not_shown": "Coverage-guided fuzzing and physical devices: the inputs are seeded",
+      "evidence": {
+        "tests": [
+          "web-extension/test/campaign/decoders.test.ts",
+          "web-extension/test/campaign/stored-data.test.ts",
+          "web-extension/test/campaign/sessions.test.ts",
+          "web-extension/test/campaign/pairing.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.campaign-host",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Hostile input campaign, bridge",
+      "claim": "Seeded hostile input does not crash or grow the bridge",
+      "status": "AUTOMATED",
+      "not_shown": "Coverage-guided fuzzing and physical devices: the inputs are seeded",
+      "evidence": {
+        "tests": [
+          "native-bridge/host/fuzz/run-smoke.sh"
+        ],
+        "ci_job": "native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "A.campaign-crypto-core",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Hostile input campaign, crypto core",
+      "claim": "Changed exchanges are refused by the crypto core",
+      "status": "AUTOMATED",
+      "not_shown": "Coverage-guided fuzzing and physical devices: the inputs are seeded",
+      "evidence": {
+        "tests": [
+          "rust/veles-crypto/src/api_tests.rs"
+        ],
+        "ci_job": "rust / unit-tests"
+      }
+    },
+    {
+      "id": "A.limits",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Each component keeps the protocol limits",
+      "claim": "Each component enforces the limits of limits.json that it owns",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/protocol/PhoneLimitsTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/session/SessionLimitsTest.kt",
+          "web-extension/test/connector/limits.test.ts",
+          "web-extension/test/session/limits.test.ts",
+          "native-bridge/host/tests/core.rs"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests, native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "A.malformed-examples",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Shared malformed examples are refused by each product",
+      "claim": "Phone and extension refuse the shared malformed examples",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/protocol/EncodingFixturesTest.kt",
+          "web-extension/test/session/encoding-fixtures.test.ts",
+          "android/app/src/test/java/me/nagaev/veles/session/ScenarioConformanceTest.kt",
+          "web-extension/test/session/scenarios.test.ts"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.replay-reorder-counter",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Replayed, reordered and boundary counters",
+      "claim": "Replayed, reordered and out-of-range records end the session",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/session/RecordCodecTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/session/PhoneSessionEngineRecordsTest.kt",
+          "web-extension/test/session/engine-records.test.ts"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.queue-pressure",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Full queues drop or refuse, never grow",
+      "claim": "Full queues refuse or drop and never grow",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/delivery/PushQueueTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/IngressBudgetTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/GattTransportBudgetTest.kt",
+          "native-bridge/host/tests/queues.rs"
+        ],
+        "ci_job": "android / unit-tests, native-host / unit-tests (linux)"
+      }
+    },
+    {
+      "id": "A.key-erasure-in-time",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Keys are gone 1 s after a link loss",
+      "claim": "Session and pairing keys are gone 1 s after a link loss, even when a step hangs",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/session/RecoveryKeysTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/SessionHostTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/pairing/EnrollmentFlowTest.kt",
+          "web-extension/test/session/recovery-keys.test.ts",
+          "web-extension/test/pairing/client-machine.test.ts"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.revoke-in-window",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Revocation during an open window",
+      "claim": "A revocation during pairing or recovery steps wins",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/PeerRevocationIntegrationTest.kt",
+          "web-extension/test/connector/revocation-integration.test.ts"
+        ],
+        "ci_job": "android / unit-tests, web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "A.harness-follow-ups",
+      "area": "Automated",
+      "platform": "automated",
+      "case": "Follow-ups of the feasibility harness",
+      "claim": "The feasibility evaluators refuse bad captures and record their changes",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "native-bridge/feasibility/scripts/test_evaluator_hashes.py",
+          "native-bridge/feasibility/scripts/test_m6_phone_clock_adjudication.py",
+          "native-bridge/feasibility/scripts/test_strict_background_finalize.py",
+          "native-bridge/feasibility/scripts/test_scenario_matrix.py"
+        ],
+        "ci_job": "tooling / unit-tests"
+      }
+    },
+    {
+      "id": "T.120-receiver-export",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review M1: receiver not exported, teardown on Bluetooth off",
+      "claim": "The Bluetooth receiver is not exported and the service ends when the radio goes off",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+          "android/app/src/androidTest/java/me/nagaev/veles/sharing/BluetoothStateReceiverTest.kt"
+        ],
+        "ci_job": "android / unit-tests, android / instrumented-tests"
+      }
+    },
+    {
+      "id": "T.120-ingress-erasure",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review M2: waiting copies are erased",
+      "claim": "Copies that wait for the main thread are erased at close",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/PendingIngressTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/IngressBudgetTest.kt",
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingGattServerTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "T.120-late-advertising",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review M5: late advertising success after close",
+      "claim": "A late advertising success stops its own advertisement",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingGattServerTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "T.120-concurrency",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "OTP-06 review M6: two computers at once on real hardware",
+      "claim": "Two computers exchange records with one phone at once",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
+        ],
+        "commit": "d777bc8",
+        "covered_by": "P.two-computers-one-fails"
+      }
+    },
+    {
+      "id": "T.120-release-permissions",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review M7: exact release permissions",
+      "claim": "The release manifest has exactly the recorded permissions",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "android / release-hook-guard"
+      }
+    },
+    {
+      "id": "T.120-synthetic-boundary",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review M8: transport dependency boundary",
+      "claim": "Transport code references only the recorded parts of the app",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/TransportBoundaryTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "T.120-central-interop",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "OTP-06 review: native central interop",
+      "claim": "Windows and macOS centrals exchange records with the phone",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.120-lifecycle-radio",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "OTP-06 review: lifecycle and radio cases on hardware",
+      "claim": "Bluetooth off, permission loss, stop during start and restoration on hardware",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp06-hardening/adjudication.md"
+        ],
+        "commit": "8567015a",
+        "covered_by": "P.bluetooth-off-in-pull"
+      }
+    },
+    {
+      "id": "T.127-signing-identity",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 1.4: stable test signing identity",
+      "claim": "The Mac test app keeps one signing identity",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/manifest.json"
+        ],
+        "commit": "273add6",
+        "unchanged": "The test-app rule and its identity did not change; each Mac run checks the signature again"
+      }
+    },
+    {
+      "id": "T.127-host-errors",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 2.1: missing or incompatible bridge",
+      "claim": "A missing or incompatible bridge is named and recovers",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.bridge-removed"
+      }
+    },
+    {
+      "id": "T.127-no-work-before-negotiation",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 2.3: no Bluetooth work before negotiation, no replay",
+      "claim": "No Bluetooth work before negotiation and no send replay",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.127-cleanup-bounds",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 3.2: completion, cleanup and link release",
+      "claim": "Requests complete and links are released within bounds",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.127-port-closed-outcome",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 3.4: port_closed is not a bridge acknowledgement",
+      "claim": "Each pending request settles once when the port closes",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/connector/port.test.ts",
+          "web-extension/test/connector/integration.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "T.127-finite-retries",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 4.1: finite retries after an unexpected loss",
+      "claim": "Retries are finite and lead to recovery",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.127-independent-recovery",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 4.3: one failure does not stop another recovery",
+      "claim": "One failing phone does not stop another's recovery",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.two-phones-one-fails"
+      }
+    },
+    {
+      "id": "T.127-suppressed-recovery",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 4.4: disconnect and shutdown suppress recovery",
+      "claim": "Disconnect and shutdown start no recovery",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.127-late-events",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 5.1: late events of an old port change nothing",
+      "claim": "Late events of an old port change nothing",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/connector/controller.test.ts",
+          "web-extension/test/connector/integration.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "T.127-real-port-evidence",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 5.2: evidence at the real port",
+      "claim": "Events are recorded and replayed at the real port",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "273add6",
+        "covered_by": "W.regression-pass"
+      }
+    },
+    {
+      "id": "T.127-toolbar-owner",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 6.1: toolbar clicks keep one owner",
+      "claim": "Toolbar clicks keep one owner and one bridge",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "ownership.ts and the launcher did not change since"
+      }
+    },
+    {
+      "id": "T.127-worker-click",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger 6.2: the click reaches the service worker",
+      "claim": "A click reaches the service worker also after its restart",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md",
+          "docs/evidence/otp07-follow-up/273add6/macos.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "ownership.ts and the launcher did not change since"
+      }
+    },
+    {
+      "id": "T.127-duplicate-page",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger F1: a duplicate page finds the owner",
+      "claim": "A duplicate page finds the owner after a worker restart",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/connector/ownership.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "T.127-envelope-audit",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger F2: audit of posted envelopes",
+      "claim": "Every posted envelope is checked against the contract",
+      "status": "AUTOMATED",
+      "not_shown": "No physical device: fakes stand for radio, system services and time",
+      "evidence": {
+        "tests": [
+          "web-extension/test/connector/outgoing-audit.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "T.127-ledger",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger E1: per-platform ledger and regressions",
+      "claim": "The connector ledger records each item per platform",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/ledger.md",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "A record of that task, not a behaviour of the product"
+      }
+    },
+    {
+      "id": "T.127-bound-verdicts",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger E2: verdicts bound to sources",
+      "claim": "Connector verdicts name sources, identities and times",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/manifest.json",
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "A record of that task, not a behaviour of the product"
+      }
+    },
+    {
+      "id": "T.127-kept-attempts",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger E3: failed attempts kept",
+      "claim": "Failed connector attempts are kept",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "A record of that task, not a behaviour of the product"
+      }
+    },
+    {
+      "id": "T.127-adjudication",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger E4: independent adjudication",
+      "claim": "The connector records were adjudicated independently",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/adjudication.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "A record of that task, not a behaviour of the product"
+      }
+    },
+    {
+      "id": "T.127-reconciliation",
+      "area": "Taken over",
+      "platform": "all",
+      "case": "Connector ledger E5: tasks and documents reconciled",
+      "claim": "Connector tasks and documents were reconciled",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/ledger.md"
+        ],
+        "commit": "955617c",
+        "unchanged": "A record of that task, not a behaviour of the product"
+      }
+    },
+    {
+      "id": "T.101-multi-peer-isolation",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "Multi-peer isolation under faults and revocation",
+      "claim": "Faults and revocation of one peer leave the others",
+      "status": "REUSED",
+      "not_shown": "The case on the commit under test by itself: it rests on the named row or on unchanged code",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md",
+          "docs/evidence/otp19-multi-peer/88e8cca/adjudication.md"
+        ],
+        "commit": "d777bc8",
+        "covered_by": "P.two-computers-one-fails"
+      }
+    },
+    {
+      "id": "T.callback-duplicate",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "Duplicate connection callback (M3, controlled)",
+      "claim": "A repeated connection callback keeps the healthy link",
+      "status": "AUTOMATED",
+      "not_shown": "A real link on this commit, and a natural repeat of the callback by the system",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingGattServerTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    },
+    {
+      "id": "T.callback-order",
+      "area": "Taken over",
+      "platform": "phone",
+      "case": "Subscription before MTU (M4, controlled)",
+      "claim": "A subscription before the MTU is refused and recovers",
+      "status": "AUTOMATED",
+      "not_shown": "A real link on this commit, and a natural repeat of the callback by the system",
+      "evidence": {
+        "tests": [
+          "android/app/src/test/java/me/nagaev/veles/sharing/SharingGattServerTest.kt"
+        ],
+        "ci_job": "android / unit-tests"
+      }
+    }
+  ]
+}

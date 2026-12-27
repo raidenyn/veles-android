@@ -266,7 +266,7 @@ class AcceptedFormTests(GuardTestCase):
 
     def test_capture_formats_allowed(self):
         # The leak scan reads Base64 forms and compressed captures; no module here opens a connection.
-        for name in ("base64", "gzip", "tarfile", "zipfile", "zlib"):
+        for name in ("base64", "gzip", "hashlib", "tarfile", "zipfile", "zlib"):
             self.assertIn(name, STDLIB_ALLOWED)
             self.assertEqual(self.findings({"docs/checks/check_x.py": "import %s\n" % name}), [])
 
