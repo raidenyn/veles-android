@@ -1,0 +1,21 @@
+      23.3 state 5
+      23.5 == cycle 1 pendingdouble
+     398.9 found
+     399.1 connect
+     405.6 cancel(a) state=connecting
+     405.9 cancel(b) state=disconnecting
+     406.4 didDisconnect error=nil phase=connect state=disconnected
+    3765.9 3.2 s after the cancel, state=disconnected
+    3766.5 == cycle 2 pendingdouble
+    3766.6 connect
+    3772.8 cancel(a) state=connecting
+    3773.1 cancel(b) state=disconnecting
+    3773.4 didDisconnect error=nil phase=connect state=disconnected
+    7128.5 3.2 s after the cancel, state=disconnected
+    7129.0 == cycle 3 pendingdouble
+    7129.1 connect
+    7135.5 cancel(a) state=connecting
+    7135.8 cancel(b) state=disconnecting
+    7140.5 didDisconnect error=nil phase=connect state=disconnected
+   10495.1 3.2 s after the cancel, state=disconnected
+   10495.7 done

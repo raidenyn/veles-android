@@ -1,0 +1,23 @@
+   0.01 > hello r1
+   0.02 < ready request_id=r1
+   0.02 > start_scan r2
+   0.04   TRACE cb centralManagerDidUpdateState:
+   0.05 < scan_state request_id=r2 status=started
+   0.42   TRACE cb centralManager:didDiscoverPeripheral:advertisementData:RSSI:
+   0.42   TRACE cb centralManager:didDiscoverPeripheral:advertisementData:RSSI:
+   0.42 < device_found 
+   0.42 > stop_scan r3
+   0.42 > connect r4
+   0.42 < scan_state request_id=r3 status=stopped
+   1.08   TRACE cb centralManager:didConnectPeripheral:
+   1.44   TRACE cb peripheralDidUpdateName:
+   1.56   TRACE cb peripheral:didDiscoverServices:
+   3.08   TRACE cb didDisconnectPeripheral error=Some(("CBErrorDomain", 6))
+   3.09   TRACE step gatt_profile failed kind=NotConnected text=the Bluetooth device isn't connected:  (The connection has timed out unexpectedly.)
+   3.09   TRACE release starts kind=Established
+   3.09 < error request_id=r4 code=connect_failed stage=gatt_profile recoverability=retryable
+   6.09   TRACE release observed=false
+   8.33 > connect r5
+   8.33 < error request_id=r5 code=busy stage=already_connected recoverability=retryable
+  13.58 > shutdown r6
+  18.60 host exit 1

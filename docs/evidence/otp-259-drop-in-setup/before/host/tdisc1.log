@@ -1,0 +1,23 @@
+   0.01 > hello r1
+   0.02 < ready request_id=r1
+   0.02 > start_scan r2
+   0.05   TRACE cb centralManagerDidUpdateState:
+   0.05 < scan_state request_id=r2 status=started
+   0.75   TRACE cb centralManager:didDiscoverPeripheral:advertisementData:RSSI:
+   0.75 < device_found 
+   0.75 > stop_scan r3
+   0.75 > connect r4
+   0.75 < scan_state request_id=r3 status=stopped
+   1.27   TRACE cb centralManager:didConnectPeripheral:
+   1.62   TRACE cb peripheralDidUpdateName:
+   1.74   TRACE cb peripheral:didDiscoverServices:
+   3.84   TRACE cb peripheral:didModifyServices:
+   3.84   TRACE step gatt_profile failed kind=ServiceChanged text=the service changed and is no longer valid
+   3.84   TRACE release starts kind=Established
+   3.84 < error request_id=r4 code=connect_failed stage=gatt_profile recoverability=retryable
+   3.85   TRACE cb didDisconnectPeripheral error=None
+   3.85   TRACE disconnect_device -> Ok(())
+   3.85   TRACE release observed=true
+   8.02 > shutdown r5
+   8.02 < shutdown_complete request_id=r5
+   8.02 host exit 0

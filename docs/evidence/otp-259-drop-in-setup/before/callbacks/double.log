@@ -1,0 +1,24 @@
+      25.0 state 5
+      25.4 == cycle 1 double
+    1606.7 found
+    1607.2 connect
+    2387.2 didConnect
+    2594.5 cancel(a) state=connected
+    2595.3 cancel(b) state=disconnecting
+    2596.3 didDisconnect error=nil phase=connect state=disconnected
+    5952.8 3.2 s after the cancel, state=disconnected
+    5953.5 == cycle 2 double
+    5953.7 connect
+    6495.0 didConnect
+    6702.8 cancel(a) state=connected
+    6703.6 cancel(b) state=disconnecting
+    6704.6 didDisconnect error=nil phase=connect state=disconnected
+   10057.0 3.2 s after the cancel, state=disconnected
+   10057.6 == cycle 3 double
+   10057.7 connect
+   10574.8 didConnect
+   10777.8 cancel(a) state=connected
+   10778.2 cancel(b) state=disconnecting
+   10778.9 didDisconnect error=nil phase=connect state=disconnected
+   14138.8 3.2 s after the cancel, state=disconnected
+   14139.3 done

@@ -1,0 +1,35 @@
+      29.9 state 5
+      30.2 == cycle 1 drop
+     241.3 found
+     241.7 connect
+     753.1 didConnect
+    1230.8 didDiscoverServices error=nil n=1 state=connected
+    1502.7 didDiscoverCharacteristics error=nil n=62 state=connected
+    2522.8 didDisconnect error=CBErrorDomain#7 phase=discovered state=disconnected
+    2523.2 cancel(after didDisconnect) state=disconnected
+    6720.7 4 s after the cancel, state=disconnected
+    6721.4 == cycle 2 drop
+    6721.4 connect
+    7324.3 didConnect
+    7740.6 didDiscoverServices error=nil n=1 state=connected
+    8013.6 didDiscoverCharacteristics error=nil n=62 state=connected
+    9032.8 didDisconnect error=CBErrorDomain#7 phase=discovered state=disconnected
+    9033.3 cancel(after didDisconnect) state=disconnected
+   13175.4 4 s after the cancel, state=disconnected
+   13176.0 == cycle 3 drop
+   13176.1 connect
+   13893.0 didConnect
+   14309.9 didDiscoverServices error=nil n=1 state=connected
+   14583.7 didDiscoverCharacteristics error=nil n=62 state=connected
+   15602.7 didDisconnect error=CBErrorDomain#7 phase=discovered state=disconnected
+   15603.2 cancel(after didDisconnect) state=disconnected
+   19799.9 4 s after the cancel, state=disconnected
+   19800.4 == cycle 4 drop
+   19800.5 connect
+   20705.6 didConnect
+   21121.1 didDiscoverServices error=nil n=1 state=connected
+   21362.6 didDiscoverCharacteristics error=nil n=62 state=connected
+   22383.2 didDisconnect error=CBErrorDomain#7 phase=discovered state=disconnected
+   22383.7 cancel(after didDisconnect) state=disconnected
+   26579.1 4 s after the cancel, state=disconnected
+   26579.6 done

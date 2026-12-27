@@ -1,0 +1,10 @@
+      26.8 state 5
+      27.1 == cycle 1 drop
+     999.7 found
+    1000.1 connect
+    1511.2 didConnect
+    1986.3 didDiscoverServices error=nil n=1 state=connected
+    5588.6 didDisconnect error=CBErrorDomain#7 phase=characteristics state=disconnected
+    5589.1 cancel(after didDisconnect) state=disconnected
+    8948.2 3.2 s after the cancel, state=disconnected
+    8948.7 done
