@@ -31,7 +31,7 @@ try {
         $AddressType = [Windows.Devices.Bluetooth.BluetoothAddressType]([int]$Matches[2])
         $Device = Await ([Windows.Devices.Bluetooth.BluetoothLEDevice]::FromBluetoothAddressAsync($Address, $AddressType)) ([Windows.Devices.Bluetooth.BluetoothLEDevice])
         $Result = Await ($Device.GetGattServicesForUuidAsync([Guid]'8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51', [Windows.Devices.Bluetooth.BluetoothCacheMode]::Uncached)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceServicesResult])
-        $Id = [VelesGattVector]::FirstService($Result).DeviceId
+        $Id = [VelesGattVector]::FirstDeviceId($Result)
         if (-not $Id) { throw 'Own service identifier is empty' }
         $Record.device_id = $Id
         $Record.status = 'IDENTIFIED'
@@ -46,8 +46,7 @@ try {
         } else {
             if ($Record.open_status -ne 'Success') { throw "Exclusive ownership not established: $Status" }
             $Chars = Await ($Service.GetCharacteristicsForUuidAsync([Guid]'8e400002-8f3c-4d1a-b64a-8e3c9b0d2a51', [Windows.Devices.Bluetooth.BluetoothCacheMode]::Uncached)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristicsResult])
-            $Notify = [VelesGattVector]::FirstCharacteristic($Chars)
-            $Subscribed = Await ($Notify.WriteClientCharacteristicConfigurationDescriptorAsync([Windows.Devices.Bluetooth.GenericAttributeProfile.GattClientCharacteristicConfigurationDescriptorValue]::Notify)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattCommunicationStatus])
+            $Subscribed = Await ([VelesGattVector]::Subscribe($Chars)) ([Windows.Devices.Bluetooth.GenericAttributeProfile.GattCommunicationStatus])
             if ($Subscribed.ToString() -ne 'Success') { throw 'Holder subscription failed' }
             $Record.status = 'HELD'
             Save-Record
