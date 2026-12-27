@@ -289,6 +289,7 @@ class WorldChrome(AutoPhaseChrome):
             return super().js(session, expr, timeout)
         if expr == "velesAcceptance.closePort()":
             self._release_links()  # the host sees EOF and exits, which releases both BLE links
+            self.observer.gone = True
             return self.world.js(expr)
         if "shutdown()" in expr:
             return self._shutdown()
@@ -306,6 +307,7 @@ class WorldChrome(AutoPhaseChrome):
                 self.world.release(s)
 
     def _shutdown(self):
+        self.observer.gone = True
         if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
             # product violation simulated: the host completes shutdown without any error for the pending request; the page's
             # connector then ends the request itself (synthesized, local, never logged)

@@ -340,6 +340,39 @@ class AuditClient:
         return self._await(f"answer-{number}.json", "no answer from the audit monitor")
 
 
+class AuditMonitor:
+    """The write monitor of one run: from before Chrome starts until the observation."""
+
+    covers = ("no_filesystem_write_outside_test_dirs", "no_registry_write_outside_test_manifest")
+
+    def __init__(self, client, work, wall_ms=lambda: time.time() * 1000):
+        self.client, self.work, self.wall_ms = client, str(work), wall_ms
+        self.from_ms = None
+
+    def start(self):
+        self.client.wait_armed()
+        self.from_ms = self.wall_ms()
+
+    def _published(self, entries):
+        return [{**e, "object": e["object"].replace(self.work, "<work>")} for e in entries]
+
+    def observe(self):
+        if self.from_ms is None:
+            raise Blocked("the audit window was not opened")
+        answer = self.client.observe(self.from_ms, self.wall_ms())
+        controls = answer["controls"]
+        if answer["loss"] or answer["unresolved"] or not all(controls["start"].values()) or not all(controls["end"].values()):
+            raise Blocked(f"the audit answer cannot be judged: loss={answer['loss']!r}, "
+                          f"unresolved={len(answer['unresolved'])}, controls={controls}")
+        results = {}
+        for name, kind in zip(self.covers, ("File", "Key")):
+            written = self._published([e for e in answer["written"] if e["type"] == kind])
+            detail = {"written": written, "written_allowed": len(answer["written_allowed"]),
+                      "requested_not_written": len(answer["requested_not_written"])}
+            results[name] = ("observed" if written else "none_observed", detail)
+        return results
+
+
 def control(folder, marker):
     """The known writes: create, write, rename and delete a file; create a key, set a value, delete the key."""
     import winreg  # Windows only

@@ -290,6 +290,7 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
         ctx = Ctx(case, rec, chrome=parts.chrome, observer=parts.observer, host_exe=str(host), host_name=parts.host_name, ext_dir=str(extension_dir),
                   ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap or started.tap,
                   popen=guarded_popen(popen, guard), guard=guard, env=child_env, write_monitor=monitor,
+                  relay_exe=started.relay_exe,
                   **_given(sleep=sleep, clock=clock))
         return run_case(ctx, parts.registration, post_checks=(_rehash_check(host, anchored_sha),))
     except (KeyboardInterrupt, SystemExit):

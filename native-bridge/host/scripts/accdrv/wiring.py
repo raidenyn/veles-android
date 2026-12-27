@@ -3,10 +3,11 @@ import json
 import os
 import shutil
 import stat
+import sys
 import tempfile
 from pathlib import Path
 
-from . import fixture, ids, macdiff, probes, rig as rig_mod
+from . import census, fixture, ids, macdiff, probes, rig as rig_mod, winaudit
 from .chrome import ChromeSession, clean_env
 from .errors import Blocked, Refused
 from .registration import WORK_PREFIX
@@ -47,14 +48,17 @@ class RigSetup:
         counters = fixture.LinkCounters(phone_rig)
         phone_rig.capacity_probe, phone_rig.gatt_write_probe = counters.capacity, counters.writes
         phone_rig.unrelated_advertiser = fixture.UnrelatedAdvertiser()
-        return {"rig": phone_rig, "pipe_tap": None, "windows_census": None,
+        return {"rig": phone_rig, "pipe_tap": None, "windows_census": census.Census(family, run),
                 "write_monitor": _write_monitor_factory(self.doc, commit, run),
                 "adapter": lambda fam, adapter_run: probes.adapter_context(fam, adapter_run)}
 
 
 def _write_monitor_factory(doc, commit, run):
-    """Makes the write monitor once the run has its work folder. Only macOS compares; its control run is required."""
+    """Makes the write monitor once the run has its work folder: the audit log on Windows (only when its monitor's
+    exchange folder is configured), a comparison on macOS, whose control run is required."""
     def make(family, case, work, host):
+        if family == "windows" and case["kind"] == "chrome" and doc.get("audit_exchange"):
+            return winaudit.AuditMonitor(winaudit.AuditClient(doc["audit_exchange"]), work)
         if family != "macos" or case["kind"] != "chrome":
             return None
         path = doc.get("baseline_result")
@@ -94,6 +98,11 @@ class Launch:
         self.path, self.tap, self.sha256 = self.host, None, None
 
     @property
+    def relay_exe(self):
+        """The relay that Chrome starts, or None."""
+        return self.path if self.kind == "relay" else None
+
+    @property
     def program(self):
         """The file name that the test manifest may name."""
         return RELAY_PROGRAM if self.kind == "relay" else "veles-native-host"
@@ -117,12 +126,18 @@ class Launch:
         self.tap = RelayTap(folder / "logs", **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
 
 
+def _family():
+    if os.name == "nt":
+        return "windows"
+    return "macos" if sys.platform == "darwin" else None
+
+
 def driver_options(rig_config, launch, run, temp_root, commit=None):
     """The options of `execute_case` that the command line and the rig configuration give."""
     if not rig_config:
         return {"launch": launch}
     setup = RigSetup.load(rig_config)
-    built = setup.build(None, run, scratch=tempfile.mkdtemp(dir=temp_root), commit=commit)
+    built = setup.build(_family(), run, scratch=tempfile.mkdtemp(dir=temp_root), commit=commit)
     return {**built, "launch": launch, "relay": setup.doc.get("relay"), "key": setup.private_key}
 
 

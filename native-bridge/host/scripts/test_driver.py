@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import threading
 import unittest
 from pathlib import Path
@@ -1316,18 +1317,25 @@ class ScriptedObserver:
         self.host, self.survives, self._windows, self._endpoints = host, survives, windows, list(endpoints)
         self.alive_calls = 0
         self.phase = "before"
+        self.gone = False  # set by a trigger of the fake Chrome
 
     def host_processes(self, exe):
         return [] if self.phase == "before" else [{"pid": 4242, "ppid": 1, "command": str(exe)}]
 
     def alive(self, pid):
         self.alive_calls += 1
-        return self.survives
+        return self.survives or not self.gone
+
+    def endpoint_control(self):
+        pass
+
+    def between(self, row, chrome_pid):
+        return []
 
     def endpoints(self, pid):
         return self._endpoints
 
-    def windows(self, pid):
+    def windows(self, pid, control_pid=None):
         if self._windows is None:
             raise Blocked("no census")
         return self._windows
@@ -1344,7 +1352,246 @@ class AutoPhaseChrome(FakeChrome):
     def js(self, session, expr, timeout=60):
         if "connect(" in expr:
             self.observer.phase = "after"
+            self.observer.gone = False
+        if "closePort" in expr or "shutdown()" in expr or "sendsThenShutdown" in expr:
+            self.observer.gone = True
         return super().js(session, expr, timeout)
+
+    def close_tab(self, target):
+        self.observer.gone = True
+        return super().close_tab(target)
+
+    def browser_close(self):
+        self.observer.gone = True
+        super().browser_close()
+
+
+class CountingObserver(ScriptedObserver):
+    """Says which checks ran, and can change its answers or lose the bridge between them."""
+
+    def __init__(self, *a, windows_of=None, sockets=(), ends_after=None, wrappers=(), **kw):
+        super().__init__(*a, windows=NO_WINDOWS, **kw)
+        self.windows_of, self.sockets, self.ends_after, self.wrappers = windows_of or {}, list(sockets), ends_after, list(wrappers)
+        self.queries, self.control_missing = [], False
+
+    def endpoint_control(self):
+        if self.control_missing:
+            raise Blocked("the control socket was not found")
+
+    def between(self, row, chrome_pid):
+        return self.wrappers
+
+    def windows(self, pid, control_pid=None):
+        self.queries.append(("windows", pid))
+        return self.windows_of.get(pid, NO_WINDOWS)
+
+    def endpoints(self, who):
+        self.queries.append(("endpoints", who["pid"] if isinstance(who, dict) else who))
+        found = self.sockets.pop(0) if self.sockets else []
+        if self.ends_after is not None and len([q for q in self.queries if q[0] == "endpoints"]) >= self.ends_after:
+            self.gone = True
+        return found
+
+
+NO_WINDOWS = {"top_visible": [], "top_hidden": [], "message_only": []}
+HIDDEN = {"top_visible": [], "top_hidden": [{"class": "Console", "size": [0, 0]}], "message_only": []}
+VISIBLE = {"top_visible": [{"class": "Console", "size": [9, 9]}], "top_hidden": [], "message_only": []}
+
+
+class LiveContext(Tmp):
+    """A context with a bridge that lives, and nothing else."""
+
+    def context(self, case_id="macos.none.ready-hygiene", relay=None, **observed):
+        case = CASES[case_id]
+        self.observer = CountingObserver("h", **observed)
+        chrome = AutoPhaseChrome(self.observer)
+        chrome.proc = types.SimpleNamespace(pid=77)
+        self.rec = Recorder(self.tmp / "live", case)
+        self.sleeps = []
+        ctx = lifecycle.Ctx(case, self.rec, chrome=chrome, observer=self.observer, host_exe="/x/veles-native-host",
+                            sleep=self.sleeps.append, relay_exe=relay)
+        return ctx, {"host_pid": 4242, "host_row": {"pid": 4242, "ppid": 77, "command": "/x/veles-native-host"}}
+
+    def results(self):
+        return {o["name"]: o["result"] for o in self.rec.observations}
+
+    def observe(self, ctx, st):
+        with self.assertRaisesRegex(Blocked, "no monitor"):  # the write observations have no monitor here
+            lifecycle.observe_hygiene(ctx, st)
+        return self.results()
+
+class LiveHygieneTests(LiveContext):
+    """Windows and endpoints are taken while the bridge lives; a dead process is never asked (design D10)."""
+
+    def test_two_checks_a_second_apart(self):
+        ctx, st = self.context()
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.sleeps, [1.0])
+        self.assertEqual(self.observer.queries, [("windows", 4242), ("endpoints", 4242)] * 2)
+
+    def test_the_bridge_ending_between_the_checks_blocks(self):
+        ctx, st = self.context(ends_after=1)
+        with self.assertRaisesRegex(Blocked, "ended"):
+            lifecycle.observe_live_hygiene(ctx, st)
+        self.assertNotIn("live_hygiene", st)
+
+    def test_a_missing_control_socket_blocks(self):
+        ctx, st = self.context()
+        self.observer.control_missing = True
+        with self.assertRaisesRegex(Blocked, "control socket"):
+            lifecycle.observe_live_hygiene(ctx, st)
+
+    def test_after_the_end_the_live_values_are_used_and_nothing_is_asked(self):
+        ctx, st = self.context(sockets=[[], ["tcp 1"]])
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.observer.gone = True
+        self.observer.queries.clear()
+        results = self.observe(ctx, st)
+        self.assertEqual(self.observer.queries, [])
+        self.assertEqual(results["no_top_level_window"], "none_observed")
+        self.assertEqual(results["no_network_endpoint"], "observed")  # a socket of the second check counts
+
+    def test_a_live_bridge_is_checked_again(self):
+        ctx, st = self.context(sockets=[[], [], ["tcp 1"]])
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.observe(ctx, st)["no_network_endpoint"], "observed")
+
+    def test_after_the_end_without_live_values_it_is_blocked(self):
+        ctx, st = self.context()
+        self.observer.gone = True
+        with self.assertRaisesRegex(Blocked, "no_top_level_window.*ended"):
+            lifecycle.observe_hygiene(ctx, st)
+        self.assertEqual(self.results(), {})
+
+    def test_a_visible_window_of_the_bridge_is_recorded(self):
+        ctx, st = self.context(windows_of={4242: VISIBLE})
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.observe(ctx, st)["no_top_level_window"], "observed")
+
+
+class WrapperTests(LiveContext):
+    CASE = "windows.none.ready-hygiene"
+    CMD = {"pid": 50, "ppid": 77, "command": "cmd.exe /d /c ...", "path": "C:\\Windows\\System32\\cmd.exe"}
+    RELAY = {"pid": 60, "ppid": 50, "command": "relay", "path": "C:\\w\\relay\\pipe-relay.exe"}
+
+    def wrapper(self, **observed):
+        ctx, st = self.context(self.CASE, relay="C:\\w\\relay\\pipe-relay.exe", **observed)
+        lifecycle.observe_live_hygiene(ctx, st)
+        return ctx.rec.fields["wrapper_exception"]
+
+    def test_no_process_between_means_the_exception_is_not_used(self):
+        self.assertEqual(self.wrapper(), {"scope": lifecycle.WRAPPER_SCOPE, "used": False, "visible": False, "capture_ref": "live-hygiene"})
+
+    def test_a_hidden_window_of_the_wrapper_uses_the_exception(self):
+        found = self.wrapper(wrappers=[self.CMD], windows_of={50: HIDDEN})
+        self.assertEqual((found["used"], found["visible"]), (True, False))
+
+    def test_a_relay_between_them_is_not_the_wrapper(self):
+        self.assertFalse(self.wrapper(wrappers=[self.RELAY], windows_of={60: HIDDEN})["used"])
+
+    def test_a_visible_wrapper_window_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "visible"):
+            self.wrapper(wrappers=[self.CMD], windows_of={50: VISIBLE})
+
+
+class ReopenTests(LiveContext):
+    """A new session of the same connector refuses every handle of the old one (design D12)."""
+
+    class Chrome(FakeChrome):
+        def __init__(self, old_works=False, same_handle=False):
+            super().__init__()
+            self.old_works, self.same_handle, self.sent = old_works, same_handle, []
+
+        def js(self, session, expr, timeout=60):
+            self.sent.append(expr)
+            if "completionLog" in expr or "typeof" in expr:
+                return True
+            if "hello()" in expr:
+                return {"type": "ready"}
+            if "drainEvents" in expr:
+                return [{"type": "device_found", "device_handle": "dev-new"}]
+            if "startScan" in expr:
+                return {"type": "scan_state", "status": "started", "scan_handle": "scan-old" if self.same_handle else "scan-new"}
+            if "-old" in expr:
+                return {"type": "disconnected"} if self.old_works else {"type": "error", "code": "unknown_handle", "stage": "admission"}
+            if "connectDevice" in expr:
+                return {"type": "connected", "connection_handle": "conn-new"}
+            return {"type": "shutdown_complete"}
+
+    def reopen(self, **options):
+        ctx, st = self.context("macos.AB.lifecycle-port-disconnect")
+        ctx.chrome = self.Chrome(**options)
+        ctx.clock = fake_clock()
+        st.update(session="s", scan_handle="scan-old", rig={"links": {"A": {"connection": "conn-old", "device": "dev-old"}}})
+        lifecycle.reopen_and_refuse_old_handles(ctx, st)
+        return ctx.chrome.sent
+
+    def test_old_handles_are_refused_and_new_ones_differ(self):
+        sent = self.reopen()
+        for old in ("scan-old", "conn-old", "dev-old"):
+            self.assertTrue(any(old in s for s in sent), old)
+        self.assertTrue(any("shutdown()" in s for s in sent))
+
+    def test_an_old_handle_that_works_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "old"):
+            self.reopen(old_works=True)
+
+    def test_a_reused_handle_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "same"):
+            self.reopen(same_handle=True)
+
+    def test_without_the_old_handles_it_is_blocked(self):
+        ctx, st = self.context("macos.AB.lifecycle-port-disconnect")
+        with self.assertRaisesRegex(Blocked, "old handles"):
+            lifecycle.reopen_and_refuse_old_handles(ctx, st)
+
+
+class EndpointControlTests(unittest.TestCase):
+    class Socket:
+        def __init__(self):
+            self.closed = False
+
+        def bind(self, address):
+            assert address == ("127.0.0.1", 0)
+
+        def listen(self):
+            pass
+
+        def getsockname(self):
+            return ("127.0.0.1", 50123)
+
+        def close(self):
+            self.closed = True
+
+    def control(self, out):
+        sock = self.Socket()
+        observer = observers.Observer("macos", lambda argv: (0, out, ""), socket_factory=lambda: sock)
+        try:
+            observer.endpoint_control()
+        finally:
+            self.assertTrue(sock.closed)
+
+    def test_the_listening_socket_of_the_driver_is_found(self):
+        self.control("COMMAND PID\npython 1 u 3u IPv4 0t0 TCP 127.0.0.1:50123 (LISTEN)\n")
+
+    def test_it_not_being_found_blocks(self):
+        with self.assertRaisesRegex(Blocked, "control socket"):
+            self.control("COMMAND PID\npython 1 u 3u IPv4 0t0 TCP 127.0.0.1:1 (LISTEN)\n")
+
+
+class BetweenTests(unittest.TestCase):
+    def between(self, rows, host, chrome):
+        listing = "".join(f"{pid} {ppid} Mon Dec 27 10:00:00 2026 /p{pid}\n" for pid, ppid in rows)
+        observer = observers.Observer("macos", lambda argv: (0, listing, ""))
+        return [r["pid"] for r in observer.between({"pid": host, "ppid": dict(rows)[host]}, chrome)]
+
+    def test_the_processes_from_the_bridge_up_to_chrome(self):
+        self.assertEqual(self.between([(100, 60), (60, 50), (50, 77), (77, 1)], 100, 77), [60, 50])
+        self.assertEqual(self.between([(100, 77), (77, 1)], 100, 77), [])
+
+    def test_a_chain_that_does_not_reach_chrome_blocks(self):
+        with self.assertRaisesRegex(Blocked, "Chrome"):
+            self.between([(100, 60), (60, 1)], 100, 77)
 
 
 class PrivateRecordTests(Tmp):

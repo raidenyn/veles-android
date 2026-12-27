@@ -285,5 +285,42 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(list(Path(td).rglob("__pycache__")), [])
 
 
+class AuditMonitorTests(unittest.TestCase):
+    ANSWER = {"written": [], "written_allowed": [], "requested_not_written": [], "unresolved": [], "loss": None,
+              "controls": {"start": {"file_write": True}, "end": {"file_write": True}}}
+
+    def observe(self, **changes):
+        answer = {**self.ANSWER, **changes}
+        asked = []
+
+        class Client:
+            def wait_armed(self):
+                asked.append("armed")
+
+            def observe(self, from_ms, to_ms):
+                asked.append((from_ms, to_ms))
+                return answer
+
+        times = iter([10.0, 20.0])
+        monitor = W.AuditMonitor(Client(), "C:\\work\\x", wall_ms=lambda: next(times))
+        monitor.start()
+        result = monitor.observe()
+        self.assertEqual(asked, ["armed", (10.0, 20.0)])
+        return result
+
+    def test_files_and_registry_are_answered_apart_without_the_work_folder(self):
+        result = self.observe(written=[{"type": "File", "object": "C:\\work\\x\\beside.log"}])
+        word, detail = result["no_filesystem_write_outside_test_dirs"]
+        self.assertEqual(word, "observed")
+        self.assertEqual(detail["written"][0]["object"], "<work>\\beside.log")
+        self.assertEqual(result["no_registry_write_outside_test_manifest"][0], "none_observed")
+
+    def test_loss_a_missed_control_or_an_unresolved_request_blocks(self):
+        for changes in ({"loss": "events lost"}, {"unresolved": [{"type": "File", "object": "x"}]},
+                        {"controls": {"start": {"file_write": False}, "end": {"file_write": True}}}):
+            with self.subTest(changes=changes), self.assertRaises(W.Blocked):
+                self.observe(**changes)
+
+
 if __name__ == "__main__":
     unittest.main()
