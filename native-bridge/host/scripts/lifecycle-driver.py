@@ -44,10 +44,10 @@ CHECKOUT_ROOT = runner.HOST_DIR.parents[1]
 
 GAPS = [
     "phones: phone actions need --rig-config and running fixtures; without it every one is Blocked",
-    "conditions: radio_off / adapter_absent / synthetic_service_denial and their restore have no controller yet",
+    "conditions: radio_off and the held service (Windows) need --rig-config; no adapter (both) and held service (macOS) are owner exceptions",
     "pipe tap: after port/tab/Chrome closure the last JSON and stdout close are only seen with --launch relay (shutdown_request excepted)",
-    "hygiene monitors: file-write, registry-write and LaunchServices monitors are not implemented; window census must be injected",
-    "adapter identity (adapter.id_sha256), phone bindings, wrapper_exception observation and adjudication are not produced by this driver",
+    "hygiene monitors: Windows needs the separate elevated winaudit.py (rig key audit_exchange); macOS only compares before and after, which is weaker",
+    "adapter identity (adapter.id_sha256), phone bindings and adjudication are not produced by this driver",
     "process exit code is not observable for Chrome-owned launches (only for direct-launch cases)",
     "journal durability on Windows: os.replace is not write-through, so a power loss can lose the journal while the key persists (startup_check then refuses on the leftover key)",
     "trust boundary: the verifier runs from the checkout it verifies, so a hostile copy can skip it; the anchor detects drift, it does not authenticate the copy (pin the driver files with separately obtained tooling)",

@@ -703,8 +703,10 @@ class ObservationMethodTests(EvidenceTestBase):
 
     def codes_of(self, case_id, methods):
         for case in self.cases["cases"]:
-            if case["id"] == case_id and methods:
-                case["observation_methods"] = methods
+            if case["id"] == case_id:
+                case.pop("observation_methods", None)
+                if methods:
+                    case["observation_methods"] = methods
         write(self.cases_path, json.dumps(self.cases))
         run = self.run_dir(case_id)
         digest = sha(self.cases_path.read_bytes())
@@ -732,6 +734,83 @@ class ObservationMethodTests(EvidenceTestBase):
             with self.subTest(case=case_id, methods=methods):
                 self.setUp()
                 self.assertIn("method_not_authorized", self.codes_of(case_id, methods))
+
+
+class CaseListTests(unittest.TestCase):
+    """The list only grows (design D12): nothing that was asked of a case before is gone."""
+
+    ADDED = {"observe_live_hygiene", "observe_hygiene", "start_scan", "connect_phone_A", "reopen_and_refuse_old_handles"}
+    TRIGGERS = ("radio_off", "adapter_absent", "synthetic_service_denial", "literal_port_disconnect", "close_connector_tab",
+                "chrome_owned_pipe_closure", "shutdown_request", "fail_phone_A_link")
+
+    def setUp(self):
+        self.new = {c["id"]: c for c in json.loads(CASES_PATH.read_text())["cases"]}
+        self.old = {c["id"]: c for c in json.loads((HERE / "fixtures" / "cases-before.json").read_text())["cases"]}
+
+    def contained(self, old, new, what):
+        rest = iter(new)
+        for item in old:
+            self.assertIn(item, rest, f"{what}: {item!r} is missing or out of order")
+
+    def assert_nothing_lost(self, case_id, old, new):
+        for key in ("required_actions", "required_controls", "observations", "sizes", "expected_exit_codes"):
+            self.contained(old.get(key, []), new.get(key, []), f"{case_id}.{key}")
+        for key, value in old.items():
+            if key in ("required_actions", "required_controls", "observations", "sizes", "expected_exit_codes"):
+                continue
+            if key in ("min_links", "active_scans") and new[key] != value:
+                self.assertEqual((case_id.split(".", 1)[1], value, new[key] in (1, True)), ("A.error-radio-off", type(value)(0), True))
+            else:
+                self.assertEqual(new.get(key), value, f"{case_id}.{key}")
+
+    def test_no_case_lost_anything(self):
+        self.assertEqual(sorted(self.new), sorted(self.old))
+        for case_id, old in self.old.items():
+            with self.subTest(case=case_id):
+                self.assert_nothing_lost(case_id, old, self.new[case_id])
+                added = set(self.new[case_id]["required_actions"]) - set(old["required_actions"])
+                self.assertLessEqual(added, self.ADDED)
+
+    def test_every_chrome_case_checks_the_living_bridge(self):
+        for case_id, case in self.new.items():
+            actions = case["required_actions"]
+            if case["kind"] != "chrome" or not case["observations"]:
+                continue
+            with self.subTest(case=case_id):
+                self.assertEqual(actions[-1], "observe_hygiene")
+                triggers = [actions.index(t) for t in self.TRIGGERS if t in actions]
+                self.assertLess(actions.index("observe_live_hygiene"), min(triggers, default=len(actions) - 1))
+                for name in actions:
+                    self.assertIsNotNone(lifecycle_handlers().get(name) or PHONE_ACTIONS(name), name)
+
+    def test_the_port_disconnect_case_reopens_between_the_disposition_and_the_last_observation(self):
+        for platform in ("windows", "macos"):
+            actions = self.new[f"{platform}.AB.lifecycle-port-disconnect"]["required_actions"]
+            self.assertEqual(actions[-3:], ["record_pending_disposition", "reopen_and_refuse_old_handles", "observe_hygiene"])
+
+    def test_the_added_marks_name_the_rows_and_the_owners_decision(self):
+        relay = sorted(i for i, c in self.new.items() if c.get("pipe_tap") == "relay_companion")
+        self.assertEqual(relay, sorted(f"{p}.AB.lifecycle-{how}" for p in ("windows", "macos")
+                                       for how in ("port-disconnect", "tab-close", "pipe-closure")))
+        for case_id, case in self.new.items():
+            methods = case.get("observation_methods", {})
+            expected = case["platform"] == "macos" and case["kind"] == "chrome" and bool(case["observations"])
+            self.assertEqual(sorted(methods), sorted(["no_filesystem_write_outside_test_dirs",
+                                                      "no_launchservices_registration_change"]) if expected else [], case_id)
+            for method in methods.values():
+                self.assertEqual(method["method"], "before_after_comparison")
+                self.assertIn("2026-12-27", method["decision"])
+                self.assertIn("Before/after comparison only", method["decision"])
+
+
+def lifecycle_handlers():
+    from accdrv import lifecycle
+    return lifecycle.CHROME
+
+
+def PHONE_ACTIONS(name):
+    from accdrv import rig
+    return getattr(rig.PhoneRig, name, None)
 
 
 class CaptureCatalogAdjudicationTests(EvidenceTestBase):
@@ -2365,13 +2444,13 @@ class LaunchVerdictTests(EvidenceTestBase):
         self.assertIn("missing_observation", self.codes(result))
 
     def test_not_observable_is_a_defect_in_any_other_case(self):
-        result = self.check(self.abrupt_run("windows.AB.lifecycle-tab-close"))
+        result = self.check(self.abrupt_run("windows.AB.lifecycle-explicit-shutdown"))
         self.assertIn("action_failed", self.codes(result))
 
     def test_the_relay_needs_its_case_and_the_anchored_hash(self):
         run = self.relay_run()
         self.assertIn("relay_mismatch", self.codes(self.check(run, relay=None)))
-        other = self.relay_run("windows.AB.lifecycle-tab-close")
+        other = self.relay_run("windows.AB.lifecycle-explicit-shutdown")
         self.assertIn("relay_forbidden", self.codes(self.check(other)))
 
     def test_a_manifest_that_names_the_bridge_is_refused_in_a_relay_run(self):

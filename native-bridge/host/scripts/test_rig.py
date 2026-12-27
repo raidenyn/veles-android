@@ -1443,19 +1443,29 @@ class ConditionTests(RigBase):
             ctx, st = self.ctx(case_id, rig)
             obs = ctx.observer
             ctx.chrome = WorldChrome(obs, self.world)
+            without(ctx, "start_scan", "connect_phone_A")
             doc = lifecycle.run_case(ctx, RecordingRegistration())
             self.assertEqual(doc["declared_status"], "BLOCKED")
             self.assertIn("native_code", doc["blocker"])
             self.assertEqual(self.cond.calls.count(("restore", action)), 1, case_id)
 
 
+def without(ctx, *actions, key=None):
+    """The case of this context without some steps or one mark: what a test of one step is not about."""
+    case = {k: v for k, v in ctx.case.items() if k != key}
+    case["required_actions"] = [a for a in case["required_actions"] if a not in actions]
+    ctx.case = ctx.rec.case = case
+
+
 # ---- whole-case behaviour through the real case runner ----------------------------------------------------------------------------------------
 class IntegrationTests(RigBase):
-    def run_case(self, case_id, **rig_kw):
+    def run_case(self, case_id, unmarked=None, **rig_kw):
         self.world = World()
         rig = self.make_rig(capacity_probe=lambda s, c: {"kind": "att_mtu", "value": 247}, **rig_kw)
         ctx, _ = self.ctx(case_id, rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
+        if unmarked:
+            without(ctx, key=unmarked)
         return lifecycle.run_case(ctx, RecordingRegistration()), ctx
 
     def test_a_whole_case_holds_no_private_value_in_any_file(self):
@@ -1479,7 +1489,7 @@ class IntegrationTests(RigBase):
         self.assertEqual([c["name"] for c in doc["controls"] if c["result"] != "pass"], [])
 
     def test_a_global_trigger_without_a_pipe_tap_blocks_at_last_json_with_evidence_kept(self):
-        doc, ctx = self.run_case(AB_PORT)
+        doc, ctx = self.run_case(AB_PORT, unmarked="pipe_tap")
         self.assertEqual(doc["declared_status"], "BLOCKED")
         self.assertIn("observe_last_json", doc["blocker"])
         self.assertIn("bytes_proven_before_trigger", [c["name"] for c in doc["controls"]])
@@ -1955,6 +1965,7 @@ class ReviewFixTests(RigBase):
         rig = self.make_rig(cfg, conditions=cond)
         ctx, _ = self.ctx("windows.A.error-radio-off", rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
+        without(ctx, "start_scan", "connect_phone_A")
         doc = lifecycle.run_case(ctx, RecordingRegistration())
         self.assertEqual(doc["declared_status"], "BLOCKED")
         self.assertEqual(cond.calls.count(("restore", "radio_off")), 1)
@@ -2225,6 +2236,7 @@ class Option2Tests(RigBase):
         ctx, _ = self.ctx(AB_PORT, rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
         ctx.pipe_tap = Tap()
+        without(ctx, "reopen_and_refuse_old_handles")  # this World has no second session
         doc = lifecycle.run_case(ctx, RecordingRegistration())
         done = [a["name"] for a in doc["actions"] if a["result"] == "ok"]
         for a in ("prove_bytes_both_links", "literal_port_disconnect", "observe_process_exit", "observe_link_release", "record_pending_disposition"):

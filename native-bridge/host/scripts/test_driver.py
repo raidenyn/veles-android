@@ -1313,7 +1313,9 @@ class FakeChrome:
 class ScriptedObserver:
     """Host process appears once Chrome connects; disappears after any trigger unless `survives`."""
 
-    def __init__(self, host, survives=False, windows=None, endpoints=()):
+    EMPTY = {"top_visible": [], "top_hidden": [], "message_only": []}
+
+    def __init__(self, host, survives=False, windows=EMPTY, endpoints=()):
         self.host, self.survives, self._windows, self._endpoints = host, survives, windows, list(endpoints)
         self.alive_calls = 0
         self.phase = "before"
@@ -1900,7 +1902,10 @@ class LifecycleTests(Tmp):
 
     def test_hygiene_records_only_what_was_measured(self):
         obs = ScriptedObserver("h", windows=None, endpoints=[])
-        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs)), RecordingRegistration())
+        ctx = self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs))
+        live = [a for a in ctx.case["required_actions"] if a != "observe_live_hygiene"]
+        ctx.case = ctx.rec.case = {**ctx.case, "required_actions": live}
+        doc = lifecycle.run_case(ctx, RecordingRegistration())
         names = {o["name"]: o["result"] for o in doc["observations"]}
         self.assertEqual(names, {"no_network_endpoint": "none_observed"})
         self.assertEqual(doc["declared_status"], "BLOCKED")
@@ -1923,7 +1928,7 @@ class LifecycleTests(Tmp):
         self.assertEqual({o["name"]: o["result"] for o in doc["observations"]}["no_top_level_window"], "observed")
 
     def test_a_write_monitor_starts_before_chrome_and_gives_its_own_word(self):
-        obs = ScriptedObserver("h", windows=None, endpoints=[])
+        obs = ScriptedObserver("h", endpoints=[])
         chrome = AutoPhaseChrome(obs)
         monitor = FakeWriteMonitor(chrome, {"no_filesystem_write_outside_test_dirs": ("none_left_in_compared_places", {"left": []}),
                                             "no_launchservices_registration_change": ("observed", {"new_or_changed": 1})})
@@ -1935,13 +1940,13 @@ class LifecycleTests(Tmp):
         self.assertEqual(names["no_launchservices_registration_change"], "observed")
 
     def test_a_write_monitor_that_cannot_compare_blocks_both_observations(self):
-        obs = ScriptedObserver("h", windows=None, endpoints=[])
+        obs = ScriptedObserver("h", endpoints=[])
         chrome = AutoPhaseChrome(obs)
         monitor = FakeWriteMonitor(chrome, Blocked("a folder could not be read"))
         doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=chrome, write_monitor=monitor),
                                  RecordingRegistration())
         self.assertIn("a folder could not be read", doc["blocker"])
-        self.assertEqual([o["name"] for o in doc["observations"]], ["no_network_endpoint"])
+        self.assertEqual([o["name"] for o in doc["observations"]], ["no_top_level_window", "no_network_endpoint"])
 
     def run_with_rig(self, case_id, **kw):
         obs = ScriptedObserver("h", survives=kw.pop("survives", False))
@@ -1961,7 +1966,11 @@ class LifecycleTests(Tmp):
     def test_other_triggers_cannot_observe_last_json_without_a_pipe_tap(self):
         for cid, trig in (("macos.AB.lifecycle-port-disconnect", "closePort"), ("macos.AB.lifecycle-tab-close", "close_tab"),
                           ("macos.AB.lifecycle-pipe-closure", "browser_close")):
-            doc, chrome = self.run_with_rig(cid)
+            obs = ScriptedObserver("h")
+            ctx = self.ctx(cid, observer=obs, chrome=AutoPhaseChrome(obs), rig=AttachedRig())
+            # a case that is not marked for the relay: without a tap the output of the bridge cannot be seen
+            ctx.case = ctx.rec.case = {k: v for k, v in ctx.case.items() if k != "pipe_tap"}
+            doc = lifecycle.run_case(ctx, RecordingRegistration())
             acts = {a["name"]: a for a in doc["actions"]}
             self.assertEqual(acts["observe_last_json"]["result"], "blocked", cid)
             self.assertIn("pipe tap", doc["blocker"], cid)
