@@ -59,7 +59,7 @@
     "extension_version_name": "0.1.0-100-g34c2a40",
     "extension_tar_gz_sha256": "287573e78a5c64c2f32e66c4e8eaf51c6a29d8f797f28e62646305c2a4387df4",
     "extension_dist_tree_sha256": "4767fe5b6857e34d19aa5289de40ceb5cea4fe0dc87e53bb2cfc2f65d7061ffd",
-    "use": "the last product code; macOS rows from browser closing on, and the Windows reruns",
+    "use": "the last product code of the device runs; macOS rows from browser closing on, and the Windows reruns",
     "repeats_after_adjudication": {
         "date": "2026-12-26",
         "windows_host_sha256": "9de5a00fcfebbc7e9e64cf2f54a59e733533271264fef29cb090bb76b7c0f24c",

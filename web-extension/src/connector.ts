@@ -315,6 +315,8 @@ const HOST_PROOF_MS = 60_000;
 const MESSAGE_MS = 5_000;
 /** How often the ages of live codes are redrawn. */
 const AGE_TICK_MS = 10_000;
+/** An unasked scan stop this close to the scan's limit is the limit itself, not the radio. */
+const SCAN_END_SLACK_MS = 10_000;
 
 function readySummary(event: ReadyEvent): ReadySummary {
     return {
@@ -571,6 +573,7 @@ export class ConnectorApp {
     /** Links whose connect has not finished: their loss is that connect's outcome. */
     private readonly openingHandles = new Set<string>();
     private readonly clockTimers: PullTimers;
+    private readonly now: () => number;
     /** A connect to an address waits here for a link that this side closed. */
     private readonly releases: LinkReleases;
     /** Looks for the radio again while the page says that it is off. */
@@ -664,8 +667,9 @@ export class ConnectorApp {
         const pullTimers = timersOrGlobal(deps);
         this.clockTimers = pullTimers;
         this.connects = new PhoneConnects(pullTimers);
+        this.now = deps.monotonic ?? (() => performance.now());
         this.releases = new LinkReleases({
-            now: deps.monotonic ?? (() => performance.now()),
+            now: this.now,
             setTimeout: pullTimers.setTimeout,
         });
         this.trials = new SearchTrials({
@@ -2443,7 +2447,9 @@ export class ConnectorApp {
         if (before !== undefined && !this.lastScans.has(this.listScan ?? '')) {
             // A stop of the page ends a scan too, but not one that ran out.
             if (before.status !== 'stopping' || before.locallyExpired) {
-                this.endSearch(before.locallyExpired);
+                // The host has the same limit, and its stop can arrive before the page's timer.
+                const atLimit = this.now() >= before.expiresAt - SCAN_END_SLACK_MS;
+                this.endSearch(before.locallyExpired || atLimit);
             }
         }
         if (this.waitsForScans && snapshot.scans.length === 0) this.offerWaiting();

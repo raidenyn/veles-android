@@ -31,7 +31,7 @@ act at once, the order of events differs, as it does between two sessions withou
 | Radio off, two links | `83d35ae/windows/radio-off-links`, `273add6/windows/radio-off-links` | PASS | Bluetooth banner; `connect_failed` then `scan_failed/radio_off`, retryable; both phones return |
 | Radio off during a pairing search | `83d35ae/windows/radio-off-search-failed` | FAIL | No banner, and the phones did not come back |
 | The same, after the fix | `273add6/windows/radio-off-search` | PASS | Banner; after radio on, the phones return without a click |
-| The same on the final code | `34c2a40/windows/radio-off-search-2` | PASS | Both connected before; banner; after radio on, both return without a click. An earlier run there, `radio-off-search`, had no phone connected before and needed clicks |
+| The same on 34c2a40 | `34c2a40/windows/radio-off-search-2` | PASS | Both connected before; banner; after radio on, both return without a click. An earlier run there, `radio-off-search`, had no phone connected before and needed clicks |
 | No adapter | `273add6/windows/no-adapter-attempt` | NOT RUN | Disabling the device answered "Generic failure" and set a restart-required flag; the computer is never restarted |
 | Service held by another program | `273add6/windows/service-held` (first try: `service-held-first`) | PASS | A: `access_denied`, fatal; B's row keeps its text (no new code was sent during the hold); after release A connects. This is a service lock, not a privacy denial |
 

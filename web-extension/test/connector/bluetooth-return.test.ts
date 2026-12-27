@@ -151,13 +151,16 @@ describe('Bluetooth that comes back', () => {
         expect(stops(fixture)).toBe(2);
     });
 
-    it('does not restart a pairing search that ran out', async () => {
+    it.each([
+        ['the page', BRIDGE_SCAN_MAX_MS],
+        ['the host, first', BRIDGE_SCAN_MAX_MS - 1],
+    ])('does not restart a pairing search that %s ended at its limit', async (_who, after) => {
         const fixture = await automatic();
         const open = fixture.app.handleAction({ type: 'open_pairing' });
         await flush();
         await answerScan(fixture);
         await open;
-        await tick(fixture, BRIDGE_SCAN_MAX_MS);
+        await tick(fixture, after);
         await fixture
             .currentPort()
             .emit(scanStoppedEvent({ request_id: undefined, scan_handle: HANDLE_SCAN }));

@@ -241,7 +241,9 @@ found were fixed test-first. What is not shown:
   [#125](https://github.com/raidenyn/veles-android/issues/125).
 
 These results use debug app builds, an unsigned Windows host, a macOS test bundle and unpacked extensions. They are
-not installer or release acceptance. The older results above stay as they were recorded.
+not installer or release acceptance. The older results above stay as they were recorded. The device runs end at
+34c2a40: the later review change to how a finished pairing search ends has a unit test and the packaged Chrome
+check, not a phone run.
 
 ## Remaining review follow-ups
 

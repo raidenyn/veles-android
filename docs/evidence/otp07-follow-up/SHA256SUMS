@@ -68,7 +68,7 @@ a67c9d9777416889d3609984d9bc2492209ca8389e5c26e8dd707c3e15763ea5  ./273add6/maco
 2e86d8fb0f33ae5b73505a1db22a65f671c875724306ddef94a169dd77b476c0  ./273add6/macos/tap/trace-A-kinds.json
 607e18cd6e97929b2f3bd4f47c8f57d346f37039a0c69f26ea2f8c5719d70f07  ./273add6/macos/tap/trace-B-kinds.json
 a518a19e8e431e9f6e9771c695cd16af76acd24e1c1a327dc91a76f45ea856e7  ./273add6/manifest.json
-284d4c0bf58d3185fe0e0b8b276b0423a5adb4f8d12eaea62c684f42498b7bca  ./273add6/windows.md
+118e6b01de0b977680c638c082d4bcd716d2f77f7413b264107bcfaeaedbd6a2  ./273add6/windows.md
 8de53b81a19d884a0f0cde3c8a5cffe3069263a2d5cc557e96c417741aa9bb9e  ./273add6/windows/close/browser-1/clock.json
 b401bdb7c696b3f7683d0dc0b9957430feba6766ff9433317997352eeb5aaecd  ./273add6/windows/close/browser-1/host.txt
 bba268d146793cd357f867abe96bb59a0aab57d857dd70c1fcf605c879897c2d  ./273add6/windows/close/browser-1/judgement.json
@@ -341,7 +341,7 @@ dd309c8a1b08de271549c0a7976b6472893f524aeeb6e798a062f034dbb31249  ./34c2a40/maco
 d508b8d2ebb14e404bdac51dade7a982b3d069a359aa94eb318d2e47948a4d6c  ./34c2a40/macos/radio-off-search/log.jsonl
 22aaa65b1db1780498fde4dcc9cf10b94b5c6df91fa542ef821978bea269e755  ./34c2a40/macos/radio-off-search/radio-off-search.png
 81cbd1c0d1f95716b87195e329f726077e8a15d39537243e526f9b7ace8c96c0  ./34c2a40/macos/radio-off-search/radio-on-search.png
-9c41c8049f1edc9449fc476043ed441d9515d813bbd0b4298feede23155b9fe2  ./34c2a40/manifest.json
+7c9b860e8e714a48beb13ee5da995ffd4b2b651cea3375cf7ccf74aa1ed67da0  ./34c2a40/manifest.json
 845651aed4a87f6cb250d4e1c6d262eab0418be7d1b123c8b74b8d2d2aaab0bc  ./34c2a40/windows/close/shutdown-3/clock.json
 ad51ea063bc063afec0ef5885489a784ea3b136450ee20b4be8b1a5a1b904aef  ./34c2a40/windows/close/shutdown-3/host.txt
 edb42fe9775b29edbfdc70b1e59daeb95ebf6521e4a1803e23ca98b3e0ead4f3  ./34c2a40/windows/close/shutdown-3/judgement.json
