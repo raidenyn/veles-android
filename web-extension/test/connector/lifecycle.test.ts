@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CONNECTOR_REQUEST_TIMEOUT_MS } from '../../src/connector/limits';
 import { gateNativePort } from '../../src/connector/lifecycle';
 import type { NativePortLike } from '../../src/connector/port';
 import { NativeConnectorPort } from '../../src/connector/port';
@@ -109,7 +110,7 @@ describe('native callback generation boundary', () => {
                 record_base64: 'AAAA',
             });
             await tick();
-            vi.advanceTimersByTime(30000);
+            vi.advanceTimersByTime(CONNECTOR_REQUEST_TIMEOUT_MS);
             expect(await sending).toMatchObject({ ok: false, error: { code: 'timeout' } });
             r.release();
             await tick();

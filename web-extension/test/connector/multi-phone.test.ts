@@ -231,4 +231,26 @@ describe('two phones on one page', () => {
         expect(row(fixture, other).note).toBeNull();
         expect(fixture.view.last.error).toBeNull();
     });
+
+    it('takes a code of one phone while the connect of the other is answered late', async () => {
+        const fixture = await started({ extraPhones: 1, ownTimeout: true });
+        const other = fixture.extra[0].peerId;
+        const b = await open(fixture, { second: true });
+        await answerPull(fixture, b, { connectionHandle: HANDLE_CONNECTION_2 });
+        foundEarlier(fixture, HANDLE_DEVICE);
+        void fixture.app.handleAction({
+            type: 'connect',
+            deviceHandle: HANDLE_DEVICE,
+            peerId: fixture.peerId,
+        });
+        await flush();
+
+        fixture.clock.advance(30_500);
+        await flush();
+        await push(fixture, b, event(other, 2), HANDLE_CONNECTION_2);
+        await ack(fixture, b, HANDLE_CONNECTION_2);
+
+        expect(phones(fixture)).toEqual([other]);
+        expect(row(fixture, fixture.peerId).note).toBeNull();
+    });
 });

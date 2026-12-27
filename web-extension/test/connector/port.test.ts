@@ -60,6 +60,8 @@ function setup(
     options: {
         connections?: Map<string, { status: string; generation: number }>;
         requestIdStart?: number;
+        /** Leaves the port its own limit, as the pages do. */
+        ownTimeout?: boolean;
     } = {},
 ) {
     const mock = new MockNativePort();
@@ -85,7 +87,7 @@ function setup(
         now: () => clock.now,
         setTimeout: clock.setTimeout,
         clearTimeout: clock.clearTimeout,
-        requestTimeoutMs: 30_000,
+        requestTimeoutMs: options.ownTimeout ? undefined : 30_000,
     });
     return {
         port,
@@ -990,5 +992,83 @@ describe('NativeConnectorPort — local refusals and uncorrelated failures', () 
         expect(failures).toHaveLength(1);
         expect(failures[0]).toMatchObject({ code: 'incompatible_api' });
         expect(port.isOpen()).toBe(false);
+    });
+});
+
+describe('NativeConnectorPort — the bridge answers before the page gives up', () => {
+    const REQUESTS = [
+        ['connect', { platform_hint: 'winrt:phone' }],
+        ['send', { connection_handle: HANDLE_CONNECTION, record_base64: 'AQ==' }],
+    ] as const;
+
+    async function asked(kind: 'connect' | 'send', fields: Record<string, unknown>) {
+        // A connect answers with a new connection, a send uses the open one.
+        const connections = kind === 'connect' ? new Map() : undefined;
+        const context = await openReady(setup({ ownTimeout: true, connections }));
+        const failures: string[] = [];
+        context.port.onFailure((failure) => failures.push(failure.code));
+        const result = context.port.request(kind, fields);
+        const posted = await context.mock.nextPosted();
+        const requestId = posted.request_id as string;
+        const success =
+            kind === 'connect'
+                ? connectedEvent({ request_id: requestId })
+                : sentEvent({ request_id: requestId });
+        const error = wireErrorEvent({
+            request_id: requestId,
+            code: 'timeout',
+            recoverability: 'retryable',
+            stage: 'timeout',
+        });
+        return { context, failures, result, success, error };
+    }
+
+    it.each(REQUESTS)('takes a %s success at 30,500 ms', async (kind, fields) => {
+        const { context, result, success } = await asked(kind, fields);
+
+        context.clock.advance(30_500);
+        await context.mock.emit(success);
+
+        expect(await result).toMatchObject({ ok: true });
+        expect(context.port.isOpen()).toBe(true);
+    });
+
+    it.each(REQUESTS)('shows a %s timeout error of the bridge', async (kind, fields) => {
+        const { context, result, error } = await asked(kind, fields);
+
+        context.clock.advance(30_500);
+        await context.mock.emit(error);
+
+        expect(await result).toMatchObject({ ok: false, source: 'wire' });
+        expect(context.port.isOpen()).toBe(true);
+    });
+
+    it.each(REQUESTS)(
+        'gives up on a %s at 35,000 ms and takes one late error',
+        async (kind, fields) => {
+            const { context, failures, result, error } = await asked(kind, fields);
+
+            context.clock.advance(34_999);
+            expect(context.clock.pendingTimers).toBe(1);
+            context.clock.advance(1);
+
+            expect(expectFailure(await result)).toMatchObject({ code: 'timeout' });
+            context.clock.advance(500);
+            await context.mock.emit(error);
+            expect(failures).not.toContain('protocol_violation');
+            expect(context.port.isOpen()).toBe(true);
+        },
+    );
+
+    it.each(REQUESTS)('closes the port on a %s success after it gave up', async (kind, fields) => {
+        const { context, failures, result, success } = await asked(kind, fields);
+
+        context.clock.advance(35_000);
+        await result;
+        context.clock.advance(500);
+        await context.mock.emit(success);
+
+        expect(failures).toContain('protocol_violation');
+        expect(context.port.isOpen()).toBe(false);
     });
 });

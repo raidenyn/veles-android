@@ -416,7 +416,7 @@ export interface TestController {
     currentPort(): MockNativePort;
 }
 
-export function createTestController(): TestController {
+export function createTestController(ownTimeout = false): TestController {
     const clock = new SessionClock();
     const ports: MockNativePort[] = [];
     const controller = new ConnectorController({
@@ -429,7 +429,7 @@ export function createTestController(): TestController {
         now: clock.now,
         setTimeout: clock.setTimeout,
         clearTimeout: clock.clearTimeout,
-        requestTimeoutMs: 30_000,
+        requestTimeoutMs: ownTimeout ? undefined : 30_000,
     });
     return {
         controller,
@@ -648,6 +648,8 @@ export interface AppFixture extends TestController {
 }
 
 export interface AppFixtureOptions {
+    /** Leaves the connector its own request limit, as the pages do. */
+    ownTimeout?: boolean;
     trust?: TestTrust;
     phone?: TestPhone;
     state?: TrustState;
@@ -670,7 +672,7 @@ export interface AppFixtureOptions {
 }
 
 export async function createAppFixture(options: AppFixtureOptions = {}): Promise<AppFixture> {
-    const context = createTestController();
+    const context = createTestController(options.ownTimeout);
     const trust = options.trust ?? (await createTestTrust(context.clock));
     const phone = options.phone ?? (await TestPhone.create());
     let peerId = hexOf(phone.installationId);

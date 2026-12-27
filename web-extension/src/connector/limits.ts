@@ -11,6 +11,9 @@ export const BRIDGE_OPEN_SCANS_MAX = 2;
 export const BRIDGE_OPEN_CONNECTIONS_MAX = 32;
 export const BRIDGE_REQUEST_TIMEOUT_SECONDS = 30;
 export const BRIDGE_REQUEST_TIMEOUT_MS = BRIDGE_REQUEST_TIMEOUT_SECONDS * 1_000;
+/** How long the page waits past the bridge's own limit, so that the bridge's answer decides. */
+export const BRIDGE_ANSWER_GRACE_MS = 5_000;
+export const CONNECTOR_REQUEST_TIMEOUT_MS = BRIDGE_REQUEST_TIMEOUT_MS + BRIDGE_ANSWER_GRACE_MS;
 export const BRIDGE_SCAN_MAX_SECONDS = 300;
 export const BRIDGE_SCAN_MAX_MS = BRIDGE_SCAN_MAX_SECONDS * 1_000;
 export const BRIDGE_DEVICE_FOUND_RATE_MAX = 64;
