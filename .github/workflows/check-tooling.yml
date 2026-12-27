@@ -46,6 +46,9 @@ jobs:
         run: sh verify/check-root-aliases.sh --self-test
       - name: Test the MAC comparison guard
         run: node --test scripts/check-mac-comparisons.test.mjs
+      - name: Test the recorded feasibility evaluators and their hashes
+        working-directory: native-bridge/feasibility/scripts
+        run: python3 -m unittest test_strict_background_finalize test_evaluator_hashes test_m6_phone_clock_adjudication test_scenario_matrix
       - name: Check the agent harness hook runtime copy and settings
         run: node .agents/harness/hook-runtime/cli.mjs check
       - name: Check the agent harness verify gate copy and settings

@@ -1199,10 +1199,12 @@ class DirectStdin(unittest.TestCase):
         fake host as `sys.executable <script>` on every OS. Still a real Popen with real pipes, so the EOF
         and cleanup assertions exercise the actual process path; production DirectHost is unchanged."""
         real_popen, fake = subprocess.Popen, str(self.binary)
+        self.wrapped_starts = 0
 
         def popen(argv, *a, **kw):
             if argv and argv[0] == fake:
                 argv = [sys.executable, *argv]
+                self.wrapped_starts += 1
             return real_popen(argv, *a, **kw)
 
         patcher = unittest.mock.patch.object(sm.subprocess, "Popen", popen)
@@ -1213,7 +1215,9 @@ class DirectStdin(unittest.TestCase):
         os.environ["FAKE_PHONES"] = phones
         self.addCleanup(os.environ.pop, "FAKE_PHONES", None)
         self._launch_fake_via_interpreter()
-        return sm.scenario_stdin(FakeAdapter(), name, self.args, IDENTITY, self.tmp, binary=str(self.binary))
+        result = sm.scenario_stdin(FakeAdapter(), name, self.args, IDENTITY, self.tmp, binary=str(self.binary))
+        self.assertGreaterEqual(self.wrapped_starts, 1, "the scenario never started the fake host")
+        return result
 
     def test_stdin_eof_with_scan_and_two_links_passes_and_is_not_chrome_provenance(self):
         result = self.run_case("stdin-eof")

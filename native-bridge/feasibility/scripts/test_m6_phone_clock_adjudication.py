@@ -32,7 +32,7 @@ def synthetic(offset_b, disconnect_a):
     if disconnect_a is not None:
         a["events"].append({"seq": 999, "kind": "disconnected", "elapsed_realtime_ms": disconnect_a, "bytes": 0, "bound_op": None})
     b["events"].append({"seq": 998, "kind": "disconnected", "elapsed_realtime_ms": 10_000, "bytes": 0, "bound_op": None})
-    return {"run_id": "t", "peers": [a, b]}
+    return {"run_id": "t", "final": True, "clean": True, "truncated": False, "peers_dropped": 0, "peers": [a, b]}
 
 
 class Algorithm(unittest.TestCase):
@@ -62,6 +62,37 @@ class Algorithm(unittest.TestCase):
         self.assertEqual(result["survivor_records_after_disconnect"], 2)
         self.assertEqual(result["survivor_notifications_after_disconnect"], 18)
         self.assertEqual(m6.adjudicate(synthetic(500, 650))["survivor_records_after_disconnect"], 0)
+
+    def assert_refused(self, document, reason):
+        with self.assertRaisesRegex(ValueError, reason):
+            m6.adjudicate(document)
+
+    def test_an_unclean_or_unfinished_capture_is_refused(self):
+        self.assert_refused(synthetic(0, 5000) | {"clean": False}, "not clean")
+        self.assert_refused(synthetic(0, 5000) | {"final": False}, "not final")
+
+    def test_a_truncated_capture_is_refused(self):
+        self.assert_refused(synthetic(0, 5000) | {"truncated": True}, "truncated")
+        self.assert_refused(synthetic(0, 5000) | {"peers_dropped": 1}, "truncated")
+        one_peer = synthetic(0, 5000)
+        one_peer["peers"][1]["truncated"] = True
+        self.assert_refused(one_peer, "truncated")
+
+    def test_an_unsuccessful_status_is_refused(self):
+        for kind in ("notify_api", "notify_callback"):
+            document = synthetic(0, 5000)
+            next(e for e in document["peers"][0]["events"] if e["kind"] == kind)["code"] = 133
+            self.assert_refused(document, "unsuccessful status")
+
+    def test_an_api_call_without_its_callback_is_refused(self):
+        document = synthetic(0, 5000)
+        document["peers"][0]["events"] = [e for e in document["peers"][0]["events"] if e["seq"] != 2]
+        self.assert_refused(document, "without callback")
+
+    def test_a_run_without_a_disconnect_is_refused(self):
+        document = synthetic(0, None)
+        document["peers"][1]["events"] = [e for e in document["peers"][1]["events"] if e["kind"] != "disconnected"]
+        self.assert_refused(document, "no disconnect")
 
     def test_malformed_input_is_rejected_not_guessed(self):
         bad = synthetic(0, 5000)

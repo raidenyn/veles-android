@@ -3823,6 +3823,24 @@ test('tooling runs the alias check, its self-test and the MAC guard tests', asyn
   }
 });
 
+const EVALUATOR_TESTS = 'python3 -m unittest test_strict_background_finalize test_evaluator_hashes test_m6_phone_clock_adjudication test_scenario_matrix';
+
+test('tooling runs the tests of the recorded feasibility evaluators', async () => {
+  const check = (source) => {
+    const executable = executableYaml(source);
+    assertStepsCanFail(executable, 'check-tooling.yml');
+    assert.doesNotMatch(executable.replaceAll(JDK_STEPS, ''), /^\s*(?:- )?if:/m, 'tooling must not skip a check');
+    const step = stepContaining(workflowJobBlocks(executable)['unit-tests'], EVALUATOR_TESTS);
+    assert.ok(step.includes('        working-directory: native-bridge/feasibility/scripts'), 'the tests import each other from their folder');
+    assert.equal(shellCommands(executable).filter((command) => command.trim() === EVALUATOR_TESTS).length, 1, `tooling must run "${EVALUATOR_TESTS}" exactly once`);
+  };
+  const source = await workflow('check-tooling.yml');
+  check(source);
+  const mutated = source.replace(`        run: ${EVALUATOR_TESTS}\n`, '');
+  assert.notEqual(mutated, source, 'removing the step must change check-tooling.yml');
+  assert.throws(() => check(mutated), 'the contract must reject a missing evaluator test step');
+});
+
 // The docs node is plain Python against the system interpreter, plus three commands of the agent harness on
 // the pinned Node: the instruction-file lint, the rule check and the pointer-block check. It installs no package (no npm, pip, Java or Gradle setup) and
 // its commands download nothing. Every `run:` step must start with one of these prefixes or be exactly

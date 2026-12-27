@@ -736,6 +736,15 @@
           "ci": "tooling / unit-tests"
         },
         {
+          "id": "tooling.feasibility-evaluators",
+          "kind": "test",
+          "cwd": "native-bridge/feasibility/scripts",
+          "run": ["python3", "-m", "unittest", "test_strict_background_finalize", "test_evaluator_hashes", "test_m6_phone_clock_adjudication", "test_scenario_matrix"],
+          "requires": ["python"],
+          "inputs": [{"path": "native-bridge/feasibility/scripts"}],
+          "ci": "tooling / unit-tests"
+        },
+        {
           "id": "tooling.hooked-rules-behaviour",
           "kind": "test",
           "cwd": ".",

@@ -294,6 +294,20 @@ class Provenance(unittest.TestCase):
         self.assertIsNone(prov["evaluator_files_modified"])
         self.assertTrue(all(prov["sha256"].values()))
 
+    def test_untracked_copy_in_a_foreign_repository_has_no_revision(self):
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C"]
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            (pathlib.Path(tmp) / "foreign.txt").write_text("not the evaluator")
+            subprocess.run(git + [tmp, "add", "."], check=True)
+            subprocess.run(git + [tmp, "commit", "-q", "-m", "x"], check=True)
+            for name in fin.EVALUATOR_FILES:
+                shutil.copy(HERE / name, tmp)
+            prov = fin.evaluator_provenance(tmp)
+        self.assertIsNone(prov["git_revision"])
+        self.assertIsNone(prov["evaluator_files_dirty"])
+        self.assertTrue(all(prov["sha256"].values()))
+
     def test_dirty_flag_is_scoped_to_evaluator_files_only(self):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C"]
         with tempfile.TemporaryDirectory() as tmp:
