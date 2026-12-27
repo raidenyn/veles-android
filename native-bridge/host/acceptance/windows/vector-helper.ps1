@@ -2,7 +2,7 @@
 # never beside the scripts. Adapted from the reviewed OTP-23 helper.
 $ErrorActionPreference = 'Stop'
 $Runtime = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-$Winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\*\Windows.winmd' | Sort-Object FullName | Select-Object -Last 1
+$Winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\*\Windows.winmd' | Where-Object { $_.Directory.Name -match '^\d' } | Sort-Object FullName | Select-Object -Last 1
 if (-not $Winmd) { throw 'No Windows SDK metadata (Windows.winmd) found' }
 $References = @(
     $Winmd.FullName,

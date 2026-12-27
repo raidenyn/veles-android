@@ -180,5 +180,12 @@ class ServiceHeld(Base):
             self.make("windows", spawn=self.spawn).apply("synthetic_service_denial")
 
 
+class VectorHelper(unittest.TestCase):
+    def test_the_metadata_comes_from_a_version_folder(self):
+        """The SDK's `Facade` folder sorts after the version folders and holds only forwards."""
+        text = (Path(__file__).resolve().parents[1] / "acceptance" / "windows" / "vector-helper.ps1").read_text()
+        self.assertIn("$_.Directory.Name -match '^\\d'", text)
+
+
 if __name__ == "__main__":
     unittest.main()
