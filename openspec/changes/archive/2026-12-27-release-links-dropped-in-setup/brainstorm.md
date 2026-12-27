@@ -72,6 +72,7 @@ Source: criteria
 - Apply, whole-branch review: round 1 found 0 critical, 1 high, 2 low; round 2 found none. All three are fixed. High: the `bluest` patch records did not match the source after a last import fix.
 - The verify gate did not run the vendored-patch check for that change: `tooling.verify-tests` in `scripts/verify-commands.json` does not take `vendor/bluest` as input. Not changed here.
 - On the Mac, one existing wall-clock test (`frozen_stdout_duplicate_request_id_rejected_bounded`) failed once in the first run and passed in 3 reruns and in every later full run. Not changed here.
+- Head review: round 1 found 0 critical, 0 high, 1 low: no release-level test for a report left from an earlier link. The test is added.
 
 ## Open Questions
 

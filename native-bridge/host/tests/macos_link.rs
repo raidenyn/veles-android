@@ -727,6 +727,23 @@ async fn an_end_during_the_release_releases() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_end_of_an_earlier_link_does_not_release() {
+    for held in BOTH {
+        let ledger = Arc::new(LinkLedger::default());
+        let _first = Os::on(Arc::clone(&ledger), None);
+        ledger.record_end(PHONE);
+        let second = Os::on(ledger, None);
+        let started = tokio::time::Instant::now();
+        let released = release(&second, &Tokio, held, budgets()).await;
+        assert!(!released, "{held:?}");
+        assert_eq!(started.elapsed(), budgets().disconnect);
+        let gate = ReleaseGate::new();
+        let _ = gate.finish_with(released);
+        assert!(!gate.request(), "a second connect stays fenced");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn another_phones_end_does_not_release() {
     for held in BOTH {
         let ledger = Arc::new(LinkLedger::default());
