@@ -13,26 +13,29 @@
       "build": "npm run build"
     },
     "windows_host": {
-      "sha256": "1ae15d5a4a6be8ae38c09b990939e2ed14e954584c900293138901298f902e97",
+      "sha256": "b4d2c1a9a1fe2c9d57ed599e94a8e4caf774cc047f0d7a565ceb8e05541520fb",
       "bytes": 769536,
       "rustc": "1.98.0",
       "signed": false,
-      "build": "cargo build --release --locked"
+      "build": "VELES_ALLOWED_ORIGINS set to the test extension, cargo build --release --locked",
+      "allowed_origin": "chrome-extension://ckgfjmjllhiaofhpaabilcicikamppmh/"
     },
     "macos_host": {
-      "built_sha256": "ee8ea19b90754a13c7efc43c9121aeba2a4cc2f1e45c51df53c87e356ff69bcb",
-      "signed_sha256": "e1aa28afd4828d19ceff49ea91dae1b3af372ba27131972725d7ce0f5d86e872",
+      "built_sha256": "61ba0ec3a6e94144b786bd35ede6bee92d4f649356864efce4cb5709307712a2",
+      "signed_sha256": "07c13ca08bed1e34d34b7b97909ba4efa4acce262bb6ceb4569bb1456f82eed3",
       "identifier": "me.nagaev.veles.debug",
       "designated_requirement": "equal to the accepted baseline",
       "rustc": "1.98.0",
-      "build": "cargo build --release --locked, native-bridge/host/scripts/macos-test-bundle.sh"
+      "build": "VELES_ALLOWED_ORIGINS set to the test extension, cargo build --release --locked, native-bridge/host/scripts/macos-test-bundle.sh",
+      "allowed_origin": "chrome-extension://elggceleabbfngnfkohmddkfepiofhkk/"
     }
   },
   "computers": {
     "windows": {
       "os": "Windows 11 Pro 26H2 build 26300.10251",
       "chrome_for_testing": "159.0.8154.112",
-      "native_host_registration_before": "none with a Veles name under HKCU"
+      "native_host_registration_before": "none with a Veles name under HKCU",
+      "native_host_registration_added_for_the_runs": "HKCU Chrome NativeMessagingHosts key me.nagaev.veles.bridge, to be removed after the runs"
     },
     "macos": {
       "os": "macOS 26.5.2 (25F84)",
