@@ -34,11 +34,15 @@ impl Adapter {
     }
 
     // VELES PATCH (see VELES-PATCH.md)
-    /// Like [`default`][Self::default], but `observer` is told of each state callback of the central, with `true` for
-    /// powered-on. It runs on the CoreBluetooth queue and must not call `bluest`.
+    /// Like [`default`][Self::default], but `on_state` is told of each state callback of the central, with `true` for
+    /// powered-on, and `on_end` of each disconnect and failed-connect callback, with that device, before any event is
+    /// broadcast. Both run on the CoreBluetooth queue and must not call `bluest`.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    pub async fn with_state_observer(observer: impl Fn(bool) + Send + Sync + 'static) -> Option<Self> {
-        sys::adapter::AdapterImpl::with_state_observer(observer)
+    pub async fn with_observers(
+        on_state: impl Fn(bool) + Send + Sync + 'static,
+        on_end: impl Fn(DeviceId) + Send + Sync + 'static,
+    ) -> Option<Self> {
+        sys::adapter::AdapterImpl::with_observers(on_state, on_end)
             .await
             .map(Adapter)
     }

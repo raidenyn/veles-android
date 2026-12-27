@@ -1,6 +1,6 @@
 ## 1. Release rule
 
-- [ ] 1.1 `LinkLedger` in `macos_link.rs` records ended links by design D1, and `release` accepts them by D3. Shown by tests on Linux: a report before or during the release releases the link; a report of another phone or of an earlier link does not, and nothing is announced.
+- [x] 1.1 `LinkLedger` in `macos_link.rs` records ended links by design D1, and `release` accepts them by D3. Shown by tests on Linux: a report before or during the release releases the link; a report of another phone or of an earlier link does not, and nothing is announced. (evidence: `cargo test --locked --test macos_link`, 35 passed, at a600a95)
 
 ## 2. macOS adapter
 
