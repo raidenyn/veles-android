@@ -318,6 +318,11 @@ function freshState(phase: Phase): EngineState {
     };
 }
 
+/** The `peer_state` byte of a phone confirm, or null when it names no state. */
+export function confirmedPeerState(value: number): number | null {
+    return value === PEER_STATE_ACTIVE || value === PEER_STATE_BELOW_ACTIVE ? value : null;
+}
+
 function hexOf(value: Uint8Array): string {
     return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -1349,8 +1354,7 @@ export class ClientSessionEngine {
         if (keys === null || input === null) return null;
         const expected = await confirmation(keys.phoneConfirmKey, input);
         if (!equalConstantTime(expected, body.subarray(0, HASH_BYTES))) return null;
-        const value = body[HASH_BYTES];
-        return value === PEER_STATE_ACTIVE || value === PEER_STATE_BELOW_ACTIVE ? value : null;
+        return confirmedPeerState(body[HASH_BYTES] ?? 0);
     }
 
     async #authenticate(state: EngineState): Promise<SessionEffect[]> {

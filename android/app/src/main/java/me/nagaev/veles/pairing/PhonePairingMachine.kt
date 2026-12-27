@@ -269,7 +269,7 @@ class PhonePairingMachine(
         if (admission.requestAllowed(conn) == Decision.Reject) return reject()
         if (state != PairingState.WINDOW_OPEN && state != PairingState.IDLE) return reject()
         if (!window.isOpen()) return reject()
-        val request = Request.parse(payload) ?: return malformedReject()
+        val request = PairingRequest.parse(payload) ?: return malformedReject()
         if (!takeOperationSlot()) return reject()
         if (admission.paAllowed(conn) == Decision.Reject) return reject()
 
@@ -724,17 +724,17 @@ private fun isPairingType(bytes: ByteArray): Boolean {
 }
 
 /** One validated `pairing_request` payload: the client nonce and its capability set. */
-private class Request(val clientNonce: ByteArray, val caps: ByteArray) {
+internal class PairingRequest(val clientNonce: ByteArray, val caps: ByteArray) {
     companion object {
         @Suppress("ReturnCount") // Fixed-length, version and caps are three distinct rejects.
-        fun parse(payload: ByteArray): Request? {
+        fun parse(payload: ByteArray): PairingRequest? {
             if (payload.size < REQUEST_FIXED) return null
             if (u16(payload, VERSION_OFFSET) != PROTOCOL_VERSION) return null
             val capsLength = u16(payload, CAPS_LEN_OFFSET)
             if (payload.size != REQUEST_FIXED + capsLength) return null
             val caps = payload.copyOfRange(REQUEST_FIXED, payload.size)
             if (!validCaps(caps)) return null
-            return Request(payload.copyOfRange(0, NONCE_BYTES), caps)
+            return PairingRequest(payload.copyOfRange(0, NONCE_BYTES), caps)
         }
 
         /** Sorted, duplicate-free, known capabilities with the mandatory tag first. */

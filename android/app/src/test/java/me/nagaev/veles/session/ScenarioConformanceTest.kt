@@ -46,10 +46,9 @@ import javax.crypto.spec.SecretKeySpec
  * Every in-scope `records.json` / `reconnect.json` scenario is replayed against the real
  * [PhoneSessionEngine]; the scenario inventory (`protocol/conformance/otp-09-scenarios.json`)
  * decides which ids execute, which are endpoint-effect checks for trace-validation negatives,
- * and which are deferred with an owning task. The OTP-10 inventory
+ * and which are shown by named delivery tests of each side. The OTP-10 inventory
  * (`protocol/conformance/otp-10-scenarios.json`) owns the `enrollment.json` traces and the ids
- * OTP-09 deferred to OTP-10: its entry for an id overrides the OTP-09 `deferred:OTP-10` entry,
- * and no other overlap between the two files is allowed. `enrollment.json` ids stay with the
+ * OTP-09 left to it, and the two files do not overlap. `enrollment.json` ids stay with the
  * OTP-10 enrollment runners, so this runner only executes `records.json` / `reconnect.json` ids.
  * The TypeScript runner drives the client engine over the same merged inventory.
  *
@@ -91,54 +90,31 @@ class ScenarioConformanceTest {
             ScenarioFixtures.enrollmentIds - FIXTURE_SELF_CHECK_IDS,
             otp10Inventory.keys - ScenarioFixtures.sessionIds,
         )
-        inventory.forEach { (id, entry) -> assertClassification("otp-09", id, entry, OTP09_DEFERRAL) }
-        otp10Inventory.forEach { (id, entry) ->
-            assertClassification("otp-10", id, entry, OTP10_DEFERRAL)
-        }
+        inventory.forEach { (id, entry) -> assertClassification("otp-09", id, entry) }
+        otp10Inventory.forEach { (id, entry) -> assertClassification("otp-10", id, entry) }
         assertEquals(
             "execute scenarios (OTP-11 moved the mutual-removal and revoke scenarios in)",
             24,
             inventory.values.count { it == "execute" },
         )
-        assertTrue(
-            "the OTP-09 inventory must defer explicit work",
-            inventory.values.any { it is String && it.startsWith("deferred:") },
-        )
     }
 
     @Test
-    fun otp10InventoryOwnsTheFormerOtp09DeferralsWithoutOverlap() {
-        // OTP-10 is implemented: the ten former OTP-09 deferrals now live only in the
-        // OTP-10 inventory (no OTP-09 entry may still override them).
-        val deferredToOtp10 = inventory.filterValues { it == "deferred:OTP-10" }.keys
-        assertEquals(
-            "an OTP-10 entry may only override the OTP-09 deferred:OTP-10 entry of the same id",
-            deferredToOtp10,
-            otp10Inventory.keys.intersect(inventory.keys),
-        )
+    fun otp10InventoryOverlapsNoOtp09Entry() {
         assertTrue(
-            "an OTP-10 entry must never override an executed OTP-09 id",
-            otp10Inventory.keys.intersect(inventory.filterValues { it == "execute" }.keys).isEmpty(),
+            "an OTP-10 entry must never override an OTP-09 entry",
+            otp10Inventory.keys.intersect(inventory.keys).isEmpty(),
         )
         assertEquals(
-            "the OTP-10 inventory owns exactly the ten recovery ids OTP-09 deferred",
+            "the OTP-10 inventory owns exactly ten recovery ids",
             10,
             otp10Inventory.keys.count { it in ScenarioFixtures.sessionIds },
         )
     }
 
     @Test
-    fun nothingIsDeferredToOtp10() {
-        // OTP-10 is implemented: the merged inventory owns every former deferral as an
-        // executed scenario or an explicit engine-effect assertion.
-        assertTrue(
-            "no OTP-09 entry may still defer to OTP-10",
-            inventory.values.none { it == "deferred:OTP-10" },
-        )
-        assertTrue(
-            "no OTP-10 entry may defer to a plan task",
-            otp10Inventory.values.none { it is String && OTP10_DEFERRAL.matches(it) },
-        )
+    fun nothingIsDeferred() {
+        assertTrue(effectiveInventory.values.none { it is String && it.startsWith("deferred:") })
     }
 
     @Test
@@ -187,7 +163,7 @@ class ScenarioConformanceTest {
 
     @Test
     fun everyEngineEffectPhoneScenarioPasses() {
-        executionInventory.filterValues { it is JsonObject }.forEach { (id, entry) ->
+        executionInventory.filterValues { it is JsonObject && "engine-effect" in it }.forEach { (id, entry) ->
             val fixture = ScenarioFixtures.byId(id)
             if (fixture.role != "phone") return@forEach
             val run = runScenario(fixture)
@@ -221,17 +197,22 @@ class ScenarioConformanceTest {
     }
 
     @Test
-    fun deferredScenariosArePrintedWithTheirOwningTask() {
-        effectiveInventory.filterValues { it is String && it.startsWith("deferred:") }
-            .toSortedMap()
-            .forEach { (id, owner) ->
-                println("deferred $id -> ${(owner as String).removePrefix("deferred:")}")
-            }
+    fun everyDeliveryScenarioNamesAPhoneTestThatExists() {
+        effectiveInventory.forEach { (id, entry) ->
+            val delivery = (entry as? JsonObject)?.get("delivery") as? JsonObject ?: return@forEach
+            val named = (delivery.getValue("kotlin") as JsonPrimitive).content
+            val (name, test) = named.split('#')
+            val type = Class.forName("me.nagaev.veles.delivery.$name")
+            assertTrue(
+                "$id names $named, which does not exist",
+                type.methods.any { it.name == test && it.isAnnotationPresent(Test::class.java) },
+            )
+        }
     }
 
     @Test
     fun everyEffectNameInAnExecutedScenarioIsMapped() {
-        executionInventory.filterValues { it == "execute" || it is JsonObject }.keys.forEach { id ->
+        executionInventory.filterValues { it == "execute" || it is JsonObject && "engine-effect" in it }.keys.forEach { id ->
             val fixture = ScenarioFixtures.byId(id)
             if (fixture.role != "phone") return@forEach
             val effects = fixture.expected["effects"]?.jsonObject ?: return@forEach
@@ -270,21 +251,23 @@ class ScenarioConformanceTest {
         )
     }
 
-    private fun assertClassification(source: String, id: String, entry: Any, deferral: Regex) {
+    private fun assertClassification(source: String, id: String, entry: Any) {
         when (entry) {
-            is String -> assertTrue(
-                "$source $id has an unsupported classification $entry",
-                entry == "execute" || deferral.matches(entry),
-            )
-            is JsonObject -> {
-                val effect = entry["engine-effect"] as? JsonObject
-                assertNotNull("$source $id engine-effect must be an object", effect)
-                listOf("terminate", "erase", "deliver").forEach { key ->
-                    assertNotNull("$source $id engine-effect.$key is required", effect?.get(key))
-                }
-            }
+            is String -> assertEquals("$source $id has an unsupported classification", "execute", entry)
+            is JsonObject -> assertObjectClassification(source, id, entry)
             else -> throw AssertionError("$source $id has an unsupported classification")
         }
+    }
+
+    private fun assertObjectClassification(source: String, id: String, entry: JsonObject) {
+        val (form, keys) = if ("delivery" in entry) {
+            "delivery" to listOf("kotlin", "typescript")
+        } else {
+            "engine-effect" to listOf("terminate", "erase", "deliver")
+        }
+        val value = entry[form] as? JsonObject
+        assertNotNull("$source $id $form must be an object", value)
+        keys.forEach { assertNotNull("$source $id $form.$it is required", value?.get(it)) }
     }
 
     private fun assertMapped(name: String) {
@@ -361,12 +344,6 @@ class ScenarioConformanceTest {
             "st-neg-unknown-machine",
             "st-neg-step-expect-wrong",
         )
-
-        /** The OTP-09 inventory defers implementation work to a later change. */
-        val OTP09_DEFERRAL = Regex("deferred:OTP-[0-9]+(?:/[0-9]+)?")
-
-        /** The OTP-10 inventory defers a scenario to the plan task that will execute it. */
-        val OTP10_DEFERRAL = Regex("deferred:Task [0-9]+")
 
         /** OTP2-REV-001: the executed trace that must observe the coordinator's own disconnect. */
         const val REVOKE_SCENARIO_ID = "st-rec-revoke-disconnects-connected-peer"

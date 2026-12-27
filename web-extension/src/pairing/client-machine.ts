@@ -163,7 +163,7 @@ function validCaps(caps: Uint8Array): boolean {
     return caps.every((cap, index) => index === 0 || caps[index - 1] < cap);
 }
 
-interface Offer {
+export interface Offer {
     pairingId: Uint8Array;
     phoneNonce: Uint8Array;
     caps: Uint8Array;
@@ -171,7 +171,7 @@ interface Offer {
 }
 
 /** `pairing_offer`: pairing_id || phone_nonce || version || caps_len || caps || pA. */
-function parseOffer(payload: Uint8Array): Offer {
+export function parseOffer(payload: Uint8Array): Offer {
     const fixed = PAIRING_ID_BYTES + NONCE_BYTES + 4;
     if (payload.length < fixed + POINT_BYTES) throw new ClientReject();
     if (u16(payload, PAIRING_ID_BYTES + NONCE_BYTES) !== 1) throw new ClientReject();

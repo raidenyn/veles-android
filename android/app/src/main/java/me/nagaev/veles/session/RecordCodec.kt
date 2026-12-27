@@ -74,6 +74,15 @@ object RecordCodec {
         record: ByteArray,
     ): OpenedRecord {
         requireKeyMaterial(key, prefix, sessionIdPrefix)
+        val type = requireHeader(record, direction, expectedSequence, sessionIdPrefix)
+        val header = record.copyOfRange(0, HEADER)
+        val body = decrypt(key, nonce(prefix, expectedSequence), header, record.copyOfRange(HEADER, record.size))
+        requireBody(type, body)
+        return OpenedRecord(type, expectedSequence, body)
+    }
+
+    /** Every check of a record's header, before any key is used. Returns the record type. */
+    internal fun requireHeader(record: ByteArray, direction: Direction, expectedSequence: ULong, sessionIdPrefix: ByteArray): Int {
         if (record.size < HEADER + TAG || record.size > MAX_RECORD) reject()
         if (u8(record, 0) != PROTOCOL_VERSION || u8(record, 1) != SCHEMA_VERSION) reject()
         if (u8(record, 2) != direction.wire) reject()
@@ -85,10 +94,7 @@ object RecordCodec {
         if (ciphertextLength > MAX_CIPHERTEXT) reject()
         if (record.size != HEADER + ciphertextLength + TAG) reject()
         if (!sessionIdPrefix.contentEquals(record.copyOfRange(SESSION_OFFSET, HEADER))) reject()
-        val header = record.copyOfRange(0, HEADER)
-        val body = decrypt(key, nonce(prefix, sequence), header, record.copyOfRange(HEADER, record.size))
-        requireBody(type, body)
-        return OpenedRecord(type, sequence, body)
+        return type
     }
 
     private fun header(

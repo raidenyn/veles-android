@@ -6,6 +6,9 @@ import me.nagaev.veles.trust.TrustEncoding
 import java.security.KeyPair
 import java.security.MessageDigest
 
+private const val PEER_STATE_ACTIVE = 0x01
+private const val PEER_STATE_BELOW_ACTIVE = 0x02
+
 /**
  * Phone-role reconnect engine: bytes in, [SessionEffect]s out (veles-v1.md §11.3 phone rows).
  *
@@ -606,7 +609,7 @@ class PhoneSessionEngine(
         val expected = ReconnectKeySchedule.confirmation(open.clientConfirmKey, input)
         if (!MessageDigest.isEqual(expected, body.copyOfRange(0, HASH_BYTES))) return null
         val stateByte = body[HASH_BYTES].toInt() and U8_MASK
-        return stateByte.takeIf { it == PEER_STATE_ACTIVE || it == PEER_STATE_BELOW_ACTIVE }
+        return confirmedPeerState(stateByte)
     }
 
     private fun deriveKeys(
@@ -737,8 +740,6 @@ class PhoneSessionEngine(
         private const val HASH_BYTES = 32
         private const val SESSION_PREFIX_BYTES = 8
         private const val U8_MASK = 0xFF
-        private const val PEER_STATE_ACTIVE = 0x01
-        private const val PEER_STATE_BELOW_ACTIVE = 0x02
         private const val CONFIRM_SEQUENCE: ULong = 0uL
 
         private const val STAGE_UNEXPECTED_FRAME = "unexpected_frame"
@@ -769,3 +770,6 @@ class PhoneSessionEngine(
         }
     }
 }
+
+/** The `peer_state` byte of a client confirm, or null when it names no state. */
+internal fun confirmedPeerState(value: Int): Int? = value.takeIf { it == PEER_STATE_ACTIVE || it == PEER_STATE_BELOW_ACTIVE }
