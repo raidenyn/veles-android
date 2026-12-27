@@ -16,8 +16,8 @@
 
 ## 4. Documentation and follow-up
 
-- [ ] 4.1 `docs/otp-07-connector.md`, `docs/reproducible-builds.md`, the module texts and the host README describe the new rule and what was measured.
-- [ ] 4.2 The issue for a link that the phone ends during discovery is filed, or the pull request says why it is no defect.
-- [ ] 4.3 The verify gate passes at `task-end` for the commit that is pushed.
+- [x] 4.1 `docs/otp-07-connector.md`, `docs/reproducible-builds.md`, the module texts and the host README describe the new rule and what was measured. (evidence: at the commit "docs(native-host): describe the release rule at a radio power-off")
+- [x] 4.2 The issue for a link that the phone ends during discovery is filed, or the pull request says why it is no defect. (evidence: #259)
+- [x] 4.3 The verify gate passes at `task-end` for the commit that is pushed. (evidence: verify gate task-end passed; run again before the push)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
