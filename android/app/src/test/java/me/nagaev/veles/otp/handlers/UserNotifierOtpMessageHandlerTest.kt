@@ -1,5 +1,6 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -117,6 +118,19 @@ class UserNotifierOtpMessageHandlerTest {
     private fun assertOnePostedNotCopied() {
         assertEquals(1, shadowOf(notificationManager).allNotifications.size)
         assertEquals("Copy 123456", postedActionTitle())
+    }
+
+    @Test
+    fun copiesWhenTheChannelIsBlocked() = runTest {
+        coEvery { settingsRepository.isAutoCopyEnabled() } returns true
+        every { otpClipboard.copy("123456") } returns true
+        notificationManager.createNotificationChannel(
+            NotificationChannel(OtpNotificationBuilder.CHANNEL_ID, "OTP", NotificationManager.IMPORTANCE_NONE),
+        )
+
+        receive()
+
+        verify { otpClipboard.copy("123456") }
     }
 
     @Test

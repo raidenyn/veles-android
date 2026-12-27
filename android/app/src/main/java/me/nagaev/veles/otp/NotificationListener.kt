@@ -31,6 +31,7 @@ class NotificationListener(
     velesLog: VelesLog? = null,
     testResultFlow: TestResultFlow? = null,
     redactionStateFlow: RedactionStateFlow? = null,
+    notificationGate: OtpNotificationGate? = null,
 ) : NotificationListenerService() {
     companion object {
         const val ACTION_REBIND = "me.nagaev.veles.action.REBIND"
@@ -61,6 +62,10 @@ class NotificationListener(
     private val redactionStateFlowOverride: RedactionStateFlow? = redactionStateFlow
     private val redactionStateFlow: RedactionStateFlow by lazy {
         redactionStateFlowOverride ?: entryPoint.redactionStateFlow()
+    }
+    private val notificationGateOverride: OtpNotificationGate? = notificationGate
+    private val notificationGate: OtpNotificationGate by lazy {
+        notificationGateOverride ?: entryPoint.otpNotificationGate()
     }
 
     override fun onCreate() {
@@ -162,7 +167,7 @@ class NotificationListener(
                 )
             }
 
-            if (handlingResult.status == MessageHandlingResult.Status.ACCEPTED) {
+            if (handlingResult.status == MessageHandlingResult.Status.ACCEPTED && notificationGate.canPost()) {
                 cancelNotification(it.key)
             }
         }
