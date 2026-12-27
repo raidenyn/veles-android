@@ -170,11 +170,15 @@ async function drive(run: Run, steps: Step[]): Promise<void> {
     }
 }
 
-/** The phones stay awake, except in a case that locks one. */
+/** The phones start awake and stay so, except in a case that locks one. */
 async function keepAwake(session: Session): Promise<void> {
-    if (!session.attached || session.test.steps.some((step) => step.action === 'lock')) return;
-    await session.attached.phones.a.keepAwake();
-    await session.attached.phones.b.keepAwake();
+    if (!session.attached) return;
+    const { a, b } = session.attached.phones;
+    await a.wake();
+    await b.wake();
+    if (session.test.steps.some((step) => step.action === 'lock')) return;
+    await a.keepAwake();
+    await b.keepAwake();
 }
 
 /** The end of the observation; a run that failed has its observer ended only. */

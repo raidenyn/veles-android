@@ -41,6 +41,8 @@ export interface Phone {
     traceStart(run: string): Promise<void>;
     traceKinds(): Promise<TraceEvent[]>;
     facts(): Promise<{ version: string; updated: string }>;
+    /** Screen on and past a swipe lock, which would hold back every delivery. */
+    wake(): Promise<void>;
     keepAwake(): Promise<void>;
     /** Ends when the codes of a `burst` are all posted. */
     settled(): Promise<void>;
@@ -155,7 +157,7 @@ class AdbPhone implements Phone {
         }
     }
 
-    private async wake(): Promise<void> {
+    async wake(): Promise<void> {
         await this.shell('input', 'keyevent', 'KEYCODE_WAKEUP');
         await this.shell('wm', 'dismiss-keyguard');
     }

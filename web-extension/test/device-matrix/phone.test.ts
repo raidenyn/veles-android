@@ -206,6 +206,15 @@ describe('outside actions', () => {
         expect(device.calls).toContain('shell svc power stayon usb');
     });
 
+    it('wakes a sleeping phone and passes its swipe lock', async () => {
+        const { phone: a, device } = setup('on');
+        await a.wake();
+        expect(device.calls).toEqual([
+            'shell input keyevent KEYCODE_WAKEUP',
+            'shell wm dismiss-keyguard',
+        ]);
+    });
+
     it('posts thirty codes beside the next steps and waits for the last', async () => {
         const { phone: a, device, secrets, clock } = setup('on');
         device.answers['enabled_notification_listeners'] = 'me.example.app/x.Listener';
