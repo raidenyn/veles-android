@@ -428,6 +428,19 @@ class SafeAdbTests(RigBase):
                 adb("A", *args)
             self.assertEqual(len(self.world.argv_log), before, f"runner was reached for {args}")
 
+    def test_a_read_that_ends_in_a_protocol_fault_is_read_again_at_most_twice(self):
+        fault = R.CmdResult(1, b"", b"error: protocol fault (couldn't read status): Success\n")
+        for faults, calls, rc in ((1, 2, 0), (2, 3, 0), (5, 3, 1)):
+            with self.subTest(faults=faults):
+                made = []
+
+                def runner(argv):
+                    made.append(argv)
+                    return fault if len(made) <= faults else R.CmdResult(0, b"1", b"")
+
+                result = R.SafeAdb(runner, "/opt/adb", self.config())("A", "shell", "date", "+%s%3N")
+                self.assertEqual((len(made), result.rc), (calls, rc))
+
     def test_adb_path_must_be_absolute_and_serial_slot_must_exist(self):
         with self.assertRaises(Refused):
             R.SafeAdb(self.world.runner, "adb", self.config())

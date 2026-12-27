@@ -168,10 +168,16 @@ class SafeAdb:
     def __call__(self, slot, *args):
         self.check(args, slot)
         serial = self.config.serials[slot]
-        result = self.runner([self.adb_path, "-s", serial, *args])
-        if not isinstance(result, CmdResult):
-            result = CmdResult(*result)
-        return result
+        return self._read([self.adb_path, "-s", serial, *args])
+
+    def _read(self, argv):
+        """Every allowed command only reads, so a broken transport is asked again."""
+        for attempt in range(1, ADB_ATTEMPTS + 1):
+            result = self.runner(argv)
+            if not isinstance(result, CmdResult):
+                result = CmdResult(*result)
+            if result.rc == 0 or adb_error_kind(result.err) != "protocol fault" or attempt == ADB_ATTEMPTS:
+                return result
 
 
 def subprocess_runner(timeout_s=60):
@@ -251,6 +257,7 @@ def parse_epoch_ms(res):
     return int(text)
 
 
+ADB_ATTEMPTS = 3
 ADB_ERRORS = ("No such file", "Permission denied", "offline", "not found", "closed", "protocol fault", "connection reset", "timed out")
 
 
