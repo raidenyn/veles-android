@@ -550,7 +550,7 @@
           "id": "native-host.test",
           "kind": "test",
           "cwd": ".",
-          "run": ["./gradlew", "bridgeHostTest"],
+          "run": ["./gradlew", "bridgeHostTest", "bridgeHostFuzzSmoke"],
           "requires": ["java-home", "rustup-host"],
           "inputs": [
             {"path": "{gradle_user_home}/gradle.properties"},
@@ -560,7 +560,7 @@
           "ci": "native-host / unit-tests (linux)",
           "related": {
             "strategy": "crate",
-            "crates": {"native-bridge/host/": ["./gradlew", "bridgeHostTest"]}
+            "crates": {"native-bridge/host/": ["./gradlew", "bridgeHostTest", "bridgeHostFuzzSmoke"]}
           }
         },
         {

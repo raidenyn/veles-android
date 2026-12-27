@@ -1,8 +1,8 @@
 #!/bin/sh
 # Guard against raw android.util.Log usage outside LogSink.kt (the `android / lint` CI guard).
 #
-# Run from the repository root, with no arguments. Exit 0 when clean, 1 on a match. The two greps,
-# their `::error::` lines and the exit status are the inline CI block's, moved here verbatim.
+# Run from the repository root, with no arguments. Exit 0 when clean, 1 on a match. The first two
+# greps were the inline CI block; the third covers the other channels to the system log.
 set -u
 
 fail=0

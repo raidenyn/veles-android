@@ -70,7 +70,7 @@ jobs:
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
         run: rustup show active-toolchain
-      - run: ./gradlew bridgeHostTest
+      - run: ./gradlew bridgeHostTest bridgeHostFuzzSmoke
 
   unit-tests-windows:
     name: unit-tests (windows)

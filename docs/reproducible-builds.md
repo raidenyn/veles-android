@@ -496,6 +496,7 @@ is part of this work; packaging remains OTP-25).
 |---|---|
 | `bridgeHostToolchainCheck` | asserts `rustc 1.98.0` resolves in `native-bridge/host` (its own `rust-toolchain.toml`) |
 | `bridgeHostFormat` / `bridgeHostLint` / `bridgeHostTest` | `cargo fmt --check`, `cargo clippy --all-targets --locked -D warnings`, `cargo test --locked` |
+| `bridgeHostFuzzSmoke` | the seeded driver in `native-bridge/host/fuzz`: 20,000 runs of `strict_envelope` and of `fragment_stream`, 10,000 of `core_sequence`, seed 1 |
 | `bridgeHostBuild` | `cargo build --locked --release --bin veles-native-host` (no features) → `build/native-bridge/host/veles-native-host[.exe]` + `SHA256SUMS`; fails if the executable is missing and never falls back to the scaffold binary |
 
 The compile-time origin allowlist `VELES_ALLOWED_ORIGINS` is declared as a Gradle task input of the host

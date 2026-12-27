@@ -55,7 +55,7 @@ What each check runs:
 | `rust / jni-integration` | the clean contract in one job, in this order: `assembleDebug` (root alias), `verify-apk-jni.sh`, `rustHostJni`, `rustWasm`, extension `npm ci && npm run build`, `./gradlew clean`, `assert-clean.sh`, `assembleDebug` (root alias), `verify-apk-jni.sh`, then the Rust tool cache refill |
 | `protocol / contract-tests` | `protocolCheck` |
 | `native-host / lint` | `bridgeHostToolchainCheck`, `bridgeHostFormat`, `bridgeHostLint` (Linux) |
-| `native-host / unit-tests (linux)` | `bridgeHostTest` |
+| `native-host / unit-tests (linux)` | `bridgeHostTest bridgeHostFuzzSmoke`; the seeded parser driver runs on this one platform |
 | `native-host / unit-tests (windows, macos)` | `bridgeHostToolchainCheck bridgeHostFormat bridgeHostLint bridgeHostTest`; lint runs here as well because clippy only sees the cfg-gated WinRT / CoreBluetooth adapters on their own OS |
 | `native-host / build-contract` | `python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'` |
 | `native-host / compile (windows, macos)` | `bridgeHostBuild`; uploads the CI artifacts `native-host-windows` (exe + `SHA256SUMS`) and `native-host-macos` (mode-preserving tar + `.sha256`). These are uploaded on every run of this node, an intentional exception to "no label, no component artifact": they are check artifacts, never release assets |

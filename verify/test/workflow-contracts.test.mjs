@@ -683,7 +683,7 @@ const CI_COMMAND_INVENTORY = [
   'protocolCheck',
   'npm run format:check', 'npm run lint', 'npm run typecheck', 'npm test', 'npm run test:bundle', 'npm run test:browser',
   'rustFormat', 'rustLint', 'rustTest', 'verify-apk-jni.sh', 'assert-clean.sh',
-  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostBuild', 'test_build_contract.py',
+  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', 'test_build_contract.py',
   'bridgeInstallerFormat', 'bridgeInstallerLint', 'bridgeInstallerTest', 'bridgeInstallerScriptsTest',
   'bridgeFormat', 'bridgeLint', 'bridgeTypecheck', 'bridgeNpmTest', 'bridgeRustFormat', 'bridgeRustLint', 'bridgeRustTest',
   'workflow-contracts.test.mjs',
@@ -3545,7 +3545,7 @@ function assertAndroidCheckLayout(source, scriptText, pairingScriptText) {
   assert.equal(stepRunText(log).trim(), 'android/scripts/check-raw-log.sh', 'the raw-Log guard must run its script');
   assert.equal(stepWorkingDirectory(log), null, 'the raw-Log guard must run from the repository root');
   const rawLogGreps = scriptText.split('\n').filter((line) => line.includes('--include=*.kt'));
-  assert.equal(rawLogGreps.length, 2, 'android/scripts/check-raw-log.sh must keep both greps');
+  assert.equal(rawLogGreps.length, 3, 'android/scripts/check-raw-log.sh must keep its three greps');
   for (const line of rawLogGreps) {
     assert.match(line, /android\/app\/src\/main android\/app\/src\/debug --include=\*\.kt/, 'each raw-Log grep must scan the relocated main and debug sources');
     assert.match(line, /grep -v "LogSink\.kt"/, 'each raw-Log grep must keep the LogSink.kt exemption');
