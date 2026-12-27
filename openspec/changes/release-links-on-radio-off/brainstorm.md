@@ -104,3 +104,8 @@ The message that explained the question said that the two-link case had 3 cycles
 ## Open Questions
 
 None.
+- Reviewer: claudeAgent/claude-opus-5-6#medium for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply: a flaky process test (`broken_stdout_terminates_clean_bounded`, flaky on the base branch too) is fixed in the test.
+- Apply: the Mac run cases take no picture, because the tool refuses one while a phone is stored under the name "Phone".
+- Apply: the first radio-switch program ran outside the signed test bundle and caused one Bluetooth prompt for `bt`; the runs use the bundled one.
+- Apply: #259 filed for a link that the phone drops during discovery (read from the code, not tried).
