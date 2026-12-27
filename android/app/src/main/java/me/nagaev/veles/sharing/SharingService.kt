@@ -154,10 +154,11 @@ internal class SharingService : Service() {
                     sessionHost(BuildSessionExtensions.transport(this, transport))
                 }
                 val extended = BuildSessionExtensions.listener(this, listener)
-                gatt = SharingGattServer(this, ::onGattState, extended, SharingState.updateDeviceRefused).also {
-                    transport.server = it
-                    it.start()
-                }
+                val server = SharingGattServer(this, ::onGattState, extended, SharingState.updateDeviceRefused)
+                transport.server = server
+                // Held before it starts, so a failure during the start closes it.
+                gatt = server
+                server.start()
             }
         } catch (_: SecurityException) {
             fail(SharingAvailability.PermissionRequired)

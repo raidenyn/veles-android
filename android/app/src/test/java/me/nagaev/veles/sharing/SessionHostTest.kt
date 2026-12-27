@@ -1256,12 +1256,48 @@ class SessionHostTest {
         stateChangedAtMillis = 0L,
     )
 
+    @Test
+    fun closingAllErasesAHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.closeAll() }
+    }
+
+    @Test
+    fun cancellingPairingsErasesAHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.cancelPairings() }
+    }
+
+    @Test
+    fun removingAPeerErasesItsHungPairingWithinTheLimit() = runTest {
+        assertExplicitEndingErases { it.closePeer(BOUND_PEER) }
+    }
+
+    /** A disconnect that was asked for does not wait for a step that never returns to erase keys. */
+    private suspend fun TestScope.assertExplicitEndingErases(end: suspend (SessionHost) -> Unit) {
+        val pairing = HungPairingConnection(bound = BOUND_PEER)
+        val host = host(pairingFactory = { pairing }) { engine(TestClient()) }
+        val gen = ConnectionGeneration("aa", 1)
+        connect(host, gen)
+        host.onRecord(gen, byteArrayOf(PAIRING_FIRST_FRAME), RecordingAdmission())
+        runCurrent()
+
+        val ending = launch { end(host) }
+        advanceTimeBy(SessionLimits.FORCED_ERASURE_MS)
+        runCurrent()
+
+        assertEquals("the keys do not wait for the hung step", 1, pairing.erasures)
+        ending.cancel()
+        host.onDisconnected(gen)
+    }
+
     /** A pairing whose frame step never returns, as a hung trust store call. */
-    private class HungPairingConnection(private val hang: Boolean = true) : PairingConnection {
+    private class HungPairingConnection(
+        private val hang: Boolean = true,
+        private val bound: String? = null,
+    ) : PairingConnection {
         var erasures = 0
             private set
 
-        override fun boundPeerId(): String? = null
+        override fun boundPeerId(): String? = bound
 
         override fun eraseNow() {
             erasures++
@@ -1317,6 +1353,7 @@ class SessionHostTest {
         const val SATURATION_ATTEMPTS = 33
 
         /** Any `0x02`-`0x05` first frame selects the pairing path. */
+        private const val BOUND_PEER = "00112233445566778899aabbccddeeff"
         const val PAIRING_FIRST_FRAME: Byte = 0x03
 
         /** The version byte every protected record starts with (pre-auth frames never carry it). */

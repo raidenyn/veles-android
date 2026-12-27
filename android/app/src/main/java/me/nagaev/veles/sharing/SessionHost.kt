@@ -286,6 +286,14 @@ class SessionHost(
         if (withTimeoutOrNull(SessionLimits.FORCED_ERASURE_MS) { live.endedSignal.await() } == null) eraseKeysNow(live)
     }
 
+    /**
+     * An explicit ending has the same cleanup limit as a lost link. Started for every selected
+     * generation before any of them is waited for, because a hung step holds its mutex.
+     */
+    private fun watchEndings(lives: Collection<Live>) {
+        lives.forEach { scope.launch { watchCleanup(it) } }
+    }
+
     /** Takes no mutex and does not suspend; the ordered teardown still follows. */
     private fun eraseKeysNow(live: Live) {
         live.engine?.teardown()
@@ -515,6 +523,7 @@ class SessionHost(
         val lives = synchronized(registry) {
             sessions.values.filter { !it.ended && it.pairing != null }
         }
+        watchEndings(lives)
         lives.forEach { live ->
             live.mutex.withLock {
                 if (!isCurrent(live)) return@withLock
@@ -574,6 +583,7 @@ class SessionHost(
      */
     @Suppress("TooGenericExceptionCaught") // A disconnect failure of one generation never aborts another.
     private suspend fun endAll(lives: List<Live>) {
+        watchEndings(lives)
         var failure: Exception? = null
         for (live in lives) {
             try {

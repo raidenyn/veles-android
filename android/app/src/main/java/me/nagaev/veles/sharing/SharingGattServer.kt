@@ -524,6 +524,11 @@ internal class SharingGattServer(
 
     fun start() {
         check(Looper.myLooper() == Looper.getMainLooper())
+        guarded(::open)
+        if (!closed) handler.postDelayed(sweep, 1000)
+    }
+
+    private fun open() {
         server = manager.openGattServer(context, callbacks)
         val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
             addCharacteristic(
@@ -536,7 +541,6 @@ internal class SharingGattServer(
             addCharacteristic(notify)
         }
         if (server?.addService(service) != true) onState(SharingAvailability.Failed)
-        handler.postDelayed(sweep, 1000)
     }
 
     private fun startAdvertising() {
@@ -700,12 +704,16 @@ internal class SharingGattServer(
 
     /** Stops this server's own advertisement; the adapter may be off or the permission revoked. */
     private fun stopAdvertisingQuietly() {
+        quietly { advertiser?.stopAdvertising(advertising) }
+    }
+
+    /** A cleanup call: a stack that throws must not stop the rest of the close or end the process. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Local state is erased either way.
+    private inline fun quietly(block: () -> Unit) {
         try {
-            advertiser?.stopAdvertising(advertising)
-        } catch (_: SecurityException) {
-            /* Permission revoked. */
-        } catch (_: IllegalStateException) {
-            /* The adapter is off. */
+            block()
+        } catch (_: RuntimeException) {
+            /* Permission revoked, adapter off or a failing stack. */
         }
     }
 
@@ -867,11 +875,7 @@ internal class SharingGattServer(
         overflowed.clear()
         handler.removeCallbacksAndMessages(null)
         stopAdvertisingQuietly()
-        devices.keys.toList().forEach { id ->
-            try {
-                disconnect(id)
-            } catch (_: SecurityException) { /* Local state already erased. */ }
-        }
+        devices.keys.toList().forEach { id -> quietly { disconnect(id) } }
         dismissed.clear()
         undecided.clear()
         synchronized(stateLock) {
@@ -880,12 +884,8 @@ internal class SharingGattServer(
             stale.clear()
         }
         transport.clear()
-        try {
-            server?.clearServices()
-        } catch (_: SecurityException) { /* Permission revoked. */ }
-        try {
-            server?.close()
-        } catch (_: SecurityException) { /* Permission revoked. */ }
+        quietly { server?.clearServices() }
+        quietly { server?.close() }
         server = null
     }
 

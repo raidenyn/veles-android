@@ -1889,7 +1889,9 @@
         "tests": [
           "android/app/src/test/java/me/nagaev/veles/pairing/ActivationEngineTest.kt",
           "android/app/src/test/java/me/nagaev/veles/pairing/ActivationInterruptionTest.kt",
-          "web-extension/test/pairing/client-machine.test.ts"
+          "web-extension/test/pairing/client-machine.test.ts",
+          "android/app/src/test/java/me/nagaev/veles/pairing/EnrollmentErasureTest.kt",
+          "web-extension/test/pairing/activation.test.ts"
         ],
         "ci_job": "android / unit-tests, web-extension / unit-tests"
       }
@@ -2046,7 +2048,9 @@
           "android/app/src/test/java/me/nagaev/veles/sharing/SessionHostTest.kt",
           "android/app/src/test/java/me/nagaev/veles/pairing/EnrollmentFlowTest.kt",
           "web-extension/test/session/recovery-keys.test.ts",
-          "web-extension/test/pairing/client-machine.test.ts"
+          "web-extension/test/pairing/client-machine.test.ts",
+          "android/app/src/test/java/me/nagaev/veles/pairing/EnrollmentErasureTest.kt",
+          "web-extension/test/connector/close-peer.test.ts"
         ],
         "ci_job": "android / unit-tests, web-extension / unit-tests"
       }

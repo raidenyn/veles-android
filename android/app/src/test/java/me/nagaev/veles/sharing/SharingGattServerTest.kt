@@ -281,6 +281,35 @@ class SharingGattServerTest {
         return cb.captured
     }
 
+    @Test fun aStackThatThrowsAtOpenFailsInsteadOfCrashing() {
+        every { manager.openGattServer(context, any()) } throws IllegalArgumentException("stack")
+        states.clear()
+
+        start(listener)
+
+        assertEquals(listOf(SharingAvailability.Failed), states)
+    }
+
+    @Test fun aStackThatThrowsAtAddServiceFailsInsteadOfCrashing() {
+        every { platform.addService(any()) } throws IllegalArgumentException("stack")
+        states.clear()
+
+        start(listener)
+
+        assertEquals(listOf(SharingAvailability.Failed), states)
+    }
+
+    @Test fun aStackThatThrowsAtCloseStillCloses() {
+        advertisingCallback()
+        every { advertiser.stopAdvertising(any<AdvertiseCallback>()) } throws IllegalArgumentException("stack")
+        every { platform.clearServices() } throws IllegalArgumentException("stack")
+        every { platform.close() } throws IllegalArgumentException("stack")
+
+        subject.close()
+
+        verify { platform.close() }
+    }
+
     @Test fun anUnexpectedStackExceptionFails() {
         every { advertiser.startAdvertising(any(), any(), any()) } throws IllegalArgumentException("stack")
 
