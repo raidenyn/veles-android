@@ -134,6 +134,14 @@ class _Assembly:
             return False
         return True
 
+    def monitor_writes(self, factory, child_env):
+        """The write monitor of a Chrome case, or None. What it sets in the environment applies to Chrome."""
+        if factory is None or self.case["kind"] != "chrome":
+            return None
+        monitor = factory(self.family, self.case, self.work, self.host)
+        child_env.update(getattr(monitor, "env", {}))
+        return monitor
+
     def add_observer(self, windows_census):
         self.observer = observers.Observer("windows" if self.family == "windows" else "macos", self.run, windows_census)
 
@@ -275,12 +283,13 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
         rec.fields["chrome_extension"] = {"id": ext_id, "origin": origin}
         if not parts.record_identity(temp_root, adapter or probes.adapter_context, adapter_run):
             return rec.finalize()
+        monitor = parts.monitor_writes(write_monitor, child_env)
         parts.add_observer(windows_census)
         if not parts.prepare_chrome(origin, new_session, home, system_root, backend_factory, state_dir, env):
             return rec.finalize()
         ctx = Ctx(case, rec, chrome=parts.chrome, observer=parts.observer, host_exe=str(host), host_name=parts.host_name, ext_dir=str(extension_dir),
                   ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap or started.tap,
-                  popen=guarded_popen(popen, guard), guard=guard, env=child_env, write_monitor=write_monitor,
+                  popen=guarded_popen(popen, guard), guard=guard, env=child_env, write_monitor=monitor,
                   **_given(sleep=sleep, clock=clock))
         return run_case(ctx, parts.registration, post_checks=(_rehash_check(host, anchored_sha),))
     except (KeyboardInterrupt, SystemExit):

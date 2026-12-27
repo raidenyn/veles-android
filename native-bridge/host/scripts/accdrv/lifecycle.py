@@ -71,6 +71,8 @@ def launch_chrome_disposable(ctx, st):
     ctx.rec.capture("baseline-processes", "process", {"host_processes_before_launch": before})
     ctx.rec.control("baseline_observation_before_launch", "pass", "baseline-processes")
     st["before"] = before
+    if ctx.write_monitor is not None:
+        ctx.write_monitor.start()  # what is there now is not the run's doing
     version = ctx.chrome.start()
     placed = st.get("registration")
     if placed is not None:
@@ -133,13 +135,31 @@ def start_scan(ctx, st):
     st["scan_handle"] = reply.get("scan_handle")
 
 
+def _monitored(ctx, wanted, blocked):
+    """Records what the write monitor says and returns the observation names that it answers for."""
+    covered = set(wanted) & set(getattr(ctx.write_monitor, "covers", ()))
+    if not covered:
+        return covered
+    try:
+        results = ctx.write_monitor.observe()
+    except Blocked as e:
+        blocked.append(f"{sorted(covered)}: {e}")
+        return covered
+    for name in sorted(covered):
+        word, detail = results[name]
+        ref = ctx.rec.capture(f"hygiene-{name}", "hygiene", {"observed": word, "detail": detail})
+        ctx.rec.observation(name, word, ref)
+    return covered
+
+
 def observe_hygiene(ctx, st):
     pid = _need(st, "host_pid", "no host process to observe")
     blocked = []
     wanted = set(ctx.case["observations"])
+    monitored = _monitored(ctx, wanted, blocked)
 
     def measure(name, fn):
-        if name not in wanted:
+        if name not in wanted - monitored:
             return
         try:
             seen = fn()

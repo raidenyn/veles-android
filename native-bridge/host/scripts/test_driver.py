@@ -989,6 +989,21 @@ class MacIdentityTests(Tmp):
 
 
 # ---- observers -------------------------------------------------------------------------------------------------------
+class FakeWriteMonitor:
+    covers = ("no_filesystem_write_outside_test_dirs", "no_launchservices_registration_change")
+
+    def __init__(self, chrome, answer):
+        self.chrome, self.answer, self.env, self.chrome_ran_at_start = chrome, answer, {}, None
+
+    def start(self):
+        self.chrome_ran_at_start = bool(getattr(self.chrome, "started", False))
+
+    def observe(self):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
 class ObserverTests(unittest.TestCase):
     PS = ("  100     1 Mon Nov  1 10:00:00 2026 /sbin/launchd\n"
           "  200   100 Mon Nov  1 10:05:01 2026 /opt/run/veles-native-host chrome-extension://abc/\n"
@@ -1660,6 +1675,27 @@ class LifecycleTests(Tmp):
         doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs)), RecordingRegistration())
         self.assertEqual({o["name"]: o["result"] for o in doc["observations"]}["no_top_level_window"], "observed")
 
+    def test_a_write_monitor_starts_before_chrome_and_gives_its_own_word(self):
+        obs = ScriptedObserver("h", windows=None, endpoints=[])
+        chrome = AutoPhaseChrome(obs)
+        monitor = FakeWriteMonitor(chrome, {"no_filesystem_write_outside_test_dirs": ("none_left_in_compared_places", {"left": []}),
+                                            "no_launchservices_registration_change": ("observed", {"new_or_changed": 1})})
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=chrome, write_monitor=monitor),
+                                 RecordingRegistration())
+        self.assertFalse(monitor.chrome_ran_at_start)
+        names = {o["name"]: o["result"] for o in doc["observations"]}
+        self.assertEqual(names["no_filesystem_write_outside_test_dirs"], "none_left_in_compared_places")
+        self.assertEqual(names["no_launchservices_registration_change"], "observed")
+
+    def test_a_write_monitor_that_cannot_compare_blocks_both_observations(self):
+        obs = ScriptedObserver("h", windows=None, endpoints=[])
+        chrome = AutoPhaseChrome(obs)
+        monitor = FakeWriteMonitor(chrome, Blocked("a folder could not be read"))
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=chrome, write_monitor=monitor),
+                                 RecordingRegistration())
+        self.assertIn("a folder could not be read", doc["blocker"])
+        self.assertEqual([o["name"] for o in doc["observations"]], ["no_network_endpoint"])
+
     def run_with_rig(self, case_id, **kw):
         obs = ScriptedObserver("h", survives=kw.pop("survives", False))
         chrome = AutoPhaseChrome(obs)
@@ -1961,6 +1997,30 @@ class RunnerTests(Tmp):
         self.assertEqual(manifest["path"], launch["relay_path"])
         self.assertEqual(Path(manifest["path"]).name, "pipe-relay")
         self.assertEqual(doc["binary"]["path"], str(self.host))
+
+    def test_chrome_gets_the_temporary_folder_of_the_write_monitor(self):
+        self.mac_env()
+        made = []
+
+        def factory(family, case, work, host):
+            made.append((family, case["id"], Path(host)))
+            monitor = FakeWriteMonitor(None, {})
+            monitor.env = {"TMPDIR": str(Path(work) / "tmp")}
+            return monitor
+
+        self.run_mac(write_monitor=factory)
+        self.assertEqual(made, [("macos", "macos.none.ready-hygiene", self.host)])
+        self.assertEqual(Path(self.sessions[0].env["TMPDIR"]).name, "tmp")
+
+    def test_a_write_monitor_that_cannot_be_made_blocks_before_chrome(self):
+        self.mac_env()
+
+        def factory(family, case, work, host):
+            raise Blocked("no control run result")
+
+        doc, _ = self.run_mac(write_monitor=factory)
+        self.assertEqual(doc["declared_status"], "BLOCKED")
+        self.assertIn("no control run result", doc["blocker"])
 
     def test_a_chrome_direct_run_says_so(self):
         self.mac_env()

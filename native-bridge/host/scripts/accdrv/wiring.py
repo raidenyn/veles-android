@@ -6,14 +6,17 @@ import stat
 import tempfile
 from pathlib import Path
 
-from . import fixture, probes, rig as rig_mod
-from .errors import Refused
+from . import fixture, ids, macdiff, probes, rig as rig_mod
+from .chrome import ChromeSession, clean_env
+from .errors import Blocked, Refused
+from .registration import WORK_PREFIX
 from .relay import RelayTap
 
 REQUIRED = (*rig_mod.CONFIG_KEYS, "private_key")
 OPTIONAL = ("package", "expected_apk_sha256", "audit_exchange", "relay", "radio_app", "baseline_result")
 RELAY_FOLDER = "relay"
 RELAY_PROGRAM = "pipe-relay"
+EXT_DIR = Path(__file__).resolve().parents[2] / "acceptance" / "driver-extension"
 
 
 class RigSetup:
@@ -38,14 +41,49 @@ class RigSetup:
             raise Refused(f"rig configuration: unknown keys {unknown}, missing keys {missing}")
         return cls(doc)
 
-    def build(self, family, run, scratch=None):
+    def build(self, family, run, scratch=None, commit=None):
         """The keyword arguments of `execute_case`. `run` is the read-only command runner of the adapter probe."""
         phone_rig = rig_mod.build_phone_rig(self.doc, self.private_key, scratch or os.getcwd())
         counters = fixture.LinkCounters(phone_rig)
         phone_rig.capacity_probe, phone_rig.gatt_write_probe = counters.capacity, counters.writes
         phone_rig.unrelated_advertiser = fixture.UnrelatedAdvertiser()
-        return {"rig": phone_rig, "pipe_tap": None, "windows_census": None, "write_monitor": None,
+        return {"rig": phone_rig, "pipe_tap": None, "windows_census": None,
+                "write_monitor": _write_monitor_factory(self.doc, commit, run),
                 "adapter": lambda fam, adapter_run: probes.adapter_context(fam, adapter_run)}
+
+
+def _write_monitor_factory(doc, commit, run):
+    """Makes the write monitor once the run has its work folder. Only macOS compares; its control run is required."""
+    def make(family, case, work, host):
+        if family != "macos" or case["kind"] != "chrome":
+            return None
+        path = doc.get("baseline_result")
+        if not path:
+            raise Blocked("no control run result: the rig configuration needs baseline_result")
+        names = macdiff.load_baseline(path, commit, "macos")
+        return macdiff.MacWriteMonitor(host, work, Path.home(), tempfile.gettempdir(), run, names)
+    return make
+
+
+def baseline(host, chrome, out, commit, run, temp_root=None, home=None, user_tmp=None, session_factory=ChromeSession):
+    """The control run of macOS: Chrome with the extension and the connector page, no native connect (design D9)."""
+    home = Path(home or Path.home())
+    work = Path(tempfile.mkdtemp(prefix=WORK_PREFIX, dir=temp_root))
+    try:
+        monitor = macdiff.MacWriteMonitor(host, work, home, user_tmp or tempfile.gettempdir(), run, set())
+
+        def browse(env):
+            session = session_factory(chrome, work, str(home), {**clean_env(os.environ), **env})
+            try:
+                session.start()
+                session.load_extension(str(EXT_DIR))
+                ext_id, _ = ids.read_extension_identity(EXT_DIR)
+                session.open_page(f"chrome-extension://{ext_id}/connector.html")
+            finally:
+                session.dispose()
+        return macdiff.baseline_run(monitor, browse, out, commit)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 class Launch:
@@ -79,12 +117,12 @@ class Launch:
         self.tap = RelayTap(folder / "logs", **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
 
 
-def driver_options(rig_config, launch, run, temp_root):
+def driver_options(rig_config, launch, run, temp_root, commit=None):
     """The options of `execute_case` that the command line and the rig configuration give."""
     if not rig_config:
         return {"launch": launch}
     setup = RigSetup.load(rig_config)
-    built = setup.build(None, run, scratch=tempfile.mkdtemp(dir=temp_root))
+    built = setup.build(None, run, scratch=tempfile.mkdtemp(dir=temp_root), commit=commit)
     return {**built, "launch": launch, "relay": setup.doc.get("relay"), "key": setup.private_key}
 
 

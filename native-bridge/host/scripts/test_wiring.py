@@ -103,6 +103,59 @@ class SetupTests(unittest.TestCase):
         self.assertIsNotNone(built["rig"].link_failer)
         self.assertIsNotNone(built["rig"].unrelated_advertiser)
 
+    def test_the_write_monitor_of_a_mac_run_needs_the_control_run_of_this_commit(self):
+        folder = self.path.parent
+        host = folder / "bin" / "VelesOtpDebug.app" / "Contents" / "MacOS" / "veles-native-host"
+        host.parent.mkdir(parents=True)
+        (folder / "work").mkdir()
+        baseline = folder / "baseline.json"
+        baseline.write_text(json.dumps({"commit": "c" * 40, "platform": "macos", "names": []}))
+        chrome_case, direct_case = {"kind": "chrome"}, {"kind": "direct"}
+
+        def make(doc, commit="c" * 40, family="macos", case=chrome_case):
+            return self.load(doc).build(None, lambda argv: (0, "", ""), commit=commit)["write_monitor"](family, case, folder / "work", host)
+
+        with self.assertRaisesRegex(Blocked, "control run"):
+            make(self.doc)
+        with_baseline = {**self.doc, "baseline_result": str(baseline)}
+        self.assertEqual(make(with_baseline).env, {"TMPDIR": str(folder / "work" / "tmp")})
+        with self.assertRaisesRegex(Refused, "another commit"):
+            make(with_baseline, commit="d" * 40)
+        self.assertIsNone(make(with_baseline, family="linux"))
+        self.assertIsNone(make(with_baseline, case=direct_case))
+
+    def test_the_control_run_starts_chrome_with_the_extension_and_no_bridge(self):
+        folder = self.path.parent
+        host = folder / "bin" / "VelesOtpDebug.app" / "Contents" / "MacOS" / "veles-native-host"
+        host.parent.mkdir(parents=True)
+        host.write_text("bridge")
+        (folder / "home" / "Library" / "Preferences").mkdir(parents=True)
+        done = []
+
+        class Session:
+            def __init__(s, chrome, run_root, home, env):
+                s.env = env
+
+            def start(s):
+                done.append("start")
+                Path(s.env["TMPDIR"], "org.chromium.AbC123").mkdir()
+
+            def load_extension(s, ext_dir):
+                done.append("extension")
+
+            def open_page(s, url):
+                done.append(url.rsplit("/", 1)[1])
+
+            def dispose(s):
+                done.append("dispose")
+
+        out = folder / "control.json"
+        wiring.baseline(host, "/chrome", out, "c" * 40, lambda argv: (0, "", ""), temp_root=str(folder), home=folder / "home",
+                        user_tmp=folder / "none", session_factory=Session)
+        self.assertEqual(done, ["start", "extension", "connector.html", "dispose"])
+        self.assertEqual(json.loads(out.read_text())["names"], [["tmp", "org.chromium.*"]])
+        self.assertEqual([p.name for p in folder.glob("veles-acc*")], [])
+
     def test_unknown_and_missing_keys_are_refused(self):
         with self.assertRaisesRegex(Refused, "unknown"):
             self.load({**self.doc, "surprise": 1})

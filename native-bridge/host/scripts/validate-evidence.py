@@ -62,6 +62,7 @@ EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2, "NOT RUN": 4, "PARTIAL": 5}
 RELAY_NAMES = {"pipe-relay", "pipe-relay.exe"}
 PIPE_ACTIONS = ("observe_last_json", "observe_stdout_close")  # a run without the relay may be unable to take these
 STATEMENT_CONTROL = "not_reinterpreting_historical_accessdenied"  # only the adjudicator can give it
+COMPARED_WORD = "none_left_in_compared_places"  # the weaker word of a before/after comparison (design D9)
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
@@ -858,13 +859,25 @@ class Checker:
             o = D(obs.get(name))
             if o.get("evidence_ref") not in refs:
                 self.bad("missing_observation", f"observation {name!r} missing or without evidence capture")
-            elif o.get("result") != "none_observed":
-                self.bad("observation_violation", f"observation {name!r}: {o.get('result')!r}")
+            else:
+                self._check_result_word(name, o.get("result"))
         expected = self.case.get("expected_exit_codes")
         if expected:
             code = D(self.get("process")).get("exit_code")
             if not is_int(code) or code not in expected:
                 self.bad("unexpected_exit_code", f"process.exit_code must be an integer in {expected}")
+
+    def _check_result_word(self, name, result):
+        if result == "none_observed":
+            return
+        if result != COMPARED_WORD:
+            self.bad("observation_violation", f"observation {name!r}: {result!r}")
+            return
+        method = D(D(self.case.get("observation_methods")).get(name))
+        allowed = (method.get("method") == "before_after_comparison" and nonempty(method.get("decision"))
+                   and self.case["platform"] == "macos")
+        if not allowed:
+            self.bad("method_not_authorized", f"observation {name!r}: the case does not allow a before/after comparison")
 
     def _check_statement(self, name):
         try:

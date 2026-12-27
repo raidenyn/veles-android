@@ -680,6 +680,50 @@ class CallbackControlTests(EvidenceTestBase):
         self.assertRejected(run, "unexpected_exit_code")
 
 
+class ObservationMethodTests(EvidenceTestBase):
+    """A before/after comparison proves less than watching: its word counts only where the case names the decision (D9)."""
+
+    NAME = "no_filesystem_write_outside_test_dirs"
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.cases = json.loads(CASES_PATH.read_text())
+        self.cases_path = Path(td.name) / "cases.json"
+
+    def codes_of(self, case_id, methods):
+        for case in self.cases["cases"]:
+            if case["id"] == case_id and methods:
+                case["observation_methods"] = methods
+        write(self.cases_path, json.dumps(self.cases))
+        run = self.run_dir(case_id)
+        digest = sha(self.cases_path.read_bytes())
+
+        def weaker(m):
+            m["evaluator"]["files"]["acceptance/cases.json"] = digest
+            next(o for o in m["observations"] if o["name"] == self.NAME)["result"] = "none_left_in_compared_places"
+        self.edit(run, weaker)
+        anchor = self.anchor_of(run)
+        anchor = {**anchor, "evaluator_files": {**anchor["evaluator_files"], "acceptance/cases.json": digest}}
+        return {code for code, _ in self.v.validate_run(run, cases_path=self.cases_path, anchor=anchor).defects}
+
+    def method(self, name=NAME, how="before_after_comparison", decision="2026-12-27: before/after comparison only"):
+        return {name: {"method": how, "decision": decision}}
+
+    def test_the_word_counts_on_macos_where_the_case_names_the_decision(self):
+        codes = self.codes_of(MAC_AB, self.method())
+        self.assertNotIn("method_not_authorized", codes)
+        self.assertNotIn("observation_violation", codes)
+
+    def test_the_word_is_refused_without_the_decision_for_this_observation_and_off_macos(self):
+        for case_id, methods in ((MAC_AB, None), (MAC_AB, self.method(name="no_network_endpoint")),
+                                 (MAC_AB, self.method(how="trust_me")), (MAC_AB, self.method(decision="")),
+                                 (WIN_AB, self.method())):
+            with self.subTest(case=case_id, methods=methods):
+                self.setUp()
+                self.assertIn("method_not_authorized", self.codes_of(case_id, methods))
+
+
 class CaptureCatalogAdjudicationTests(EvidenceTestBase):
     def test_no_captures(self):
         run = self.run_dir(WIN_AB)

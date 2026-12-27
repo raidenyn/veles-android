@@ -120,6 +120,26 @@ def resolve_work_root(given, family):
     return root
 
 
+def control_run(args):
+    """`--baseline-only`: no bridge and no anchor; the result names the commit of this checkout and the platform."""
+    if not (args.host and args.chrome and args.output):
+        print("lifecycle-driver: --baseline-only needs --host, --chrome and --output", file=sys.stderr)
+        return 3
+    try:
+        if runner.host_family() != "macos":
+            raise Refused("the control run belongs to the macOS comparison")
+        code, out, _ = runner.default_run(["git", "-C", str(CHECKOUT_ROOT), "rev-parse", "HEAD"])
+        if code != 0:
+            raise Blocked("the commit of this checkout could not be read")
+        temp_root = resolve_work_root(args.work_root, "macos")
+        doc = wiring.baseline(Path(args.host), args.chrome, args.output, out.strip(), runner.default_run, temp_root=temp_root)
+    except (Blocked, Refused, OSError) as e:
+        print(f"lifecycle-driver: control run failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps({"output": args.output, "commit": doc["commit"], "excluded": len(doc["excluded"])}, indent=2))
+    return 0
+
+
 def recover_registration(confirm_no_active_run, work_root=None):
     try:
         state = registration.state_dir_for(os.environ)
@@ -139,6 +159,7 @@ def main(argv=None):
     ap.add_argument("--recover-registration", action="store_true",
                     help="restore the journalled acceptance key in the fixed per-user state dir (Windows only)")
     ap.add_argument("--confirm-no-active-run", action="store_true")
+    ap.add_argument("--baseline-only", action="store_true", help="macOS control run: Chrome with the extension, no bridge")
     ap.add_argument("--work-root", help="neutral folder for all working files (default: C:\\veles-acceptance, /Users/Shared/veles-acceptance)")
     ap.add_argument("--operator", default="agent-operator", help="role name recorded as the operator; never a login name")
     ap.add_argument("--rig-config", metavar="FILE", help="private rig configuration: phones, probes, relay (never published)")
@@ -174,6 +195,8 @@ def main(argv=None):
         return 0
     if args.recover_registration:
         return recover_registration(args.confirm_no_active_run, args.work_root)
+    if args.baseline_only:
+        return control_run(args)
     if not (args.case and args.host and args.chrome is not None and args.output):
         print("lifecycle-driver: --case, --host, --chrome and --output are required", file=sys.stderr)
         return 3
@@ -196,7 +219,8 @@ def main(argv=None):
             return 2
         temp_root = resolve_work_root(args.work_root, runner.host_family())
         doc = runner.execute_case(case, host, args.chrome, args.output, anchor, attest=attest, operator=args.operator, temp_root=temp_root,
-                                  **wiring.driver_options(args.rig_config, args.launch, runner.default_run, temp_root))
+                                  **wiring.driver_options(args.rig_config, args.launch, runner.default_run, temp_root,
+                                                          commit=anchor.get("source_revision")))
     except (Refused, ValueError) as e:
         print(f"lifecycle-driver: refused: {type(e).__name__}: {e}", file=sys.stderr)
         return 3
