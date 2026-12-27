@@ -1,0 +1,128 @@
+{
+    "from": "matrix_cases.py: bridge-removed",
+    "checks": [
+        "a removed registration does not end a running host",
+        "a new page names the missing host",
+        "the restored registration works again"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "first"
+        },
+        {
+            "do": "computer",
+            "action": "removeHost"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "second"
+        },
+        {
+            "do": "closeTab"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the closed page lets its host end"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Native bridge not installed"
+        },
+        {
+            "do": "screenshot",
+            "name": "missing"
+        },
+        {
+            "do": "computer",
+            "action": "restoreHost"
+        },
+        {
+            "do": "click",
+            "action": "retry"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "mark",
+            "text": "back"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "back"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "third"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        },
+        {
+            "do": "closeTab"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the closed page lets its host end"
+        }
+    ]
+}

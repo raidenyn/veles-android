@@ -1,0 +1,88 @@
+{
+    "from": [
+        "docs/evidence/otp07-follow-up/cases/windows/close-browser.json",
+        "docs/evidence/otp07-follow-up/cases/macos/close-browser.json"
+    ],
+    "checks": ["closing the browser ends the host and both links"],
+    "times": true,
+    "steps": [
+        {
+            "do": "setHint",
+            "row": "a"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "keepDevice",
+            "name": "a",
+            "row": "a"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOff"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "click",
+            "action": "open_pairing"
+        },
+        {
+            "do": "event",
+            "type": "scan_state"
+        },
+        {
+            "do": "computer",
+            "action": "observe"
+        },
+        {
+            "do": "debugConnect",
+            "device": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 2,
+            "reason": "a refusal of the open connect would show in this time"
+        },
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the host and the links end after the browser process"
+        }
+    ]
+}

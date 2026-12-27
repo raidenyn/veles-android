@@ -115,13 +115,15 @@ revoked), post a bank notification and see the local code.
 
 ## Computer rows (Windows and macOS)
 
-Run each row without evidence with the device matrix
-(`web-extension/test/device-matrix/README.md`; earlier case files are in
-`docs/evidence/otp07-follow-up/cases/`), with two phones where the row names a second one:
+Run these rows with the device matrix and its committed cases
+(`web-extension/test/device-matrix/README.md`), after `docs/device-runs.md`. Each case names in `from`
+what it replaces; a row without a case is done by hand. The case files of earlier runs stay in
+`docs/evidence/otp07-follow-up/cases/`.
 
 ```bash
 cd web-extension && npm run build
-npm run device-matrix -- <case.json> "$RAW/<row>"
+npm run device-matrix -- test/device-matrix/cases/<case>.json "$RAW/<row>" --computer <windows|macos> --rehearse
+npm run device-matrix -- test/device-matrix/cases/<case>.json "$RAW/<row>" --computer <windows|macos>
 ```
 
 | Row | Action |

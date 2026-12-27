@@ -1,0 +1,222 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f5.json",
+    "checks": [
+        "events and messages of an old port change nothing on the new one",
+        "codes that are in flight when the port closes do no harm"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "click",
+            "action": "open_pairing"
+        },
+        {
+            "do": "event",
+            "type": "device_found"
+        },
+        {
+            "do": "keepDevice",
+            "name": "d"
+        },
+        {
+            "do": "click",
+            "action": "close_search"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "nothing may connect by itself after this ending",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": 0
+        },
+        {
+            "do": "mark",
+            "text": "again"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 15,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "again"
+        },
+        {
+            "do": "debugConnect",
+            "device": "d"
+        },
+        {
+            "do": "delay",
+            "seconds": 10,
+            "reason": "the connect to a made-up peer stays open this long"
+        },
+        {
+            "do": "control",
+            "name": "closePort"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 2
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "burst"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "burst"
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the burst of codes is under way"
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "mark",
+            "text": "replay all events of port 1 to its old listeners"
+        },
+        {
+            "do": "control",
+            "name": "replay",
+            "oldPort": 1,
+            "events": "all",
+            "target": "old"
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "no late event of the old port and no second connect may follow"
+        },
+        {
+            "do": "mark",
+            "text": "replay one message of port 1 to the present port"
+        },
+        {
+            "do": "control",
+            "name": "replay",
+            "oldPort": 1,
+            "events": [
+                {
+                    "type": "message",
+                    "occurrence": 0
+                }
+            ],
+            "target": "current"
+        },
+        {
+            "do": "quiet",
+            "seconds": 60,
+            "reason": "no late event of the old port and no second connect may follow"
+        },
+        {
+            "do": "click",
+            "action": "retry"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 3
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        },
+        {
+            "do": "removeDebugPeer"
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

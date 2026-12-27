@@ -1,0 +1,46 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-disconnect.json",
+    "checks": ["a link that the user ended is not made again by itself"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 65,
+            "reason": "nothing may connect by itself after this ending",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

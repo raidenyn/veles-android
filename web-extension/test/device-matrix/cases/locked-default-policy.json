@@ -1,0 +1,532 @@
+{
+    "from": "locked.py",
+    "checks": [
+        "nothing is shared while the phone is locked",
+        "the code arrives after the unlock",
+        "it is gone from phone and page after its expiry"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "lock"
+        },
+        {
+            "do": "mark",
+            "text": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "start",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 60,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-1",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 120,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-2",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 180,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-3",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 240,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-4",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 300,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-5",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 360,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-6",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 420,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-7",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 480,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-8",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 540,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-9",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 600,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-10",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 660,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-11",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 720,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-12",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 780,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-13",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 840,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-14",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 900,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-15",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 960,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-16",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1020,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-17",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1080,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-18",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1140,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-19",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1200,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "locked",
+            "wait": false
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the app takes in the notification"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "posted",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1260,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "click",
+            "action": "disconnect",
+            "row": "a"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": "a"
+        },
+        {
+            "do": "phones",
+            "row": "a",
+            "timeout": 60000
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the pull answers"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "locked-reconnect-21",
+            "name": "locked",
+            "pull": true
+        },
+        {
+            "do": "delay",
+            "seconds": 1320,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-22",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1380,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "click",
+            "action": "disconnect",
+            "row": "a"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": "a"
+        },
+        {
+            "do": "phones",
+            "row": "a",
+            "timeout": 60000
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the pull answers"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "locked-reconnect-23",
+            "name": "locked",
+            "pull": true
+        },
+        {
+            "do": "delay",
+            "seconds": 1440,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-24",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1500,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-25",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1560,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "unlock"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "unlock",
+            "name": "locked"
+        },
+        {
+            "do": "click",
+            "action": "refresh_codes",
+            "row": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the pull answers"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "after-unlock",
+            "name": "locked",
+            "pull": true
+        },
+        {
+            "do": "codeShown",
+            "name": "locked",
+            "timeout": 60000
+        },
+        {
+            "do": "delay",
+            "seconds": 1620,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-27",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1680,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-28",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1740,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-29",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1800,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-30",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1860,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-31",
+            "name": "locked"
+        },
+        {
+            "do": "delay",
+            "seconds": 1920,
+            "reason": "the minutes of the locked-phone check",
+            "since": "locked"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "minute-32",
+            "name": "locked"
+        },
+        {
+            "do": "click",
+            "action": "refresh_codes",
+            "row": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the pull answers"
+        },
+        {
+            "do": "sample",
+            "phone": "a",
+            "text": "after-expiry",
+            "name": "locked",
+            "pull": true
+        },
+        {
+            "do": "codeAbsent",
+            "name": "locked"
+        }
+    ]
+}

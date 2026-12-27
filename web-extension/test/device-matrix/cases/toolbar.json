@@ -1,0 +1,65 @@
+{
+    "from": "trigger.mjs, tabs.mjs, ui.ps1, tb.applescript",
+    "checks": ["the toolbar button opens no second connector page"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "toolbar",
+            "count": 2
+        },
+        {
+            "do": "tabs"
+        },
+        {
+            "do": "computer",
+            "action": "clickToolbar"
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "a second page would open in this time"
+        },
+        {
+            "do": "tabs"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

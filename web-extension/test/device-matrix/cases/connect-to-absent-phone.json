@@ -1,0 +1,94 @@
+{
+    "from": "matrix_cases.py: connect-to-absent-phone",
+    "checks": [
+        "connecting to a phone that stopped sharing shows the bridge error",
+        "the other phone stays"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "first"
+        },
+        {
+            "do": "click",
+            "action": "disconnect",
+            "row": "a"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOff"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": "a"
+        },
+        {
+            "do": "mark",
+            "text": "tried"
+        },
+        {
+            "do": "event",
+            "type": "error",
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "tried"
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "other"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "closeTab"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the closed page lets its host end"
+        }
+    ]
+}

@@ -1,0 +1,73 @@
+{
+    "from": "matrix_cases.py: ambiguous-address",
+    "checks": ["two phones behind one remembered address are told apart"],
+    "platforms": ["windows"],
+    "steps": [
+        {
+            "do": "shareHint"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "mark",
+            "text": "opened"
+        },
+        {
+            "do": "quiet",
+            "seconds": 45,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "opened"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 20,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

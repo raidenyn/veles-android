@@ -1,0 +1,86 @@
+{
+    "from": "regress.py: one_fails",
+    "checks": ["one phone that stops sharing does not stop the other"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOff"
+        },
+        {
+            "do": "mark",
+            "text": "off"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "off"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "a"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOn"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 180000
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "b"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

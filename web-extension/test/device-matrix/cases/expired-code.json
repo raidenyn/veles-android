@@ -1,0 +1,61 @@
+{
+    "from": "expire.py",
+    "checks": ["an expired code is not shown after the bridge and the browser restart"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "old"
+        },
+        {
+            "do": "delay",
+            "seconds": 1860,
+            "reason": "the code must pass its expiry of 30 minutes"
+        },
+        {
+            "do": "computer",
+            "action": "killHost"
+        },
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "computer",
+            "action": "startBrowser"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "an expired code would be pulled in this time"
+        },
+        {
+            "do": "codeAbsent",
+            "name": "old"
+        }
+    ]
+}

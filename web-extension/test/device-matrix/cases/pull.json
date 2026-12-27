@@ -1,0 +1,96 @@
+{
+    "from": "regress.py: pull",
+    "checks": ["codes posted while no phone is connected arrive by a pull after connecting"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "a",
+            "wait": false
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "b",
+            "wait": false
+        },
+        {
+            "do": "quiet",
+            "seconds": 3,
+            "reason": "a code must not arrive without a link"
+        },
+        {
+            "do": "codeAbsent",
+            "name": "a"
+        },
+        {
+            "do": "codeAbsent",
+            "name": "b"
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": "a"
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": "b"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "codeShown",
+            "name": "a",
+            "timeout": 60000
+        },
+        {
+            "do": "codeShown",
+            "name": "b",
+            "timeout": 60000
+        }
+    ]
+}

@@ -1,0 +1,132 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-kill-scheduled-r2.json",
+    "checks": [
+        "the host is killed while a retry is waiting for its time",
+        "no connect of the old port comes",
+        "the stopped phone connects once its app is back"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "posted",
+            "type": "connect"
+        },
+        {
+            "do": "posted",
+            "type": "connect"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "stopApp"
+        },
+        {
+            "do": "event",
+            "type": "disconnected",
+            "timeout": 60000
+        },
+        {
+            "do": "posted",
+            "type": "connect",
+            "timeout": 60000
+        },
+        {
+            "do": "event",
+            "type": "error",
+            "timeout": 60000
+        },
+        {
+            "do": "posted",
+            "type": "connect",
+            "timeout": 60000
+        },
+        {
+            "do": "event",
+            "type": "error",
+            "timeout": 60000
+        },
+        {
+            "do": "computer",
+            "action": "killHost"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 2
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "startApp"
+        },
+        {
+            "do": "mark",
+            "text": "started"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "quiet",
+            "seconds": 45,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "started"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

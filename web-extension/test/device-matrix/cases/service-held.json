@@ -1,0 +1,138 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/held.json",
+    "checks": [
+        "a service held by another program fails visibly",
+        "after the release the phone connects"
+    ],
+    "platforms": ["windows"],
+    "steps": [
+        {
+            "do": "computer",
+            "action": "holdService",
+            "value": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 12,
+            "reason": "the other program opens the service"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "mark",
+            "text": "opened"
+        },
+        {
+            "do": "quiet",
+            "seconds": 45,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "opened"
+        },
+        {
+            "do": "click",
+            "action": "close_search"
+        },
+        {
+            "do": "delay",
+            "seconds": 1,
+            "reason": "the search panel closes"
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": 0
+        },
+        {
+            "do": "delay",
+            "seconds": 6,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "screenshot",
+            "name": "held"
+        },
+        {
+            "do": "computer",
+            "action": "releaseService"
+        },
+        {
+            "do": "delay",
+            "seconds": 10,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "close_search"
+        },
+        {
+            "do": "delay",
+            "seconds": 3,
+            "reason": "the search panel closes"
+        },
+        {
+            "do": "click",
+            "action": "connect_phone",
+            "row": 0
+        },
+        {
+            "do": "mark",
+            "text": "released"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "released"
+        },
+        {
+            "do": "screenshot",
+            "name": "released"
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

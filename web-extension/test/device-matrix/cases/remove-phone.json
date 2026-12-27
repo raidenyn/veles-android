@@ -1,0 +1,41 @@
+{
+    "from": "regress.py: remove",
+    "checks": ["a removed phone leaves the list and its link"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "click",
+            "action": "ask_remove",
+            "row": "a"
+        },
+        {
+            "do": "click",
+            "action": "confirm_remove"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 3,
+            "reason": "the removed phone must not come back",
+            "none": ["connect"]
+        }
+    ]
+}

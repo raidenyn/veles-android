@@ -1,0 +1,119 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/radio-links-long.json",
+    "checks": ["links still work long after the radio came back", "Retry then reconnects"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "computer",
+            "action": "radioOff"
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the time without a radio is what the case tests"
+        },
+        {
+            "do": "text",
+            "text": "Turn Bluetooth on",
+            "timeout": 45000
+        },
+        {
+            "do": "screenshot",
+            "name": "radio-off"
+        },
+        {
+            "do": "computer",
+            "action": "radioOn"
+        },
+        {
+            "do": "mark",
+            "text": "radio on"
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "radio on"
+        },
+        {
+            "do": "mark",
+            "text": "40 s after radio on"
+        },
+        {
+            "do": "quiet",
+            "seconds": 120,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "mark",
+            "text": "160 s after radio on"
+        },
+        {
+            "do": "screenshot",
+            "name": "radio-on-160s"
+        },
+        {
+            "do": "click",
+            "action": "retry"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 2
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 60,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "screenshot",
+            "name": "after-reconnect"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

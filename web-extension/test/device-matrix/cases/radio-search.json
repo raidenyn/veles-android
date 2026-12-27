@@ -1,0 +1,120 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/radio-search.json",
+    "checks": ["a radio that goes during a search leaves a page that can search again"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "open_pairing"
+        },
+        {
+            "do": "event",
+            "type": "scan_state"
+        },
+        {
+            "do": "computer",
+            "action": "radioOff"
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the time without a radio is what the case tests"
+        },
+        {
+            "do": "text",
+            "text": "Turn Bluetooth on",
+            "timeout": 45000
+        },
+        {
+            "do": "screenshot",
+            "name": "radio-off-search"
+        },
+        {
+            "do": "computer",
+            "action": "radioOn"
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "screenshot",
+            "name": "radio-on-search"
+        },
+        {
+            "do": "click",
+            "action": "close_search"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "open_pairing"
+        },
+        {
+            "do": "event",
+            "type": "scan_state"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "close_search"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

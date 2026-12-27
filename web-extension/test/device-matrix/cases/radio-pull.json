@@ -1,0 +1,96 @@
+{
+    "from": "regress.py: radio_pull",
+    "checks": ["codes posted while the radio is off reach the page after it returns"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "refresh_codes",
+            "row": "a"
+        },
+        {
+            "do": "computer",
+            "action": "radioOff"
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the time without a radio is what the case tests"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "a",
+            "wait": false
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "b",
+            "wait": false
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the radio stays off while both codes wait"
+        },
+        {
+            "do": "computer",
+            "action": "radioOn"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 180000
+        },
+        {
+            "do": "codeShown",
+            "name": "a",
+            "timeout": 60000
+        },
+        {
+            "do": "codeShown",
+            "name": "b",
+            "timeout": 60000
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}
