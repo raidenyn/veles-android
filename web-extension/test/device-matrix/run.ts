@@ -187,9 +187,9 @@ async function endObservation(
     const { attached, options } = session;
     if (!attached) return [];
     try {
-        if (timing && run.completed && !options.rehearsal) {
+        if (timing && run.completed) {
             const ending = {
-                output: options.output,
+                output: options.rehearsal ? null : options.output,
                 attached,
                 clock: realClock,
                 timing,
@@ -221,7 +221,9 @@ async function execute(session: Session, run: Run): Promise<boolean> {
     const { options, test, attached } = session;
     const id = await gate(session, run);
     await keepAwake(session);
-    const timed = attached && !options.rehearsal && (test.times === true || hasSamples(test));
+    // A rehearsal times an ending too, to show a missing exit or link end.
+    const samples = !options.rehearsal && hasSamples(test);
+    const timed = attached && (test.times === true || samples);
     const timing = timed ? await startTiming(attached, realClock) : null;
     const began = realClock.now();
     let failure: unknown = null;
@@ -261,6 +263,7 @@ async function store(
     const { output, tap } = options;
     if (options.rehearsal) {
         const passed = run.completed && notRestored.length === 0 && found.length === 0;
+        for (const problem of found) console.error(problem);
         await storeRehearsal(run, output, passed, notRestored);
         return passed;
     }

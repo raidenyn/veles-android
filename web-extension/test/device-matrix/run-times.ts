@@ -44,7 +44,8 @@ const hostText = (exits: HostExit[]): string =>
     exits.map((h) => `seen at=${h.seen} pid=${h.pid} exit=${h.exit} code=${h.code}`).join('\n');
 
 interface Ending {
-    output: string;
+    /** `null` in a rehearsal, which keeps no times. */
+    output: string | null;
     attached: Attached;
     clock: Clock;
     log: LogEntry[];
@@ -73,11 +74,15 @@ export async function endTiming(ending: Ending): Promise<string[]> {
         'trace-kinds.json': JSON.stringify(kinds, null, 4),
         'host.txt': hostText(exits),
     };
+    if (output !== null) await writeTimes(output, files);
+    const none = exits.length === 0 ? ['the observer saw no host'] : [];
+    return [...none, ...missing(times, exits)];
+}
+
+async function writeTimes(output: string, files: Record<string, string>): Promise<void> {
     for (const [name, text] of Object.entries(files)) {
         await writeFile(join(output, name), `${text}\n`);
     }
-    const none = exits.length === 0 ? ['the observer saw no host'] : [];
-    return [...none, ...missing(times, exits)];
 }
 
 const samplesOf = (log: LogEntry[]): Sample[] =>
