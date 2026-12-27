@@ -12,10 +12,7 @@ import me.nagaev.veles.trust.InstallationTrustRepository
 import me.nagaev.veles.trust.TrustEncoding
 import me.nagaev.veles.trust.TrustState
 import me.nagaev.veles.trust.TrustedPeer
-import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * The phone-side activation exchange of a signed reconnect (OTP2-STA-010b steps 0, 5 and 6).
@@ -66,13 +63,13 @@ private class SessionActivation(
         if (peerState != PEER_STATE_BELOW_ACTIVE) return emptyList()
         if (sessionClass == SessionClass.FULL) return emptyList()
         val transcript = et ?: return emptyList()
-        val phoneKey = recovery?.kRecPhone ?: return emptyList()
-        return listOf(
-            UnpromptedApplication(
-                RecordType.ENROLLMENT_PREPARE.wire,
-                activationMac(phoneKey, transcript, STAGE_PREPARE),
-            ),
-        )
+        val keys = recovery ?: return emptyList()
+        val mac = try {
+            keys.phoneMac(input(transcript, STAGE_PREPARE))
+        } catch (_: SessionReject) {
+            return emptyList() // Erased: the session is being torn down.
+        }
+        return listOf(UnpromptedApplication(RecordType.ENROLLMENT_PREPARE.wire, mac))
     }
 
     @Suppress("ReturnCount") // One guard per missing session fact.
@@ -83,10 +80,11 @@ private class SessionActivation(
     ) {
         if (body.size != AUTHENTICATOR_BYTES) rejectUnverifiable()
         val transcript = et ?: rejectUnverifiable()
-        val clientKey = recovery?.kRecClient ?: rejectUnverifiable()
+        val keys = recovery ?: rejectUnverifiable()
         val step = if (type == RecordType.ACTIVATION_COMMIT.wire) ActivationStep.COMMIT else ActivationStep.ACK
         val stage = if (type == RecordType.ACTIVATION_COMMIT.wire) STAGE_COMMIT else STAGE_ACK
-        val expected = activationMac(clientKey, transcript, stage)
+        // A refusal of erased keys is a lost link, never a wrong proof: it deletes nothing.
+        val expected = keys.clientMac(input(transcript, stage))
         val matches = try {
             MessageDigest.isEqual(expected, body)
         } finally {
@@ -98,7 +96,7 @@ private class SessionActivation(
         val peer = trust.peers().firstOrNull { it.installationId == peerId } ?: throw SessionReject()
         if (!applyVerified(peer, step, body)) throw SessionReject()
         if (step == ActivationStep.COMMIT) {
-            val complete = activationMac(recovery.kRecPhone, transcript, STAGE_COMPLETE)
+            val complete = keys.phoneMac(input(transcript, STAGE_COMPLETE))
             try {
                 reply(RecordType.ACTIVATION_COMPLETE.wire, complete)
             } finally {
@@ -162,19 +160,11 @@ private class SessionActivation(
         }
     }
 
-    private fun activationMac(key: ByteArray, transcript: ByteArray, stage: Byte): ByteArray = try {
-        Mac.getInstance(HMAC_ALGORITHM).run {
-            init(SecretKeySpec(key, HMAC_ALGORITHM))
-            doFinal(transcript + byteArrayOf(stage))
-        }
-    } catch (_: GeneralSecurityException) {
-        throw SessionReject()
-    }
+    private fun input(transcript: ByteArray, stage: Byte): ByteArray = transcript + byteArrayOf(stage)
 
     private companion object {
         const val AUTHENTICATOR_BYTES = 32
         const val PEER_STATE_BELOW_ACTIVE = 0x02
-        const val HMAC_ALGORITHM = "HmacSHA256"
         const val STAGE_PREPARE: Byte = 0x00
         const val STAGE_COMMIT: Byte = 0x01
         const val STAGE_COMPLETE: Byte = 0x02

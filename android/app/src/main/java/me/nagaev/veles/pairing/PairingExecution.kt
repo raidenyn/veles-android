@@ -14,15 +14,15 @@ class PairingExecution(
 ) : AutoCloseable {
     private var closed = false
 
-    val isClosed: Boolean get() = closed
+    val isClosed: Boolean get() = synchronized(this) { closed }
 
-    fun exchange(peerPoint: ByteArray): ByteArray = alive().exchange(handle, peerPoint)
+    fun exchange(peerPoint: ByteArray): ByteArray = synchronized(this) { alive().exchange(handle, peerPoint) }
 
-    fun confirm(peerConfirmation: ByteArray): ByteArray = alive().confirm(handle, peerConfirmation)
+    fun confirm(peerConfirmation: ByteArray): ByteArray = synchronized(this) { alive().confirm(handle, peerConfirmation) }
 
-    fun finish(): ByteArray = alive().finish(handle)
+    fun finish(): ByteArray = synchronized(this) { alive().finish(handle) }
 
-    override fun close() {
+    override fun close(): Unit = synchronized(this) {
         if (closed) return
         closed = true
         try {

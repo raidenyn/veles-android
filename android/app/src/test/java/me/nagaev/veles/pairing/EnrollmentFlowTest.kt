@@ -2,6 +2,7 @@ package me.nagaev.veles.pairing
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -28,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -498,6 +500,62 @@ class EnrollmentFlowTest : PairingTestBase() {
     }
 
     @Test
+    fun everyUseAfterErasureIsRefused() = runBlocking {
+        val h = Harness()
+        try {
+            val session = h.enrollmentSession(h.trust)
+            session.erase()
+
+            val refused = listOf<() -> Unit>(
+                { session.ownIdentityFrame() },
+                { session.open(ByteArray(64)) },
+                { session.transcript(ByteArray(8)) },
+                { session.prepareFrame() },
+                { session.verifyActivation(ByteArray(32), STAGE_COMMIT) },
+                { session.activationCompleteFrame() },
+                { session.appErrorFrame(AppErrorCode.ENROLLMENT_REJECTED) },
+            )
+            refused.forEach { use -> assertThrows(EnrollmentReject::class.java) { use() } }
+            session.erase()
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun aLateWriteInstallsNothing() = runBlocking {
+        val h = Harness()
+        val gate = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        try {
+            val session = h.enrollmentSession(GatedAddPending(h.trust, entered, gate))
+            val clientKey = P256.generate()
+            val client = EnrollmentRecords.create(
+                CLIENT_INSTALLATION,
+                "Desktop",
+                DeviceType.DESKTOP,
+                TestPeers.uncompressed(clientKey.public as ECPublicKey),
+                ByteArray(NONCE_BYTES) { 0x33 },
+            )
+            val write = async { session.persist(client, ByteArray(32) { 0x44 }) }
+            withTimeout(SUSPENSION_GUARD_MS) { entered.await() }
+
+            session.erase()
+            gate.complete(Unit)
+            write.await()
+
+            assertNull(session.persistedPeerId)
+            assertNull(session.pairFingerprintDisplay)
+            assertEquals("the record that was written stays", 1, h.trust.peers().size)
+            assertThrows(EnrollmentReject::class.java) { session.prepareFrame() }
+            Unit
+        } finally {
+            gate.complete(Unit)
+            h.close()
+        }
+    }
+
+    @Test
     fun record_type_outside_allow_list_erases() = runBlocking {
         val h = Harness()
         try {
@@ -610,6 +668,18 @@ class EnrollmentFlowTest : PairingTestBase() {
         }
 
         fun clientPublicKeyHex(): String = TrustEncoding.publicKey(clientIdentityKey.public)
+
+        suspend fun enrollmentSession(store: InstallationTrustRepository): EnrollmentSession = EnrollmentSession.create(
+            ByteArray(16) { 0x11 },
+            ByteArray(64) { 0x21 },
+            ByteArray(POINT_BYTES) { 0x04 },
+            ByteArray(POINT_BYTES) { 0x04 },
+            ByteArray(32) { 0x0a },
+            ByteArray(32) { 0x0b },
+            store,
+            "Phone",
+            ByteArray(NONCE_BYTES) { 0x2a },
+        )
 
         fun offer() {
             window.open()
@@ -858,6 +928,18 @@ class EnrollmentFlowTest : PairingTestBase() {
         override suspend fun markAuthenticated(peerId: String) = delegate.markAuthenticated(peerId)
 
         override suspend fun resetIdentity() = delegate.resetIdentity()
+    }
+
+    private class GatedAddPending(
+        private val delegate: InstallationTrustRepository,
+        private val entered: CompletableDeferred<Unit>,
+        private val gate: CompletableDeferred<Unit>,
+    ) : InstallationTrustRepository by delegate {
+        override suspend fun addPending(peer: PendingPeer) {
+            entered.complete(Unit)
+            gate.await()
+            delegate.addPending(peer)
+        }
     }
 
     private class FailingTrust(private val delegate: InstallationTrustRepository) : InstallationTrustRepository by delegate {

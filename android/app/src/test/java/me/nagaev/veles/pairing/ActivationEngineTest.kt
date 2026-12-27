@@ -278,6 +278,21 @@ class ActivationEngineTest {
     }
 
     @Test
+    fun erasureBeforeTheCheckKeepsTheIncompleteRecord() = runTest {
+        val client = TestClient()
+        val harness = harness(TrustState.PENDING, client)
+        harness.open(client, peerState = BELOW_ACTIVE)
+        harness.engine.recoveryKeysForTest!!.erase()
+
+        val effects = harness.engine.onInbound(
+            client.record(RecordType.ACTIVATION_COMMIT.wire, 1uL, mac(client.recovery().kRecClient, STAGE_COMMIT)),
+        )
+
+        assertTrue(effects.any { it is SessionEffect.Terminated })
+        assertEquals("a refused MAC is not a wrong proof", TrustState.PENDING, harness.peers().single().state)
+    }
+
+    @Test
     fun replayed_recovery_record_rejected() = runTest {
         val first = TestClient()
         val harness = harness(TrustState.PENDING, first)
