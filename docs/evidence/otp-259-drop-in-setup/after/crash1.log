@@ -1,0 +1,14 @@
+   0.01 > hello r1
+   0.02 < ready request_id=r1
+   0.02 > start_scan r2
+   0.05 < scan_state request_id=r2 status=started
+   2.53 < device_found 
+   2.53 > stop_scan r3
+   2.53 > connect r4
+   2.53 < scan_state request_id=r3 status=stopped
+   5.00 < error request_id=r4 code=connect_failed stage=gatt_profile recoverability=retryable
+  10.25 > connect r5
+  30.26 < error request_id=r5 code=connect_failed stage=setup_timeout recoverability=retryable
+  35.50 > shutdown r6
+  35.51 < shutdown_complete request_id=r6
+  35.51 host exit 0

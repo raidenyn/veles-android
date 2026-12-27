@@ -1,3 +1,10 @@
+5dd9222d9f2b6ed0cfbd16d62c54b91937803a4f59fb3136c2d2fc5ebb7152d4  ./after/chrome/case.json
+b36dd8c4867b8475e3d267d0f533f4ab3778b25bbb5b28edf1f77edd5a8c972e  ./after/chrome/driver.log
+1c5d60cca180a6080fffdaec4468b270059b9b6107a03bc36e34d7e767696ed7  ./after/chrome/judgement.json
+2802bd1bcae78bd7ab56708675798998ecd2f2bcb59e2f829c37bd70cd0a64b9  ./after/chrome/log.jsonl
+ab81bb1d758afeba0d8ce611bdcb22418a8586de511e19d4867ed63c770ef8cf  ./after/crash1.log
+91331c86ee9e580294b3c0e24370cb5821c17aef9e0763a944a7b6b5b750d971  ./after/sub1.log
+7df28ad8b66ae82069a74d62fc738c303c9e427dc2ff9a69d53fa8bb92ec1241  ./after/sub2.log
 e9f2e3b652ad562c46bd78914414515d84d1713769f63e71a9a28991fc1703ef  ./before/callbacks/btoff1.log
 7585ad9d2e670172a6ec9987baddcfc79a11384bc70a6f7a09ab7793dedd95db  ./before/callbacks/double.log
 c824012e36d7937332b37799a08146190de9657971bae14166bc7002a91fd954  ./before/callbacks/drop300.log

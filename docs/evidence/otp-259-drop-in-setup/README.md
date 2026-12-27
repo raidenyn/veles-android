@@ -1,7 +1,8 @@
 # macOS: the phone ends the link while the host sets it up
 
-Issue #259. Measured on 2026-12-27, before the change: when the phone ends the link during setup, the phone stays refused
-as `already_connected` until the host restarts, and the host exits with 1.
+Issue #259, measured on 2026-12-27. Before the change, a phone that ended the link during setup stayed refused as
+`already_connected` until the host restarted, and the host exited with 1. After the change the next `connect` reaches the
+phone again and the host exits with 0.
 
 ## Setup
 
@@ -47,7 +48,45 @@ milliseconds in `before/callbacks`.
 | `double` | 3 | two cancels in a row on a link: exactly one `didDisconnectPeripheral`, without error, within 3 ms |
 | `pending` | 3 | the same on a pending connect: exactly one, within 5 ms |
 
+## After the change
+
+The same Mac and phone. Host built from `138b64f`, in the same approved test bundle with a designated requirement equal
+to the baseline.
+
+| Host runs | Host executable SHA-256, before signing |
+|---|---|
+| Driver (`sub1`, `sub2`, `crash1`) | `d799300f006a55aff91d59d8bd4392a6cc8c099368ebca6b932018f81db33514` |
+| Chrome | `7b803d0f36f10d6da3e1bbfa77a8dd402c6495301baffec2522f399ad9bea5db` |
+
+| Log | Host | How the phone ended the link | First `connect` | Next `connect` | Exit |
+|---|---|---|---|---|---|
+| `after/sub1` | unchanged | server cancelled the link while the subscribe request had no answer | `subscribe` | connected | 0 |
+| `after/sub2` | unchanged | the same | `subscribe` | connected | 0 |
+| `after/crash1` | unchanged | its Bluetooth process crashed during characteristic discovery | `gatt_profile` | accepted, then `setup_timeout` | 0 |
+
+In `crash1` the second `connect` was accepted and ran for the full 20 s. The likely reason is that the phone came back
+under a new address; this was not checked.
+
+### In Chrome
+
+The unmodified extension, built from the same commit (SHA-256 over the sorted `sha256sum` list of `web-extension/dist`:
+`7d76a35294473689aa9e2557e3d2dbc755f71e6e28510cb03907becad0e7b44d`), in a new Chrome for Testing 159.0.8154.112 profile,
+paired with the installed OTP-23 test build of 2026-12-26 on the OnePlus 6T. The case is `after/chrome/case.json`, run with
+`npm run device-matrix`; `after/chrome/driver.log` holds the times at which sharing was switched in the app. Times are UTC.
+
+| Time | Event |
+|---|---|
+| 06:49:32.8 | `connected` |
+| 06:49:35 | sharing turned off in the app |
+| 06:49:37.5 | `disconnected` |
+| 06:49:52 | sharing turned on again |
+| 06:49:58 to 06:50:44 | three `connect` requests end in `connect_failed` at `setup_timeout`, two of them sent after sharing was on again |
+| 06:50:46.1 | `connected`, without a click |
+
+One port, no `already_connected`, judgement clean.
+
 ## Not measured
 
+- Why the `connect` requests sent after sharing was on again ran into `setup_timeout` before one succeeded.
 - A phone that ends the link during service discovery, before the characteristics. It takes the same path in the host.
 - A `didFailToConnectPeripheral` that arrives while the host gives the connect up.

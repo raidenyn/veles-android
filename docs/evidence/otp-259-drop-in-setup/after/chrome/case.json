@@ -1,0 +1,14 @@
+{
+ "steps": [
+  { "do": "open" },
+  { "do": "text", "text": "Connector ready." },
+  { "do": "pause", "text": "connected" },
+  { "do": "pause", "text": "sharing_off" },
+  { "do": "pause", "text": "sharing_on" },
+  { "do": "text", "text": "Connected", "timeout": 120000 },
+  { "do": "pause", "text": "back" },
+  { "do": "click", "action": "disconnect" },
+  { "do": "pause", "text": "settle" }
+ ],
+ "secrets": []
+}
