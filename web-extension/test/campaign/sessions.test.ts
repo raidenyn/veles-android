@@ -14,7 +14,7 @@ const OPENING_STEPS = 3;
 
 /** The phone's messages of one exchange, each made when the client's answers are in. */
 class Exchange {
-    private helloPayload = new Uint8Array(0);
+    private helloPayload: Uint8Array = new Uint8Array(0);
 
     private constructor(
         readonly harness: PhoneHarness,
