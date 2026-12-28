@@ -65,13 +65,23 @@ describe('coverage problems', () => {
         [
             'an empty row',
             { table: { ...TABLE, 'by-test': [{ check: 'works' }] } },
-            'by-test: "works" has no test, device or android',
+            'by-test: "works" has no test or device',
         ],
         ['a missing file', { read: () => null }, 'by-test: "works": a.test.ts does not exist'],
         [
             'a test that the file does not have',
             { read: () => 'something else' },
             'by-test: "works": a.test.ts has no "it works"',
+        ],
+        [
+            'a row that promises a later test',
+            {
+                table: {
+                    ...TABLE,
+                    'by-device': [{ check: 'links end', device: 'd', android: 'x' } as never],
+                },
+            },
+            'by-device: unknown field android',
         ],
         [
             'an unknown field',

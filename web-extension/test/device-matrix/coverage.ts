@@ -8,8 +8,6 @@ export interface Row {
     tests?: { file: string; name: string }[];
     /** Why only a real device can show the rest. */
     device?: string;
-    /** What the Android task covers. */
-    android?: string;
     /** The number of the open issue of a fault that the case shows. */
     fault?: number;
 }
@@ -26,12 +24,11 @@ export interface CoverageInput {
     listed: string[];
 }
 
-const FIELDS = new Set(['check', 'tests', 'device', 'android', 'fault']);
+const FIELDS = new Set(['check', 'tests', 'device', 'fault']);
 
 const automated = (row: Row): boolean =>
     (row.tests?.length ?? 0) > 0 &&
     row.device === undefined &&
-    row.android === undefined &&
     row.fault === undefined;
 
 export function automatedCases(table: Coverage): string[] {
@@ -87,8 +84,8 @@ function rowProblems(input: CoverageInput, row: Row): string[] {
         .filter((field) => !FIELDS.has(field))
         .map((field) => `unknown field ${field}`);
     const empty =
-        (row.tests?.length ?? 0) === 0 && row.device === undefined && row.android === undefined
-            ? [`"${row.check}" has no test, device or android`]
+        (row.tests?.length ?? 0) === 0 && row.device === undefined
+            ? [`"${row.check}" has no test or device`]
             : [];
     const tests = (row.tests ?? [])
         .map((test) => testProblem(input, test))

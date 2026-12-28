@@ -124,6 +124,10 @@
                 {
                     "file": "web-extension/scripts/host-browser/replacement.mjs",
                     "name": "a killed host is replaced and both phones sign in"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ],
             "fault": 268
@@ -163,6 +167,10 @@
                 {
                     "file": "native-bridge/host/tests/recorded_runs.rs",
                     "name": "closed_port_answers_as_recorded"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ]
         }
@@ -197,6 +205,10 @@
                 {
                     "file": "web-extension/test/connector/recorded-endings.test.ts",
                     "name": "close-shutdown: does nothing until Retry, then connects both phones"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ]
         }
@@ -222,6 +234,10 @@
                 {
                     "file": "web-extension/scripts/host-browser/restarts.mjs",
                     "name": "a new page connects both phones and shows a code posted meanwhile"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ]
         }
@@ -297,9 +313,13 @@
                 {
                     "file": "web-extension/test/connector/multi-phone.test.ts",
                     "name": "takes a code of each phone at the same time"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/DeliveryRecordsTest.kt",
+                    "name": "offer to acknowledgement"
                 }
             ],
-            "device": "the radio and the phone app carry the code"
+            "device": "the radio carries the code"
         }
     ],
     "expired-code": [
@@ -324,11 +344,29 @@
     "force-stop": [
         {
             "check": "the session ends and the next one is new",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+                    "name": "aServiceStartedAgainHasANewSessionHost"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
+                }
+            ]
         },
         {
             "check": "the bank's notification stays",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
+                }
+            ]
         }
     ],
     "host-missing": [
@@ -415,6 +453,10 @@
                 {
                     "file": "web-extension/scripts/host-browser/replacement.mjs",
                     "name": "a killed host is replaced and both phones sign in"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ],
             "device": "the system must end the links of a killed process before the phones can connect again"
@@ -444,6 +486,10 @@
                 {
                     "file": "native-bridge/host/tests/recorded_runs.rs",
                     "name": "killed_host_with_an_open_connect_answers_as_recorded"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ],
             "device": "the system must end the links of a killed process before the phones can connect again"
@@ -458,9 +504,13 @@
                 {
                     "file": "native-bridge/host/tests/recorded_runs.rs",
                     "name": "killed_host_with_an_open_connect_answers_as_recorded"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
                 }
             ],
-            "device": "the phone app must stop and start again"
+            "device": "the phone must advertise again after its app starts"
         }
     ],
     "kill-scheduled": [
@@ -500,9 +550,13 @@
                 {
                     "file": "native-bridge/host/tests/recorded_runs.rs",
                     "name": "killed_host_with_a_scheduled_connect_answers_as_recorded"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
                 }
             ],
-            "device": "the phone app must stop and start again"
+            "device": "the phone must advertise again after its app starts"
         }
     ],
     "late-events": [
@@ -536,15 +590,46 @@
     "locked-default-policy": [
         {
             "check": "nothing is shared while the phone is locked",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/LockedScreenTest.kt",
+                    "name": "aCodeWaitsBehindTheLockScreen"
+                }
+            ]
         },
         {
             "check": "the code arrives after the unlock",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/LockedScreenTest.kt",
+                    "name": "aCodeWaitsBehindTheLockScreen"
+                }
+            ]
         },
         {
             "check": "it is gone from phone and page after its expiry",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "a code expires while the phone sleeps"
+                },
+                {
+                    "file": "web-extension/test/delivery/connector-pull.test.ts",
+                    "name": "empties the list when the lifetime passes"
+                }
+            ]
         }
     ],
     "made-up-address": [
@@ -599,29 +684,77 @@
                 {
                     "file": "web-extension/test/connector/pairing-app.test.ts",
                     "name": "shows the new phone and connects to it on the same device"
+                },
+                {
+                    "file": "android/app/src/androidTest/java/me/nagaev/veles/connections/ConnectionsPairingRemovalTest.kt",
+                    "name": "codeOnScreenIsTheWindowsCode"
+                },
+                {
+                    "file": "android/app/src/androidTest/java/me/nagaev/veles/pairing/PairingInstrumentedTest.kt",
+                    "name": "enrollment_activates_matching_records_on_the_device_core"
                 }
             ],
-            "device": "the pairing screen of the phone"
+            "device": "the pairing runs over the radio"
         }
     ],
     "permission-revoked": [
         {
             "check": "the session ends and the next one is new",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "aRevokedPermissionEndsSharingUntilItIsGranted"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+                    "name": "aServiceStartedAgainWithoutThePermissionDoesNotShare"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+                    "name": "aServiceStartedAgainHasANewSessionHost"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
+                }
+            ]
         },
         {
             "check": "the bank's notification and the local code stay",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "aRevokedPermissionEndsSharingUntilItIsGranted"
+                }
+            ]
         }
     ],
     "process-ended": [
         {
             "check": "the session ends and the next one is new",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "aCrashedAppSharesAgainInANewProcess"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+                    "name": "aServiceStartedAgainHasANewSessionHost"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
+                }
+            ]
         },
         {
             "check": "the bank's notification and the local code stay",
-            "android": "covered by the Android task"
+            "tests": [
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "aCrashedAppSharesAgainInANewProcess"
+                }
+            ]
         }
     ],
     "pull": [
@@ -631,9 +764,12 @@
                 {
                     "file": "web-extension/test/delivery/pull.test.ts",
                     "name": "full session pulls once at open"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "codes that came before the computer are in its first pull"
                 }
-            ],
-            "android": "the phone keeps codes while no computer is connected"
+            ]
         }
     ],
     "radio-links": [
@@ -705,6 +841,10 @@
                 {
                     "file": "web-extension/test/connector/recorded-radio.test.ts",
                     "name": "radio-pull: shows the codes that the phones give after Bluetooth is back"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "codes that came before the computer are in its first pull"
                 }
             ],
             "device": "the system must accept links again after the radio returns"
@@ -753,6 +893,10 @@
                 {
                     "file": "web-extension/scripts/host-browser/replacement.mjs",
                     "name": "Retry opens a new port and both phones sign in"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
                 }
             ]
         }
@@ -829,9 +973,13 @@
                 {
                     "file": "web-extension/test/connector/recorded-endings.test.ts",
                     "name": "stop-app: stores the new address and shows both codes"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
                 }
             ],
-            "android": "the end of the link when the app stops"
+            "device": "Bluetooth must end the link of a stopped app"
         },
         {
             "check": "the phone delivers again after its app starts",
@@ -839,6 +987,10 @@
                 {
                     "file": "web-extension/test/connector/recorded-endings.test.ts",
                     "name": "stop-app: stores the new address and shows both codes"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt",
+                    "name": "forceStopEndsSharingUntilItIsStartedAgain"
                 }
             ],
             "device": "the phone advertises a new address after its app starts"

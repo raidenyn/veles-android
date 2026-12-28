@@ -7,8 +7,8 @@
 
 - [x] 2.1 The module `android/system-tests` builds, is checked by detekt and Spotless, is not part of a release build, and runs after `:app` with `./gradlew connectedDebugAndroidTest`; `Phone` reads and changes the state of the emulator (D2) (evidence: `:system-tests:connectedDebugAndroidTest` 3 tests 18 runs in a row, dry runs, spotless and detekt at e31aae3f)
 - [x] 2.2 `AppEndedTest` passes for force-stop, crash and revoked permission as in D3 (evidence: `:system-tests:connectedDebugAndroidTest` 3 tests 18 runs in a row, dry runs, spotless and detekt at e31aae3f)
-- [ ] 2.3 `LockedScreenTest` passes as in D3; all four tests pass three times in a row and leave the settings as they were
-- [ ] 2.4 CI uploads the results of both modules, and the contract test pins both paths
+- [x] 2.3 `LockedScreenTest` passes as in D3; all four tests pass three times in a row and leave the settings as they were (evidence: 4 tests, 3 runs, none skipped, settings unchanged, at fb83ecb0)
+- [x] 2.4 CI uploads the results of both modules, and the contract test pins both paths (evidence: `workflow-contracts.test.mjs` 64/64 at fb83ecb0)
 
 ## 3. Table
 
