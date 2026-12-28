@@ -23,12 +23,14 @@ uses them. The device cases themselves are in
 - `copy`
 - `damaged-trust-store`
 - `expired-code`
+- `expired-code-short`
 - `force-stop`
 - `host-missing`
 - `host-removed`
 - `host-replaced`
 - `late-events`
 - `locked-default-policy`
+- `locked-default-policy-short`
 - `made-up-address`
 - `one-phone-fails`
 - `page-reopened`

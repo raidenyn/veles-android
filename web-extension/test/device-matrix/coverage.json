@@ -341,6 +341,25 @@
             ]
         }
     ],
+    "expired-code-short": [
+        {
+            "check": "an expired code is not shown after the bridge and the browser restart (short lifetime)",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a code that expired while the browser was closed is not shown"
+                },
+                {
+                    "file": "web-extension/test/delivery/history.test.ts",
+                    "name": "lifetime zero is not stored"
+                },
+                {
+                    "file": "web-extension/test/delivery/history.test.ts",
+                    "name": "expires on the wall clock alone"
+                }
+            ]
+        }
+    ],
     "force-stop": [
         {
             "check": "the session ends and the next one is new",
@@ -616,6 +635,51 @@
         },
         {
             "check": "it is gone from phone and page after its expiry",
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "a code expires while the phone sleeps"
+                },
+                {
+                    "file": "web-extension/test/delivery/connector-pull.test.ts",
+                    "name": "empties the list when the lifetime passes"
+                }
+            ]
+        }
+    ],
+    "locked-default-policy-short": [
+        {
+            "check": "nothing is shared while the phone is locked (short lifetime)",
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/LockedScreenTest.kt",
+                    "name": "aCodeWaitsBehindTheLockScreen"
+                }
+            ]
+        },
+        {
+            "check": "the code arrives after the unlock (short lifetime)",
+            "tests": [
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",
+                    "name": "the recorded locked phone gives the recorded answers"
+                },
+                {
+                    "file": "android/system-tests/src/main/java/me/nagaev/veles/system/LockedScreenTest.kt",
+                    "name": "aCodeWaitsBehindTheLockScreen"
+                }
+            ]
+        },
+        {
+            "check": "it is gone from phone and page after its expiry (short lifetime)",
             "tests": [
                 {
                     "file": "android/app/src/test/java/me/nagaev/veles/delivery/LockedPhoneTest.kt",

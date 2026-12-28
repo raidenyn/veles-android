@@ -46,6 +46,7 @@ export const PHONE_MODULES: Record<string, ModulePath> = Object.fromEntries([
     ...from('phone-actions/lock.ts', 'lock', 'unlock'),
     ...from('phone-actions/permission.ts', 'revokePermission', 'grantPermission'),
     ...from('phone-actions/burst.ts', 'burst'),
+    ...from('phone-actions/lifetime.ts', 'lifetime'),
 ]);
 
 /** Which module has a step, an opposite in the browser, or `keepCopy` before a click. */

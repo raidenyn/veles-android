@@ -396,3 +396,36 @@ describe('the modules of the actions', () => {
         }
     });
 });
+
+describe('lifetime', () => {
+    const PROBE = 'me.example.app/me.nagaev.veles.debugprobe.DeliveryDebugReceiver';
+    const sent = (value: string) =>
+        `shell am broadcast -n ${PROBE} -a me.nagaev.veles.debug.DELIVERY_LIFETIME --es seconds ${value}`;
+    const answering = (answer: string) => {
+        const made = setup('on');
+        made.device.answers.DELIVERY_LIFETIME = answer;
+        return made;
+    };
+
+    it('notes the opposite before it sends the seconds', async () => {
+        const { phone: a, device, added, finished } = answering('data="VelesLifetime seconds=30"');
+        await a.run('lifetime', '30');
+        expect(added).toEqual([step('lifetime', '600')]);
+        expect(device.calls).toEqual(['undo lifetime', sent('30')]);
+        expect(finished).toEqual([]);
+    });
+
+    it.each(['data="VelesLifetime refused"', ''])('fails on the answer "%s"', async (answer) => {
+        const { phone: a } = answering(answer);
+        await expect(a.run('lifetime', '30')).rejects.toThrow(
+            'the app on phone a has no shorter lifetime: install the debug app of this version',
+        );
+    });
+
+    it('ends the opposite with 600, also in a fresh process', async () => {
+        const { phone: a, added, finished } = answering('data="VelesLifetime seconds=600"');
+        await a.run('lifetime', '600');
+        expect(added).toEqual([]);
+        expect(finished).toEqual([step('lifetime', '600')]);
+    });
+});

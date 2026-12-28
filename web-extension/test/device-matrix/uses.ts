@@ -21,6 +21,7 @@ const OPPOSITES: Record<string, string[]> = {
     shareOff: ['shareOn'],
     lock: ['unlock'],
     revokePermission: ['grantPermission', 'startApp'],
+    lifetime: ['lifetime'],
 };
 
 /** A click that changes something loads the module that can put it back. */

@@ -79,6 +79,8 @@ export interface PhoneTools {
     wake(): Promise<void>;
     post(code: Code): Promise<void>;
     readTimes(): Promise<Events | null>;
+    /** Sends a command to a debug receiver of the app; returns the answer of adb. */
+    probe(receiver: string, action: string, ...extra: string[]): Promise<string>;
     /** Work that goes on after its action; `settled` waits for it and throws what it returns. */
     background(work: Promise<unknown>): void;
 }
@@ -263,6 +265,7 @@ class AdbPhone implements Phone {
             wake: () => this.wake(),
             post: (code) => this.post(code),
             readTimes: () => this.readTimes(),
+            probe: (receiver, action, ...extra) => this.probe(receiver, action, ...extra),
             background: (work) => {
                 this.work = work;
             },
