@@ -1,0 +1,73 @@
+{
+    "from": "remove-phone and pair-phones",
+    "checks": ["a removed phone pairs again over the radio and delivers"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "click",
+            "action": "ask_remove",
+            "row": "a"
+        },
+        {
+            "do": "click",
+            "action": "confirm_remove"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "pair",
+            "phone": "a"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "a"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

@@ -1121,5 +1121,63 @@
                 }
             ]
         }
+    ],
+    "smoke": [
+        {
+            "check": "a code of each phone reaches the page",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/multi-phone.test.ts",
+                    "name": "takes a code of each phone at the same time"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/delivery/DeliveryRecordsTest.kt",
+                    "name": "offer to acknowledgement"
+                }
+            ],
+            "device": "the radio carries the code"
+        },
+        {
+            "check": "both phones come back after the host was killed",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "kill-host: says that the bridge ended and connects both on a new one"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a killed host is replaced and both phones sign in"
+                },
+                {
+                    "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
+                    "name": "a computer that connects again gets a new session"
+                }
+            ],
+            "device": "the system must end the links of a killed process before the phones can connect again"
+        }
+    ],
+    "pair-again": [
+        {
+            "check": "a removed phone pairs again over the radio and delivers",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/pairing-app.test.ts",
+                    "name": "shows the new phone and connects to it on the same device"
+                },
+                {
+                    "file": "android/app/src/androidTest/java/me/nagaev/veles/connections/ConnectionsPairingRemovalTest.kt",
+                    "name": "codeOnScreenIsTheWindowsCode"
+                },
+                {
+                    "file": "web-extension/test/connector/remove-phone.test.ts",
+                    "name": "asks a connected phone to remove this computer and drops it"
+                },
+                {
+                    "file": "web-extension/test/connector/remove-phone.test.ts",
+                    "name": "closes the link that a connect in flight opens"
+                }
+            ],
+            "device": "the pairing runs over the radio"
+        }
     ]
 }

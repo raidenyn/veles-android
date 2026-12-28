@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import type { Case, Step } from './case.ts';
+import { fixedSeconds, LONG_RUN_SECONDS, type Case, type Step } from './case.ts';
 import { freshProblems, handsOn, linked, plan } from './session-plan.ts';
 
 const CASES = join(import.meta.dirname, 'cases');
@@ -77,5 +77,18 @@ describe('fresh', () => {
     it.each(files)('%s says it exactly when it cannot take a page over', (file) => {
         const name = file.replace('.json', '');
         expect(freshProblems(name, load(name))).toEqual([]);
+    });
+});
+
+describe('the short contract cases', () => {
+    it('runs smoke without a rehearsal, and hands its page on', () => {
+        const smoke = load('smoke');
+        expect(fixedSeconds(smoke)).toBeLessThan(LONG_RUN_SECONDS);
+        expect([linked(smoke), handsOn(smoke)]).toEqual([true, true]);
+    });
+
+    it('takes a page over for pairing again, and does not hand it on', () => {
+        const again = load('pair-again');
+        expect([linked(again), handsOn(again)]).toEqual([true, false]);
     });
 });

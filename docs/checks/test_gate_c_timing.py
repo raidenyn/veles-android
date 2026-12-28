@@ -102,15 +102,32 @@ class JudgeTest(unittest.TestCase):
             self.assertEqual(gate_c_timing.judge(run), ["missing or wrong field"], name)
 
 
+def seconds(value):
+    return START + int(value * 1_000)
+
+
+SHORT = {
+    "start": START,
+    "states": [{"at": seconds(second), "unlocked": False} for second in range(0, 40, 10)],
+    "event": {"received": seconds(10), "expires": seconds(100)},
+    "pulls": [{"at": seconds(20), "result": "blocked"}, {"at": seconds(43), "result": "event"}],
+    "pushes": [],
+    "unlock": seconds(40),
+    "retrieved": seconds(43),
+    "gone": {"phone": seconds(113), "page": seconds(113)},
+}
+OPTIONS = ["--event-at", "10", "--lifetime", "90"]
+
+
 class MainTest(unittest.TestCase):
-    def run_main(self, text):
+    def run_main(self, text, options=()):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "run.json")
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                code = gate_c_timing.main([path])
+                code = gate_c_timing.main([path, *options])
         return code, output.getvalue()
 
     def test_exit_codes(self):
@@ -119,6 +136,25 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("push", output)
         self.assertEqual(self.run_main("not json")[0], 1)
+
+
+    def test_a_short_run_fails_without_its_options(self):
+        code, output = self.run_main(json.dumps(SHORT))
+        self.assertEqual(code, 1)
+        self.assertIn("the event did not arrive at minute 20 within 1 minute", output)
+        self.assertIn("the lifetime of the event is not 600 s", output)
+
+    def test_a_short_run_passes_with_its_options_and_says_so(self):
+        self.assertEqual(
+            self.run_main(json.dumps(SHORT), OPTIONS),
+            (0, "locked phone run: pass (short run: event at 10 s, lifetime 90 s)\n"),
+        )
+
+    def test_one_option_alone_is_the_usage(self):
+        for options in (OPTIONS[:2], OPTIONS[2:], ["--event-at", "soon", "--lifetime", "90"]):
+            code, output = self.run_main(json.dumps(SHORT), options)
+            self.assertEqual(code, 1, options)
+            self.assertIn("usage:", output, options)
 
 
 if __name__ == "__main__":
