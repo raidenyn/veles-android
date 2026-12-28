@@ -1,0 +1,909 @@
+{
+    "after-disconnect": [
+        {
+            "check": "a link that the user ended is not made again by itself",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "after-disconnect: connects no phone that the user disconnected"
+                },
+                {
+                    "file": "web-extension/test/connector/remembered-phones.test.ts",
+                    "name": "holds back a phone the user disconnected until the user connects it"
+                }
+            ]
+        }
+    ],
+    "after-shutdown": [
+        {
+            "check": "nothing connects after shutdown",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "after-shutdown: posts nothing after the shutdown and offers Reconnect"
+                },
+                {
+                    "file": "web-extension/test/connector/connector-app.test.ts",
+                    "name": "shuts down explicitly and does not auto-reconnect afterwards"
+                }
+            ]
+        }
+    ],
+    "after-tab-closed": [
+        {
+            "check": "nothing is posted after the page closed",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/connector-app.test.ts",
+                    "name": "cancels a scheduled reconnect on tab close and ignores a stale hello"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "the host ends with its page"
+                }
+            ]
+        }
+    ],
+    "ambiguous-address": [
+        {
+            "check": "two phones behind one remembered address are told apart",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "ambiguous-address: closes the link that proves the other phone and finds both"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "ambiguous_address_answers_busy_as_recorded"
+                }
+            ],
+            "device": "Windows must report one device for two addresses"
+        }
+    ],
+    "browser-reopened": [
+        {
+            "check": "after a browser restart both phones connect",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a new browser connects both phones and shows a code posted meanwhile"
+                }
+            ]
+        },
+        {
+            "check": "a code posted meanwhile is shown",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a new browser connects both phones and shows a code posted meanwhile"
+                }
+            ]
+        }
+    ],
+    "close-browser": [
+        {
+            "check": "closing the browser ends the host and both links",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "the host ends with the browser"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "end_of_input_releases_both_links"
+                }
+            ],
+            "device": "the system must end the links"
+        }
+    ],
+    "close-host-killed": [
+        {
+            "check": "a killed host ends the port",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-host-killed: connects both phones on the new port"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a killed host is replaced and both phones sign in"
+                }
+            ]
+        },
+        {
+            "check": "both links end",
+            "device": "the system must end the links of a killed process before the phones can connect again"
+        },
+        {
+            "check": "the new host connects both phones",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-host-killed: connects both phones on the new port"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a killed host is replaced and both phones sign in"
+                }
+            ],
+            "fault": 268
+        }
+    ],
+    "close-port": [
+        {
+            "check": "the page posts nothing on the closed port",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-port: posts nothing on the closed port and connects both on the new one"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "closed_port_answers_as_recorded"
+                }
+            ]
+        },
+        {
+            "check": "both links end and one host exits",
+            "tests": [
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "end_of_input_releases_both_links"
+                }
+            ],
+            "device": "the system must end the links"
+        },
+        {
+            "check": "the new port connects both phones",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-port: posts nothing on the closed port and connects both on the new one"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "closed_port_answers_as_recorded"
+                }
+            ]
+        }
+    ],
+    "close-shutdown": [
+        {
+            "check": "shutdown ends both links and the host",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-shutdown: does nothing until Retry, then connects both phones"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "shutdown_with_an_open_connect_answers_as_recorded"
+                }
+            ],
+            "device": "the system must end the links"
+        },
+        {
+            "check": "nothing connects before Retry",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-shutdown: does nothing until Retry, then connects both phones"
+                }
+            ]
+        },
+        {
+            "check": "the new port connects both phones",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "close-shutdown: does nothing until Retry, then connects both phones"
+                }
+            ]
+        }
+    ],
+    "close-tab": [
+        {
+            "check": "closing the page ends its host and both links",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "the host ends with its page"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "end_of_input_releases_both_links"
+                }
+            ],
+            "device": "the system must end the links"
+        },
+        {
+            "check": "a new page connects both phones",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a new page connects both phones and shows a code posted meanwhile"
+                }
+            ]
+        }
+    ],
+    "connect-to-absent-phone": [
+        {
+            "check": "connecting to a phone that stopped sharing shows the bridge error",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "connect-to-absent-phone: shows the failure and keeps the other phone"
+                }
+            ]
+        },
+        {
+            "check": "the other phone stays",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "connect-to-absent-phone: shows the failure and keeps the other phone"
+                }
+            ]
+        }
+    ],
+    "copy": [
+        {
+            "check": "manual copy puts the code on the clipboard",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/test-history-browser.mjs",
+                    "name": "copy keeps the leading zero"
+                }
+            ]
+        },
+        {
+            "check": "automatic copy does so for a pushed code",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/toolbar.mjs",
+                    "name": "automatic copy puts a pushed code on the clipboard"
+                }
+            ]
+        },
+        {
+            "check": "a refused copy says so and leaves the clipboard",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/toolbar.mjs",
+                    "name": "a refused copy says so and leaves the clipboard alone"
+                }
+            ]
+        }
+    ],
+    "damaged-trust-store": [
+        {
+            "check": "a damaged trust record is named and no code is shown",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/toolbar.mjs",
+                    "name": "a damaged store is named, and no phone is connected"
+                }
+            ]
+        }
+    ],
+    "delivery": [
+        {
+            "check": "a code of each phone reaches the page",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/multi-phone.test.ts",
+                    "name": "takes a code of each phone at the same time"
+                }
+            ],
+            "device": "the radio and the phone app carry the code"
+        }
+    ],
+    "expired-code": [
+        {
+            "check": "an expired code is not shown after the bridge and the browser restart",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a code that expired while the browser was closed is not shown"
+                },
+                {
+                    "file": "web-extension/test/delivery/history.test.ts",
+                    "name": "lifetime zero is not stored"
+                },
+                {
+                    "file": "web-extension/test/delivery/history.test.ts",
+                    "name": "expires on the wall clock alone"
+                }
+            ]
+        }
+    ],
+    "force-stop": [
+        {
+            "check": "the session ends and the next one is new",
+            "android": "covered by the Android task"
+        },
+        {
+            "check": "the bank's notification stays",
+            "android": "covered by the Android task"
+        }
+    ],
+    "host-missing": [
+        {
+            "check": "the page names a missing host",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/registration.mjs",
+                    "name": "a missing host is named and Retry connects after the registration"
+                }
+            ]
+        },
+        {
+            "check": "Retry connects once it is registered again",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/registration.mjs",
+                    "name": "a missing host is named and Retry connects after the registration"
+                }
+            ]
+        }
+    ],
+    "host-removed": [
+        {
+            "check": "a removed registration does not end a running host",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/registration.mjs",
+                    "name": "a removed registration leaves the running host alone"
+                }
+            ]
+        },
+        {
+            "check": "a new page names the missing host",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/registration.mjs",
+                    "name": "a new page names the removed host, and the restored one works"
+                }
+            ]
+        },
+        {
+            "check": "the restored registration works again",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/registration.mjs",
+                    "name": "a new page names the removed host, and the restored one works"
+                }
+            ]
+        }
+    ],
+    "host-replaced": [
+        {
+            "check": "a replaced host does not disturb the running one",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a replaced host leaves the running one alone and serves the next port"
+                }
+            ]
+        },
+        {
+            "check": "the new host serves the next port",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a replaced host leaves the running one alone and serves the next port"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "Retry opens a new port and both phones sign in"
+                }
+            ]
+        }
+    ],
+    "kill-host": [
+        {
+            "check": "after a killed host the new port connects both phones and both deliver",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "kill-host: says that the bridge ended and connects both on a new one"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "a killed host is replaced and both phones sign in"
+                }
+            ],
+            "device": "the system must end the links of a killed process before the phones can connect again"
+        }
+    ],
+    "kill-open": [
+        {
+            "check": "the host is killed while a connect is open",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_an_open_connect_answers_as_recorded"
+                }
+            ]
+        },
+        {
+            "check": "the other phone connects again",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_an_open_connect_answers_as_recorded"
+                }
+            ],
+            "device": "the system must end the links of a killed process before the phones can connect again"
+        },
+        {
+            "check": "the stopped phone connects once its app is back",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_an_open_connect_answers_as_recorded"
+                }
+            ],
+            "device": "the phone app must stop and start again"
+        }
+    ],
+    "kill-scheduled": [
+        {
+            "check": "the host is killed while a retry is waiting for its time",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_a_scheduled_connect_answers_as_recorded"
+                }
+            ]
+        },
+        {
+            "check": "no connect of the old port comes",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_a_scheduled_connect_answers_as_recorded"
+                }
+            ]
+        },
+        {
+            "check": "the stopped phone connects once its app is back",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "repeats nothing on the ended port and connects both phones on the next"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "killed_host_with_a_scheduled_connect_answers_as_recorded"
+                }
+            ],
+            "device": "the phone app must stop and start again"
+        }
+    ],
+    "late-events": [
+        {
+            "check": "events and messages of an old port change nothing on the new one",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "late-events: ignores what the ended port still sends"
+                },
+                {
+                    "file": "web-extension/test/connector/multi-phone.test.ts",
+                    "name": "takes nothing from the old link of a phone that reconnected"
+                }
+            ]
+        },
+        {
+            "check": "codes that are in flight when the port closes do no harm",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "late-events: ignores what the ended port still sends"
+                },
+                {
+                    "file": "web-extension/test/connector/multi-phone.test.ts",
+                    "name": "takes nothing from the old link of a phone that reconnected"
+                }
+            ]
+        }
+    ],
+    "locked-default-policy": [
+        {
+            "check": "nothing is shared while the phone is locked",
+            "android": "covered by the Android task"
+        },
+        {
+            "check": "the code arrives after the unlock",
+            "android": "covered by the Android task"
+        },
+        {
+            "check": "it is gone from phone and page after its expiry",
+            "android": "covered by the Android task"
+        }
+    ],
+    "made-up-address": [
+        {
+            "check": "a made-up address of the right form is replaced by a search",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "made-up-address: tries three times, searches once and stores the found address"
+                }
+            ]
+        }
+    ],
+    "one-phone-fails": [
+        {
+            "check": "one phone that stops sharing does not stop the other",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "one-phone-fails: the other phone delivers during the tries and the search"
+                }
+            ]
+        }
+    ],
+    "other-fails": [
+        {
+            "check": "one phone that fails does not stop the other",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "other-fails: keeps the session of the other phone while the first one fails"
+                }
+            ],
+            "fault": 267
+        }
+    ],
+    "page-reopened": [
+        {
+            "check": "a new page connects both phones and shows a code posted while none was open",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/restarts.mjs",
+                    "name": "a new page connects both phones and shows a code posted meanwhile"
+                }
+            ]
+        }
+    ],
+    "pair-phones": [
+        {
+            "check": "both phones are paired and known by their roles",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/pairing-app.test.ts",
+                    "name": "shows the new phone and connects to it on the same device"
+                }
+            ],
+            "device": "the pairing screen of the phone"
+        }
+    ],
+    "permission-revoked": [
+        {
+            "check": "the session ends and the next one is new",
+            "android": "covered by the Android task"
+        },
+        {
+            "check": "the bank's notification and the local code stay",
+            "android": "covered by the Android task"
+        }
+    ],
+    "process-ended": [
+        {
+            "check": "the session ends and the next one is new",
+            "android": "covered by the Android task"
+        },
+        {
+            "check": "the bank's notification and the local code stay",
+            "android": "covered by the Android task"
+        }
+    ],
+    "pull": [
+        {
+            "check": "codes posted while no phone is connected arrive by a pull after connecting",
+            "tests": [
+                {
+                    "file": "web-extension/test/delivery/pull.test.ts",
+                    "name": "full session pulls once at open"
+                }
+            ],
+            "android": "the phone keeps codes while no computer is connected"
+        }
+    ],
+    "radio-links": [
+        {
+            "check": "the page asks for Bluetooth",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-links: asks for Bluetooth and connects again after it"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_with_links_answers_as_recorded_on_windows"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_with_links_answers_as_recorded_on_macos"
+                }
+            ]
+        },
+        {
+            "check": "both links come back when the radio does",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-links: asks for Bluetooth and connects again after it"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_with_links_answers_as_recorded_on_windows"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_with_links_answers_as_recorded_on_macos"
+                }
+            ],
+            "device": "the system must accept links again after the radio returns"
+        }
+    ],
+    "radio-links-long": [
+        {
+            "check": "links still work long after the radio came back",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-links-long: connects both phones after Retry when it was off for long"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_for_160_s_answers_as_recorded"
+                }
+            ],
+            "device": "the system must accept links again after the radio returns"
+        },
+        {
+            "check": "Retry then reconnects",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-links-long: connects both phones after Retry when it was off for long"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_for_160_s_answers_as_recorded"
+                }
+            ]
+        }
+    ],
+    "radio-pull": [
+        {
+            "check": "codes posted while the radio is off reach the page after it returns",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-pull: shows the codes that the phones give after Bluetooth is back"
+                }
+            ],
+            "device": "the system must accept links again after the radio returns"
+        }
+    ],
+    "radio-search": [
+        {
+            "check": "a radio that goes during a search leaves a page that can search again",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-search: starts a new search after the return and lists phones"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_during_a_search_answers_as_recorded_on_windows"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "radio_off_during_a_search_answers_as_recorded_on_macos"
+                }
+            ],
+            "device": "the system must scan again after the radio returns"
+        }
+    ],
+    "radio-search-panel": [
+        {
+            "check": "the pairing panel stays usable over a radio cycle and closes",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-radio.test.ts",
+                    "name": "radio-search-panel: keeps the pairing panel open and usable, and closes it"
+                }
+            ],
+            "device": "the system must scan again after the radio returns"
+        }
+    ],
+    "reconnect": [
+        {
+            "check": "Retry opens a new port and both phones connect again",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "reconnect: opens a new port and connects each phone once on it"
+                },
+                {
+                    "file": "web-extension/scripts/host-browser/replacement.mjs",
+                    "name": "Retry opens a new port and both phones sign in"
+                }
+            ]
+        }
+    ],
+    "remove-phone": [
+        {
+            "check": "a removed phone leaves the list and its link",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/remove-phone.test.ts",
+                    "name": "asks a connected phone to remove this computer and drops it"
+                },
+                {
+                    "file": "web-extension/test/connector/remove-phone.test.ts",
+                    "name": "leaves the list, and the search for it closes"
+                }
+            ]
+        }
+    ],
+    "service-held": [
+        {
+            "check": "a service held by another program fails visibly",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "service-held: refuses the held phone, keeps the other and connects once it is free"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "service_held_refuses_the_held_phone_as_recorded"
+                }
+            ],
+            "device": "another program must hold the service of the phone"
+        },
+        {
+            "check": "after the release the phone connects",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "service-held: refuses the held phone, keeps the other and connects once it is free"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "service_held_refuses_the_held_phone_as_recorded"
+                }
+            ],
+            "device": "another program must hold the service of the phone"
+        }
+    ],
+    "stale-address": [
+        {
+            "check": "a stored address that went stale is kept while the tries fail",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "stale-address: keeps the address while the tries fail, then stores the new one"
+                }
+            ]
+        },
+        {
+            "check": "the new address is stored after the next link",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "stale-address: keeps the address while the tries fail, then stores the new one"
+                }
+            ]
+        }
+    ],
+    "stop-app": [
+        {
+            "check": "a stopped app ends its link",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "stop-app: stores the new address and shows both codes"
+                }
+            ],
+            "android": "the end of the link when the app stops"
+        },
+        {
+            "check": "the phone delivers again after its app starts",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-endings.test.ts",
+                    "name": "stop-app: stores the new address and shows both codes"
+                }
+            ],
+            "device": "the phone advertises a new address after its app starts"
+        }
+    ],
+    "toolbar": [
+        {
+            "check": "the toolbar button opens no second connector page",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/toolbar.mjs",
+                    "name": "the toolbar button shows the one connector page, also the second time"
+                }
+            ]
+        }
+    ],
+    "unusable-address": [
+        {
+            "check": "the bridge refuses an address of the other platform",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "unusable-address: shows the failure, then finds the phone and stores its address"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "unusable_address_is_refused_as_recorded_on_windows"
+                },
+                {
+                    "file": "native-bridge/host/tests/recorded_runs.rs",
+                    "name": "unusable_address_is_refused_as_recorded_on_macos"
+                },
+                {
+                    "file": "native-bridge/host/tests/core.rs",
+                    "name": "unresolvable_target_is_refused_before_any_backend_side_effect"
+                },
+                {
+                    "file": "native-bridge/host/tests/macos_map.rs",
+                    "name": "unresolvable_macos_hints_are_refused_before_any_adapter_submission"
+                },
+                {
+                    "file": "native-bridge/host/tests/winrt_map.rs",
+                    "name": "malformed_hints_are_refused"
+                }
+            ]
+        },
+        {
+            "check": "the search then finds the phone",
+            "tests": [
+                {
+                    "file": "web-extension/test/connector/recorded-addresses.test.ts",
+                    "name": "unusable-address: shows the failure, then finds the phone and stores its address"
+                }
+            ]
+        }
+    ],
+    "worker-restarted": [
+        {
+            "check": "a stopped service worker leaves one connector page that still works",
+            "tests": [
+                {
+                    "file": "web-extension/scripts/host-browser/toolbar.mjs",
+                    "name": "after a stopped worker there is still one page, and it takes a code"
+                }
+            ]
+        }
+    ]
+}

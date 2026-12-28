@@ -14,9 +14,9 @@
 
 - [x] 3.1 `simulated-host.ts` and `test-host-browser.mjs` start Chromium with a host process whose phones sign in and deliver a code; the part "Registration" of D5 passes (evidence: part Registration of `test-host-browser.mjs` passes in Chromium 145 and 159 at 9c64ff1b)
 - [x] 3.2 The part "Host" passes: replaced host, killed host, Retry (evidence: part Host passes in Chromium 145 and 159 at 9c64ff1b)
-- [ ] 3.3 The part "Page and browser" passes: new page, closed browser, codes posted meanwhile, expired code
-- [ ] 3.4 The part "Toolbar, worker, copy, store" passes
-- [ ] 3.5 `npm run test:browser` runs the script; it passes three times in a row in Chromium 145 and in the local one, and the documents that list the browser checks name it
+- [x] 3.3 The part "Page and browser" passes: new page, closed browser, codes posted meanwhile, expired code (evidence: part Page and browser passes at 24f2f8e4)
+- [x] 3.4 The part "Toolbar, worker, copy, store" passes (evidence: part Toolbar, worker, copy, store passes at 24f2f8e4)
+- [x] 3.5 `npm run test:browser` runs the script; it passes three times in a row in Chromium 145 and in the local one, and the documents that list the browser checks name it (evidence: three runs in a row each in Chromium 145 and 159, 16/16 checks, 22 s; `docs/ci.md` names the script at 24f2f8e4)
 
 ## 4. Table
 

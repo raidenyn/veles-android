@@ -135,7 +135,10 @@
         "gradle.properties"
       ],
       "ci-paths": [
-        ".editorconfig"
+        ".editorconfig",
+        "docs/device-runs.md",
+        "docs/evidence/",
+        "native-bridge/host/tests/"
       ],
       "jobs": [
         "lint",
@@ -249,7 +252,8 @@
         "gradle.properties"
       ],
       "ci-paths": [
-        "docs/reproducible-builds.md"
+        "docs/reproducible-builds.md",
+        "docs/evidence/"
       ],
       "jobs": [
         "lint",
