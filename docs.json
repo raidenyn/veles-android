@@ -114,6 +114,8 @@
                   "docs/dev/specs/otp-automatic-copy",
                   "docs/dev/specs/multi-peer-isolation",
                   "docs/dev/specs/chrome-connector-page",
+                  "docs/dev/specs/native-bridge-acceptance",
+                  "docs/dev/specs/native-host-launch",
                   "docs/dev/specs/native-link-release"
                 ]
               },

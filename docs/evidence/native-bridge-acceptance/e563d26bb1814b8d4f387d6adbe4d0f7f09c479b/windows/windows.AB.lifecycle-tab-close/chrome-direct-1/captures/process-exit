@@ -1,0 +1,6 @@
+{
+  "exit_code": "not observable (Chrome-owned)",
+  "gone_after_s": 0.365,
+  "host_pid": 86636,
+  "trigger": "close_connector_tab"
+}

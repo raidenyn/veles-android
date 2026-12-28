@@ -1,0 +1,149 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "run_id": "synthetic-validator-fixture",
+  "case_id": "windows.none.direct-eof-clean",
+  "declared_status": "PASS",
+  "operator": "operator-synthetic",
+  "synthetic_validator_fixture": true,
+  "source": {
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree_sha256": "2575ef67fe7968e8a67ab7298626cfbde2825bf8b5a72dfd7db8880d0f720561"
+  },
+  "evaluator": {
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "files": {
+      "scripts/physical-matrix.py": "148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940",
+      "scripts/validate-evidence.py": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+      "acceptance/cases.json": "3e0493ad240ea08c9bb99c878c0c4390ccfd2f7ca9f6cf83af8fdd41b65436d1"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\abs\\veles-native-host.exe",
+    "sha256": "51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a",
+    "size": 1234,
+    "build_command": "./gradlew bridgeHostBuild",
+    "built_from_source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "built_from_tree_sha256": "2575ef67fe7968e8a67ab7298626cfbde2825bf8b5a72dfd7db8880d0f720561"
+  },
+  "signing": {
+    "required": false,
+    "authenticode": "unsigned"
+  },
+  "os": {
+    "name": "windows",
+    "version": "synthetic-1",
+    "build": "synthetic-build",
+    "arch": "x86_64"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "synthetic-adapter",
+    "id_sha256": "ae1eae1d76e5b7c865c4122ce366a08025842566d2d96c75cc13e6353a73db0d"
+  },
+  "account": {
+    "kind": "standard",
+    "id_sha256": "9af211329b2fc82e5efe906062c730082819b23fe8394bc435e0b1bf0458eb54"
+  },
+  "phones": [],
+  "actions": [
+    {
+      "seq": 1,
+      "name": "direct_launch",
+      "started_at": "2026-11-01T10:00:10Z",
+      "ended_at": "2026-11-01T10:00:11Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "negotiate_ready",
+      "started_at": "2026-11-01T10:00:12Z",
+      "ended_at": "2026-11-01T10:00:13Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "close_stdin_clean",
+      "started_at": "2026-11-01T10:00:14Z",
+      "ended_at": "2026-11-01T10:00:15Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "observe_last_json",
+      "started_at": "2026-11-01T10:00:16Z",
+      "ended_at": "2026-11-01T10:00:17Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "observe_stdout_close",
+      "started_at": "2026-11-01T10:00:18Z",
+      "ended_at": "2026-11-01T10:00:19Z",
+      "result": "ok"
+    },
+    {
+      "seq": 6,
+      "name": "observe_process_exit",
+      "started_at": "2026-11-01T10:00:20Z",
+      "ended_at": "2026-11-01T10:00:21Z",
+      "result": "ok"
+    }
+  ],
+  "callbacks": [
+    {
+      "seq": 1,
+      "source": "host",
+      "code": "ready",
+      "t": "2026-11-01T10:00:12Z"
+    }
+  ],
+  "controls": [
+    {
+      "name": "not_chrome_owned_lifecycle",
+      "result": "pass",
+      "evidence_ref": "process"
+    }
+  ],
+  "observations": [],
+  "links": [],
+  "transfers": [],
+  "rejections": [],
+  "phone_receipts": [],
+  "captures": [
+    {
+      "name": "host_events",
+      "kind": "host_events",
+      "path": "captures/host_events.bin",
+      "sha256": "c7b79d803b780f82b66e6477c50c1472f807f3fced9501368b94bddaeca92d2b",
+      "size": 30
+    },
+    {
+      "name": "process",
+      "kind": "process",
+      "path": "captures/process.bin",
+      "sha256": "b91a6e934d96c95294dc7843737f3b64a3cbb51c6a6e50ebbe57d7706368ed6b",
+      "size": 26
+    }
+  ],
+  "process": {
+    "exit_code": 0,
+    "exited_at": "2026-11-01T10:00:22Z",
+    "wrapper_exit_code": null
+  },
+  "failed_setups": [],
+  "adjudication": {
+    "path": "adjudication.json"
+  },
+  "launch": {
+    "kind": "direct",
+    "relay_path": null,
+    "relay_sha256": null
+  },
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "772626ba7b2843071dd3d41fc1db9dcea5b7c69101dd5cfd3b292e7ebcf80fc3"
+  },
+  "synthetic": true
+}

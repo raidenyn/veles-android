@@ -1,0 +1,8 @@
+{
+  "decision": "option 2 (user, 2026-11-02)",
+  "host_correlated_cancellation_claimed": false,
+  "mode": "eof_unobservable",
+  "per_request_outcome": "unknown",
+  "reason": "abrupt EOF on the Native Messaging pipe: the connector is detached and Chrome owns the pipe, so the host's per-request terminal events are not observable; any connector-synthesized port_closed is local only and is not host evidence",
+  "trigger": "literal_port_disconnect"
+}

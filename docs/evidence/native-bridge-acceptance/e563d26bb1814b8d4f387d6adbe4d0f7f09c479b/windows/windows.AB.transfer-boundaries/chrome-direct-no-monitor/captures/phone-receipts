@@ -1,0 +1,244 @@
+{
+  "receipts": [
+    {
+      "host_time": "2026-12-28T05:14:14.718972Z",
+      "phone_time": "2026-12-28T05:15:00.920000Z",
+      "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "size": 1,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:15.499443Z",
+      "phone_time": "2026-12-28T05:15:01.701000Z",
+      "sha256": "ec2cd93e30a9370b2384153d3c6f2967e492f21fe321b5c42dbe0164058ea898",
+      "size": 507,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:16.628259Z",
+      "phone_time": "2026-12-28T05:15:02.831000Z",
+      "sha256": "cca8f4c38dffc2357abc798a4e603ccb1766e0a295f2d848042bd3edec2146ff",
+      "size": 508,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:17.754064Z",
+      "phone_time": "2026-12-28T05:15:03.937000Z",
+      "sha256": "bcc212c57aa572da489f8789bb6c9048ac3b7eb0a6515f5e8254634821976cd9",
+      "size": 509,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:18.891293Z",
+      "phone_time": "2026-12-28T05:15:05.069000Z",
+      "sha256": "3587c443385c838bef195cce0ad4ddc0a228da08dfd2c1d04e66df71f5132274",
+      "size": 1016,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:20.034222Z",
+      "phone_time": "2026-12-28T05:15:06.302000Z",
+      "sha256": "d89b7e0914519b6623cd46f1c41da5dfd65f5419456864604f4098481ef3843b",
+      "size": 4095,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:21.273602Z",
+      "phone_time": "2026-12-28T05:15:07.526000Z",
+      "sha256": "6b1d8db8a467d8b0159c7d180acd2b7246e31f3036c0b30779d7bcee4a08c8a5",
+      "size": 4096,
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "host_time": "2026-12-28T05:14:22.475617Z",
+      "phone_time": "2026-12-28T05:14:22.027000Z",
+      "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "size": 1,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:23.611700Z",
+      "phone_time": "2026-12-28T05:14:23.142000Z",
+      "sha256": "86d78bf00806175aa161f8778ebabf7461275603ed1837e1ebe627d1379f57d2",
+      "size": 507,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:24.753511Z",
+      "phone_time": "2026-12-28T05:14:24.235000Z",
+      "sha256": "afef0b366a1691a97f7a343471d409eb25c13a07f569bf3ddb79a31ae3da8df5",
+      "size": 508,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:25.544650Z",
+      "phone_time": "2026-12-28T05:14:25.081000Z",
+      "sha256": "fce7d2745e4430c81b0b85cc6420c981c06fdcc0c0741dc6dd2d3ec6b6d5a524",
+      "size": 509,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:26.345685Z",
+      "phone_time": "2026-12-28T05:14:25.867000Z",
+      "sha256": "48b4f6aca98290cd70e1489ff98903127fc55914707dce2c91d1508c35a717aa",
+      "size": 1016,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:27.202667Z",
+      "phone_time": "2026-12-28T05:14:26.843000Z",
+      "sha256": "91ded8191ff933751ebd0096043647e9ef081ea72855475d557f13446974cbf4",
+      "size": 4095,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    },
+    {
+      "host_time": "2026-12-28T05:14:28.443546Z",
+      "phone_time": "2026-12-28T05:14:28.099000Z",
+      "sha256": "ed584f5898fc894abcab5c932c1c9903b8da3980cd474ddf1d5d4d377ccb38d2",
+      "size": 4096,
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    }
+  ],
+  "transfers": [
+    {
+      "chunk": 508,
+      "expected_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "label": "1",
+      "outcome": "ok",
+      "received_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "size": 1,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "ec2cd93e30a9370b2384153d3c6f2967e492f21fe321b5c42dbe0164058ea898",
+      "label": "chunk-1",
+      "outcome": "ok",
+      "received_sha256": "ec2cd93e30a9370b2384153d3c6f2967e492f21fe321b5c42dbe0164058ea898",
+      "size": 507,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "cca8f4c38dffc2357abc798a4e603ccb1766e0a295f2d848042bd3edec2146ff",
+      "label": "chunk",
+      "outcome": "ok",
+      "received_sha256": "cca8f4c38dffc2357abc798a4e603ccb1766e0a295f2d848042bd3edec2146ff",
+      "size": 508,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "bcc212c57aa572da489f8789bb6c9048ac3b7eb0a6515f5e8254634821976cd9",
+      "label": "chunk+1",
+      "outcome": "ok",
+      "received_sha256": "bcc212c57aa572da489f8789bb6c9048ac3b7eb0a6515f5e8254634821976cd9",
+      "size": 509,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "3587c443385c838bef195cce0ad4ddc0a228da08dfd2c1d04e66df71f5132274",
+      "label": "multiple-of-chunk",
+      "outcome": "ok",
+      "received_sha256": "3587c443385c838bef195cce0ad4ddc0a228da08dfd2c1d04e66df71f5132274",
+      "size": 1016,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "d89b7e0914519b6623cd46f1c41da5dfd65f5419456864604f4098481ef3843b",
+      "label": "4095",
+      "outcome": "ok",
+      "received_sha256": "d89b7e0914519b6623cd46f1c41da5dfd65f5419456864604f4098481ef3843b",
+      "size": 4095,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "6b1d8db8a467d8b0159c7d180acd2b7246e31f3036c0b30779d7bcee4a08c8a5",
+      "label": "4096",
+      "outcome": "ok",
+      "received_sha256": "6b1d8db8a467d8b0159c7d180acd2b7246e31f3036c0b30779d7bcee4a08c8a5",
+      "size": 4096,
+      "slot": "A"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "label": "1",
+      "outcome": "ok",
+      "received_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "size": 1,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "86d78bf00806175aa161f8778ebabf7461275603ed1837e1ebe627d1379f57d2",
+      "label": "chunk-1",
+      "outcome": "ok",
+      "received_sha256": "86d78bf00806175aa161f8778ebabf7461275603ed1837e1ebe627d1379f57d2",
+      "size": 507,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "afef0b366a1691a97f7a343471d409eb25c13a07f569bf3ddb79a31ae3da8df5",
+      "label": "chunk",
+      "outcome": "ok",
+      "received_sha256": "afef0b366a1691a97f7a343471d409eb25c13a07f569bf3ddb79a31ae3da8df5",
+      "size": 508,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "fce7d2745e4430c81b0b85cc6420c981c06fdcc0c0741dc6dd2d3ec6b6d5a524",
+      "label": "chunk+1",
+      "outcome": "ok",
+      "received_sha256": "fce7d2745e4430c81b0b85cc6420c981c06fdcc0c0741dc6dd2d3ec6b6d5a524",
+      "size": 509,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "48b4f6aca98290cd70e1489ff98903127fc55914707dce2c91d1508c35a717aa",
+      "label": "multiple-of-chunk",
+      "outcome": "ok",
+      "received_sha256": "48b4f6aca98290cd70e1489ff98903127fc55914707dce2c91d1508c35a717aa",
+      "size": 1016,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "91ded8191ff933751ebd0096043647e9ef081ea72855475d557f13446974cbf4",
+      "label": "4095",
+      "outcome": "ok",
+      "received_sha256": "91ded8191ff933751ebd0096043647e9ef081ea72855475d557f13446974cbf4",
+      "size": 4095,
+      "slot": "B"
+    },
+    {
+      "chunk": 508,
+      "expected_sha256": "ed584f5898fc894abcab5c932c1c9903b8da3980cd474ddf1d5d4d377ccb38d2",
+      "label": "4096",
+      "outcome": "ok",
+      "received_sha256": "ed584f5898fc894abcab5c932c1c9903b8da3980cd474ddf1d5d4d377ccb38d2",
+      "size": 4096,
+      "slot": "B"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "exit_code": "not observable (Chrome-owned)",
+  "gone_after_s": 0.078,
+  "host_pid": 36978,
+  "trigger": "chrome_owned_pipe_closure"
+}

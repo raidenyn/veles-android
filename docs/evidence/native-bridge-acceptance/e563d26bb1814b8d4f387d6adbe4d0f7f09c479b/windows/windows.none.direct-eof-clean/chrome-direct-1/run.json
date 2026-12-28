@@ -1,0 +1,155 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "windows.none.direct-eof-clean",
+  "declared_status": "MEASURED",
+  "recorded_at": "2026-12-28T04:59:29.874912Z",
+  "operator": "agent-operator",
+  "source": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2"
+  },
+  "evaluator": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "files": {
+      "acceptance/cases.json": "89de2e283c2a90b7dda1f401eabd68f746e90b651c1bc8e950d13d7d29317687",
+      "scripts/physical-matrix.py": "4aa6ac577e74a9a9ad8a9486d52d61db0077df934a18a60fdfec5fc76e13384f",
+      "scripts/validate-evidence.py": "e2cfc757e9d6ab7b7c163749e45e0eb4007e2ace38c0dc5138782b4e346adcd9"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "size": 867840,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "built_from_tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2",
+    "sha256_after_run": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb"
+  },
+  "os": {
+    "name": "windows",
+    "version": "11",
+    "build": "10.0.26300",
+    "arch": "AMD64"
+  },
+  "account": {
+    "id_sha256": "808f127894cfef4bae6a0fe939cb95cd787d8bf8717484c44cd62fb9799dc8e5"
+  },
+  "launch": {
+    "kind": "direct",
+    "relay_path": null,
+    "relay_sha256": null
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "authenticode": "Get-AuthenticodeSignature status: NotSigned"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
+    "id_sha256": "67704ea7e6943068b7e799c5b0989e02c1ae484856cc5a5bcbd51f68c09f0cb6"
+  },
+  "process": {
+    "exit_code": 0
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "direct_launch",
+      "started_at": "2026-12-28T04:59:28.920975Z",
+      "ended_at": "2026-12-28T04:59:29.794368Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "negotiate_ready",
+      "started_at": "2026-12-28T04:59:29.794394Z",
+      "ended_at": "2026-12-28T04:59:29.852676Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "close_stdin_clean",
+      "started_at": "2026-12-28T04:59:29.852693Z",
+      "ended_at": "2026-12-28T04:59:29.852706Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "observe_last_json",
+      "started_at": "2026-12-28T04:59:29.852709Z",
+      "ended_at": "2026-12-28T04:59:29.860144Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "observe_stdout_close",
+      "started_at": "2026-12-28T04:59:29.860157Z",
+      "ended_at": "2026-12-28T04:59:29.864819Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "observe_process_exit",
+      "started_at": "2026-12-28T04:59:29.864832Z",
+      "ended_at": "2026-12-28T04:59:29.869849Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "direct-launch",
+      "kind": "process",
+      "path": "captures/direct-launch",
+      "sha256": "9375a922e084add16d0c76dd35e166057f4b7009eb7af152e4a6494e7736793a",
+      "size": 133
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "656d67d82d3fc762dde016985f48415370c23dffe06ef36edd7972b03db4165b",
+      "size": 213
+    },
+    {
+      "name": "last-json",
+      "kind": "host_events",
+      "path": "captures/last-json",
+      "sha256": "65cd4d0e3f60a9d52efe38aa96149ed6b18201a518d90e6e8bbbe683dbc4ef40",
+      "size": 310
+    },
+    {
+      "name": "stdout-close",
+      "kind": "host_events",
+      "path": "captures/stdout-close",
+      "sha256": "8bdc4c113f16f33810433d340e0d1b6972779f34c1cfcb572e3b98ac5ea070d4",
+      "size": 46
+    },
+    {
+      "name": "process-exit",
+      "kind": "process",
+      "path": "captures/process-exit",
+      "sha256": "030fc3878daaa0471dd27944f0a46e1b1dfa4fcdbdf97fd885c66ce2cf574619",
+      "size": 37
+    }
+  ],
+  "observations": [],
+  "controls": [
+    {
+      "name": "not_chrome_owned_lifecycle",
+      "result": "pass",
+      "evidence_ref": "direct-launch"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "6e735331b5509459a28dd48558c8dce7350a494ba68075483a703f4132baf719"
+  }
+}

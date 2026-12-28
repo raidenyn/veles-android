@@ -8,7 +8,7 @@ Everything with an external effect is INJECTED; this module owns no device, radi
                   else are Refused before the runner is called.
 * ``cert_reader`` - signing-certificate SHA-256 of APK bytes (``ApksignerCertReader`` wraps ``apksigner`` through an
                   injected runner).
-* ``capacity_probe``, ``link_failer``, ``conditions``, ``gatt_write_probe``, ``native_code_source``,
+* ``capacity_probe``, ``link_failer``, ``conditions``, ``gatt_write_probe``,
   ``unrelated_advertiser`` - measurements/actions the controller owns. Absent => Blocked with the exact reason.
 * the Chrome side is ``ctx.js`` (the disposable acceptance extension), never a second browser.
 
@@ -38,8 +38,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
+from . import files
 from .errors import Blocked, Refused
-from .lifecycle import UnattachedRig
+from .lifecycle import SERVICE_UUID, UnattachedRig
 from .recorder import ProductFailure
 
 SOURCE_CONTEXT = "veles-otp24-phone-source:"  # HMAC message prefix; the KEY is private to the controller/run
@@ -61,6 +62,10 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HANDLE_RE = re.compile(r"^[A-Za-z0-9._:~-]{1,128}$")
 RELEASE_BOUND_S = 30.0  # OTP-23 pre-declared link-release bound (package1_phone_bound.py); a parameter, not a new claim
 CLOCK_SAMPLES = 7
+PENDING_BYTES = 4096  # the largest record: the longest a send stays open
+# a send the host gave up after its own time limit (30 s request, 10 s write on either backend): it then ends the link itself
+HOST_GAVE_UP = ("timeout", "write_timeout", "setup_timeout")
+FEED_OPEN = 4  # as many of them as the host queues for one link: the last one stays open longest
 BIND_CHALLENGE_BYTES = 64
 PROOF_BYTES = 128
 
@@ -74,17 +79,17 @@ class CmdResult(NamedTuple):
 class FixtureLayout:
     """File names of the OTP-23 synthetic fixture (SharingInteropPhysicalTest.holdObservedPeripheral)."""
 
-    def __init__(self, server_file="otp23-a01-server.json", ready_file="otp23-a01-ready"):
-        for name in (server_file, ready_file):
+    def __init__(self, server_file="otp23-a01-server.json", ready_file="otp23-a01-ready", ack_file="otp23-a01-ack.json"):
+        for name in (server_file, ready_file, ack_file):
             if not isinstance(name, str) or not LAYOUT_NAME_RE.match(name) or ".." in name:
                 raise Refused("fixture layout file names must be plain single path components")
         if server_file == ready_file:
             raise Refused("fixture layout file names must be distinct")
-        self.server_file, self.ready_file = server_file, ready_file
+        self.server_file, self.ready_file, self.ack_file = server_file, ready_file, ack_file
 
     @property
     def readable(self):
-        return {self.server_file, self.ready_file}
+        return {self.server_file, self.ready_file, self.ack_file}
 
 
 class RigConfig:
@@ -166,10 +171,16 @@ class SafeAdb:
     def __call__(self, slot, *args):
         self.check(args, slot)
         serial = self.config.serials[slot]
-        result = self.runner([self.adb_path, "-s", serial, *args])
-        if not isinstance(result, CmdResult):
-            result = CmdResult(*result)
-        return result
+        return self._read([self.adb_path, "-s", serial, *args])
+
+    def _read(self, argv):
+        """Every allowed command only reads, so a broken transport is asked again."""
+        for attempt in range(1, ADB_ATTEMPTS + 1):
+            result = self.runner(argv)
+            if not isinstance(result, CmdResult):
+                result = CmdResult(*result)
+            if result.rc == 0 or adb_error_kind(result.err) != "protocol fault" or attempt == ADB_ATTEMPTS:
+                return result
 
 
 def subprocess_runner(timeout_s=60):
@@ -192,13 +203,9 @@ class ApksignerCertReader:
     def __call__(self, apk_bytes):
         name = self.scratch / ("apk-" + hashlib.sha256(apk_bytes).hexdigest()[:16] + ".apk")
         try:
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            files.write_new(name, apk_bytes)
         except OSError as e:
             raise Blocked(f"apksigner scratch file could not be created exclusively ({type(e).__name__}); remove a leftover {name.name}")
-        try:
-            os.write(fd, apk_bytes)
-        finally:
-            os.close(fd)
         try:
             res = self.runner([self.apksigner, "verify", "--print-certs", str(name)])
         finally:
@@ -209,13 +216,17 @@ class ApksignerCertReader:
         return parse_apksigner(res)
 
 
+SIGNER_DIGEST = r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?:) certificate SHA-256 digest: ([0-9a-f]{64})\s*$"
+
+
 def parse_apksigner(res):
     if res.rc != 0:
         raise Blocked(f"apksigner verify failed (rc {res.rc})")
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\s*$", res.out.decode("utf-8", "replace"), re.M)
+    # build-tools 37 names the signature scheme ("V2 Signer:") and repeats the signer for each scheme
+    digests = set(re.findall(SIGNER_DIGEST, res.out.decode("utf-8", "replace"), re.M))
     if len(digests) != 1:
         raise Blocked(f"expected exactly one signer certificate digest, found {len(digests)}")
-    return digests[0]
+    return digests.pop()
 
 
 # ---- pure parsers ------------------------------------------------------------------------------------------------------
@@ -249,11 +260,21 @@ def parse_epoch_ms(res):
     return int(text)
 
 
+ADB_ATTEMPTS = 3
+ADB_ERRORS = ("No such file", "Permission denied", "offline", "not found", "closed", "protocol fault", "connection reset", "timed out")
+
+
+def adb_error_kind(err):
+    """Which known error `adb` printed. Its own words are not repeated: they can hold a serial."""
+    text = err.decode("utf-8", "replace")
+    return next((kind for kind in ADB_ERRORS if kind in text), "other")
+
+
 def parse_fixture(res, run_id, allow_captured=False):
     """Strict parse of the fixture's server json. RUNNING only (CAPTURED only for a slot the rig itself failed); a missing or
     different run id, or malformed content => Blocked."""
     if res.rc != 0:
-        raise Blocked(f"fixture telemetry unreadable (rc {res.rc})")
+        raise Blocked(f"fixture telemetry unreadable (rc {res.rc}, {adb_error_kind(res.err)})")
     try:
         doc = json.loads(res.out.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
@@ -264,18 +285,48 @@ def parse_fixture(res, run_id, allow_captured=False):
         raise Blocked(f"fixture telemetry is not a {'/'.join(ok_status)} server document with records and states")
     if not run_id or doc.get("run_id") != run_id:
         raise Blocked("fixture telemetry belongs to a different (stale) run id")
+    return {"run_id": doc.get("run_id"), "status": doc["status"], "records": _fixture_records(doc["records"]),
+            "states": _fixture_states(doc["states"]), **_fixture_transport(doc)}
+
+
+def _fixture_records(entries):
     records = []
-    for r in doc["records"]:
+    for r in entries:
         if not (isinstance(r, dict) and isinstance(r.get("bytes"), int) and isinstance(r.get("epoch_ms"), int)
                 and isinstance(r.get("sha256"), str) and HEX64.match(r["sha256"])):
             raise Blocked("fixture record entry malformed")
         records.append({"bytes": r["bytes"], "sha256": r["sha256"], "epoch_ms": r["epoch_ms"]})
+    return records
+
+
+def _fixture_states(entries):
     states = []
-    for s in doc["states"]:
+    for s in entries:
         if not (isinstance(s, dict) and isinstance(s.get("epoch_ms"), int) and isinstance(s.get("peers"), list)):
             raise Blocked("fixture state entry malformed")
         states.append({"epoch_ms": s["epoch_ms"], "peers": list(s["peers"])})
-    return {"run_id": doc.get("run_id"), "status": doc["status"], "records": records, "states": states}
+    return states
+
+
+TRANSPORT_COUNTERS = ("connects", "disconnects", "inbound_total", "inbound_dropped")
+
+
+def _transport_peer_ok(peer):
+    return (isinstance(peer, dict) and isinstance(peer.get("peer"), str)
+            and all(isinstance(peer.get(k), int) for k in TRANSPORT_COUNTERS)
+            and isinstance(peer.get("link_ends"), list) and isinstance(peer.get("truncated"), bool)
+            and isinstance(peer.get("mtu"), (int, type(None))))
+
+
+def _fixture_transport(doc):
+    """The per-peer counters of the live file; `transport` is None for a file of an older fixture."""
+    if "transport" not in doc:
+        return {"transport": None, "sampled_ms": None, "peers_dropped": None}
+    peers, sampled, dropped = doc["transport"], doc.get("sampled_ms"), doc.get("peers_dropped")
+    if not (isinstance(peers, list) and all(map(_transport_peer_ok, peers))
+            and isinstance(sampled, int) and isinstance(dropped, int)):
+        raise Blocked("fixture transport counters malformed")
+    return {"transport": peers, "sampled_ms": sampled, "peers_dropped": dropped}
 
 
 def budget_from(cap):
@@ -317,6 +368,9 @@ def parse_iso_ms(text):
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc).timestamp() * 1000
 
 
+END_WAIT_S = 15.0  # for the events that end a scan and a link at radio off
+
+
 def js_handle(value):
     if not isinstance(value, str) or not HANDLE_RE.match(value):
         raise Blocked("host handle is not a plain token")
@@ -327,16 +381,74 @@ def js_bytes(data):
     return f'Uint8Array.from(atob("{base64.b64encode(data).decode()}"), c => c.charCodeAt(0))'
 
 
+# ---- the one write to a phone --------------------------------------------------------------------------------------------
+COMMAND_FILE = "otp23-a01-command.json"
+ALLOWED_COMMAND = "drop_links"
+CONFIG_KEYS = ("serials", "run_id", "expected_cert_sha256", "adb", "apksigner")
+
+
+class FixtureCommand:
+    """The one write to a phone: `drop_links` into the fixture's command file. Separate from the read-only SafeAdb."""
+
+    def __init__(self, rig, clock=time.time, sleep=time.sleep):
+        self.rig, self.clock, self.sleep = rig, clock, sleep
+
+    def __call__(self, slot):
+        """Returns the phone's time of the acknowledged command."""
+        cfg = self.rig.cfg
+        nonce = os.urandom(8).hex()
+        body = base64.b64encode(json.dumps({"run_id": cfg.run_id, "nonce": nonce, "cmd": ALLOWED_COMMAND}).encode()).decode()
+        script = f"'echo {body} | base64 -d > files/{COMMAND_FILE}.tmp && mv files/{COMMAND_FILE}.tmp files/{COMMAND_FILE}'"
+        result = CmdResult(*self.rig.adb.runner(
+            [self.rig.adb.adb_path, "-s", cfg.serials[slot], "shell", "run-as", cfg.package, "sh", "-c", script]))
+        if result.rc != 0:
+            raise Blocked(f"phone {slot}: the fixture command could not be written (rc {result.rc})")
+        return self._await_ack(slot, nonce)
+
+    def _await_ack(self, slot, nonce):
+        deadline = self.clock() + self.rig.cfg.io_timeout_s
+        while True:
+            ack = self._ack(slot)
+            if ack.get("nonce") == nonce and ack.get("run_id") == self.rig.cfg.run_id and isinstance(ack.get("epoch_ms"), int):
+                return ack["epoch_ms"]
+            if self.clock() >= deadline:
+                raise Blocked(f"phone {slot}: the fixture did not acknowledge {ALLOWED_COMMAND}")
+            self.sleep(0.2)
+
+    def _ack(self, slot):
+        result = self.rig.adb(slot, "shell", "run-as", self.rig.cfg.package, "cat", "files/" + self.rig.cfg.layout.ack_file)
+        if result.rc != 0:
+            return {}
+        try:
+            doc = json.loads(result.out.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return {}  # written while it is read
+        return doc if isinstance(doc, dict) else {}
+
+
+def build_phone_rig(doc, private_key, scratch):
+    """The two-phone rig with real process runners, from the rig configuration; it can end a link by the one command."""
+    config = RigConfig(doc["serials"], doc["expected_cert_sha256"], run_id=doc["run_id"], source_key=private_key,
+                       expected_apk_sha256=doc.get("expected_apk_sha256"),
+                       **({"package": doc["package"]} if doc.get("package") else {}))
+    runner = subprocess_runner()
+    rig = PhoneRig(SafeAdb(runner, doc["adb"], config), config, ApksignerCertReader(runner, doc["apksigner"], scratch))
+    rig.link_failer = FixtureCommand(rig)
+    return rig
+
+
 # ---- the rig -----------------------------------------------------------------------------------------------------------
 class PhoneRig(UnattachedRig):
     """Rig actions for cases.json. Method names are the action names the case runner dispatches."""
 
     def __init__(self, adb, config, cert_reader, *, capacity_probe=None, link_failer=None, conditions=None, gatt_write_probe=None,
-                 native_code_source=None, unrelated_advertiser=None, wall_ms=lambda: time.time() * 1000):
+ unrelated_advertiser=None, wall_ms=lambda: time.time() * 1000):
         self.adb, self.cfg, self.cert_reader = adb, config, cert_reader
         self.capacity_probe, self.link_failer, self.conditions = capacity_probe, link_failer, conditions
-        self.gatt_write_probe, self.native_code_source, self.unrelated_advertiser = gatt_write_probe, native_code_source, unrelated_advertiser
+        self.gatt_write_probe, self.unrelated_advertiser = gatt_write_probe, unrelated_advertiser
         self.wall_ms = wall_ms
+        # filled by the binding, read by the fixture probes
+        self.peer_by_connection, self.peer_by_slot, self.clock_by_slot = {}, {}, {}
 
     # -- shared state ------------------------------------------------------------------------------------------------
     @staticmethod
@@ -370,6 +482,11 @@ class PhoneRig(UnattachedRig):
         """Fixture telemetry. A slot whose link the rig itself failed may legitimately read CAPTURED (stop-file trigger)."""
         res = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.server_file)
         return parse_fixture(res, self.cfg.run_id, allow_captured=slot in self._rs(ctx, st)["stopped"])
+
+    def fixture_view(self, slot):
+        """The running fixture's telemetry of one phone."""
+        res = self.adb(slot, "shell", "run-as", self.cfg.package, "cat", "files/" + self.cfg.layout.server_file)
+        return parse_fixture(res, self.cfg.run_id)
 
     def _read_all(self, ctx, st):
         return {slot: self._read(ctx, st, slot) for slot in self.cfg.serials}
@@ -414,6 +531,7 @@ class PhoneRig(UnattachedRig):
             apk_sha, cert = self._installed_apk(slot)
             version = parse_version(self.adb(slot, "shell", "dumpsys", "package", self.cfg.package))
             offset, unc, samples = self.measure_clock(slot)
+            self.clock_by_slot[slot] = (offset, unc)
             view = self._read(ctx, st, slot)
             rs["phones"][slot] = {"slot": slot, "source_hash": self.cfg.source_hash(slot), "apk_sha256": apk_sha, "apk_cert_sha256": cert,
                                   "fixture_version": version, "clock_offset_ms": offset, "clock_uncertainty_ms": unc,
@@ -561,7 +679,9 @@ class PhoneRig(UnattachedRig):
             except (Blocked, ProductFailure, Refused):
                 self._disconnect_quietly(ctx, st, conn)
                 raise
+            self.peer_by_connection[conn] = self.peer_by_slot[slot] = peer
             rs["links"][slot] = {"connection": conn, "device": handle, "connected_at": ctx.rec.clock(), "peer": peer,
+                                 "hint": reply.get("platform_hint"),
                                  "capture_ref": rs["proofs"][-1]["capture_ref"]}
             if slot == want:
                 break
@@ -583,7 +703,7 @@ class PhoneRig(UnattachedRig):
         for slot, l in rs["links"].items():
             entry = {"slot": slot, "capture_ref": l["capture_ref"], "connected_at": l["connected_at"]}
             if self.capacity_probe is not None:
-                cap = self.capacity_probe(slot, l["connection"])
+                cap = self._capacity_or_none(slot, l["connection"])
                 if isinstance(cap, dict) and cap.get("kind") and isinstance(cap.get("value"), int):
                     entry["capacity"] = cap
                     try:
@@ -592,6 +712,13 @@ class PhoneRig(UnattachedRig):
                         pass
             links.append(entry)
         ctx.rec.fields["links"] = links
+
+    def _capacity_or_none(self, slot, connection):
+        """A link entry without a capacity: the size cases ask again and are Blocked there with the reason."""
+        try:
+            return self.capacity_probe(slot, connection)
+        except Blocked:
+            return None
 
     def connect_phone_A(self, ctx, st):
         self._connect(ctx, st, "A")
@@ -603,16 +730,21 @@ class PhoneRig(UnattachedRig):
     def observe_device_found(self, ctx, st):
         rs = self._rs(ctx, st)
         self.bind_phones(ctx, st)
-        found = self._candidates(ctx, st)
-        devices = [e for e in rs["events"] if e.get("type") == "device_found"]
+        service = getattr(self.unrelated_advertiser, "service_uuid", None)
+        if service is None:
+            found = self._candidates(ctx, st)
+            devices = [e for e in rs["events"] if e.get("type") == "device_found"]
+        else:
+            devices = self._control_scans(ctx, st, service)
+            found = list(dict.fromkeys(e.get("device_handle") for e in devices))
         ref = self._cap(ctx, "device-found", "phone_telemetry", {
             "device_handles": len(set(e.get("device_handle") for e in devices)), "labels_sha256": sorted(
-                hashlib.sha256(str(e.get("label")).encode()).hexdigest() for e in devices),
-            "binding": "single_fixture_inference" if len(self._needed(ctx)) == 1 and len(self.cfg.serials) == 1 else "not_bound",
+                ctx.rec.redactor.identity("label", str(e.get("label"))) for e in devices),
+            "binding": "single_fixture_inference" if len(self._needed(ctx)) == 1 and len(rs["phones"]) == 1 else "not_bound",
             "note": "a scan result is not byte-proven to be the adb-bound phone; no connection is made in this case"})
-        if len(self.cfg.serials) != 1 or len(found) != 1:
+        if len(rs["phones"]) != 1 or len(found) != 1:
             raise Blocked("device_found cannot be attributed to the adb-bound phone without a connection "
-                          f"(configured phones={len(self.cfg.serials)}, advertisers seen={len(found)}); exactly one fixture must advertise")
+                          f"(phones with a fixture={len(rs['phones'])}, advertisers seen={len(found)}); exactly one fixture must advertise")
         if self.unrelated_advertiser is None:
             raise Blocked("control unrelated_advertiser_not_reported: no unrelated advertiser source was injected")
         verdict = self.unrelated_advertiser(devices)
@@ -621,6 +753,53 @@ class PhoneRig(UnattachedRig):
         ctx.rec.control("unrelated_advertiser_not_reported", "pass" if verdict is True else "fail", ref)
         if verdict is not True:
             raise ProductFailure("an unrelated advertiser was reported as a device")
+
+    def _scan_for(self, ctx, st, service):
+        """The device_found events of a new scan for `service`; the scan is stopped again."""
+        reply = ctx.js(st, f"velesAcceptance.startScan({json.dumps(service)})")
+        if reply.get("type") != "scan_state" or reply.get("status") != "started":
+            raise ProductFailure(f"scan control: {reply.get('type')!r} code={reply.get('code')!r}")
+        handle = reply["scan_handle"]
+        deadline = ctx.clock() + self.cfg.io_timeout_s
+        while True:
+            mine = [e for e in self._drain(ctx, st) if e.get("type") == "device_found" and e.get("scan_handle") == handle]
+            if mine or ctx.clock() >= deadline:
+                break
+            ctx.sleep(0.2)
+        ctx.sleep(2.0)  # a second advertiser may be reported later than the first
+        mine = [e for e in self._drain(ctx, st) if e.get("type") == "device_found" and e.get("scan_handle") == handle]
+        ctx.js(st, f"velesAcceptance.stopScan({js_handle(handle)})")
+        return mine
+
+    def _control_scans(self, ctx, st, service):
+        """Find the unrelated advertiser with its own service, then scan for Veles; returns what the Veles scan showed."""
+        if "scan_handle" in st:
+            ctx.js(st, f"velesAcceptance.stopScan({js_handle(st.pop('scan_handle'))})")
+        other = self._scan_for(ctx, st, service)
+        if not other:
+            raise Blocked("control unrelated_advertiser_not_reported: the unrelated advertiser was not found with its own service, "
+                          "so its absence from the Veles scan would show nothing")
+        self.unrelated_advertiser.other = {(key, e[key]) for e in other for key in ("device_handle", "platform_hint") if e.get(key)}
+        seen = self._scan_for(ctx, st, SERVICE_UUID)
+        self._ensure_scan(ctx, st)  # the window and endpoint checks that follow are about a scanning bridge
+        self._cap(ctx, "scan-during-hygiene", "host_events", {"type": "scan_state", "status": "started",
+                                                              "scan_handle": st["scan_handle"]})
+        seen_before = len(self._rs(ctx, st)["events"])
+        st["after_live_hygiene"] = lambda: self._confirm_scan_lived(ctx, st, seen_before)
+        return seen
+
+    def _confirm_scan_lived(self, ctx, st, seen_before):
+        """No end of the scan was reported up to now, and the host still stops it: it ran while the checks looked."""
+        handle = st.pop("scan_handle")
+        self._rs(ctx, st)["own_scan"] = False
+        ended = [e for e in self._drain(ctx, st)[seen_before:] if e.get("scan_handle") == handle
+                 and (e.get("type") == "error" or e.get("status") == "stopped")]
+        reply = ctx.js(st, f"velesAcceptance.stopScan({js_handle(handle)})")
+        self._cap(ctx, "scan-alive-after-hygiene", "host_events", {
+            "scan_handle": handle, "ends_reported_before_the_stop": len(ended),
+            "stop_reply": {k: reply.get(k) for k in ("type", "status", "code")}})
+        if ended or reply.get("status") != "stopped":
+            raise Blocked("the scan ended during the window and endpoint checks")
 
     # -- transfers -----------------------------------------------------------------------------------------------------------
     def _prove_send(self, ctx, st, slot, data, label, expect_reply=True):
@@ -703,28 +882,47 @@ class PhoneRig(UnattachedRig):
         link = rs["links"].get(slot)
         if link is None:
             raise Blocked(f"phone {slot} has no byte-bound link")
+        if self.gatt_write_probe is not None:
+            self._check_write_counter(ctx, st, slot, link)
         for size in ctx.case["sizes"]["reject_without_writes"]:
-            baseline = self._baseline(ctx, st)
-            data = fixture_record(size, seed_for(rs["nonce"], "reject", size))
-            writes_before = self.gatt_write_probe(slot) if self.gatt_write_probe else None
-            reply = ctx.js(st, f"velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(data)})")
-            views = self._read_all(ctx, st)
-            logged = sum(len(v["records"]) - baseline[s] for s, v in views.items())
-            if reply.get("type") != "error" or not reply.get("code"):
-                raise ProductFailure(f"size {size}: expected an error rejection, got {reply.get('type')!r}")
-            if logged:
-                raise ProductFailure(f"size {size}: rejected request still produced {logged} phone record(s)")
-            writes = None
-            if self.gatt_write_probe is not None:
-                writes = self.gatt_write_probe(slot) - writes_before
-            rs["rejections"].append({"size": size, "error_code": reply["code"], "gatt_writes": writes, "phone_records_delta": logged})
-            if writes:
-                raise ProductFailure(f"size {size}: {writes} GATT write(s) were observed for a request that must be rejected without writes")
-            if writes is None:
-                self._cap(ctx, f"rejected-{size}", "phone_telemetry", {"size": size, "error_code": reply["code"], "phone_records_delta": 0,
-                                                                          "gatt_writes": "not measurable"})
-                raise Blocked("zero GATT writes for rejected sizes is not observable: phones only log reassembled records and no "
-                              "gatt_write_probe was injected (phone record delta 0 is necessary, not sufficient)")
+            self._rejected_size(ctx, st, slot, link, size)
+
+    def _check_write_counter(self, ctx, st, slot, link):
+        """"No writes" is only worth something when an accepted record of 1 byte raises the same counter."""
+        before = self.gatt_write_probe(slot, None)
+        reply = self._send(ctx, st, link["connection"], self._control_byte(ctx, st))
+        if reply.get("type") != "sent":
+            raise ProductFailure(f"write counter control: {reply.get('type')!r} code={reply.get('code')!r}")
+        if self.gatt_write_probe(slot, self.wall_ms()) - before < 1:
+            raise Blocked("the phone's write counter did not rise for an accepted record, so it cannot show \"no writes\"")
+
+    def _control_byte(self, ctx, st):
+        """A 1 byte record that equals none of the case's own, so that a receipt stays backed by exactly one record."""
+        used = {t["expected_sha256"] for t in self._rs(ctx, st)["transfers"]}
+        return next(data for data in (bytes((i,)) for i in range(1, 256)) if hashlib.sha256(data).hexdigest() not in used)
+
+    def _rejected_size(self, ctx, st, slot, link, size):
+        rs = self._rs(ctx, st)
+        baseline = self._baseline(ctx, st)
+        data = fixture_record(size, seed_for(rs["nonce"], "reject", size))
+        before = self.gatt_write_probe(slot, None) if self.gatt_write_probe else None
+        reply = ctx.js(st, f"velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(data)})")
+        answered_ms = self.wall_ms()
+        views = self._read_all(ctx, st)
+        logged = sum(len(v["records"]) - baseline[s] for s, v in views.items())
+        if reply.get("type") != "error" or not reply.get("code"):
+            raise ProductFailure(f"size {size}: expected an error rejection, got {reply.get('type')!r}")
+        if logged:
+            raise ProductFailure(f"size {size}: rejected request still produced {logged} phone record(s)")
+        writes = None if self.gatt_write_probe is None else self.gatt_write_probe(slot, answered_ms) - before
+        rs["rejections"].append({"size": size, "error_code": reply["code"], "gatt_writes": writes, "phone_records_delta": logged})
+        if writes:
+            raise ProductFailure(f"size {size}: {writes} GATT write(s) were observed for a request that must be rejected without writes")
+        if writes is None:
+            self._cap(ctx, f"rejected-{size}", "phone_telemetry", {"size": size, "error_code": reply["code"], "phone_records_delta": 0,
+                                                                      "gatt_writes": "not measurable"})
+            raise Blocked("zero GATT writes for rejected sizes is not observable: phones only log reassembled records and no "
+                          "gatt_write_probe was injected (phone record delta 0 is necessary, not sufficient)")
 
     def observe_phone_receipts(self, ctx, st):
         rs = self._rs(ctx, st)
@@ -782,48 +980,72 @@ class PhoneRig(UnattachedRig):
         link = rs["links"].get("A")
         if link is None:
             raise Blocked("phone A has no byte-bound link")
-        self._arm(ctx, st, "A")
         st["trigger"], st["trigger_wall"] = "fail_phone_A_link", ctx.rec.clock()
-        rs["stopped"].add("A")  # a stop-file trigger leaves A's telemetry CAPTURED; that is read as such, never as a fixture fault
-        self.link_failer("A")
+        ack_ms = self._fail_under_load(ctx, st, "A")
+        if ack_ms is None:
+            rs["stopped"].add("A")  # a stop-file trigger leaves A's telemetry CAPTURED; that is read as such, never as a fixture fault
+        else:
+            rs["drop_ack"] = ack_ms  # the fixture keeps running; only Android's own end of the link counts
         self._cap(ctx, "trigger-fail-phone-A", "chrome_cdp", {"trigger": "fail_phone_A_link", "at": st["trigger_wall"], "armed_in_flight_send": True})
 
-    def _arm(self, ctx, st, slot):
-        """Start one real `send` on the slot's link WITHOUT awaiting it and prove it is still pending: exactly one new request id in the
-        connector's pending map and its settle flag still false, read immediately before the trigger. Never raises Blocked: the result
-        (proven or the reason it is not) is stored for observe_pending_cancellation, so a failed proof cannot silently pass."""
+    def fire_shutdown(self, ctx, st):
+        """Send `shutdown`. Where the case observes pending cancellation, two sends are posted in the same step of the page,
+        which proves that they were pending."""
         rs = self._rs(ctx, st)
-        rs["armed"] = {"proven": False, "slot": slot, "reason": "not armed"}
-        link = rs["links"].get(slot)
-        if link is None:
-            rs["armed"]["reason"] = f"phone {slot} has no byte-bound link to arm a request on"
-            return
-        try:
-            before = set(ctx.js(st, "velesAcceptance.snapshot()").get("pending") or [])
-            ctx.js(st, f"(window.__armedA = velesAcceptance.send({js_handle(link['connection'])}, {js_bytes(fixture_record(64, 7))}), "
-                       "window.__armedS = {settled: false}, window.__armedA.then(() => { window.__armedS.settled = true; }), true)")
-            now = set(ctx.js(st, "velesAcceptance.snapshot()").get("pending") or [])
-            settled = ctx.js(st, "window.__armedS.settled")
-        except (RuntimeError, ConnectionError, TimeoutError, OSError) as e:
-            rs["armed"]["reason"] = f"arming failed ({type(e).__name__})"
-            return
-        new = sorted(now - before)
-        if len(new) != 1 or settled is not False:
-            rs["armed"]["reason"] = (f"the armed request was not provably pending before the trigger (new pending ids={len(new)}, "
-                                     f"settled={settled!r}): it completed too fast to exercise cancellation")
-            return
-        rs["armed"] = {"proven": True, "slot": slot, "connection": link["connection"], "request_id": new[0], "pending_before_trigger": sorted(now), "checked_at": ctx.rec.clock()}
-        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {k: v for k, v in rs["armed"].items()})
-
-    def before_trigger(self, ctx, st, how):
-        """Case-runner hook: immediately before a global lifecycle trigger fires, arm and prove a pending request on a bound link."""
-        # arm only where the case itself observes pending cancellation: e.g. teardown-hygiene must not gain an extra send
-        if how in GLOBAL_TRIGGERS and self._needed(ctx) and "observe_pending_cancellation" in ctx.case["required_actions"]:
-            rs = self._rs(ctx, st)
-            if rs["links"]:
-                self._arm(ctx, st, sorted(rs["links"])[0])
-            else:
+        wanted = self._needed(ctx) and "observe_pending_cancellation" in ctx.case["required_actions"]
+        if not wanted or not rs["links"]:
+            if wanted:
                 rs["armed"] = {"proven": False, "reason": "no byte-bound link existed to arm a request on"}
+            return ctx.js(st, "velesAcceptance.shutdown()")
+        slot = sorted(rs["links"])[0]
+        connection = rs["links"][slot]["connection"]
+        out = ctx.js(st, f"velesAcceptance.sendsThenShutdown({js_handle(connection)}, [{PENDING_BYTES}, {PENDING_BYTES}])")
+        reply = out["reply"]
+        sends = [i for i in out["pending"] if i != reply.get("request_id")]
+        if len(sends) != 2 or reply.get("request_id") not in out["pending"]:
+            rs["armed"] = {"proven": False, "reason": f"the sends and shutdown were not pending in one step (pending sends={len(sends)})"}
+            return reply
+        rs["armed"] = {"proven": True, "slot": slot, "connection": connection, "candidates": sends, "pending_before_trigger": out["pending"],
+                       "checked_at": ctx.rec.clock()}
+        self._cap(ctx, "armed-pending-proof", "chrome_cdp", rs["armed"])
+        return reply
+
+    def _fail_under_load(self, ctx, st, slot):
+        """End the slot's link while the page keeps sends open on it, and go on until one of them fails: the phone takes the
+        command well before the link ends."""
+        rs = self._rs(ctx, st)
+        link = rs["links"][slot]
+        ctx.js(st, f"velesAcceptance.startFeed({js_handle(link['connection'])}, {PENDING_BYTES}, {FEED_OPEN})")
+        command_ms = ctx.js(st, "Date.now()")
+        ack_ms = self.link_failer(slot)
+        self._await_failed_send(ctx, st)
+        records = ctx.js(st, "velesAcceptance.stopFeed()") or []
+        rs["armed"] = self._armed_by_loss(ctx, rs, slot, records, command_ms, ack_ms)
+        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {**rs["armed"], "feed": records, "command_ms": command_ms,
+                                                             "ack_phone_ms": ack_ms})
+        return ack_ms
+
+    def _await_failed_send(self, ctx, st):
+        deadline = ctx.clock() + self.cfg.io_timeout_s
+        while not ctx.js(st, "velesAcceptance.feedFailed()") and ctx.clock() < deadline:
+            ctx.sleep(0.2)
+
+    def _armed_by_loss(self, ctx, rs, slot, records, command_ms, ack_ms):
+        """The armed request was accepted and not finished when the host learned of the loss: the host answered `sent` to
+        another send after this one was posted, and answered this one with the case's link loss. Both times are the page's."""
+        if ack_ms is None:
+            return {"proven": False, "slot": slot, "reason": "the link failure gave no acknowledged time"}
+        allowed = [tuple(x) for x in ctx.case["pending_request_handling"]["terminal_error"]]
+        if any(r.get("stage") in HOST_GAVE_UP and r.get("synthesized") is not True for r in records):
+            return {"proven": False, "slot": slot, "reason": "the host gave a fed send up, so it may have ended the link itself"}
+        delivered = max((r["ended_ms"] for r in records if r.get("type") == "sent"), default=float("-inf"))
+        lost = [r for r in records if r.get("type") == "error" and r.get("synthesized") is not True
+                and (r.get("code"), r.get("stage")) in allowed and r["ended_ms"] >= command_ms and r["posted_ms"] < delivered]
+        if not lost:
+            return {"proven": False, "slot": slot, "reason": "no send that failed with the link loss was posted while another "
+                                                             "send was still to be delivered"}
+        return {"proven": True, "slot": slot, "connection": rs["links"][slot]["connection"], "candidates": [lost[0]["request_id"]],
+                "checked_at": ctx.rec.clock()}
 
     @staticmethod
     def _allowed_cancellation(spec, entry, armed):
@@ -866,15 +1088,25 @@ class PhoneRig(UnattachedRig):
             raise Blocked("pending-request cancellation was not exercised: " + (armed or {}).get("reason", "no request was armed before the trigger"))
         return armed
 
-    def _await_host_events(self, ctx, st, request_id):
-        """(host log, its events for the request), read until such an event arrives or the time limit passes."""
+    def _await_host_events(self, ctx, st, request_ids):
+        """The host log, read until it has an event for every request or the time limit passes."""
         deadline = ctx.clock() + self.cfg.io_timeout_s
         while True:
             log = ctx.js(st, "velesAcceptance.completionLog()") or []
-            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == request_id]
-            if mine or ctx.clock() >= deadline:
-                return log, mine
+            seen = {e.get("request_id") for e in log if isinstance(e, dict)}
+            if seen.issuperset(request_ids) or ctx.clock() >= deadline:
+                return log
             ctx.sleep(0.2)
+
+    @staticmethod
+    def _choose_armed(request_ids, log):
+        """(request id, its host events) of the first pending request that did not simply finish before the trigger."""
+        for request_id in request_ids:
+            mine = [e for e in log if isinstance(e, dict) and e.get("request_id") == request_id]
+            if not mine or mine[0].get("type") != "sent":
+                return request_id, mine
+        raise Blocked("pending-request cancellation was not exercised: every armed request finished with `sent` before the trigger "
+                      "took effect")
 
     @staticmethod
     def _raise_no_terminal(spec, still_pending, completes):
@@ -903,10 +1135,11 @@ class PhoneRig(UnattachedRig):
         rs = self._rs(ctx, st)
         spec = ctx.case.get("pending_request_handling") or {}
         armed = self._armed_before_trigger(st, spec, rs.get("armed"))
-        rid = armed["request_id"]
         if not self._page_reachable(ctx, st):
             raise Blocked("the connector page is unreachable, so the host's correlated terminal event for the armed request cannot be read")
-        log, mine = self._await_host_events(ctx, st, rid)
+        log = self._await_host_events(ctx, st, armed["candidates"])
+        rid, mine = self._choose_armed(armed["candidates"], log)
+        armed = {**armed, "request_id": rid}
         snap = ctx.js(st, "velesAcceptance.snapshot()") or {}
         completes = [e for e in log if isinstance(e, dict) and e.get("type") == "shutdown_complete"]
         self._cap(ctx, "pending-cancellation", "host_events", {"armed": armed, "pending_after": snap.get("pending"), "host_log_for_armed": mine,
@@ -965,7 +1198,7 @@ class PhoneRig(UnattachedRig):
         while pending:
             for slot in sorted(pending):
                 view = self._read(ctx, st, slot)
-                results[slot] = self._release_of(rs, slot, view["states"], trig_ms, view["status"] == "CAPTURED")
+                results[slot] = self._release(rs, slot, view, trig_ms)
                 if results[slot].get("released_at_host_ms") is not None or results[slot].get("stopped_fixture_no_release_state"):
                     pending.discard(slot)
             if pending and ctx.clock() >= deadline:
@@ -1013,12 +1246,34 @@ class PhoneRig(UnattachedRig):
         if unreleased or late or lost:
             raise ProductFailure(f"link release: unreleased={unreleased} late={late} survivor_lost={lost}")
 
+    def _release(self, rs, slot, view, trig_ms):
+        if slot == "A" and "drop_ack" in rs:
+            return self._release_by_link_end(rs, slot, view["transport"], view["states"], trig_ms)
+        return self._release_of(rs, slot, view["states"], trig_ms, view["status"] == "CAPTURED")
+
+    def _release_by_link_end(self, rs, slot, transport, states, trig_ms):
+        """After the drop command the server's own lists change at once; only `link_ends` shows that the link ended."""
+        off, unc = rs["phones"][slot]["clock_offset_ms"], rs["phones"][slot]["clock_uncertainty_ms"]
+        peer = rs["links"][slot]["peer"]
+        if not self._connected_before(rs["phones"][slot], peer, states, trig_ms):
+            return {"not_connected_before_trigger": True, "uncertainty_ms": unc}
+        ends = [t for p in transport or [] if p["peer"] == peer for t in p["link_ends"] if t >= rs["drop_ack"]]
+        if not ends:
+            return {"released_at_host_ms": None, "uncertainty_ms": unc}
+        at = min(ends) - off
+        return {"released_at_host_ms": at, "gap_ms": at - trig_ms, "uncertainty_ms": unc, "released_at": iso(at)}
+
+    @staticmethod
+    def _connected_before(phone, peer, states, trig_ms):
+        off, unc = phone["clock_offset_ms"], phone["clock_uncertainty_ms"]
+        before = [s for s in states if s["epoch_ms"] - off <= trig_ms - unc]  # later ones can show the release itself
+        return bool(before) and peer in before[-1]["peers"]
+
     def _release_of(self, rs, slot, states, trig_ms, captured=False):
         p = rs["phones"][slot]
         peer = rs["links"][slot]["peer"]
         off, unc = p["clock_offset_ms"], p["clock_uncertainty_ms"]
-        before = [s for s in states if s["epoch_ms"] - off <= trig_ms + unc]
-        if not before or peer not in before[-1]["peers"]:
+        if not self._connected_before(p, peer, states, trig_ms):
             return {"not_connected_before_trigger": True, "uncertainty_ms": unc}
         after = [s for s in states if s["epoch_ms"] - off > trig_ms - unc and peer not in s["peers"]]
         if not after:
@@ -1047,7 +1302,10 @@ class PhoneRig(UnattachedRig):
     def _condition(self, ctx, st, name):
         if self.conditions is None:
             raise Blocked(f"{name}: no condition controller injected (radio/adapter/service control is owned by the controller)")
-        base = self._baseline_request(ctx, st)
+        running = name == "radio_off" and bool(self._rs(ctx, st)["links"]) and "scan_handle" in st
+        if name == "synthetic_service_denial":
+            st["hint"] = self._target_of_phone_a(ctx, st)
+        base = {"ok": True, "scan": "running", "link": "connected"} if running else self._baseline_request(ctx, st)
         ref = self._cap(ctx, "baseline-works", "chrome_cdp", base)
         ctx.rec.control("baseline_works_before_condition", "pass" if base["ok"] else "fail", ref)
         if not base["ok"]:
@@ -1055,12 +1313,45 @@ class PhoneRig(UnattachedRig):
         st["condition"] = name
         self.conditions.apply(name)
         st["condition_at"] = ctx.rec.clock()
+        if running:
+            self._await_ended(ctx, st)
+        if hasattr(self.conditions, "native_code"):
+            st["native_before"] = self.conditions.native_code(name)
         st["error_reply"] = self._elicit(ctx, st, name)
+
+    def _target_of_phone_a(self, ctx, st):
+        """Connects phone A once and lets it go again: the holder needs its hint, and it proves that A works."""
+        self._connect(ctx, st, "A")
+        link = self._rs(ctx, st)["links"].pop("A")
+        self._disconnect_quietly(ctx, st, link["connection"])
+        if not link.get("hint"):
+            raise Blocked("the bridge gave no hint for phone A")
+        self.conditions.set_target(link["hint"])
+        return link["hint"]
+
+    def _await_ended(self, ctx, st):
+        """The running scan and the link have to end by the bridge's own events."""
+        rs = self._rs(ctx, st)
+        scan, links = st["scan_handle"], {link["connection"] for link in rs["links"].values()}
+        deadline = ctx.clock() + END_WAIT_S
+        while True:
+            events = self._drain(ctx, st)
+            scan_ended = any(e.get("scan_handle") == scan and (e.get("status") == "stopped" or e.get("type") == "error")
+                             for e in events)
+            ended = {e.get("connection_handle") for e in events if e.get("type") in ("disconnected", "error")}
+            if scan_ended and links <= ended:
+                break
+            if ctx.clock() >= deadline:
+                raise ProductFailure(f"radio off did not end the scan and every link (scan ended: {scan_ended}, "
+                                     f"links ended: {len(links & ended)} of {len(links)})")
+            ctx.sleep(0.2)
+        st.pop("scan_handle")
+        rs["own_scan"] = False
+        rs["links"].clear()
 
     def _elicit(self, ctx, st, name):
         if name == "synthetic_service_denial":
-            raise Blocked("no sanctioned fixture command produces a synthetic service denial (the fixture only implements "
-                          "inject_duplicate_connected); a controller-injected elicitation is required")
+            return ctx.js(st, "velesAcceptance.connectDevice({platform_hint: %s})" % json.dumps(st["hint"]))
         reply = ctx.js(st, 'velesAcceptance.startScan("8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51")')
         if reply.get("type") == "scan_state" and reply.get("status") == "started":
             # the condition did not take effect: do not leave a scan running behind the case
@@ -1088,15 +1379,23 @@ class PhoneRig(UnattachedRig):
         ref = self._cap(ctx, "error-event", "host_events", {k: reply.get(k) for k in ("type", "code", "recoverability", "stage")})
         if reply.get("type") != "error":
             raise ProductFailure(f"condition {st.get('condition')!r} produced {reply.get('type')!r}, not an error event")
-        native = self.native_code_source(ctx, reply) if self.native_code_source else None
-        if native:
-            self._cap(ctx, "native-code-source", "host_events", {"native_code": str(native), "source": type(self.native_code_source).__name__,
-                                                                  "for_error": {k: reply.get(k) for k in ("code", "stage")}})
-        if not native:
-            raise Blocked("the host error event carries code/recoverability/stage only (protocol.rs Event::Error); the required "
-                          "native_code is not on the connector wire and no native_code_source was injected")
-        ctx.rec.callbacks.append({"code": reply.get("code"), "t": ctx.rec.clock(), "native_code": native, "classification": reply.get("stage"),
+        source = self._native_code_beside(ctx, st)
+        self._cap(ctx, "native-code-source", "host_events", {"native_code": str(source["value"]), "source": source,
+                                                              "for_error": {k: reply.get(k) for k in ("code", "stage")}})
+        ctx.rec.callbacks.append({"code": reply.get("code"), "t": ctx.rec.clock(), "native_code": str(source["value"]),
+                                  "native_code_source": source, "classification": reply.get("stage"),
                                   "recoverability": reply.get("recoverability"), "capture_ref": ref})
+
+    def _native_code_beside(self, ctx, st):
+        """Read before and after the bridge's error while the condition holds; both reads have to agree."""
+        before = st.get("native_before")
+        if before is None:
+            raise Blocked("the host error event carries code/recoverability/stage only (protocol.rs Event::Error); the required "
+                          "native_code is not on the connector wire and the condition controller has no source for it")
+        after = self.conditions.native_code(st["condition"])
+        if (before["name"], str(before["value"])) != (after["name"], str(after["value"])):
+            raise Blocked(f"the native code reads differ: {before['value']!r} before, {after['value']!r} after")
+        return {**after, "value": str(after["value"]), "read_beside_the_bridge": True}
 
     def restore_condition(self, ctx, st):
         if self.conditions is None:
@@ -1112,12 +1411,23 @@ class PhoneRig(UnattachedRig):
         # is interpreted, not something this rig can measure. The case stays BLOCKED on it until the adjudicator records it.
 
     def fresh_request_after_restore(self, ctx, st):
+        """The request that the condition refused, made again: a held service never affects a scan."""
+        if st.get("condition") == "synthetic_service_denial":
+            reply = st["fresh_reply"] = self._elicit(ctx, st, st["condition"])
+            if reply.get("type") == "connected":
+                ctx.js(st, f"velesAcceptance.disconnectDevice({js_handle(reply['connection_handle'])})")
+            return
         st["fresh_reply"] = ctx.js(st, 'velesAcceptance.startScan("8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51")')
         if st["fresh_reply"].get("type") == "scan_state" and st["fresh_reply"].get("status") == "started":
             ctx.js(st, f"velesAcceptance.stopScan({js_handle(st['fresh_reply']['scan_handle'])})")  # leave nothing running
 
     def observe_recovery(self, ctx, st):
         reply = st.get("fresh_reply") or {}
-        self._cap(ctx, "recovery", "host_events", {k: reply.get(k) for k in ("type", "status", "code", "stage")})
-        if reply.get("type") != "scan_state" or reply.get("status") != "started":
+        by_hint = st.get("condition") == "synthetic_service_denial"
+        self._cap(ctx, "recovery", "host_events", {
+            "request": "connect_by_hint_of_phone_A" if by_hint else "start_scan",
+            **{k: reply.get(k) for k in ("type", "status", "code", "stage")}})
+        recovered = (reply.get("type") == "connected" if by_hint
+                     else reply.get("type") == "scan_state" and reply.get("status") == "started")
+        if not recovered:
             raise ProductFailure(f"fresh request after restore: {reply.get('type')!r} code={reply.get('code')!r}")

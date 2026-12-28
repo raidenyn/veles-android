@@ -6,6 +6,7 @@ properties of the driver code; they are NOT physical evidence and say nothing ab
 """
 import hashlib
 import importlib.util
+import getpass
 import json
 import os
 import re
@@ -14,9 +15,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -347,7 +350,11 @@ class FakeRegistry:
         self._maybe_fail("create")
         self.keys[self._k(key)] = default
 
+    redirect = None
+
     def get_default(self, key):
+        if self.redirect is not None:
+            return self.redirect
         self._maybe_fail("get_default")
         if self.readback is not None and self._k(key) not in ("Other.Host",):
             return self.readback
@@ -722,6 +729,34 @@ class ChromeTests(Tmp):
         s.proc_fake = proc
         return s
 
+    def test_a_port_file_that_chrome_still_holds_is_read_again(self):
+        """Windows refuses a read while Chrome writes the file."""
+        read_text, refused = Path.read_text, []
+
+        def held_once(path, *args, **kwargs):
+            if path.name == "DevToolsActivePort" and not refused:
+                refused.append(path)
+                raise PermissionError("held by Chrome")
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", held_once):
+            self.session().start()
+        self.assertEqual(len(refused), 1)
+
+    def test_the_port_file_is_not_read_again_once_it_was_whole(self):
+        read_text, reads = Path.read_text, []
+
+        def once(path, *args, **kwargs):
+            if path.name == "DevToolsActivePort":
+                reads.append(path)
+                if len(reads) > 1:
+                    raise PermissionError("held again")
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", once):
+            self.session().start()
+        self.assertEqual(len(reads), 1)
+
     def test_launch_uses_only_the_fresh_profile_and_clean_env(self):
         s = self.session(env={"PATH": "/bin", "VELES_OTP23_TRACE": "/tmp/t", "VELES_X": "1", "HOME": "/h"})
         s.start()
@@ -964,8 +999,12 @@ class MacIdentityTests(Tmp):
     def test_no_signing_or_keychain_operations_in_sources(self):
         src = "".join(p.read_text() for p in (HERE / "accdrv").glob("*.py") if p.name != "rig.py") + (HERE / "lifecycle-driver.py").read_text()
         for token in ("--sign", "codesign\", \"-s", "security import", "security delete", "tccutil", "find-identity", "delete-identity", "export-key",
-                      "shell=True", "VELES_OTP23_TRACE", "otp23-host", "rm -rf", "HKEY_LOCAL_MACHINE"):
+                      "shell=True", "VELES_OTP23_TRACE", "otp23-host", "rm -rf"):
             self.assertNotIn(token, src, token)
+        # The write monitor alone names the machine hive, once, to read a key's last write time (read access only, test_winaudit).
+        monitor = (HERE / "accdrv" / "winaudit.py").read_text()
+        self.assertEqual(src.count("HKEY_LOCAL_MACHINE"), monitor.count("HKEY_LOCAL_MACHINE"))
+        self.assertEqual(monitor.count("HKEY_LOCAL_MACHINE"), 1)
         # rig.py is the ONLY module that may speak of adb: a read-only allowlist enforced and tested in test_rig.py.
         self.assertIsNone(re.search(r"\badb\b", src), "no adb/phone control belongs outside accdrv/rig.py")
         rig_src = (HERE / "accdrv" / "rig.py").read_text()
@@ -984,6 +1023,21 @@ class MacIdentityTests(Tmp):
 
 
 # ---- observers -------------------------------------------------------------------------------------------------------
+class FakeWriteMonitor:
+    covers = ("no_filesystem_write_outside_test_dirs", "no_launchservices_registration_change")
+
+    def __init__(self, chrome, answer):
+        self.chrome, self.answer, self.env, self.chrome_ran_at_start = chrome, answer, {}, None
+
+    def start(self):
+        self.chrome_ran_at_start = bool(getattr(self.chrome, "started", False))
+
+    def observe(self):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
 class ObserverTests(unittest.TestCase):
     PS = ("  100     1 Mon Nov  1 10:00:00 2026 /sbin/launchd\n"
           "  200   100 Mon Nov  1 10:05:01 2026 /opt/run/veles-native-host chrome-extension://abc/\n"
@@ -1136,8 +1190,8 @@ class RecorderTests(Tmp):
         for c in case["required_controls"]:
             r.control(c, "pass", ref)
         doc = r.finalize()
-        self.assertEqual(doc["declared_status"], "BLOCKED")
-        self.assertIn("awaiting separate adjudication", doc["blocker"])
+        self.assertEqual(doc["declared_status"], "MEASURED")
+        self.assertNotIn("blocker", doc)
 
     def test_missing_measurements_are_listed_as_blockers(self):
         r = self.rec()
@@ -1292,22 +1346,31 @@ class FakeChrome:
 class ScriptedObserver:
     """Host process appears once Chrome connects; disappears after any trigger unless `survives`."""
 
-    def __init__(self, host, survives=False, windows=None, endpoints=()):
+    EMPTY = {"top_visible": [], "top_hidden": [], "message_only": []}
+
+    def __init__(self, host, survives=False, windows=EMPTY, endpoints=()):
         self.host, self.survives, self._windows, self._endpoints = host, survives, windows, list(endpoints)
         self.alive_calls = 0
         self.phase = "before"
+        self.gone = False  # set by a trigger of the fake Chrome
 
     def host_processes(self, exe):
         return [] if self.phase == "before" else [{"pid": 4242, "ppid": 1, "command": str(exe)}]
 
     def alive(self, pid):
         self.alive_calls += 1
-        return self.survives
+        return self.survives or not self.gone
+
+    def endpoint_control(self):
+        pass
+
+    def between(self, row, chrome_pid):
+        return []
 
     def endpoints(self, pid):
         return self._endpoints
 
-    def windows(self, pid):
+    def windows(self, pid, control_pid=None):
         if self._windows is None:
             raise Blocked("no census")
         return self._windows
@@ -1324,7 +1387,272 @@ class AutoPhaseChrome(FakeChrome):
     def js(self, session, expr, timeout=60):
         if "connect(" in expr:
             self.observer.phase = "after"
+            self.observer.gone = False
+        if "closePort" in expr or "shutdown()" in expr or "sendsThenShutdown" in expr:
+            self.observer.gone = True
         return super().js(session, expr, timeout)
+
+    def close_tab(self, target):
+        self.observer.gone = True
+        return super().close_tab(target)
+
+    def browser_close(self):
+        self.observer.gone = True
+        super().browser_close()
+
+
+class CountingObserver(ScriptedObserver):
+    """Says which checks ran, and can change its answers or lose the bridge between them."""
+
+    def __init__(self, *a, windows_of=None, sockets=(), ends_after=None, wrappers=(), **kw):
+        super().__init__(*a, windows=NO_WINDOWS, **kw)
+        self.windows_of, self.sockets, self.ends_after, self.wrappers = windows_of or {}, list(sockets), ends_after, list(wrappers)
+        self.queries, self.control_missing = [], False
+
+    def endpoint_control(self):
+        if self.control_missing:
+            raise Blocked("the control socket was not found")
+
+    def between(self, row, chrome_pid):
+        return self.wrappers
+
+    def windows(self, pid, control_pid=None):
+        self.queries.append(("windows", pid))
+        return self.windows_of.get(pid, NO_WINDOWS)
+
+    def endpoints(self, who):
+        self.queries.append(("endpoints", who["pid"] if isinstance(who, dict) else who))
+        found = self.sockets.pop(0) if self.sockets else []
+        if self.ends_after is not None and len([q for q in self.queries if q[0] == "endpoints"]) >= self.ends_after:
+            self.gone = True
+        return found
+
+
+NO_WINDOWS = {"top_visible": [], "top_hidden": [], "message_only": []}
+HIDDEN = {"top_visible": [], "top_hidden": [{"class": "Console", "size": [0, 0]}], "message_only": []}
+VISIBLE = {"top_visible": [{"class": "Console", "size": [9, 9]}], "top_hidden": [], "message_only": []}
+
+
+class LiveContext(Tmp):
+    """A context with a bridge that lives, and nothing else."""
+
+    def context(self, case_id="macos.none.ready-hygiene", relay=None, **observed):
+        case = CASES[case_id]
+        self.observer = CountingObserver("h", **observed)
+        chrome = AutoPhaseChrome(self.observer)
+        chrome.proc = types.SimpleNamespace(pid=77)
+        self.rec = Recorder(self.tmp / "live", case)
+        self.sleeps = []
+        ctx = lifecycle.Ctx(case, self.rec, chrome=chrome, observer=self.observer, host_exe="/x/veles-native-host",
+                            sleep=self.sleeps.append, relay_exe=relay)
+        return ctx, {"host_pid": 4242, "host_row": {"pid": 4242, "ppid": 77, "command": "/x/veles-native-host"}}
+
+    def results(self):
+        return {o["name"]: o["result"] for o in self.rec.observations}
+
+    def observe(self, ctx, st):
+        with self.assertRaisesRegex(Blocked, "no monitor"):  # the write observations have no monitor here
+            lifecycle.observe_hygiene(ctx, st)
+        return self.results()
+
+class LiveHygieneTests(LiveContext):
+    """Windows and endpoints are taken while the bridge lives; a dead process is never asked (design D10)."""
+
+    def test_two_checks_a_second_apart(self):
+        ctx, st = self.context()
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.sleeps, [1.0])
+        self.assertEqual(self.observer.queries, [("windows", 4242), ("endpoints", 4242)] * 2)
+
+    def test_what_must_have_lived_through_the_checks_is_confirmed_after_them(self):
+        ctx, st = self.context()
+        seen = []
+        st["after_live_hygiene"] = lambda: seen.append(len(self.observer.queries))
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(seen, [4])
+
+    def test_the_bridge_ending_between_the_checks_blocks(self):
+        ctx, st = self.context(ends_after=1)
+        with self.assertRaisesRegex(Blocked, "ended"):
+            lifecycle.observe_live_hygiene(ctx, st)
+        self.assertNotIn("live_hygiene", st)
+
+    def test_a_missing_control_socket_blocks(self):
+        ctx, st = self.context()
+        self.observer.control_missing = True
+        with self.assertRaisesRegex(Blocked, "control socket"):
+            lifecycle.observe_live_hygiene(ctx, st)
+
+    def test_after_the_end_the_live_values_are_used_and_nothing_is_asked(self):
+        ctx, st = self.context(sockets=[[], ["tcp 1"]])
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.observer.gone = True
+        self.observer.queries.clear()
+        results = self.observe(ctx, st)
+        self.assertEqual(self.observer.queries, [])
+        self.assertEqual(results["no_top_level_window"], "none_observed")
+        self.assertEqual(results["no_network_endpoint"], "observed")  # a socket of the second check counts
+
+    def test_a_live_bridge_is_checked_again(self):
+        ctx, st = self.context(sockets=[[], [], ["tcp 1"]])
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.observe(ctx, st)["no_network_endpoint"], "observed")
+
+    def test_after_the_end_without_live_values_it_is_blocked(self):
+        ctx, st = self.context()
+        self.observer.gone = True
+        with self.assertRaisesRegex(Blocked, "no_top_level_window.*ended"):
+            lifecycle.observe_hygiene(ctx, st)
+        self.assertEqual(self.results(), {})
+
+    def test_a_visible_window_of_the_bridge_is_recorded(self):
+        ctx, st = self.context(windows_of={4242: VISIBLE})
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(self.observe(ctx, st)["no_top_level_window"], "observed")
+
+
+class WrapperTests(LiveContext):
+    CASE = "windows.none.ready-hygiene"
+    CMD = {"pid": 50, "ppid": 77, "command": "cmd.exe /d /c ...", "path": "C:\\Windows\\System32\\cmd.exe"}
+    RELAY = {"pid": 60, "ppid": 50, "command": "relay", "path": "C:\\w\\relay\\pipe-relay.exe"}
+
+    def wrapper(self, **observed):
+        ctx, st = self.context(self.CASE, relay="C:\\w\\relay\\pipe-relay.exe", **observed)
+        lifecycle.observe_live_hygiene(ctx, st)
+        return ctx.rec.fields["wrapper_exception"]
+
+    def test_no_process_between_means_the_exception_is_not_used(self):
+        self.assertEqual(self.wrapper(), {"scope": lifecycle.WRAPPER_SCOPE, "used": False, "visible": False, "capture_ref": "live-hygiene"})
+
+    def test_a_hidden_window_of_the_wrapper_uses_the_exception(self):
+        found = self.wrapper(wrappers=[self.CMD], windows_of={50: HIDDEN})
+        self.assertEqual((found["used"], found["visible"]), (True, False))
+
+    def test_a_relay_between_them_is_not_the_wrapper(self):
+        self.assertFalse(self.wrapper(wrappers=[self.RELAY], windows_of={60: HIDDEN})["used"])
+
+    def test_a_visible_wrapper_window_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "visible"):
+            self.wrapper(wrappers=[self.CMD], windows_of={50: VISIBLE})
+
+
+class ReopenTests(LiveContext):
+    """A new session of the same connector refuses every handle of the old one (design D12)."""
+
+    class Chrome(FakeChrome):
+        def __init__(self, old_works=False, same_handle=False, shutdown_answer="shutdown_complete"):
+            super().__init__()
+            self.old_works, self.same_handle, self.sent = old_works, same_handle, []
+            self.shutdown_answer = shutdown_answer
+
+        def js(self, session, expr, timeout=60):
+            self.sent.append(expr)
+            if "completionLog" in expr or "typeof" in expr:
+                return True
+            if "hello()" in expr:
+                return {"type": "ready"}
+            if "drainEvents" in expr:
+                return [{"at": 1, "message": {"type": "device_found", "device_handle": "dev-new"}}]
+            if "startScan" in expr:
+                return {"type": "scan_state", "status": "started", "scan_handle": "scan-old" if self.same_handle else "scan-new"}
+            if "-old" in expr:
+                return {"type": "disconnected"} if self.old_works else {"type": "error", "code": "unknown_handle", "stage": "admission"}
+            if "connectDevice" in expr:
+                return {"type": "connected", "connection_handle": "conn-new"}
+            if "snapshot()" in expr:
+                return {"portOpen": False, "disconnect": {"at": "t", "message": None}}
+            return {"type": self.shutdown_answer}
+
+    def reopen(self, **options):
+        ctx, st = self.context("macos.AB.lifecycle-port-disconnect")
+        ctx.chrome = self.Chrome(**options)
+        ctx.clock = fake_clock()
+        st.update(session="s", scan_handle="scan-old", rig={"links": {"A": {"connection": "conn-old", "device": "dev-old"}}})
+        lifecycle.reopen_and_refuse_old_handles(ctx, st)
+        return ctx.chrome.sent
+
+    def test_old_handles_are_refused_and_new_ones_differ(self):
+        sent = self.reopen()
+        for old in ("scan-old", "conn-old", "dev-old"):
+            self.assertTrue(any(old in s for s in sent), old)
+        self.assertTrue(any("shutdown()" in s for s in sent))
+
+    def test_the_reopened_bridge_has_to_shut_down(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "shutdown"):
+            self.reopen(shutdown_answer="error")
+
+    def test_an_old_handle_that_works_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "old"):
+            self.reopen(old_works=True)
+
+    def test_a_reused_handle_is_a_failure(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "same"):
+            self.reopen(same_handle=True)
+
+    def test_without_the_old_handles_it_is_blocked(self):
+        ctx, st = self.context("macos.AB.lifecycle-port-disconnect")
+        with self.assertRaisesRegex(Blocked, "old handles"):
+            lifecycle.reopen_and_refuse_old_handles(ctx, st)
+
+
+class EndpointControlTests(unittest.TestCase):
+    class Socket:
+        def __init__(self):
+            self.closed = False
+
+        def bind(self, address):
+            assert address == ("127.0.0.1", 0)
+
+        def listen(self):
+            pass
+
+        def getsockname(self):
+            return ("127.0.0.1", 50123)
+
+        def close(self):
+            self.closed = True
+
+    def control(self, out):
+        sock = self.Socket()
+        observer = observers.Observer("macos", lambda argv: (0, out, ""), socket_factory=lambda: sock)
+        try:
+            observer.endpoint_control()
+        finally:
+            self.assertTrue(sock.closed)
+
+    def test_the_listening_socket_of_the_driver_is_found(self):
+        self.control("COMMAND PID\npython 1 u 3u IPv4 0t0 TCP 127.0.0.1:50123 (LISTEN)\n")
+
+    def test_it_not_being_found_blocks(self):
+        with self.assertRaisesRegex(Blocked, "control socket"):
+            self.control("COMMAND PID\npython 1 u 3u IPv4 0t0 TCP 127.0.0.1:1 (LISTEN)\n")
+
+
+class BetweenTests(unittest.TestCase):
+    def between(self, rows, host, chrome):
+        listing = "".join(f"{pid} {ppid} Mon Dec 27 10:00:00 2026 /p{pid}\n" for pid, ppid in rows)
+        observer = observers.Observer("macos", lambda argv: (0, listing, ""))
+        return [r["pid"] for r in observer.between({"pid": host, "ppid": dict(rows)[host]}, chrome)]
+
+    def test_the_processes_from_the_bridge_up_to_chrome(self):
+        self.assertEqual(self.between([(100, 60), (60, 50), (50, 77), (77, 1)], 100, 77), [60, 50])
+        self.assertEqual(self.between([(100, 77), (77, 1)], 100, 77), [])
+
+    def test_a_chain_that_does_not_reach_chrome_blocks(self):
+        with self.assertRaisesRegex(Blocked, "Chrome"):
+            self.between([(100, 60), (60, 1)], 100, 77)
+
+
+class PrivateRecordTests(Tmp):
+    def test_the_signing_identity_and_the_accounts_are_keyed(self):
+        redactor = runner.new_redactor(b"k" * 32)
+        signing = {"identity": macid.APPROVED_AUTHORITY, "team_id": macid.APPROVED_TEAM_ID, "bundle_id": "b", "cert_sha256": "a" * 64}
+        private = runner.private_signing(signing, redactor)
+        text = json.dumps([private, runner.os_fields("macos", redactor)])
+        for raw in (macid.APPROVED_AUTHORITY, macid.APPROVED_TEAM_ID):
+            self.assertNotIn(raw, text)
+        self.assertNotIn(hashlib.sha256(getpass.getuser().encode()).hexdigest(), text)
+        self.assertEqual(private["cert_sha256"], "a" * 64)
 
 
 class RecordingRegistration:
@@ -1335,6 +1663,9 @@ class RecordingRegistration:
         self.mutate_before_fail = mutate_before_fail
         self.manifest_bytes = json.dumps(reg.build_manifest(HOST_NAME, "/x/veles-native-host", ORIGIN, "posix")).encode()
         self.registered = False
+
+    def read_back(self, *_):
+        return self.manifest_bytes
 
     def register(self):
         if self.fail_register:
@@ -1357,7 +1688,7 @@ class AttachedRig:
     """TEST-ONLY rig whose every call succeeds. It exists to prove the driver's own sequencing; it is not a phone."""
 
     def __getattr__(self, name):
-        if name.startswith("_") or name in ("cleanup", "before_trigger"):
+        if name.startswith("_") or name in ("cleanup", "fire_shutdown"):
             raise AttributeError(name)
         return lambda ctx, st: None
 
@@ -1390,6 +1721,41 @@ class LifecycleTests(Tmp):
             self.assertEqual(fired, [], f"{cid}: a lifecycle trigger fired without proven preconditions")
             self.assertTrue(self.chrome.disposed)
             self.assertEqual(reg_.events, ["register", "unregister"])
+
+    def abrupt_case(self):
+        return {**CASES["macos.AB.lifecycle-port-disconnect"], "pipe_tap": "relay_companion"}
+
+    def run_abrupt(self, pipe_tap=None):
+        ctx = self.ctx("macos.AB.lifecycle-port-disconnect", rig=AttachedRig(), pipe_tap=pipe_tap)
+        ctx.case = ctx.rec.case = self.abrupt_case()
+        doc = lifecycle.run_case(ctx, RecordingRegistration())
+        return doc, {a["name"]: a["result"] for a in doc["actions"]}
+
+    def test_without_the_relay_an_abrupt_end_goes_on_past_the_unobservable_output(self):
+        doc, results = self.run_abrupt()
+        self.assertEqual(results["observe_last_json"], "not_observable")
+        self.assertEqual(results["observe_stdout_close"], "not_observable")
+        self.assertEqual(results["observe_process_exit"], "ok")
+        self.assertNotIn("observe_last_json", doc.get("blocker", ""))
+
+    def test_the_relays_tap_is_bound_to_the_bridge_and_gives_the_output_and_exit_code(self):
+        class Tap:
+            def bind(s, pid):
+                s.pid = pid
+
+            def last_json(s):
+                return {"last_frame": {"type": "shutdown_complete"}}
+
+            def stdout_closed(s):
+                return {"stdout_eof": True}
+
+            def exit_code(s):
+                return {"exit_code": 0}
+        tap = Tap()
+        _, results = self.run_abrupt(pipe_tap=tap)
+        self.assertEqual(tap.pid, 4242)
+        self.assertEqual((results["observe_last_json"], results["observe_stdout_close"]), ("ok", "ok"))
+        self.assertEqual(json.loads((self.rec.out / "captures" / "process-exit").read_text())["exit_code"], 0)
 
     def test_cleanup_runs_even_when_chrome_fails_to_start(self):
         class Boom(FakeChrome):
@@ -1482,6 +1848,48 @@ class LifecycleTests(Tmp):
         self.assertEqual(hashlib.sha256(data).hexdigest(), tm["sha256"])
         self.assertEqual(json.loads(data)["allowed_origins"], [ORIGIN])
 
+    def _windows_registration(self, value_file_text=None):
+        mpath = self.tmp / "m.json"
+        data = json.dumps(reg.build_manifest(HOST_NAME, "C:\\x\\veles-native-host.exe", ORIGIN, "windows"),
+                          indent=2).encode() + b"\n"
+        reg.write_exclusive(mpath, data)
+        backend = FakeRegistry()
+        r = reg.WindowsRegistration(backend, self.tmp / "journal.json", HOST_NAME, mpath, data, work_dir=self.tmp / "w")
+        if value_file_text is not None:
+            other = self.tmp / "other.json"
+            other.write_bytes(value_file_text(data))
+            backend.redirect = str(other)
+        return r, data
+
+    def test_the_recorded_manifest_is_the_file_that_chrome_reads_on_windows(self):
+        r, data = self._windows_registration()
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene"), r)
+        self.assertEqual((self.rec.out / doc["test_manifest"]["path"]).read_bytes(), data)
+
+    def test_a_changed_manifest_blocks_before_connect_native(self):
+        r, _ = self._windows_registration(lambda data: data.replace(b"\n", b"\r\n"))
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene"), r)
+        self.assertEqual(doc["declared_status"], "BLOCKED")
+        self.assertIn("manifest", doc["blocker"])
+        self.assertNotIn("connect_native", [a["name"] for a in doc["actions"]])
+        self.assertNotIn("start", self.chrome.calls)
+
+    def test_the_recorded_manifest_is_the_file_that_chrome_reads_on_macos(self):
+        profile = self.tmp / "profile"
+        profile.mkdir()
+        manifest = reg.build_manifest(HOST_NAME, "/x/veles-native-host", ORIGIN, "posix")
+        r = reg.ProfileManifestRegistration(HOST_NAME, manifest, lambda: {})
+
+        class Placing(AutoPhaseChrome):
+            def start(chrome):
+                chrome.profile = profile
+                r.place(profile)
+                return super().start()
+        obs = ScriptedObserver("h")
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=Placing(obs)), r)
+        recorded = (self.rec.out / doc["test_manifest"]["path"]).read_bytes()
+        self.assertEqual(recorded, (profile / "NativeMessagingHosts" / f"{HOST_NAME}.json").read_bytes())
+
     def test_extension_id_mismatch_blocks(self):
         obs = ScriptedObserver("h")
         ctx = self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs, ext_id="z" * 32))
@@ -1541,7 +1949,10 @@ class LifecycleTests(Tmp):
 
     def test_hygiene_records_only_what_was_measured(self):
         obs = ScriptedObserver("h", windows=None, endpoints=[])
-        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs)), RecordingRegistration())
+        ctx = self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs))
+        live = [a for a in ctx.case["required_actions"] if a != "observe_live_hygiene"]
+        ctx.case = ctx.rec.case = {**ctx.case, "required_actions": live}
+        doc = lifecycle.run_case(ctx, RecordingRegistration())
         names = {o["name"]: o["result"] for o in doc["observations"]}
         self.assertEqual(names, {"no_network_endpoint": "none_observed"})
         self.assertEqual(doc["declared_status"], "BLOCKED")
@@ -1563,6 +1974,27 @@ class LifecycleTests(Tmp):
         doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=AutoPhaseChrome(obs)), RecordingRegistration())
         self.assertEqual({o["name"]: o["result"] for o in doc["observations"]}["no_top_level_window"], "observed")
 
+    def test_a_write_monitor_starts_before_chrome_and_gives_its_own_word(self):
+        obs = ScriptedObserver("h", endpoints=[])
+        chrome = AutoPhaseChrome(obs)
+        monitor = FakeWriteMonitor(chrome, {"no_filesystem_write_outside_test_dirs": ("none_left_in_compared_places", {"left": []}),
+                                            "no_launchservices_registration_change": ("observed", {"new_or_changed": 1})})
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=chrome, write_monitor=monitor),
+                                 RecordingRegistration())
+        self.assertFalse(monitor.chrome_ran_at_start)
+        names = {o["name"]: o["result"] for o in doc["observations"]}
+        self.assertEqual(names["no_filesystem_write_outside_test_dirs"], "none_left_in_compared_places")
+        self.assertEqual(names["no_launchservices_registration_change"], "observed")
+
+    def test_a_write_monitor_that_cannot_compare_blocks_both_observations(self):
+        obs = ScriptedObserver("h", endpoints=[])
+        chrome = AutoPhaseChrome(obs)
+        monitor = FakeWriteMonitor(chrome, Blocked("a folder could not be read"))
+        doc = lifecycle.run_case(self.ctx("macos.none.ready-hygiene", observer=obs, chrome=chrome, write_monitor=monitor),
+                                 RecordingRegistration())
+        self.assertIn("a folder could not be read", doc["blocker"])
+        self.assertEqual([o["name"] for o in doc["observations"]], ["no_top_level_window", "no_network_endpoint"])
+
     def run_with_rig(self, case_id, **kw):
         obs = ScriptedObserver("h", survives=kw.pop("survives", False))
         chrome = AutoPhaseChrome(obs)
@@ -1581,7 +2013,11 @@ class LifecycleTests(Tmp):
     def test_other_triggers_cannot_observe_last_json_without_a_pipe_tap(self):
         for cid, trig in (("macos.AB.lifecycle-port-disconnect", "closePort"), ("macos.AB.lifecycle-tab-close", "close_tab"),
                           ("macos.AB.lifecycle-pipe-closure", "browser_close")):
-            doc, chrome = self.run_with_rig(cid)
+            obs = ScriptedObserver("h")
+            ctx = self.ctx(cid, observer=obs, chrome=AutoPhaseChrome(obs), rig=AttachedRig())
+            # a case that is not marked for the relay: without a tap the output of the bridge cannot be seen
+            ctx.case = ctx.rec.case = {k: v for k, v in ctx.case.items() if k != "pipe_tap"}
+            doc = lifecycle.run_case(ctx, RecordingRegistration())
             acts = {a["name"]: a for a in doc["actions"]}
             self.assertEqual(acts["observe_last_json"]["result"], "blocked", cid)
             self.assertIn("pipe tap", doc["blocker"], cid)
@@ -1691,7 +2127,7 @@ class DirectLaunchTests(Tmp):
         self.assertEqual(self.argv[1:], [ORIGIN])
         done = [a["name"] for a in doc["actions"] if a["result"] == "ok"]
         self.assertEqual(done, CASES["macos.none.direct-eof-clean"]["required_actions"])
-        self.assertEqual(doc["declared_status"], "BLOCKED")  # context/adjudication still missing; never PASS
+        self.assertEqual(doc["declared_status"], "MEASURED")  # context/adjudication is the validator's part; never PASS
 
     def test_truncated_frame_exit_two_is_measured_and_partial_bytes_reported(self):
         doc, rec = self.run_direct("macos.none.direct-eof-truncated")
@@ -1836,6 +2272,73 @@ class RunnerTests(Tmp):
                                   temp_root=str(self.tmp / "tmp"), sleep=lambda s: None, clock=fake_clock(0.001))
         return doc, out
 
+    def relay_file(self):
+        relay = self.tmp / "built" / "pipe-relay"
+        relay.parent.mkdir(exist_ok=True)
+        relay.write_bytes(b"relay bytes")
+        relay.chmod(0o755)
+        return relay
+
+    def run_relay(self, anchored=None, case_id="macos.AB.lifecycle-port-disconnect", **kw):
+        self.mac_env()
+        relay = self.relay_file()
+        anchor = {**self.anchor(self.host), "relay_sha256": anchored or hashlib.sha256(relay.read_bytes()).hexdigest()}
+        out = self.tmp / "relayed"
+        case = {**CASES[case_id], "pipe_tap": "relay_companion"}
+        doc = runner.execute_case(case, self.host, str(self.host), out, anchor, family="macos", run=self.fake_run,
+                                  session_factory=self.Sess, home=str(self.home), system_root=str(self.sysroot), env={"PATH": "/bin"},
+                                  sleep=lambda s: None, temp_root=str(self.tmp / "tmp"), clock=fake_clock(), launch="relay",
+                                  relay=str(relay), **kw)
+        return doc, out
+
+    def test_a_relay_run_registers_the_relay_with_its_hash(self):
+        doc, out = self.run_relay()
+        launch = doc["launch"]
+        self.assertEqual(launch["kind"], "relay")
+        self.assertEqual(launch["relay_sha256"], hashlib.sha256(b"relay bytes").hexdigest())
+        manifest = json.loads(self.sessions[0].manifest_at_launch)
+        self.assertEqual(manifest["path"], launch["relay_path"])
+        self.assertEqual(Path(manifest["path"]).name, "pipe-relay")
+        self.assertEqual(doc["binary"]["path"], str(self.host))
+
+    def test_chrome_gets_the_temporary_folder_of_the_write_monitor(self):
+        self.mac_env()
+        made = []
+
+        def factory(family, case, work, host):
+            made.append((family, case["id"], Path(host)))
+            monitor = FakeWriteMonitor(None, {})
+            monitor.env = {"TMPDIR": str(Path(work) / "tmp")}
+            return monitor
+
+        self.run_mac(write_monitor=factory)
+        self.assertEqual(made, [("macos", "macos.none.ready-hygiene", self.host)])
+        self.assertEqual(Path(self.sessions[0].env["TMPDIR"]).name, "tmp")
+
+    def test_a_write_monitor_that_cannot_be_made_blocks_before_chrome(self):
+        self.mac_env()
+
+        def factory(family, case, work, host):
+            raise Blocked("no control run result")
+
+        doc, _ = self.run_mac(write_monitor=factory)
+        self.assertEqual(doc["declared_status"], "BLOCKED")
+        self.assertIn("no control run result", doc["blocker"])
+
+    def test_a_chrome_direct_run_says_so(self):
+        self.mac_env()
+        doc, _ = self.run_mac()
+        self.assertEqual(doc["launch"], {"kind": "chrome_direct", "relay_path": None, "relay_sha256": None})
+
+    def test_a_relay_is_refused_for_the_wrong_case_or_bytes(self):
+        self.mac_env()
+        with self.assertRaisesRegex(Refused, "does not use the relay"):
+            runner.execute_case(CASES["macos.none.ready-hygiene"], self.host, str(self.host), self.tmp / "no", self.anchor(self.host),
+                                family="macos", launch="relay", relay=str(self.relay_file()))
+        doc, _ = self.run_relay(anchored="0" * 64)
+        self.assertIn("differs from the anchored", doc["blocker"])
+        self.assertEqual(self.sessions, [], "Chrome was never started")
+
     def test_macos_direct_launch_records_a_hashed_adapter_identity(self):
         self.mac_env()
         doc, _ = self.run_direct_mac(CASES["macos.none.direct-eof-clean"])
@@ -1846,7 +2349,7 @@ class RunnerTests(Tmp):
     def test_macos_direct_launch_reads_the_approved_signing_identity_regardless_of_the_case_flag(self):
         self.mac_env()
         doc, _ = self.run_direct_mac(dict(CASES["macos.none.direct-eof-clean"], requires_signing=False))
-        self.assertEqual(doc["signing"]["identity"], macid.APPROVED_AUTHORITY)
+        self.assertEqual(doc["signing"]["identity"], "Apple Development (name withheld)")
         self.assertEqual(doc["signing"]["bundle_kind"], "test_vehicle")
 
     def setUp(self):
@@ -2189,15 +2692,6 @@ class CliTests(Tmp):
         ignore = (HERE.parent / ".gitignore").read_text().split()
         self.assertIn("__pycache__/", ignore)
         self.assertIn("*.pyc", ignore)
-
-    def test_physical_matrix_driver_stays_non_executable(self):
-        spec = importlib.util.spec_from_file_location("pm", HERE / "physical-matrix.py")
-        pm = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(pm)
-        self.assertFalse(any(d.executable for d in pm.DRIVERS.values()))
-        matrix = json.loads((HERE.parent / "acceptance" / "matrix.json").read_text())
-        self.assertEqual(matrix["decision"], "OPEN")
-        self.assertTrue(all(r["status"] in ("BLOCKED", "NOT RUN") for r in matrix["rows"]))
 
 
 if __name__ == "__main__":

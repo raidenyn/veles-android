@@ -1,0 +1,262 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "windows.none.ready-hygiene",
+  "declared_status": "MEASURED",
+  "recorded_at": "2026-12-28T04:59:51.233273Z",
+  "operator": "agent-operator",
+  "source": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2"
+  },
+  "evaluator": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "files": {
+      "acceptance/cases.json": "89de2e283c2a90b7dda1f401eabd68f746e90b651c1bc8e950d13d7d29317687",
+      "scripts/physical-matrix.py": "4aa6ac577e74a9a9ad8a9486d52d61db0077df934a18a60fdfec5fc76e13384f",
+      "scripts/validate-evidence.py": "e2cfc757e9d6ab7b7c163749e45e0eb4007e2ace38c0dc5138782b4e346adcd9"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "size": 867840,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "built_from_tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2",
+    "sha256_after_run": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb"
+  },
+  "os": {
+    "name": "windows",
+    "version": "11",
+    "build": "10.0.26300",
+    "arch": "AMD64"
+  },
+  "account": {
+    "id_sha256": "808f127894cfef4bae6a0fe939cb95cd787d8bf8717484c44cd62fb9799dc8e5"
+  },
+  "launch": {
+    "kind": "chrome_direct",
+    "relay_path": null,
+    "relay_sha256": null
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "authenticode": "Get-AuthenticodeSignature status: NotSigned"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
+    "id_sha256": "67704ea7e6943068b7e799c5b0989e02c1ae484856cc5a5bcbd51f68c09f0cb6"
+  },
+  "test_manifest": {
+    "path": "captures/test-manifest",
+    "sha256": "7d35e24f607cc71b0bfeb5c34767aaff2503bd7a829de4ab1cadfa79aa479c2e",
+    "host_sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "allowed_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "scope": "test_only_not_production_registration",
+    "host_name": "me.nagaev.veles.otp24.acceptance.abc9165ea9b9"
+  },
+  "chrome": {
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "sha256": "15462c6d9bfd83f047f47944637c605a0493e0dd973007d936a36678d6c001d4",
+    "launch_args_sha256": "96822b624c9a552f3b2459ee1fa910a814c75ac369b5c09510796a798bce1596",
+    "version": "Chrome/159.0.8154.113",
+    "profile": {
+      "path": "C:\\veles-acceptance\\runs\\veles-otp24-acc-gelumoia\\chrome-profile",
+      "disposable": true,
+      "is_default_profile": false
+    },
+    "channel": "Chrome",
+    "extension_id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "extension_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "provenance": {
+      "source": "Browser.getVersion over DevTools",
+      "recorded_at": "2026-12-28T04:59:40.939047Z",
+      "capture_ref": "chrome-launch"
+    }
+  },
+  "wrapper_exception": {
+    "scope": "windows_chrome_never_visible_wrapper_only",
+    "used": true,
+    "visible": false,
+    "capture_ref": "live-hygiene"
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "launch_chrome_disposable",
+      "started_at": "2026-12-28T04:59:39.319569Z",
+      "ended_at": "2026-12-28T04:59:40.939070Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "load_extension",
+      "started_at": "2026-12-28T04:59:40.939083Z",
+      "ended_at": "2026-12-28T04:59:41.139990Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "connect_native",
+      "started_at": "2026-12-28T04:59:41.140014Z",
+      "ended_at": "2026-12-28T04:59:41.274968Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "negotiate_ready",
+      "started_at": "2026-12-28T04:59:41.274992Z",
+      "ended_at": "2026-12-28T04:59:41.686874Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "observe_live_hygiene",
+      "started_at": "2026-12-28T04:59:41.686916Z",
+      "ended_at": "2026-12-28T04:59:47.527451Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "observe_hygiene",
+      "started_at": "2026-12-28T04:59:47.527481Z",
+      "ended_at": "2026-12-28T04:59:50.657315Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "registration-setup",
+      "kind": "registration",
+      "path": "captures/registration-setup",
+      "sha256": "bb70abfc056d1b1c267fefc286e5c01713e6e47657bb7e1d36bba74360433ed7",
+      "size": 368
+    },
+    {
+      "name": "test-manifest",
+      "kind": "test_manifest",
+      "path": "captures/test-manifest",
+      "sha256": "7d35e24f607cc71b0bfeb5c34767aaff2503bd7a829de4ab1cadfa79aa479c2e",
+      "size": 336
+    },
+    {
+      "name": "baseline-processes",
+      "kind": "process",
+      "path": "captures/baseline-processes",
+      "sha256": "20e9e3344e28b76208e982117022958e8b2063ef261f4df20237d32896f02072",
+      "size": 41
+    },
+    {
+      "name": "chrome-launch",
+      "kind": "chrome_cdp",
+      "path": "captures/chrome-launch",
+      "sha256": "220e855ca37a648b65f8f4829ca9ed5a20a01956d596c15dc4aa06795e428417",
+      "size": 960
+    },
+    {
+      "name": "extension-load",
+      "kind": "chrome_cdp",
+      "path": "captures/extension-load",
+      "sha256": "c3e3a94917c5fe795a8b4e6e695b9113ada35dd683558f4be6128b321d457e6a",
+      "size": 47
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "c28f5435e57a98bcfb413307398b102cfa5ce6d7a08a75144199848766950781",
+      "size": 215
+    },
+    {
+      "name": "host-process",
+      "kind": "process",
+      "path": "captures/host-process",
+      "sha256": "a540116e933a0025d80cf8455daf0386c4e530d747da9bdd0b3b1b791d8c9e54",
+      "size": 424
+    },
+    {
+      "name": "live-hygiene",
+      "kind": "hygiene",
+      "path": "captures/live-hygiene",
+      "sha256": "a706f8e8f2f927980e03b13feea51274660158a5e340e50dd144d9426b99101a",
+      "size": 1141
+    },
+    {
+      "name": "hygiene-no_filesystem_write_outside_test_dirs",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_filesystem_write_outside_test_dirs",
+      "sha256": "60e7f2ca856646ddce28ef1d026774b9ef331b3e5b0895e66f44a0d561e98ca0",
+      "size": 282
+    },
+    {
+      "name": "hygiene-no_registry_write_outside_test_manifest",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_registry_write_outside_test_manifest",
+      "sha256": "dac959a2ce5b6f12b42e9d8d47b6e4136f948a676c9159d18ef093ab753ecb89",
+      "size": 353
+    },
+    {
+      "name": "hygiene-no_top_level_window",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_top_level_window",
+      "sha256": "2f3b9e6ee786c5a07ba4548e4ff2c83384aef3d041b6a0d1959b12ac0569c036",
+      "size": 42
+    },
+    {
+      "name": "hygiene-no_network_endpoint",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_network_endpoint",
+      "sha256": "2f3b9e6ee786c5a07ba4548e4ff2c83384aef3d041b6a0d1959b12ac0569c036",
+      "size": 42
+    },
+    {
+      "name": "registration-restore",
+      "kind": "registration",
+      "path": "captures/registration-restore",
+      "sha256": "73956066d32c8dc027e464bdd2194257903b99ce6f5483a45bbfe8d185d4cb45",
+      "size": 296
+    }
+  ],
+  "observations": [
+    {
+      "name": "no_filesystem_write_outside_test_dirs",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_filesystem_write_outside_test_dirs"
+    },
+    {
+      "name": "no_registry_write_outside_test_manifest",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_registry_write_outside_test_manifest"
+    },
+    {
+      "name": "no_top_level_window",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_top_level_window"
+    },
+    {
+      "name": "no_network_endpoint",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_network_endpoint"
+    }
+  ],
+  "controls": [
+    {
+      "name": "baseline_observation_before_launch",
+      "result": "pass",
+      "evidence_ref": "baseline-processes"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "e62321f69497841343213ecfbf4cd7a21069841f1f07ee9563ff2e8fbec39a2c"
+  }
+}

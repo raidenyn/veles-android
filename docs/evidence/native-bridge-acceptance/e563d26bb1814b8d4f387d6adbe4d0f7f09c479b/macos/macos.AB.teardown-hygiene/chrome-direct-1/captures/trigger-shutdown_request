@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-28T05:19:58.400034Z",
+  "result": {
+    "api_version": 1,
+    "envelope_version": 1,
+    "request_id": "r7-q9kk5a",
+    "type": "shutdown_complete"
+  },
+  "trigger": "shutdown_request"
+}

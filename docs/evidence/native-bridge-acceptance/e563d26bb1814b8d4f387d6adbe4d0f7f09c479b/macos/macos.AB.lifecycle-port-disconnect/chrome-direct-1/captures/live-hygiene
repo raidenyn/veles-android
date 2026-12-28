@@ -1,0 +1,23 @@
+{
+  "host_pid": 34730,
+  "samples": [
+    {
+      "between": [],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    },
+    {
+      "between": [],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    }
+  ]
+}

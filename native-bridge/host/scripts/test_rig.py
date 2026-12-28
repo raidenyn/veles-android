@@ -4,18 +4,21 @@ the two phones (adb runner) and for the acceptance extension (Chrome `js`). Time
 The World is deliberately adversarial where it matters: it can mis-route, drop, duplicate, corrupt or broadcast bytes, hide
 the fixture, and fail a link. A passing test therefore means the rig detected (or correctly accepted) that behaviour.
 """
+import os
 import base64
 import hashlib
+import getpass
 import json
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from accdrv import lifecycle, rig as R  # noqa: E402
+from accdrv import fixture as F, lifecycle, rig as R  # noqa: E402
 from accdrv.errors import Blocked, Refused  # noqa: E402
 from accdrv.recorder import ProductFailure, Recorder  # noqa: E402
 from test_driver import (AutoPhaseChrome, CASES, EXT_ID, HOST_NAME, ORIGIN, RecordingRegistration, ScriptedObserver,  # noqa: E402
@@ -53,6 +56,11 @@ class World:
         self.ready_content = "r1\n"
         self.foreign = {}
         self.fixed_shell_output = {}
+        self.telemetry, self.mtu, self.peers_dropped, self.frozen_sample, self.late_writes = False, 247, 0, None, 0
+        self.link_ends, self.ack, self.ignore_commands, self.other_advertiser = {}, None, False, False
+        self.scans, self.samples = 0, 0
+        self.posted_ms, self.ended_ms, self.fed_too_late = None, None, False
+        self.feed_polls = 0
 
     # time ------------------------------------------------------------------------------------------------------------------
     def now(self):
@@ -76,22 +84,55 @@ class World:
         ph, args = self.phones[slot], tuple(argv[3:])
         if args in self.fixed_shell_output:
             return R.CmdResult(*self.fixed_shell_output[args])
-        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ready"):
-            return R.CmdResult(0, self.ready_content.encode(), b"")
-        if args == ("shell", "run-as", PKG, "ls", "files"):
-            return R.CmdResult(0, (b"otp23-a01-ready\n" if ph["ready"] else b""), b"")
-        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-server.json"):
-            doc = {"run_id": "r1", "status": "RUNNING" if ph["running"] else "CAPTURED", "states": ph["states"], "records": ph["records"]}
-            return R.CmdResult(0, json.dumps(doc).encode(), b"")
+        for model in (self._run_as, self._package):
+            answer = model(slot, ph, args)
+            if answer is not None:
+                return answer
+        if args == ("shell", "date", "+%s%3N"):
+            return R.CmdResult(0, str(int(self.now() + SKEW + self.clock_jitter * (len(self.argv_log) % 3))).encode() + b"\n", b"")
+        raise AssertionError(f"unmodelled adb command {args}")
+
+    def _package(self, slot, ph, args):
         if args == ("shell", "pm", "path", PKG):
             return R.CmdResult(0, b"package:/data/app/~~abc==/me.nagaev.veles.otp23-xyz==/base.apk\n", b"")
         if args[:2] == ("exec-out", "cat"):
             return R.CmdResult(0, ph["apk"], b"")
         if args == ("shell", "dumpsys", "package", PKG):
             return R.CmdResult(0, ph["versions"].encode(), b"")
-        if args == ("shell", "date", "+%s%3N"):
-            return R.CmdResult(0, str(int(self.now() + SKEW + self.clock_jitter * (len(self.argv_log) % 3))).encode() + b"\n", b"")
-        raise AssertionError(f"unmodelled adb command {args}")
+        return None
+
+    def _run_as(self, slot, ph, args):
+        if args[:5] == ("shell", "run-as", PKG, "sh", "-c"):
+            return self._command(args[5])
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ack.json"):
+            return R.CmdResult(0, json.dumps(self.ack).encode(), b"") if self.ack else R.CmdResult(1, b"", b"")
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-ready"):
+            return R.CmdResult(0, self.ready_content.encode(), b"")
+        if args == ("shell", "run-as", PKG, "ls", "files"):
+            return R.CmdResult(0, (b"otp23-a01-ready\n" if ph["ready"] else b""), b"")
+        if args == ("shell", "run-as", PKG, "cat", "files/otp23-a01-server.json"):
+            doc = {"run_id": "r1", "status": "RUNNING" if ph["running"] else "CAPTURED", "states": ph["states"], "records": ph["records"]}
+            if self.telemetry:
+                doc.update(self._transport(slot))
+            return R.CmdResult(0, json.dumps(doc).encode(), b"")
+        return None
+
+    def _command(self, script):
+        request = json.loads(base64.b64decode(re.search(r"echo (\S+) \|", script).group(1)))
+        if not self.ignore_commands:
+            self.sleep(0.3)
+            self.ack = {**request, "epoch_ms": int(self.now() + SKEW), "peers": [self.peer_of("A")]}
+        return R.CmdResult(0, b"", b"")
+
+    def _transport(self, slot):
+        self.samples += 1
+        sampled = self.frozen_sample or int(self.now() + SKEW)
+        total = len(self.phones[slot]["records"])
+        if self.late_writes and self.samples % 2 == 0:
+            total += self.late_writes * (self.samples // 2)
+        peer = {"peer": self.peer_of(slot), "mtu": self.mtu, "connects": 1, "disconnects": 0, "inbound_total": total,
+                "inbound_dropped": 0, "link_ends": self.link_ends.get(slot, []), "truncated": False}
+        return {"transport": [peer], "sampled_ms": sampled, "peers_dropped": self.peers_dropped}
 
     # connector --------------------------------------------------------------------------------------------------------------
     def phone_record(self, slot, data):
@@ -109,6 +150,7 @@ class World:
     def resolve_armed_by_host(self, code, stage, **kw):
         self.host_event(code=code, stage=stage, **kw)
         self.armed, self.pending = {"type": "error", "request_id": "r-armed", "code": code, "stage": stage}, []
+        self.ended_ms = int(self.now())
 
     def stop(self, slot):
         """Like the fixture's stop file: the server closes and the document becomes CAPTURED WITHOUT a final state."""
@@ -147,22 +189,45 @@ class World:
         self.pending = []
 
     def _js_armed(self, expr):
-        if expr == "window.__armedS.settled":
-            return self.armed != "pending"
-        if "window.__armedA = " in expr:
-            self.armed, self.pending = "pending", ["r-armed"]
+        if "startFeed(" in expr:
+            self.armed, self.pending, self.posted_ms, self.ended_ms = "pending", ["r-armed"], int(self.now()), None
+            self.sleep(0.2)
             return True
-        if "window.__armedA ?" in expr:
-            return self.armed if isinstance(self.armed, dict) else {"type": "still_pending"}
+        if expr == "Date.now()":
+            return int(self.now())
+        if expr == "velesAcceptance.feedFailed()":
+            self.feed_polls += 1
+            return self.armed != "pending"
+        if expr == "velesAcceptance.stopFeed()":
+            return [] if self.fed_too_late else [self._delivered_record(), self._feed_record()]
         if expr.endswith("snapshot().portOpen"):
             return self.port_open
         if expr.endswith("snapshot()"):
             return {"portOpen": self.port_open, "pending": list(self.pending), "disconnect": None}
         return UNMODELLED
 
+    def _delivered_record(self):
+        return {"request_id": "r-sent", "posted_ms": self.posted_ms, "ended_ms": self.posted_ms + 1, "type": "sent", "code": None,
+                "stage": None, "synthesized": False}
+
+    def _feed_record(self):
+        end = self.armed if isinstance(self.armed, dict) else {"type": "error", "code": "timeout", "stage": "connector_timeout",
+                                                               "synthesized": True}
+        ended = self.ended_ms or int(self.now()) + 1000
+        return {"request_id": "r-armed", "posted_ms": self.posted_ms, "ended_ms": ended, "type": end["type"], "code": end.get("code"),
+                "stage": end.get("stage"), "synthesized": end.get("synthesized", False)}
+
+    def drop_link(self, slot):
+        """Like the fixture's command: acknowledged at once, and the host notices the lost link a little later."""
+        ack = int(self.now() + SKEW)
+        self.release(slot)
+        self.telemetry = True
+        self.link_ends[slot] = [int(self.now() + SKEW)]
+        return ack
+
     def _js_scan(self, expr):
         if "startScan(" in expr:
-            return self._start_scan()
+            return self._start_scan(expr)
         if "disconnectDevice(" in expr:
             self.disconnected = getattr(self, "disconnected", []) + [expr]
             return {"type": "disconnected"}
@@ -173,14 +238,21 @@ class World:
             return out
         return UNMODELLED
 
-    def _start_scan(self):
+    def _start_scan(self, service=""):
         if self.scan_error or self.condition:
             return {"type": "error", "code": "scan_failed", "stage": "radio_off", "recoverability": "retryable"}
+        self.scans += 1
+        handle = f"scan{self.scans}"
+        if F.UNRELATED_SERVICE_UUID in service:
+            if self.other_advertiser:
+                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": "dev-other", "label": "Other",
+                                                             "scan_handle": handle}, "orphan_correlated": False})
+            return {"type": "scan_state", "status": "started", "scan_handle": handle}
         for s in self.order:
             if self.phones[s]["ready"]:
-                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": "scan1"},
+                self.events.append({"at": "t", "message": {"type": "device_found", "device_handle": f"dev-{s}", "label": "Veles", "scan_handle": handle},
                                     "orphan_correlated": False})
-        return {"type": "scan_state", "status": "started", "scan_handle": "scan1"}
+        return {"type": "scan_state", "status": "started", "scan_handle": handle}
 
     def _js_connect(self, expr):
         m = re.search(r'connectDevice\(\{device_handle: "([^"]+)"\}\)', expr)
@@ -229,9 +301,14 @@ class WorldChrome(AutoPhaseChrome):
             return super().js(session, expr, timeout)
         if expr == "velesAcceptance.closePort()":
             self._release_links()  # the host sees EOF and exits, which releases both BLE links
+            self.observer.gone = True
             return self.world.js(expr)
         if "shutdown()" in expr:
             return self._shutdown()
+        if "sendsThenShutdown(" in expr:
+            self.world.armed, self.world.pending = "pending", ["r-armed", "r-second"]
+            reply = self._shutdown()
+            return {"pending": ["r-armed", "r-second", "r-shutdown"], "reply": {**reply, "request_id": "r-shutdown"}}
         if expr == "velesAcceptance.snapshot()" and not self.world.port_open:
             return {"portOpen": False, "pending": [], "disconnect": {"at": "t", "message": None}}
         return self.world.js(expr)
@@ -242,12 +319,14 @@ class WorldChrome(AutoPhaseChrome):
                 self.world.release(s)
 
     def _shutdown(self):
+        self.observer.gone = True
         if self.world.armed == "pending" and getattr(self.world, "shutdown_without_error", False):
             # product violation simulated: the host completes shutdown without any error for the pending request; the page's
             # connector then ends the request itself (synthesized, local, never logged)
             self.world.synthesize_port_closed()
         elif self.world.armed == "pending":
             self.world.resolve_armed_by_host("internal", "shutdown", connection_handle=None)  # host-emitted, BEFORE shutdown_complete
+            self.world.host_event(request_id="r-second", code="internal", stage="shutdown", connection_handle=None)
         self.world.host_event(type="shutdown_complete", request_id="r-shutdown", connection_handle=None)
         self.world.port_open = False
         self._release_links()
@@ -255,8 +334,18 @@ class WorldChrome(AutoPhaseChrome):
 
 
 class Conditions:
-    def __init__(self, world, verify=True):
+    def __init__(self, world, verify=True, codes=()):
         self.world, self.verify, self.calls = world, verify, []
+        self.codes = list(codes)  # the native code of each read, the last one repeats; none: there is no source
+        if self.codes:
+            self.native_code = self._native_code
+
+    def _native_code(self, name):
+        value = self.codes.pop(0) if len(self.codes) > 1 else self.codes[0]
+        return {"value": value, "name": "RadioState", "source": "fake", "read_at": "2026-12-27T00:00:00Z"}
+
+    def set_target(self, hint):
+        self.calls.append(("target", hint))
 
     def apply(self, name):
         self.calls.append(("apply", name))
@@ -297,6 +386,10 @@ class RigBase(unittest.TestCase):
         ctx = lifecycle.Ctx(case, rec, chrome=chrome, observer=obs, host_exe="/x/veles-native-host", host_name=HOST_NAME, ext_dir="/ext",
                             ext_id=EXT_ID, origin=ORIGIN, rig=rig, clock=self.world.clock_s, sleep=self.world.sleep, **kw)
         return ctx, {"session": "S1"}
+
+    def writes(self):
+        """A write counter that counts exactly the records the phones logged."""
+        return lambda slot, since_ms=None: len(self.world.phones[slot]["records"])
 
     def sent_count(self):
         return sum(1 for e in self.world.js_log if "velesAcceptance.send(" in e)
@@ -345,6 +438,19 @@ class SafeAdbTests(RigBase):
                 adb("A", *args)
             self.assertEqual(len(self.world.argv_log), before, f"runner was reached for {args}")
 
+    def test_a_read_that_ends_in_a_protocol_fault_is_read_again_at_most_twice(self):
+        fault = R.CmdResult(1, b"", b"error: protocol fault (couldn't read status): Success\n")
+        for faults, calls, rc in ((1, 2, 0), (2, 3, 0), (5, 3, 1)):
+            with self.subTest(faults=faults):
+                made = []
+
+                def runner(argv):
+                    made.append(argv)
+                    return fault if len(made) <= faults else R.CmdResult(0, b"1", b"")
+
+                result = R.SafeAdb(runner, "/opt/adb", self.config())("A", "shell", "date", "+%s%3N")
+                self.assertEqual((len(made), result.rc), (calls, rc))
+
     def test_adb_path_must_be_absolute_and_serial_slot_must_exist(self):
         with self.assertRaises(Refused):
             R.SafeAdb(self.world.runner, "adb", self.config())
@@ -369,6 +475,14 @@ class SafeAdbTests(RigBase):
             with self.assertRaises(Blocked):
                 R.parse_apksigner(bad)
 
+    def test_apksigner_parser_reads_the_form_of_build_tools_37(self):
+        line = "{} certificate SHA-256 digest: {}\n".format
+        both = line("V2 Signer:", "a" * 64) + line("V3 Signer:", "a" * 64) + line("Source Stamp Signer", "e" * 64)
+        self.assertEqual(R.parse_apksigner(R.CmdResult(0, both.encode(), b"")), "a" * 64)
+        other = both + line("V3.1 Signer:", "b" * 64)
+        with self.assertRaises(Blocked):
+            R.parse_apksigner(R.CmdResult(0, other.encode(), b""))
+
     def test_apksigner_reader_deletes_its_scratch_file_and_never_overwrites(self):
         seen = []
 
@@ -380,6 +494,19 @@ class SafeAdbTests(RigBase):
         self.assertEqual(reader(b"APK"), "c" * 64)
         self.assertEqual(list(self.tmp.glob("apk-*")), [])
         self.assertEqual(seen[0][:3], ["/opt/apksigner", "verify", "--print-certs"])
+
+    def test_the_apk_copy_is_written_in_binary_mode(self):
+        binary, real_open, flags_seen = 0x40000000, os.open, []
+
+        def spy(path, flags, *args, **options):
+            flags_seen.append(flags)
+            return real_open(path, flags & ~binary, *args, **options)
+
+        def runner(argv):
+            return R.CmdResult(0, f"Signer #1 certificate SHA-256 digest: {'c' * 64}\n".encode(), b"")
+        with mock.patch.object(os, "O_BINARY", binary, create=True), mock.patch.object(os, "open", spy):
+            R.ApksignerCertReader(runner, "/opt/apksigner", self.tmp)(b"line one\nline two")
+        self.assertTrue(flags_seen and flags_seen[0] & binary, "without O_BINARY, Windows rewrites the APK's line ends")
 
 
 # ---- phone binding ---------------------------------------------------------------------------------------------------------------
@@ -490,6 +617,28 @@ class BindingTests(RigBase):
         ctx, st = self.ctx(AB_TRANSFER, rig)
         with self.assertRaises(Blocked):
             rig.bind_phones(ctx, st)
+
+    def test_an_unreadable_fixture_names_the_kind_of_adb_error_and_no_serial(self):
+        for err, kind in ((b"error: device '0123SERIAL' offline\n", "offline"), (b"error: closed\n", "closed"),
+                          (b"cat: files/x: No such file or directory\n", "No such file"), (b"0123SERIAL odd\n", "other")):
+            with self.subTest(kind=kind), self.assertRaises(Blocked) as caught:
+                R.parse_fixture(R.CmdResult(1, b"", err), "r1")
+            self.assertIn(f"rc 1, {kind})", str(caught.exception))
+            self.assertNotIn("SERIAL", str(caught.exception))
+
+    def test_fixture_parser_reads_the_live_transport_counters(self):
+        def parse(**extra):
+            doc = {"status": "RUNNING", "run_id": "r1", "records": [], "states": [], **extra}
+            return R.parse_fixture(R.CmdResult(0, json.dumps(doc).encode(), b""), "r1")
+        peer = {"peer": "p1", "mtu": None, "connects": 1, "disconnects": 0, "link_ends": [5], "inbound_total": 2,
+                "inbound_dropped": 0, "truncated": False}
+        view = parse(transport=[peer], sampled_ms=10, peers_dropped=0)
+        self.assertEqual((view["transport"], view["sampled_ms"], view["peers_dropped"]), ([peer], 10, 0))
+        self.assertIsNone(parse()["transport"])
+        for bad in ({"transport": [dict(peer, inbound_total="x")]}, {"transport": {}},
+                    {"transport": [peer], "sampled_ms": None, "peers_dropped": 0}):
+            with self.assertRaises(Blocked):
+                parse(**bad)
 
     def test_fixture_parser_rejects_malformed_documents(self):
         def res(doc):
@@ -664,7 +813,7 @@ class TransferTests(RigBase):
             self.assertEqual((len(mine), len(other)), (1, 0))
 
     def test_recorded_fields_satisfy_the_real_validator_transfer_checks(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         rig.observe_phone_receipts(ctx, st)
@@ -723,7 +872,7 @@ class TransferTests(RigBase):
         self.assertEqual(st["rig"]["rejections"][0]["gatt_writes"], None)
 
     def test_rejected_sizes_with_a_probe_record_zero_writes_and_error_codes(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 7)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_rejected_sizes(ctx, st)
         self.assertEqual([(r["size"], r["gatt_writes"]) for r in st["rig"]["rejections"]], [(0, 0), (4097, 0), (5120, 0)])
         self.assertTrue(all(r["error_code"] == "invalid_request" for r in st["rig"]["rejections"]))
@@ -731,7 +880,7 @@ class TransferTests(RigBase):
     def test_a_probe_that_sees_writes_for_a_rejected_size_is_a_product_failure(self):
         counter = {"n": 0}
 
-        def probe(slot):
+        def probe(slot, since_ms=None):
             counter["n"] += 1
             return counter["n"] // 2 * 3  # grows between the before/after reads
         rig, ctx, st = self.linked(gatt=probe)
@@ -740,11 +889,12 @@ class TransferTests(RigBase):
         self.assertIn("GATT write(s) were observed", str(e.exception))
 
     def test_a_rejected_size_that_the_host_accepts_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         orig = self.world.js
 
         def js(expr):
-            if "send(" in expr and "armed" not in expr:
+            m = re.search(r'atob\("([^"]*)"\)', expr)
+            if m and len(base64.b64decode(m.group(1))) in (0, 4097, 5120):
                 return {"type": "sent", "connection_handle": "conn-A"}
             return orig(expr)
         self.world.js = js
@@ -752,7 +902,7 @@ class TransferTests(RigBase):
             rig.send_rejected_sizes(ctx, st)
 
     def test_a_rejected_size_that_still_reaches_a_phone_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         orig = self.world.js
 
         def js(expr):
@@ -766,7 +916,7 @@ class TransferTests(RigBase):
             rig.send_rejected_sizes(ctx, st)
 
     def test_receipts_controls_and_fragment_check_pass_only_with_evidence(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         rig.observe_phone_receipts(ctx, st)
@@ -778,7 +928,7 @@ class TransferTests(RigBase):
             self.assertIn(c["evidence_ref"], names)
 
     def test_fragment_sized_connector_messages_are_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         self.world.events.append({"at": "t", "message": {"type": "message", "connection_handle": "conn-A", "record_length": 28}})
         with self.assertRaises(ProductFailure) as e:
@@ -786,7 +936,7 @@ class TransferTests(RigBase):
         self.assertIn("fragments", str(e.exception))
 
     def test_no_connector_echo_means_the_fragment_claim_is_unproven(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         st["rig"]["events"] = [e for e in st["rig"]["events"] if e.get("type") != "message"]
         self.world.events = []
@@ -794,14 +944,14 @@ class TransferTests(RigBase):
             rig.observe_phone_receipts(ctx, st)
 
     def test_a_receipt_without_a_phone_record_is_a_product_failure(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         st["rig"]["receipts"][0]["sha256"] = "f" * 64
         with self.assertRaises(ProductFailure):
             rig.observe_phone_receipts(ctx, st)
 
     def test_identical_per_phone_digests_fail_the_distinctness_control(self):
-        rig, ctx, st = self.linked(gatt=lambda slot: 0)
+        rig, ctx, st = self.linked(gatt=self.writes())
         rig.send_boundary_sizes(ctx, st)
         for t in st["rig"]["transfers"]:
             t["expected_sha256"] = "d" * 64
@@ -843,7 +993,7 @@ class FailureTests(RigBase):
     def linked(self, case=AB_FAIL, failer="auto"):
         self.world = World()
         if failer == "auto":
-            failer = lambda slot: self.world.release(slot)  # noqa: E731
+            failer = lambda slot: self.world.drop_link(slot)  # noqa: E731
         rig = self.make_rig(link_failer=failer)
         ctx, st = self.ctx(case, rig)
         rig.connect_phone_A(ctx, st)
@@ -858,6 +1008,21 @@ class FailureTests(RigBase):
         proof = json.loads((ctx.rec.out / "captures" / "bytes-proven").read_text())["proofs"]
         self.assertEqual([p["slot"] for p in proof], ["A", "B"])
         self.assertNotEqual(proof[0]["sha256"], proof[1]["sha256"])
+
+    def test_the_feed_goes_on_until_a_send_fails(self):
+        """The link ends some time after the phone takes the command; until then every send is delivered."""
+        rig, ctx, st = self.linked(failer=lambda slot: int(self.world.now() + SKEW))  # acknowledged, link still up
+        later = self.world.sleep
+
+        def sleep(seconds):
+            later(seconds)
+            if self.world.feed_polls == 3:
+                self.world.drop_link("A")
+
+        ctx.sleep = sleep
+        rig.fail_phone_A_link(ctx, st)
+        stopped = self.world.js_log.index("velesAcceptance.stopFeed()")
+        self.assertEqual(self.world.js_log[:stopped].count("velesAcceptance.feedFailed()"), 4)
 
     def test_failing_a_link_needs_an_injected_failer_and_sends_nothing_without_it(self):
         rig, ctx, st = self.linked(failer=None)
@@ -894,7 +1059,7 @@ class FailureTests(RigBase):
         orig = self.world.js
 
         def js(expr):
-            if "send(" in expr and "conn-B" in expr and "__armedA" not in expr:
+            if "send(" in expr and "conn-B" in expr:
                 return {"type": "error", "code": "send_failed", "stage": "gatt_write"}
             return orig(expr)
         self.world.js = js
@@ -925,6 +1090,16 @@ class FailureTests(RigBase):
         with self.assertRaises(ProductFailure) as e:
             rig.observe_link_release(ctx, st)
         self.assertIn("survivor_lost=['B']", str(e.exception))
+
+    def test_a_release_right_after_the_trigger_is_not_taken_for_an_earlier_one(self):
+        """The phone can see the link end within the uncertainty of its clock offset."""
+        rig = self.make_rig()
+        rs = {"phones": {"B": {"clock_offset_ms": 0, "clock_uncertainty_ms": 40}}, "links": {"B": {"peer": "host"}}}
+        states = [{"epoch_ms": 1000, "peers": ["host"]}, {"epoch_ms": 5012, "peers": []}]
+        released = rig._release_of(rs, "B", states, trig_ms=5000)
+        self.assertEqual(released.get("gap_ms"), 12)
+        gone_before = [states[0], {"epoch_ms": 4900, "peers": []}]
+        self.assertTrue(rig._release_of(rs, "B", gone_before, trig_ms=5000).get("not_connected_before_trigger"))
 
     def test_a_release_that_cannot_be_attributed_is_blocked(self):
         rig, ctx, st = self.linked()
@@ -965,22 +1140,6 @@ class FailureTests(RigBase):
         rig.observe_link_release(ctx, st)
         self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["release_measured_independently_of_process_exit"], "pass")
 
-    def armed_global(self, how="literal_port_disconnect", fast=False):
-        """A linked AB case with a request armed (and proven pending) by the case-runner hook, then the port gone."""
-        rig, ctx, st = self.linked(case=AB_PORT)
-        st["trigger"] = how
-        if fast:
-            orig = self.world.js
-
-            def js(expr):
-                if expr == "window.__armedS.settled":
-                    return True  # the request had already completed when we looked
-                return orig(expr)
-            self.world.js = js
-        rig.before_trigger(ctx, st, how)
-        self.world.port_open = False
-        return rig, ctx, st
-
     class Tap:
         def __init__(self, requests):
             self.requests = requests
@@ -992,6 +1151,225 @@ class FailureTests(RigBase):
 
 
 # ---- scanning case ----------------------------------------------------------------------------------------------------------------------
+class FixtureProbeTests(RigBase):
+    """The probes read the running fixture's counters of the peer that was bound by bytes."""
+
+    def linked(self):
+        rig = self.make_rig()
+        counters = F.LinkCounters(rig, clock=self.world.clock_s, sleep=self.world.sleep)
+        rig.capacity_probe, rig.gatt_write_probe = counters.capacity, counters.writes
+        ctx, st = self.ctx(AB_TRANSFER, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def test_capacity_and_writes_come_from_the_bound_peer_also_beside_a_second_one(self):
+        self.world.telemetry = True
+        self.world.foreign = {"A": ["f" * 16]}
+        self.world.phones["A"]["states"] = [{"epoch_ms": int(self.world.t + SKEW), "peers": ["f" * 16]}]
+        rig, ctx, st = self.linked()
+        self.assertEqual({l["slot"]: l["capacity"] for l in ctx.rec.fields["links"]},
+                         {"A": {"kind": "att_mtu", "value": 247}, "B": {"kind": "att_mtu", "value": 247}})
+        rig.send_boundary_sizes(ctx, st)
+        rig.send_rejected_sizes(ctx, st)
+        self.assertEqual([r["gatt_writes"] for r in st["rig"]["rejections"]], [0, 0, 0])
+
+    def test_no_mtu_or_no_counters_is_blocked(self):
+        for telemetry, mtu, wanted in ((True, None, "no MTU"), (False, 247, "no link counters")):
+            with self.subTest(wanted=wanted):
+                self.world = World()
+                self.world.telemetry, self.world.mtu = telemetry, mtu
+                rig, ctx, st = self.linked()
+                with self.assertRaisesRegex(Blocked, wanted):
+                    rig.send_boundary_sizes(ctx, st)
+                self.assertEqual(self.sent_count(), 2, "only the two bind challenges")
+
+    def test_a_write_that_shows_up_only_in_a_later_sample_is_a_failure(self):
+        self.world.telemetry = True
+        rig, ctx, st = self.linked()
+        self.world.late_writes = 1  # every rejected size leaks a write that the next sample does not have yet
+        with self.assertRaisesRegex(ProductFailure, "GATT write"):
+            rig.send_rejected_sizes(ctx, st)
+
+    def test_no_sample_late_enough_is_blocked(self):
+        self.world.telemetry = True
+        rig, ctx, st = self.linked()
+        self.world.frozen_sample = int(self.world.t + SKEW)
+        with self.assertRaisesRegex(Blocked, "late enough"):
+            rig.send_rejected_sizes(ctx, st)
+
+    def test_dropped_peers_are_blocked(self):
+        self.world.telemetry, self.world.peers_dropped = True, 1
+        rig, ctx, st = self.linked()
+        with self.assertRaisesRegex(Blocked, "dropped"):
+            rig.send_rejected_sizes(ctx, st)
+
+
+class PendingProofTests(RigBase):
+    """A request is armed only when it was provably open while the trigger took effect."""
+
+    def shut(self):
+        rig = self.make_rig()
+        ctx, st = self.ctx(AB_SHUTDOWN, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def fire(self, rig, ctx, st):
+        st["trigger"] = "shutdown_request"
+        return rig.fire_shutdown(ctx, st)
+
+    def test_two_sends_and_shutdown_of_one_step_are_the_proof(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        self.assertEqual(st["rig"]["armed"]["candidates"], ["r-armed", "r-second"])
+        rig.observe_pending_cancellation(ctx, st)
+        self.assertEqual(ctx.rec.fields["pending_request_handling"]["request_id"], "r-armed")
+
+    def test_the_other_send_counts_when_one_finished_first(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        self.world.log[0].update(type="sent", code=None, stage=None)
+        rig.observe_pending_cancellation(ctx, st)
+        self.assertEqual(ctx.rec.fields["pending_request_handling"]["request_id"], "r-second")
+
+    def test_both_finished_first_is_blocked(self):
+        rig, ctx, st = self.shut()
+        self.fire(rig, ctx, st)
+        for entry in self.world.log[:2]:
+            entry.update(type="sent", code=None, stage=None)
+        with self.assertRaisesRegex(Blocked, "finished with `sent`"):
+            rig.observe_pending_cancellation(ctx, st)
+
+    def by_loss(self, records, ack_ms=6000, command_ms=1000):
+        rig = self.make_rig()
+        ctx, _ = self.ctx(AB_FAIL, rig)
+        return rig._armed_by_loss(ctx, {"links": {"A": {"connection": "conn-A"}}}, "A", records, command_ms, ack_ms)
+
+    @staticmethod
+    def fed(request_id, posted, ended, kind="error", code="send_failed", stage="link_lost", synthesized=False):
+        lost = kind == "error"
+        return {"request_id": request_id, "posted_ms": posted, "ended_ms": ended, "type": kind, "code": code if lost else None,
+                "stage": stage if lost else None, "synthesized": synthesized}
+
+    def test_a_request_that_fails_after_the_link_still_delivered_another_is_the_armed_one(self):
+        armed = self.by_loss([self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)])
+        self.assertEqual((armed["proven"], armed["candidates"]), (True, ["lost"]))
+
+    def test_without_that_order_nothing_is_proven(self):
+        sent, lost = self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)
+        for name, records in (("posted after the last delivery", [sent, self.fed("lost", 1300, 2000)]),
+                              ("nothing was delivered", [lost]),
+                              ("nothing was delivered after a feed from before the command", [self.fed("lost", 900, 2000)]),
+                              ("the host gave a send up, which ends the link itself",
+                               [sent, lost, self.fed("late", 900, 2000, code="timeout", stage="timeout")]),
+                              ("the host gave a write up (macOS)", [sent, lost, self.fed("late", 900, 2000, stage="write_timeout")]),
+                              ("the host gave a write up (Windows)", [sent, lost, self.fed("late", 900, 2000, stage="setup_timeout")]),
+                              ("another error", [sent, self.fed("lost", 1200, 2000, stage="write")]),
+                              ("the connector's own error", [sent, self.fed("lost", 1200, 2000, synthesized=True)]),
+                              ("failed before the command", [self.fed("sent", 500, 800, "sent"), self.fed("lost", 700, 999)])):
+            with self.subTest(name):
+                self.assertFalse(self.by_loss(records)["proven"])
+
+    def test_an_unacknowledged_command_proves_nothing(self):
+        armed = self.by_loss([self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)], ack_ms=None)
+        self.assertFalse(armed["proven"])
+
+
+class FeedDepthTests(unittest.TestCase):
+    def test_the_feed_keeps_open_as_many_records_as_the_host_queues_for_one_link(self):
+        core = (Path(__file__).resolve().parents[1] / "src" / "core.rs").read_text()
+        queued = re.search(r"SEND_BYTES_PER_LINK: usize = (\d+) \* 1024;", core)
+        self.assertEqual(R.FEED_OPEN, int(queued.group(1)) * 1024 // R.PENDING_BYTES)
+
+
+class DropLinksTests(RigBase):
+    def linked(self):
+        self.world.telemetry = True
+        rig = self.make_rig()
+        rig.link_failer = R.FixtureCommand(rig, clock=self.world.clock_s, sleep=self.world.sleep)
+        ctx, st = self.ctx(AB_FAIL, rig)
+        rig.connect_phone_A(ctx, st)
+        rig.connect_phone_B(ctx, st)
+        return rig, ctx, st
+
+    def writes_to_phones(self):
+        return [a for a in self.world.argv_log if "sh" in a]
+
+    def test_one_command_file_is_written_and_its_ack_is_waited_for(self):
+        rig, ctx, st = self.linked()
+        rig.fail_phone_A_link(ctx, st)
+        self.assertEqual(len(self.writes_to_phones()), 1)
+        self.assertIn("files/otp23-a01-command.json", self.writes_to_phones()[0][-1])
+        self.assertEqual(st["rig"]["drop_ack"], self.world.ack["epoch_ms"])
+        self.assertNotIn("A", st["rig"]["stopped"], "the fixture keeps running")
+
+    def test_without_an_ack_the_trigger_is_blocked(self):
+        rig, ctx, st = self.linked()
+        self.world.ignore_commands = True
+        with self.assertRaisesRegex(Blocked, "acknowledge"):
+            rig.fail_phone_A_link(ctx, st)
+
+    def test_the_link_counts_as_released_only_with_a_link_end_after_the_ack(self):
+        rig, ctx, st = self.linked()
+        rig.fail_phone_A_link(ctx, st)
+        self.world.phones["A"]["states"].append({"epoch_ms": int(self.world.now() + SKEW), "peers": []})  # the server's own list
+        with self.assertRaisesRegex(ProductFailure, "unreleased=..A.."):
+            rig.observe_link_release(ctx, st)
+        self.world.link_ends["A"] = [self.world.ack["epoch_ms"] + 100]
+        rig.observe_link_release(ctx, st)
+
+    def test_the_read_only_adb_still_refuses_the_write(self):
+        rig, _, _ = self.linked()
+        with self.assertRaises(Refused):
+            rig.adb("A", "shell", "run-as", PKG, "sh", "-c", "'echo x > files/otp23-a01-command.json'")
+
+
+class ScanControlTests(RigBase):
+    def scan(self, find_other=True):
+        self.world.other_advertiser = find_other
+        self.world.phones["B"]["ready"] = False  # phone B only advertises the other service
+        rig = self.make_rig(unrelated_advertiser=F.UnrelatedAdvertiser())
+        ctx, st = self.ctx("windows.A.scanning-hygiene", rig)
+        rig.observe_device_found(ctx, st)
+        self.case_state = st
+        return ctx
+
+    def test_a_veles_scan_keeps_running_for_the_checks_that_follow(self):
+        self.scan()
+        scans = [e for e in self.world.js_log if "startScan(" in e or "stopScan(" in e]
+        self.assertIn("startScan(", scans[-1])
+        self.assertNotIn(F.UNRELATED_SERVICE_UUID, scans[-1])
+        self.assertIn("scan_handle", self.case_state)
+
+    def confirm(self, event=None):
+        ctx = self.scan()
+        if event:
+            self.world.events.append({"at": "t", "message": {**event, "scan_handle": self.case_state["scan_handle"]},
+                                      "orphan_correlated": False})
+        self.case_state["after_live_hygiene"]()
+        return (ctx.rec.out / "captures" / "scan-alive-after-hygiene").read_text()
+
+    def test_the_scan_is_shown_to_have_lived_through_the_checks(self):
+        self.assertIn('"stopped"', self.confirm())
+        self.assertNotIn("scan_handle", self.case_state)
+
+    def test_a_scan_that_ended_during_the_checks_blocks_the_case(self):
+        for event in ({"type": "scan_state", "status": "stopped"}, {"type": "error", "code": "scan_failed"}):
+            with self.subTest(event=event["type"]):
+                self.world = World()
+                with self.assertRaisesRegex(Blocked, "ended during"):
+                    self.confirm(event)
+
+    def test_the_advertiser_is_found_by_its_service_and_not_by_the_veles_scan(self):
+        ctx = self.scan()
+        self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["unrelated_advertiser_not_reported"], "pass")
+
+    def test_an_advertiser_that_was_never_found_shows_nothing(self):
+        with self.assertRaisesRegex(Blocked, "was not found"):
+            self.scan(find_other=False)
+
+
 class ScanningTests(RigBase):
     def setUp(self):
         super().setUp()
@@ -1062,7 +1440,7 @@ class ConditionTests(RigBase):
         self.assertEqual(ctx.rec.callbacks, [])
 
     def test_full_recovery_sequence_with_an_injected_native_code_source(self):
-        rig, ctx, st = self.start(native_code_source=lambda c, reply: "0x8000000E")
+        rig, ctx, st = self.start(Conditions(self.world, codes=["0x8000000E"]))
         rig.radio_off(ctx, st)
         self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["baseline_works_before_condition"], "pass")
         rig.observe_error_event(ctx, st)
@@ -1078,6 +1456,60 @@ class ConditionTests(RigBase):
         checker = ve.Checker(None, {"callbacks": ctx.rec.callbacks}, CASES[self.CASE], None, None)
         checker.check_callbacks()
         self.assertEqual(checker.defects, [])
+
+    def test_two_reads_of_the_native_code_that_differ_block(self):
+        rig, ctx, st = self.start(Conditions(self.world, codes=["off", "on"]))
+        rig.radio_off(ctx, st)
+        with self.assertRaisesRegex(Blocked, "differ"):
+            rig.observe_error_event(ctx, st)
+        self.assertEqual(ctx.rec.callbacks, [])
+
+    def test_the_native_code_names_its_source_and_says_it_was_read_beside_the_bridge(self):
+        rig, ctx, st = self.start(Conditions(self.world, codes=["off"]))
+        rig.radio_off(ctx, st)
+        rig.observe_error_event(ctx, st)
+        source = ctx.rec.callbacks[0]["native_code_source"]
+        self.assertEqual((source["value"], source["name"], source["read_beside_the_bridge"]), ("off", "RadioState", True))
+
+    def running(self, ends):
+        """A case with a running scan and a link; the fake radio reports `ends` when it is switched off."""
+        world = self.world
+
+        class Ending(Conditions):
+            def apply(self, name):
+                super().apply(name)
+                world.events += [{"message": event} for event in ends]
+
+        rig, ctx, st = self.start(Ending(self.world, codes=["off"]))
+        st["scan_handle"] = "scan9"
+        rig._rs(ctx, st)["links"]["A"] = {"connection": "conn-A", "device": "dev-A"}
+        ctx.clock = self.stepping_clock()
+        return rig, ctx, st
+
+    def stepping_clock(self):
+        now = {"t": 0.0}
+
+        def clock():
+            now["t"] += 1.0
+            return now["t"]
+        return clock
+
+    ENDS = [{"type": "scan_state", "status": "stopped", "scan_handle": "scan9"}, {"type": "disconnected", "connection_handle": "conn-A"}]
+
+    def test_radio_off_ends_the_running_scan_and_the_link_by_the_bridges_own_events(self):
+        rig, ctx, st = self.running(self.ENDS)
+        rig.radio_off(ctx, st)
+        self.assertNotIn("scan_handle", st)
+        self.assertEqual(rig._rs(ctx, st)["links"], {})
+        self.assertEqual(st["error_reply"]["type"], "error")
+
+    def test_radio_off_that_leaves_the_scan_or_the_link_running_is_a_failure(self):
+        for ends in (self.ENDS[:1], self.ENDS[1:]):
+            with self.subTest(ends=ends):
+                self.world = World()
+                rig, ctx, st = self.running(ends)
+                with self.assertRaisesRegex(ProductFailure, "did not end"):
+                    rig.radio_off(ctx, st)
 
     def test_unverified_restore_is_blocked(self):
         rig, ctx, st = self.start(Conditions(self.world, verify=False))
@@ -1110,11 +1542,12 @@ class ConditionTests(RigBase):
         with self.assertRaises(ProductFailure):
             rig.observe_recovery(ctx, st)
 
-    def test_service_denial_has_no_sanctioned_trigger_and_the_condition_is_still_restored(self):
+    def test_service_denial_without_a_holder_of_the_service_blocks_and_the_condition_is_still_restored(self):
         rig, ctx, st = self.start()
-        with self.assertRaises(Blocked) as e:
+        with self.assertRaises(Blocked):
             rig.synthetic_service_denial(ctx, st)
-        self.assertIn("inject_duplicate_connected", str(e.exception))
+        self.assertEqual(self.cond.calls, [])  # nothing was applied without a target
+        st["condition"] = "synthetic_service_denial"
         rig.cleanup(ctx, st)
         self.assertIn(("restore", "synthetic_service_denial"), self.cond.calls)
 
@@ -1141,20 +1574,77 @@ class ConditionTests(RigBase):
             ctx, st = self.ctx(case_id, rig)
             obs = ctx.observer
             ctx.chrome = WorldChrome(obs, self.world)
+            without(ctx, "start_scan", "connect_phone_A")
             doc = lifecycle.run_case(ctx, RecordingRegistration())
             self.assertEqual(doc["declared_status"], "BLOCKED")
             self.assertIn("native_code", doc["blocker"])
             self.assertEqual(self.cond.calls.count(("restore", action)), 1, case_id)
 
 
+def without(ctx, *actions, key=None):
+    """The case of this context without some steps or one mark: what a test of one step is not about."""
+    case = {k: v for k, v in ctx.case.items() if k != key}
+    case["required_actions"] = [a for a in case["required_actions"] if a not in actions]
+    ctx.case = ctx.rec.case = case
+
+
 # ---- whole-case behaviour through the real case runner ----------------------------------------------------------------------------------------
+class ServiceRecoveryTests(RigBase):
+    CONNECTED = {"type": "connected", "connection_handle": "conn-A"}
+    REFUSED = {"type": "error", "code": "connect_failed", "stage": "access_denied"}
+
+    def after_release(self, reply):
+        world_js = self.world.js
+        self.connects = []
+
+        def js(expr):
+            if "platform_hint" in expr and "connectDevice" in expr:
+                self.connects.append(expr)
+                return reply
+            return world_js(expr)
+
+        self.world.js = js
+        cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
+        rig = self.make_rig(cfg, conditions=Conditions(self.world))
+        ctx, st = self.ctx("windows.A.error-service-denial", rig)
+        st.update(condition="synthetic_service_denial", hint="HINT-A")
+        rig.fresh_request_after_restore(ctx, st)
+        return rig, ctx, st
+
+    def test_recovery_is_a_new_connect_to_phone_A_that_is_let_go_again(self):
+        rig, ctx, st = self.after_release(self.CONNECTED)
+        rig.observe_recovery(ctx, st)
+        self.assertEqual(len(self.connects), 1)
+        self.assertIn("HINT-A", self.connects[0])
+        self.assertIn('disconnectDevice("conn-A")', self.world.js_log[-1])
+        record = (ctx.rec.out / "captures" / "recovery").read_text()
+        self.assertIn('"connect_by_hint_of_phone_A"', record)
+
+    def test_a_refused_connect_after_the_release_is_a_product_failure(self):
+        rig, ctx, st = self.after_release(self.REFUSED)
+        with self.assertRaises(ProductFailure):
+            rig.observe_recovery(ctx, st)
+
+
 class IntegrationTests(RigBase):
-    def run_case(self, case_id, **rig_kw):
+    def run_case(self, case_id, unmarked=None, **rig_kw):
         self.world = World()
         rig = self.make_rig(capacity_probe=lambda s, c: {"kind": "att_mtu", "value": 247}, **rig_kw)
         ctx, _ = self.ctx(case_id, rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
+        if unmarked:
+            without(ctx, key=unmarked)
         return lifecycle.run_case(ctx, RecordingRegistration()), ctx
+
+    def test_a_whole_case_holds_no_private_value_in_any_file(self):
+        login = getpass.getuser()
+        doc, ctx = self.run_case(AB_SHUTDOWN)
+        blob = b"".join(p.read_bytes() for p in ctx.rec.out.rglob("*") if p.is_file())
+        secrets = list(SERIALS.values()) + ["conn-A", "conn-B", "dev-A", "dev-B"]
+        for raw in secrets:
+            for form in (raw.encode(), base64.b64encode(raw.encode()).rstrip(b"=")):
+                self.assertNotIn(form, blob, raw)
+        self.assertNotIn(f"/home/{login}/".encode(), blob)
 
     def test_explicit_shutdown_runs_end_to_end_but_a_driver_run_is_never_pass(self):
         doc, ctx = self.run_case(AB_SHUTDOWN)
@@ -1167,7 +1657,7 @@ class IntegrationTests(RigBase):
         self.assertEqual([c["name"] for c in doc["controls"] if c["result"] != "pass"], [])
 
     def test_a_global_trigger_without_a_pipe_tap_blocks_at_last_json_with_evidence_kept(self):
-        doc, ctx = self.run_case(AB_PORT)
+        doc, ctx = self.run_case(AB_PORT, unmarked="pipe_tap")
         self.assertEqual(doc["declared_status"], "BLOCKED")
         self.assertIn("observe_last_json", doc["blocker"])
         self.assertIn("bytes_proven_before_trigger", [c["name"] for c in doc["controls"]])
@@ -1211,7 +1701,7 @@ class ReviewFixTests(RigBase):
         return rig, ctx, st
 
     def full_transfer(self, **kw):
-        rig, ctx, st = self.linked(gatt_write_probe=lambda slot: 0, **kw)
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes(), **kw)
         rig.send_boundary_sizes(ctx, st)
         rig.send_rejected_sizes(ctx, st)
         return rig, ctx, st
@@ -1259,7 +1749,7 @@ class ReviewFixTests(RigBase):
         self.assertIn("not every sent record produced its echo", str(e.exception))
 
     def test_I1_observing_receipts_without_any_rejection_run_is_blocked(self):
-        rig, ctx, st = self.linked(gatt_write_probe=lambda s: 0)
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes())
         rig.send_boundary_sizes(ctx, st)
         with self.assertRaises(Blocked) as e:
             rig.observe_phone_receipts(ctx, st)
@@ -1270,8 +1760,8 @@ class ReviewFixTests(RigBase):
     def test_I2_the_historical_accessdenied_control_is_never_self_asserted(self):
         self.world = World()
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        cond = Conditions(self.world)
-        rig = self.make_rig(cfg, conditions=cond, native_code_source=lambda c, r: "0x1")
+        cond = Conditions(self.world, codes=["0x1"])
+        rig = self.make_rig(cfg, conditions=cond)
         ctx, st = self.ctx("windows.A.error-radio-off", rig)
         rig.radio_off(ctx, st)
         rig.observe_error_event(ctx, st)
@@ -1280,13 +1770,12 @@ class ReviewFixTests(RigBase):
         rig.observe_recovery(ctx, st)
         self.assertNotIn("not_reinterpreting_historical_accessdenied", self.controls(ctx))
         doc = ctx.rec.finalize()
-        self.assertEqual(doc["declared_status"], "BLOCKED")
-        self.assertIn("not_reinterpreting_historical_accessdenied", doc["blocker"])
+        self.assertNotIn("not_reinterpreting_historical_accessdenied", [c["name"] for c in doc["controls"]])
 
     def test_I2_native_code_source_value_is_captured_as_evidence(self):
         self.world = World()
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        rig = self.make_rig(cfg, conditions=Conditions(self.world), native_code_source=lambda c, r: "0x8000000E")
+        rig = self.make_rig(cfg, conditions=Conditions(self.world, codes=["0x8000000E"]))
         ctx, st = self.ctx("windows.A.error-radio-off", rig)
         rig.radio_off(ctx, st)
         rig.observe_error_event(ctx, st)
@@ -1344,7 +1833,8 @@ class ReviewFixTests(RigBase):
         rig, ctx, st = self.linked(case=AB_FAIL, link_failer=self.stop_failer())
         rig.prove_bytes_both_links(ctx, st)
         rig.fail_phone_A_link(ctx, st)
-        rig.observe_pending_cancellation(ctx, st)  # the armed request is cancelled when the server closes
+        with self.assertRaisesRegex(Blocked, "acknowledged time"):  # a stop file gives no time to prove a request pending at
+            rig.observe_pending_cancellation(ctx, st)
         rig.survivor_transfer_phone_B(ctx, st)  # reads A as CAPTURED without treating it as a fixture fault
         self.assertEqual(self.controls(ctx)["survivor_progress_after_failure"], "pass")
         with self.assertRaises(Blocked) as e:
@@ -1464,6 +1954,15 @@ class ReviewFixTests(RigBase):
         self.world.phones[r["slot"]]["records"].append({"bytes": r["size"], "sha256": r["sha256"], "epoch_ms": 1})
         with self.assertRaises(ProductFailure):
             rig.observe_phone_receipts(ctx, st)
+
+    def test_I6_the_write_counter_control_never_repeats_a_one_byte_record_of_the_case(self):
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes())
+        one = [e for e in ctx.case["sizes"]["accept"] if e == 1]
+        self.assertEqual(one, [1], "the case sends a 1 byte record")
+        st["rig"]["nonce"] = next(n for n in map(str, range(100000)) if R.seed_for(n, "xfer", 1, 1, slot="A") == 1)
+        rig.send_boundary_sizes(ctx, st)
+        rig.send_rejected_sizes(ctx, st)
+        rig.observe_phone_receipts(ctx, st)
 
     # I7 -------------------------------------------------------------------------------------------------------------------------
     def test_I7_source_hash_is_a_keyed_hmac_not_a_public_salt_hash(self):
@@ -1640,9 +2139,10 @@ class ReviewFixTests(RigBase):
         self.world = World()
         cond = Conditions(self.world)
         cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
-        rig = self.make_rig(cfg, conditions=cond, native_code_source=lambda c, r: None)
+        rig = self.make_rig(cfg, conditions=cond)
         ctx, _ = self.ctx("windows.A.error-radio-off", rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
+        without(ctx, "start_scan", "connect_phone_A")
         doc = lifecycle.run_case(ctx, RecordingRegistration())
         self.assertEqual(doc["declared_status"], "BLOCKED")
         self.assertEqual(cond.calls.count(("restore", "radio_off")), 1)
@@ -1816,6 +2316,11 @@ class Option2Tests(RigBase):
         rig.connect_phone_B(ctx, st)
         return rig, ctx, st
 
+    def arm_by_hand(self, st):
+        """A request proven pending on A, without running the trigger that proves it."""
+        self.world.armed, self.world.pending = "pending", ["r-armed"]
+        st["rig"]["armed"] = {"proven": True, "slot": "A", "connection": "conn-A", "candidates": ["r-armed"]}
+
     def check_block(self, ctx, case_id):
         """Run the REAL validator's pending-handling check over the record the rig produced."""
         ve = load_validator()
@@ -1826,14 +2331,13 @@ class Option2Tests(RigBase):
         return checker.defects
 
     def strict(self, case=AB_SHUTDOWN, arm=True, **kw):
-        """Linked shutdown case. arm=True arms+proves a pending request as the case-runner hook would; arm=False leaves that to the real
-        lifecycle._trigger hook when the test calls lifecycle.shutdown_request."""
+        """Linked shutdown case. arm=True sets the state of a proven pending request; arm=False leaves the proof to the real
+        lifecycle.shutdown_request."""
         rig, ctx, st = self.linked(case, **kw)
         rig.prove_bytes_both_links(ctx, st)
         st["host_pid"] = 4242
         if arm:
-            rig.before_trigger(ctx, st, "shutdown_request")
-            self.assertTrue(st["rig"]["armed"]["proven"], st["rig"]["armed"])
+            self.arm_by_hand(st)
         return rig, ctx, st
 
     # EOF: unknown ------------------------------------------------------------------------------------------------------------------
@@ -1856,7 +2360,8 @@ class Option2Tests(RigBase):
         for case_id, trigger in EOF_TRIGGERS.items():
             rig, ctx, st = self.linked(case_id)
             before = self.sent_count()
-            rig.before_trigger(ctx, st, trigger)
+            st["host_pid"] = 4242
+            lifecycle._trigger(ctx, st, trigger, lambda: None)
             self.assertEqual(self.sent_count(), before, case_id)
             self.assertNotIn("armed", st["rig"])
             self.assertNotIn("armed-pending-proof", {c["name"] for c in ctx.rec.captures})
@@ -1888,7 +2393,6 @@ class Option2Tests(RigBase):
     def test_a_synthesized_port_closed_never_becomes_a_host_claim_in_an_eof_case(self):
         rig, ctx, st = self.linked(AB_PORT)
         self.world.armed, self.world.pending = "pending", ["r-armed"]  # something the page happens to hold
-        rig.before_trigger(ctx, st, "literal_port_disconnect")
         st["trigger"] = "literal_port_disconnect"
         self.world.js("velesAcceptance.closePort()")  # only the page closes its port: the connector synthesizes port_closed, locally
         self.assertEqual(self.world.log, [])  # the host log has nothing
@@ -1909,6 +2413,7 @@ class Option2Tests(RigBase):
         ctx, _ = self.ctx(AB_PORT, rig)
         ctx.chrome = WorldChrome(ctx.observer, self.world)
         ctx.pipe_tap = Tap()
+        without(ctx, "reopen_and_refuse_old_handles")  # this World has no second session
         doc = lifecycle.run_case(ctx, RecordingRegistration())
         done = [a["name"] for a in doc["actions"] if a["result"] == "ok"]
         for a in ("prove_bytes_both_links", "literal_port_disconnect", "observe_process_exit", "observe_link_release", "record_pending_disposition"):
@@ -2034,12 +2539,7 @@ class Option2Tests(RigBase):
     def test_a_connector_synthesized_outcome_is_not_host_proof_even_with_the_allowed_signal(self):
         for strict_case, trigger in ((AB_SHUTDOWN, "shutdown_request"), (AB_FAIL, "fail_phone_A_link")):
             rig, ctx, st = self.linked(strict_case)
-            st["host_pid"] = 4242
-            if trigger == "shutdown_request":
-                rig.before_trigger(ctx, st, trigger)
-            else:
-                rig.link_failer = lambda slot: None
-                rig.fail_phone_A_link(ctx, st)
+            self.arm_by_hand(st)
             st["trigger"] = trigger
             code, stage = ("internal", "shutdown") if trigger == "shutdown_request" else ("send_failed", "link_lost")
             # the promise resolved with a synthesized error (never logged by the connector): the host log is empty
@@ -2057,14 +2557,20 @@ class Option2Tests(RigBase):
     def test_shutdown_needs_a_request_proven_pending_at_the_trigger(self):
         rig, ctx, st = self.linked(AB_SHUTDOWN)
         st["host_pid"] = 4242
-        orig = self.world.js
-        self.world.js = lambda expr: True if expr == "window.__armedS.settled" else orig(expr)  # already completed when checked
-        rig.before_trigger(ctx, st, "shutdown_request")
-        self.assertFalse(st["rig"]["armed"]["proven"])
+        orig = ctx.chrome.js
+
+        def one_already_done(session, expr, timeout=60):
+            out = orig(session, expr, timeout)
+            if "sendsThenShutdown(" in expr:
+                out["pending"].remove("r-second")
+            return out
+        ctx.chrome.js = one_already_done
         st["trigger"] = "shutdown_request"
+        rig.fire_shutdown(ctx, st)
+        self.assertFalse(st["rig"]["armed"]["proven"])
         with self.assertRaises(Blocked) as e:
             rig.observe_pending_cancellation(ctx, st)
-        self.assertIn("not provably pending", str(e.exception))
+        self.assertIn("not pending in one step", str(e.exception))
         rig2, ctx2, st2 = self.linked(AB_SHUTDOWN)
         st2["trigger"] = "shutdown_request"  # nothing armed at all
         with self.assertRaises(Blocked) as e2:
@@ -2117,10 +2623,11 @@ class Option2Tests(RigBase):
         rig.connect_phone_A(ctx, st)
         rig.connect_phone_B(ctx, st)
         before = self.sent_count()
-        rig.before_trigger(ctx, st, "shutdown_request")
+        st["host_pid"] = 4242
+        lifecycle.shutdown_request(ctx, st)
         self.assertEqual(self.sent_count(), before)
         self.assertNotIn("armed", st["rig"])
-        self.assertNotIn("window.__armedA", "".join(self.world.js_log))
+        self.assertNotIn("sendsThenShutdown", "".join(self.world.js_log))
 
     def test_only_explicit_shutdown_arms_among_the_global_triggers(self):
         armed_cases = []
@@ -2133,13 +2640,15 @@ class Option2Tests(RigBase):
     def per_phone(self, failer="auto"):
         self.world = World()
         if failer == "auto":
-            failer = lambda slot: self.world.release(slot)  # noqa: E731
+            failer = lambda slot: self.world.drop_link(slot)  # noqa: E731
         rig = self.make_rig(link_failer=failer)
         ctx, st = self.ctx(AB_FAIL, rig)
         rig.connect_phone_A(ctx, st)
         rig.connect_phone_B(ctx, st)
         rig.prove_bytes_both_links(ctx, st)
         rig.fail_phone_A_link(ctx, st)
+        if not st["rig"]["armed"]["proven"]:
+            self.arm_by_hand(st)
         return rig, ctx, st
 
     def test_per_phone_failure_accepts_only_send_failed_link_lost(self):

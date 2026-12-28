@@ -43,6 +43,7 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -57,7 +58,11 @@ DEFAULT_CASES = HOST_DIR / "acceptance" / "cases.json"
 SCHEMA = "veles-otp24-physical-evidence/1"
 SCOPE = "windows_chrome_never_visible_wrapper_only"
 CLOCK_SLACK_MS = 30_000  # BLE delivery + page scheduling between a phone event and the host receipt
-EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2, "NOT RUN": 4}
+EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2, "NOT RUN": 4, "PARTIAL": 5}
+RELAY_NAMES = {"pipe-relay", "pipe-relay.exe"}
+PIPE_ACTIONS = ("observe_last_json", "observe_stdout_close")  # a run without the relay may be unable to take these
+STATEMENT_CONTROL = "not_reinterpreting_historical_accessdenied"  # only the adjudicator can give it
+COMPARED_WORD = "none_left_in_compared_places"  # the weaker word of a before/after comparison (design D9)
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
@@ -77,7 +82,7 @@ FAIL_CODES = {
     "catalog_mismatch", "adjudication_mismatch", "adjudication_not_pass", "unexpected_exit_code", "action_failed",
     "production_identity_claimed", "binary_not_production", "binary_source_mismatch", "test_manifest_mismatch",
     "chrome_profile_not_disposable", "receipt_phone_mismatch", "phone_clock_outside_allowance", "duplicate_phone_source",
-    "wrapper_exception_overbroad", "source_mismatch", "evaluator_mismatch", "binary_hash_mismatch", "unsafe_path",
+    "wrapper_exception_overbroad", "relay_forbidden", "relay_mismatch", "source_mismatch", "evaluator_mismatch", "binary_hash_mismatch", "unsafe_path",
     "receipt_digest_mismatch", "malformed_evidence",
     "pending_claim_forbidden", "pending_cancellation_unproven", "pending_handling_mode_mismatch",
 }
@@ -266,27 +271,58 @@ def same_path(a, b, family):
     return na is not None and nb is not None and (na.casefold() == nb.casefold() if family == "windows" else na == nb)
 
 
+def link_target_problem(rel, text, anchored):
+    """Why the tracked link `rel` with the link text `text` cannot be bound by the tree hash, or None. It must be
+    relative, stay inside the repository and name an anchored file or a folder that holds one."""
+    if not text or text.startswith("/") or "\\" in text or ":" in text:
+        return "its target is not a relative path"
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(rel), text))
+    if target == "." or target == ".." or target.startswith("../"):
+        return "its target leaves the repository"
+    if target in anchored or any(name.startswith(target + "/") for name in anchored):
+        return None
+    return "its target is not an anchored file or a folder that holds one"
+
+
+def _git_paths(repo, *options):
+    out = subprocess.run(["git", "ls-files", "-z", *options], cwd=repo, capture_output=True, timeout=120, check=True).stdout
+    return sorted({p.decode("utf-8", "surrogateescape") for p in out.split(b"\0") if p})
+
+
+def _tree_entry(repo, rel, tracked):
+    """(bytes that the tree hash binds, link text or None) of one listed path, or None for a deleted tracked file."""
+    full = os.path.join(repo, rel)
+    try:
+        st = os.lstat(full)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        if rel not in tracked:
+            raise AnchorError(f"source tree contains an untracked symlink ({rel}) - refusing to anchor")
+        text = os.readlink(full)
+        return os.fsencode(text), text
+    if not stat.S_ISREG(st.st_mode):
+        raise AnchorError(f"source tree contains a non-regular file ({rel}) - refusing to anchor")
+    return Path(full).read_bytes(), None
+
+
 def source_tree_sha256(repo):
-    """Hash over every tracked and untracked non-ignored file's BYTES, excluding evidence/state dirs. Symlinks and special
-    files in the tree are REJECTED (AnchorError): their referents are outside what this hash can bind, and there are none
-    in the repository, so no provenance is faked by hashing only the link text."""
-    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=repo,
-                         capture_output=True, timeout=120, check=True).stdout
-    lines = []
-    for raw in sorted(set(p for p in out.split(b"\0") if p)):
-        rel = raw.decode("utf-8", "surrogateescape")
+    """Hash over every tracked and untracked non-ignored file's BYTES, excluding evidence/state dirs. A tracked symlink
+    counts as a file whose bytes are its link text, and only when it stays inside the anchored files; untracked links,
+    other links and special files are REJECTED (AnchorError): their referents are outside what this hash can bind."""
+    tracked = set(_git_paths(repo, "--cached"))
+    entries = {}
+    for rel in _git_paths(repo, "--cached", "--others", "--exclude-standard"):
         if rel.startswith(TREE_EXCLUDED_PREFIXES):
             continue
-        full = os.path.join(repo, rel)
-        try:
-            st = os.lstat(full)
-        except OSError:
-            continue  # tracked file deleted in the working tree
-        if stat.S_ISLNK(st.st_mode):
-            raise AnchorError(f"source tree contains a symlink ({rel}); referent bytes are not bound - refusing to anchor")
-        if not stat.S_ISREG(st.st_mode):
-            raise AnchorError(f"source tree contains a non-regular file ({rel}) - refusing to anchor")
-        lines.append(f"{sha256_bytes(Path(full).read_bytes())}  {rel}\n")
+        entry = _tree_entry(repo, rel, tracked)
+        if entry is not None:
+            entries[rel] = entry
+    for rel, (_, text) in entries.items():
+        problem = None if text is None else link_target_problem(rel, text, entries)
+        if problem:
+            raise AnchorError(f"source tree contains a symlink ({rel}) and {problem} - refusing to anchor")
+    lines = [f"{sha256_bytes(data)}  {rel}\n" for rel, (data, _) in sorted(entries.items())]
     return sha256_bytes("".join(lines).encode("utf-8", "surrogateescape"))
 
 
@@ -498,6 +534,8 @@ class Checker:
         chrome_origin = self.get("chrome", "extension_origin")
         self._check_manifest_block(tm, b, chrome_origin)
         # The ACTUAL manifest file: parsed and bound, not merely hashed.
+        if D(self.get("launch")).get("kind") == "relay":
+            b = self._relay_as_program()
         data = self.read(tm.get("path"), "test manifest")
         if data is None:
             return
@@ -534,7 +572,7 @@ class Checker:
         path = doc.get("path")
         if not self._names_executable(path, b, family):
             problems.append("path must be a normalized absolute path equal to the production executable path recorded for the run")
-        elif self.anchor_path is not None and not same_path(path, self.anchor_path, family):
+        elif self.anchor_path is not None and b.get("name") not in RELAY_NAMES and not same_path(path, self.anchor_path, family):
             problems.append("path is not bound to the actual anchored --binary executable path")
         if not isinstance(doc.get("name"), str) or not re.match(r"^[a-z0-9_]+(\.[a-z0-9_]+)*$", doc["name"]):
             problems.append("name must be a valid native messaging host name")
@@ -552,6 +590,32 @@ class Checker:
         if family == "windows":
             return base.casefold() == str(b.get("name")).casefold()
         return base == b.get("name")
+
+    def _relay_as_program(self):
+        """The relay as the executable that the manifest must name."""
+        path = D(self.get("launch")).get("relay_path")
+        name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
+        return {"path": path, "name": name if name in RELAY_NAMES else None}
+
+    def check_launch(self):
+        """Who Chrome started. A relay run is only allowed for an abrupt end, with the anchored relay."""
+        launch = D(self.get("launch"))
+        kinds = ("chrome_direct", "relay") if self.case["kind"] == "chrome" else ("direct",)
+        if launch.get("kind") not in kinds:
+            self.bad("launch_missing", f"launch.kind must be one of {list(kinds)}")
+        elif launch["kind"] == "relay":
+            self._check_relay(launch)
+
+    def _check_relay(self, launch):
+        if self.case.get("pipe_tap") != "relay_companion":
+            self.bad("relay_forbidden", "this case must not be run through the relay")
+        sha = launch.get("relay_sha256")
+        if not (hex64(sha) and nonempty(launch.get("relay_path")) and D(self.anchor).get("relay_sha256") == sha):
+            self.bad("relay_mismatch", "the relay's path and sha256 must be recorded, and the hash must be the anchored one")
+
+    def _pipe_unobservable(self, name):
+        return (name in PIPE_ACTIONS and self.case.get("pipe_tap") == "relay_companion"
+                and D(self.get("launch")).get("kind") == "chrome_direct")
 
     def check_context(self):
         self._check_signing()
@@ -709,7 +773,9 @@ class Checker:
             return prev_start
         if prev_start is not None and s < prev_start:
             self.bad("bad_timestamp", f"action {a.get('name')!r} starts before the previous sequenced action")
-        if a.get("result") != "ok":
+        if a.get("result") == "not_observable" and self._pipe_unobservable(a.get("name")):
+            self.bad("pipe_not_observable", f"action {a.get('name')!r} needs the relay run beside this one")
+        elif a.get("result") != "ok":
             self.bad("action_failed", f"action {a.get('name')!r} result {a.get('result')!r}")
         return s
 
@@ -718,12 +784,21 @@ class Checker:
         for c in callbacks:
             if parse_ts(c.get("t")) is None:
                 self.bad("bad_timestamp", f"callback {c.get('code')!r} lacks a UTC timestamp")
+        for c in callbacks:
+            if c.get("native_code") is not None and not self._sourced(c):
+                self.bad("native_code_unsourced", f"callback {c.get('code')!r}: the native code names no source read beside the bridge")
         rc = self.case.get("required_callbacks")
         if rc:
             good = [c for c in callbacks if c.get("code") in rc["any_of_codes"] and nonempty(c.get("native_code"))
                     and nonempty(c.get("classification")) and c.get("recoverability") in ("retryable", "fatal")]
             if not good:
                 self.bad("missing_callback_code", f"need a host error event with code in {rc['any_of_codes']}, native_code, classification and recoverability")
+
+    @staticmethod
+    def _sourced(callback):
+        source = D(callback.get("native_code_source"))
+        return (source.get("value") == callback.get("native_code") and nonempty(source.get("name")) and nonempty(source.get("source"))
+                and parse_ts(source.get("read_at")) is not None and source.get("read_beside_the_bridge") is True)
 
     # ---- pending-request handling (option 2 for EOF triggers; strict host correlation otherwise) ------------------------------
     def check_pending_handling(self):
@@ -780,6 +855,9 @@ class Checker:
         refs = self.capture_names()
         controls = {c.get("name"): c for c in L(self.get("controls")) if isinstance(c, dict)}
         for name in self.case["required_controls"]:
+            if name == STATEMENT_CONTROL:  # a statement of the adjudicator, never a measurement of the run
+                self._check_statement(name)
+                continue
             c = D(controls.get(name))
             if c.get("evidence_ref") not in refs:
                 self.bad("missing_control", f"control {name!r} missing or without evidence capture")
@@ -790,13 +868,34 @@ class Checker:
             o = D(obs.get(name))
             if o.get("evidence_ref") not in refs:
                 self.bad("missing_observation", f"observation {name!r} missing or without evidence capture")
-            elif o.get("result") != "none_observed":
-                self.bad("observation_violation", f"observation {name!r}: {o.get('result')!r}")
+            else:
+                self._check_result_word(name, o.get("result"))
         expected = self.case.get("expected_exit_codes")
         if expected:
             code = D(self.get("process")).get("exit_code")
             if not is_int(code) or code not in expected:
                 self.bad("unexpected_exit_code", f"process.exit_code must be an integer in {expected}")
+
+    def _check_result_word(self, name, result):
+        if result == "none_observed":
+            return
+        if result != COMPARED_WORD:
+            self.bad("observation_violation", f"observation {name!r}: {result!r}")
+            return
+        method = D(D(self.case.get("observation_methods")).get(name))
+        allowed = (method.get("method") == "before_after_comparison" and nonempty(method.get("decision"))
+                   and self.case["platform"] == "macos")
+        if not allowed:
+            self.bad("method_not_authorized", f"observation {name!r}: the case does not allow a before/after comparison")
+
+    def _check_statement(self, name):
+        try:
+            adj = D(parse_json_strict(secure_read(self.run, "adjudication.json", MAX_JSON)))
+        except (PathError, ValueError):
+            adj = {}
+        statement = D(D(adj.get("statements")).get(name))
+        if statement.get("result") != "pass" or not nonempty(statement.get("reason")):
+            self.bad("missing_statement", f"control {name!r} needs the adjudicator's statement in adjudication.json")
 
     def check_wrapper(self):
         w = self.m.get("wrapper_exception")
@@ -912,7 +1011,8 @@ class Checker:
             return
         if parse_ts(adj.get("at")) is None:
             self.bad("bad_timestamp", "adjudication.at must be a UTC timestamp")
-        if adj.get("verdict") != "PASS":
+        expected = "PARTIAL" if any(code == "pipe_not_observable" for code, _ in self.defects) else "PASS"
+        if adj.get("verdict") != expected:
             self.bad("adjudication_not_pass", f"adjudication verdict {adj.get('verdict')!r}")
         try:
             bound = sha256_bytes(secure_read(self.run, "run.json"))
@@ -926,7 +1026,7 @@ class Checker:
             self.bad("authenticated_review_missing", "adjudication.review_ref must point at the separate authenticated review (not verified here)")
 
     def run_all(self):
-        for check in (self.check_provenance, self.check_binary, self.check_context, self.check_phones, self.check_actions,
+        for check in (self.check_provenance, self.check_binary, self.check_launch, self.check_context, self.check_phones, self.check_actions,
                       self.check_callbacks, self.check_pending_handling, self.check_controls_observations, self.check_wrapper, self.check_captures,
                       self.check_catalog, self.check_adjudication):
             try:
@@ -951,12 +1051,14 @@ def _load_manifest(run_dir):
 
 
 def _verdict(declared, defects):
-    if declared not in ("PASS", "FAIL"):
-        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/BLOCKED/NOT RUN"))
+    if declared not in ("PASS", "FAIL", "MEASURED"):
+        defects.append(("bad_manifest", f"declared_status {declared!r} is not PASS/FAIL/MEASURED/BLOCKED/NOT RUN"))
     if declared == "FAIL" and not defects:
         return Result("FAIL", [])
     if not defects:
         return Result("PASS", [])
+    if {code for code, _ in defects} == {"pipe_not_observable"}:
+        return Result("PARTIAL", defects)
     return Result("FAIL" if any(code in FAIL_CODES for code, _ in defects) else "BLOCKED", defects)
 
 
@@ -990,6 +1092,7 @@ def main(argv=None):
     ap.add_argument("--cases", default=None)
     ap.add_argument("--repo", default=str(REPO_ROOT), help="checkout the anchor is computed from")
     ap.add_argument("--binary", help="the actual production executable (absolute path)")
+    ap.add_argument("--relay", help="the actual recording relay, for a relay run")
     ap.add_argument("--anchor", help="precomputed anchor JSON (from a trusted party) instead of --repo/--binary")
     args = ap.parse_args(argv)
     try:
@@ -997,6 +1100,8 @@ def main(argv=None):
             anchor = json.loads(Path(args.anchor).read_text())
         elif args.binary:
             anchor = compute_anchor(args.repo, args.binary)
+            if args.relay:
+                anchor["relay_sha256"] = sha256_bytes(Path(args.relay).read_bytes())
         else:
             anchor = None
     except (OSError, ValueError, subprocess.SubprocessError, AnchorError) as e:

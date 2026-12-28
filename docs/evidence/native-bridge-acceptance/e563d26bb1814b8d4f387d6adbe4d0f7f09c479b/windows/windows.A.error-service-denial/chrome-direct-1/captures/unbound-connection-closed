@@ -1,0 +1,4 @@
+{
+  "connection": "connection-2",
+  "note": "closed after binding failed; the challenge bytes had already been sent"
+}

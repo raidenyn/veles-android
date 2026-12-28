@@ -1,0 +1,59 @@
+{
+  "host_pid": 113020,
+  "samples": [
+    {
+      "between": [
+        {
+          "pid": 102220,
+          "relay": false,
+          "windows": {
+            "message_only": [],
+            "top_hidden": [
+              {
+                "class": "ConsoleWindowClass",
+                "size": [
+                  930,
+                  516
+                ]
+              }
+            ],
+            "top_visible": []
+          }
+        }
+      ],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    },
+    {
+      "between": [
+        {
+          "pid": 102220,
+          "relay": false,
+          "windows": {
+            "message_only": [],
+            "top_hidden": [
+              {
+                "class": "ConsoleWindowClass",
+                "size": [
+                  930,
+                  516
+                ]
+              }
+            ],
+            "top_visible": []
+          }
+        }
+      ],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "candidates": [
+    "r9-116zh9",
+    "ra-hn83gh"
+  ],
+  "checked_at": "2026-12-28T05:13:22.283048Z",
+  "connection": "connection-1",
+  "pending_before_trigger": [
+    "r9-116zh9",
+    "ra-hn83gh",
+    "rb-wade54"
+  ],
+  "proven": true,
+  "slot": "A"
+}

@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "<exe>",
+    "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  ],
+  "chrome": false,
+  "launch": "direct"
+}

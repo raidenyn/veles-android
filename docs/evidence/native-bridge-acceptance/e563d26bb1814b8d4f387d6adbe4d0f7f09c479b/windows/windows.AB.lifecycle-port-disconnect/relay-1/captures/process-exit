@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "gone_after_s": 0.36,
+  "host_pid": 114800,
+  "trigger": "literal_port_disconnect"
+}

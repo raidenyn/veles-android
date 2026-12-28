@@ -510,7 +510,8 @@ compiles/tests the real WinRT / CoreBluetooth adapters on `windows-2025` and `ma
 `native-bridge/host/scripts/package-macos-artifact.sh`: a mode-preserving tar of only the executable and its
 `SHA256SUMS`, because `actions/upload-artifact` drops the executable bit of bare files; consumers extract with `tar -xzf`). These jobs prove compilation and the unit/process tests only; they do not exercise
 BLE hardware, and the host binary is unsigned. `python3 -m unittest discover -s native-bridge/host/scripts -p
-'test_build_contract.py'` statically guards the task graph, workflow, SBOM consumers and vendored patch.
+'test_*.py'` runs the script suites; its build-contract tests statically guard the task graph, workflow, SBOM
+consumers and vendored patch. The same job checks the acceptance matrix (`physical-matrix.py --check-matrix`).
 
 **Supply chain.** `verify/generate-sboms.sh` emits `build/sbom/native-host.cdx.json` from
 `native-bridge/host/Cargo.toml` (root `veles-ble-host@0.1.0`); `verify-sboms.mjs` requires every package

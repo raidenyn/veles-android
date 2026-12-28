@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "envelope_version": 1,
+  "request_id": "rb-wade54",
+  "type": "shutdown_complete"
+}

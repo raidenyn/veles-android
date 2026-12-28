@@ -178,8 +178,9 @@ def _git(repo, *args):
         raise Blocked(f"anchor can only be generated on the original git worktree ({type(e).__name__})")
 
 
-def _anchored_file_sha256(repo, rel):
-    """sha256 of one listed source file, or None when a tracked file is deleted in the working tree."""
+def _anchored_file_sha256(repo, rel, tracked):
+    """(sha256, link text or None) of one listed source file, or None when a tracked file is deleted in the working tree.
+    A tracked link is a file whose bytes are its link text; `_check_links` decides whether it may be one."""
     if _bytecode(rel):
         raise Blocked(f"source tree contains Python bytecode ({rel}); refusing to anchor")
     full = os.path.join(repo, rel)
@@ -187,26 +188,44 @@ def _anchored_file_sha256(repo, rel):
         st = os.lstat(full)
     except OSError:
         return None
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+    if stat.S_ISLNK(st.st_mode) and rel in tracked:
+        text = os.readlink(full)
+        return sha256_bytes(os.fsencode(text)), text
+    if not stat.S_ISREG(st.st_mode):
         raise Blocked(f"source tree contains a symlink or special file ({rel}); refusing to anchor")
-    return sha256_bytes(Path(full).read_bytes())
+    return sha256_bytes(Path(full).read_bytes()), None
+
+
+def _listed(repo, *options):
+    listed = _git(repo, "ls-files", "-z", *options)
+    return sorted({p.decode("utf-8", "surrogateescape") for p in listed.split(b"\0") if p})
 
 
 def _source_manifest(repo):
-    """{relpath: sha256} of the tracked and untracked, non-ignored files of a git worktree."""
-    listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    files = {}
-    for raw in sorted(p for p in set(listed.split(b"\0")) if p):
-        rel = raw.decode("utf-8", "surrogateescape")
+    """({relpath: sha256}, {relpath: link text}) of the tracked and untracked, non-ignored files of a git worktree."""
+    tracked = set(_listed(repo, "--cached"))
+    files, links = {}, {}
+    for rel in _listed(repo, "--cached", "--others", "--exclude-standard"):
         if _excluded(rel):
             continue
-        digest = _anchored_file_sha256(repo, rel)
-        if digest is not None:
-            files[rel] = digest
-    return files
+        found = _anchored_file_sha256(repo, rel, tracked)
+        if found is None:
+            continue
+        files[rel] = found[0]
+        if found[1] is not None:
+            links[rel] = found[1]
+    return files, links
 
 
-def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, attest_built_from_tree=False, checkout_root=None):
+def _check_links(validator, links, files):
+    for rel, text in links.items():
+        problem = validator.link_target_problem(rel, text, files)
+        if problem:
+            raise Blocked(f"source tree contains a symlink ({rel}) and {problem}; refusing to anchor")
+
+
+def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, attest_built_from_tree=False, checkout_root=None,
+                relay_sha256=None):
     """Anchor document for `repo` (a real git worktree). `validator` is the loaded validate-evidence module; its own
     `source_tree_sha256`/`norm_path` are used as the reference and cross-checked, so the two can never drift."""
     repo = str(repo)
@@ -214,7 +233,8 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
     revision = _git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
     if not HEX40.match(revision):
         raise Blocked("git did not return a full 40-hex HEAD revision")
-    files = _source_manifest(repo)
+    files, links = _source_manifest(repo)
+    _check_links(validator, links, files)
     tree = tree_sha256(files)
     with git_environ_scrubbed():
         reference_tree = validator.source_tree_sha256(repo)
@@ -228,19 +248,32 @@ def emit_anchor(repo, validator, *, binary_path, binary_sha256, binary_size, att
         raise Blocked("--binary-path must be a normalized absolute path (no '.', '..', UNC or relative components)")
     if not (isinstance(binary_sha256, str) and HEX64.match(binary_sha256)) or not isinstance(binary_size, int) or binary_size < 0:
         raise Blocked("binary sha256/size must come from the real executable")
-    doc = {"schema": SCHEMA, "source_revision": revision, "source_tree_sha256": tree, "source_files": files, "evaluator_files": evaluator,
+    if relay_sha256 is not None and not HEX64.match(relay_sha256):
+        raise Blocked("relay sha256 must come from the real relay executable")
+    doc = {"schema": SCHEMA, "source_revision": revision, "source_tree_sha256": tree, "source_files": files, "links": links,
+           "evaluator_files": evaluator,
            "binary_sha256": binary_sha256, "binary_path": canonical, "binary_path_platform": family, "binary_size": binary_size,
            "build_attestation": None, "checkout_root": None}
     if attest_built_from_tree:
         doc["build_attestation"] = {"built_from_source_revision": revision, "built_from_tree_sha256": tree, "binary_sha256": binary_sha256}
     if checkout_root:
         doc["checkout_root"] = str(checkout_root)
+    if relay_sha256:
+        doc["relay_sha256"] = relay_sha256
     return doc
 
 
 # ---- verifying side (any machine, no git) -----------------------------------------------------------------------------
-def _walkable_dirs(current, prefix, dirs):
-    """The sorted subdirectories of `current` that the walk enters; a bytecode cache or a symlink is Blocked."""
+def _link_sha256(full, rel, links):
+    """The hash of a link that the anchor lists; any other link is Blocked."""
+    if rel not in links:
+        raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
+    return sha256_bytes(os.fsencode(os.readlink(full)))
+
+
+def _walkable_dirs(current, prefix, dirs, links, found):
+    """The sorted subdirectories of `current` that the walk enters; a bytecode cache or an unlisted symlink is Blocked.
+    A listed link to a folder is recorded as a file and not entered."""
     keep = []
     for d in sorted(dirs):
         rel = prefix + d
@@ -248,38 +281,41 @@ def _walkable_dirs(current, prefix, dirs):
             continue
         if d == "__pycache__":
             raise Blocked(f"checkout contains a __pycache__ directory ({rel}); unanchored bytecode is refused")
-        if os.path.islink(os.path.join(current, d)):
-            raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
+        full = os.path.join(current, d)
+        if os.path.islink(full):
+            found[rel] = _link_sha256(full, rel, links)
+            continue
         keep.append(d)
     return keep
 
 
-def _checkout_file_sha256(full, rel):
+def _checkout_file_sha256(full, rel, links):
     if _bytecode(rel):
         raise Blocked(f"checkout contains Python bytecode ({rel}); unanchored bytecode is refused")
     st = os.lstat(full)
     if stat.S_ISLNK(st.st_mode):
-        raise Blocked(f"checkout contains a symlink ({rel}); referent bytes are not bound")
+        return _link_sha256(full, rel, links)
     if not stat.S_ISREG(st.st_mode):
         raise Blocked(f"checkout contains a non-regular file ({rel})")
     return sha256_bytes(Path(full).read_bytes())
 
 
-def walk_checkout(root):
+def walk_checkout(root, links=frozenset()):
     """{relpath: sha256} of every regular file under `root`, no git and no symlink following. Skipped: a top-level `.git`
     entry (dangling worktree pointers are meaningless here and never trusted) and the
-    validator's evidence/state prefixes. Bytecode (`__pycache__`, `*.pyc`) is Blocked. A symlink or special file anywhere else is Blocked."""
+    validator's evidence/state prefixes. Bytecode (`__pycache__`, `*.pyc`) is Blocked. A symlink that `links` does not
+    name, or a special file, is Blocked; a named link counts with the bytes of its link text."""
     root = str(root)
     found = {}
     for current, dirs, names in os.walk(root, followlinks=False):
         rel_dir = os.path.relpath(current, root).replace(os.sep, "/")
         prefix = "" if rel_dir == "." else f"{rel_dir}/"
-        dirs[:] = _walkable_dirs(current, prefix, dirs)
+        dirs[:] = _walkable_dirs(current, prefix, dirs, links, found)
         for n in sorted(names):
             rel = prefix + n
             if rel == ".git" or _excluded(rel):
                 continue
-            found[rel] = _checkout_file_sha256(os.path.join(current, n), rel)
+            found[rel] = _checkout_file_sha256(os.path.join(current, n), rel, links)
     return found
 
 
@@ -315,6 +351,15 @@ def _read_anchor(path, pinned):
     return doc
 
 
+def _check_link_fields(links, files):
+    """Every listed link is one of the source files, and its hash is the hash of its text."""
+    if not isinstance(links, dict):
+        raise Blocked("anchor links must be a {path: text} map")
+    for rel, text in links.items():
+        if not isinstance(text, str) or files.get(rel) != sha256_bytes(os.fsencode(text)):
+            raise Blocked(f"anchor link {rel} does not match its source_files entry")
+
+
 def _check_source_fields(doc):
     if not HEX40.match(str(doc.get("source_revision"))):
         raise Blocked("anchor source_revision must be a full 40-hex commit generated on the original git worktree")
@@ -325,6 +370,7 @@ def _check_source_fields(doc):
         raise Blocked("anchor source_files must be a non-empty {path: sha256} manifest")
     if tree_sha256(files) != doc["source_tree_sha256"]:
         raise Blocked("anchor is internally inconsistent: source_files do not hash to source_tree_sha256")
+    _check_link_fields(doc.get("links", {}), files)
     ev = doc.get("evaluator_files")
     if not _hex64_map(ev) or set(ev) != set(EVALUATOR_FILES):
         raise Blocked(f"anchor evaluator_files must cover exactly {EVALUATOR_FILES}")
@@ -347,6 +393,8 @@ def _check_document(doc):
         raise Blocked(f"anchor schema must be {SCHEMA}")
     _check_source_fields(doc)
     _check_binary_fields(doc)
+    if doc.get("relay_sha256") is not None and not HEX64.match(str(doc["relay_sha256"])):
+        raise Blocked("anchor relay_sha256 malformed")
     att = doc.get("build_attestation")
     if att is not None:
         want = {"built_from_source_revision": doc["source_revision"], "built_from_tree_sha256": doc["source_tree_sha256"],
@@ -426,7 +474,7 @@ def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
     host_dir = root / HOST_REL
     loaded = _read_evaluator_files(host_dir, doc["evaluator_files"])
     # 2. the whole source byte tree.
-    actual = walk_checkout(root)
+    actual = walk_checkout(root, doc.get("links", {}))
     _check_source_tree(actual, doc)
     # 3. the actual executable: platform, exact path, sha256, size.
     validator = _load_validator(loaded["scripts/validate-evidence.py"], host_dir / "scripts" / "validate-evidence.py")
@@ -434,4 +482,4 @@ def verify_anchor(anchor_path, pinned_sha256, checkout_root, host, family):
     return {"source_revision": doc["source_revision"], "source_tree_sha256": doc["source_tree_sha256"],
             "evaluator_files": dict(doc["evaluator_files"]), "binary_sha256": doc["binary_sha256"], "binary_path": anchored,
             "binary_path_platform": family, "binary_size": doc["binary_size"], "externally_attested": doc["build_attestation"] is not None,
-            "anchor_sha256": pinned_sha256, "cases_json_bytes": loaded["acceptance/cases.json"], "verified_file_count": len(actual), "schema": SCHEMA}
+            "anchor_sha256": pinned_sha256, "relay_sha256": doc.get("relay_sha256"), "cases_json_bytes": loaded["acceptance/cases.json"], "verified_file_count": len(actual), "schema": SCHEMA}

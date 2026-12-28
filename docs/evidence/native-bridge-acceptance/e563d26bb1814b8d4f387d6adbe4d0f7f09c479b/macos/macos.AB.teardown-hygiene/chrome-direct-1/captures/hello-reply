@@ -1,0 +1,11 @@
+{
+  "api_version": 1,
+  "bridge_version": "veles-native-host/0.1.0",
+  "capabilities": [
+    "veles_record_v1"
+  ],
+  "envelope_version": 1,
+  "platform": "macos",
+  "request_id": "r1-22kxbe",
+  "type": "ready"
+}

@@ -1,0 +1,92 @@
+{
+  "clock": [
+    {
+      "clock_samples": [
+        {
+          "offset_ms": 46156.828,
+          "rtt_ms": 79.912
+        },
+        {
+          "offset_ms": 46161.421,
+          "rtt_ms": 88.873
+        },
+        {
+          "offset_ms": 46151.942,
+          "rtt_ms": 72.067
+        },
+        {
+          "offset_ms": 46155.261,
+          "rtt_ms": 79.275
+        },
+        {
+          "offset_ms": 46162.136,
+          "rtt_ms": 90.959
+        },
+        {
+          "offset_ms": 46155.767,
+          "rtt_ms": 79.76
+        },
+        {
+          "offset_ms": 46156.284,
+          "rtt_ms": 79.189
+        }
+      ],
+      "slot": "A"
+    },
+    {
+      "clock_samples": [
+        {
+          "offset_ms": -527.011,
+          "rtt_ms": 48.151
+        },
+        {
+          "offset_ms": -527.225,
+          "rtt_ms": 46.26
+        },
+        {
+          "offset_ms": -527.867,
+          "rtt_ms": 47.012
+        },
+        {
+          "offset_ms": -527.509,
+          "rtt_ms": 48.257
+        },
+        {
+          "offset_ms": -526.628,
+          "rtt_ms": 47.969
+        },
+        {
+          "offset_ms": -529.439,
+          "rtt_ms": 41.643
+        },
+        {
+          "offset_ms": -528.066,
+          "rtt_ms": 43.602
+        }
+      ],
+      "slot": "B"
+    }
+  ],
+  "phones": [
+    {
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "clock_offset_ms": 46151.942,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)",
+      "clock_uncertainty_ms": 37.033,
+      "fixture_version": "unknown+1",
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522"
+    },
+    {
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "clock_offset_ms": -529.439,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)",
+      "clock_uncertainty_ms": 21.822,
+      "fixture_version": "unknown+1",
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "android": {
+    "app_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+    "test_app_sha256": "eff80f8329289e19a06760b377e4c7b6600e025e069d00dfe2fe41c2b2febd1e"
+  },
+  "commit": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+  "macos": {
+    "bridge_sha256": "db446f2916d745c17c5fddba77b7f7a02cffa1fa7930d83d4604a60e4162a4fb",
+    "bridge_size": 1905344,
+    "bridge_unsigned_sha256": "795e4e698604805d0b1186db3a0e5b1ea1fe39348a5b01716b9d828ad7fa1603",
+    "radio_sha256": "7b058af8b5e3925acae392008d1d211d44c290827ad42618bb82ccb89318fb3d",
+    "radio_unsigned_sha256": "a30a00c7013847b257e99452c9d48d9249941edbb3cb949f3662d5b430c47efd",
+    "relay_sha256": "7122a932ec39790db3be6bf4c7b2ba2bc8a076357d3cf26fbf0acb73ac6784a9"
+  },
+  "windows": {
+    "bridge_sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "bridge_size": 867840,
+    "relay_sha256": "ad2a6b56e6b945dd04e4c232c3a84488460f9919fa7ba0c687918e92339b032e"
+  }
+}

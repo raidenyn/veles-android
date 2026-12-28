@@ -1,0 +1,6 @@
+{
+  "code": "connect_failed",
+  "recoverability": "fatal",
+  "stage": "access_denied",
+  "type": "error"
+}

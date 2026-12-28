@@ -544,8 +544,9 @@ fn driver_is_excluded_from_production_builds() {
     assert!(stderr.contains("test-driver"), "{stderr}");
 }
 
+#[cfg(windows)]
 #[test]
-fn parent_window_argument_accepted_and_malformed_refused() {
+fn parent_window_argument_is_accepted_on_windows() {
     // The documented platform launcher argument with an immediate EOF: a plain clean
     // exit 0 with no traffic at all.
     let mut run = spawn_driver(&[], &[DEVELOPMENT_ORIGIN, "--parent-window=123"]);
@@ -555,6 +556,21 @@ fn parent_window_argument_accepted_and_malformed_refused() {
     assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
     assert!(stdout.is_empty(), "{stdout:?}");
     assert_eq!(stderr, "");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn parent_window_argument_is_refused_outside_windows() {
+    let run = spawn_driver(&[], &[DEVELOPMENT_ORIGIN, "--parent-window=123"]);
+    let (code, elapsed, stdout, stderr) = finish(run, WATCHDOG);
+    assert_eq!(code, EXIT_REJECTED);
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    assert!(stdout.is_empty());
+    assert_eq!(stderr, diagnostic_line("launch_arguments"));
+}
+
+#[test]
+fn parent_window_argument_malformed_refused() {
     for extra in [
         vec![
             DEVELOPMENT_ORIGIN,
