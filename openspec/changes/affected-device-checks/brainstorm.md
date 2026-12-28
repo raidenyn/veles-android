@@ -86,6 +86,14 @@ Re-check: holds (apply)
 - `pair-phones` needs phones without a pairing and is part of the test setup, so it cannot run in a check of one change: on paired phones it fails and leaves one unpaired. A new case `pair-again` removes a phone and pairs it again, and the command chooses that one.
 - A known fault can name the platform on which it holds, so that the case still runs on the other one.
 - The macOS times stay estimates from the recorded rehearsals, since this task uses the Windows PC only.
+- Apply, whole-branch review: 3 rounds, clean after the third (round 1: 3 high and 7 low; round 2: 2 low, fixed; round 3: nothing).
+- The two short expiry cases restart both apps and the browser before they open the page: the page keeps five codes and drops the one that expires first, so codes of earlier runs pushed out the short one.
+- For the device runs, a swipe lock and the sensitive-notification setting were turned on for phone `a` and put back afterwards.
+- The path table also leads the debug and release sources of `session` and `delivery` to cases, and a folder with the records of an earlier run is refused.
+- The documentation page of the new capability is added after the archive, when the specification it shows exists.
+- `openspec validate --strict` warns that one requirement is longer than 500 characters, as the main specification already is.
+- The device runs ran before the fixes of the review. Those change the tool's records, its folder check, the path table and tests, not the device steps.
+- Left open, minor: without `--computer` a printed rehearsal command of a local run of several cases is wrong; a refused gate ends with "run again:" and no names; a browser that dies mid-session is not noticed before the next fresh start; a missing case file is reported alone; the example in `docs/device-runs.md` shows older times; `restore()` has a parameter without a caller.
 
 ## Questions to the owner
 
