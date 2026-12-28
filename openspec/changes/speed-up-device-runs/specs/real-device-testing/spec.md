@@ -19,7 +19,7 @@ release, or when a new version of an operating system or of Chrome must be check
 
 #### Scenario: Release
 - **WHEN** a release is prepared
-- **THEN** the full set of device cases runs, or the release record says what did not run and why
+- **THEN** the full set of device cases runs, each on every platform that it supports
 
 ## MODIFIED Requirements
 

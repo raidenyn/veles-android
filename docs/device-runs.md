@@ -8,7 +8,7 @@ uses them. The device cases themselves are in
 
 - **One task:** only the cases that the change affects, as the rule for real devices says. `checks` in a case file of
   `web-extension/test/device-matrix/cases/` says what the case shows.
-- **Full set:** all cases on both computers, before a release and when a new version of an operating system or of Chrome
+- **Full set:** all cases, each on every computer that it supports, before a release and when a new version of an operating system or of Chrome
   must be checked.
 - **Automated cases:** none is listed yet. A case is listed here when automated tests cover all of its checks. Until then a
   change to the behaviour that it checks runs it on a device.
