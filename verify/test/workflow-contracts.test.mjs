@@ -678,12 +678,14 @@ const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native
 // Every command ci.yml and build-native-host.yml ran before the component split. Each must run in exactly
 // one check-*.yml (per owner: the host build-contract suite in native-host, the installer suites through
 // bridgeInstallerScriptsTest in installer).
+// One command runs every host script suite, test_build_contract.py among them.
+const HOST_SCRIPT_SUITES = "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_*.py'";
 const CI_COMMAND_INVENTORY = [
   'spotlessCheck', 'detekt', 'check-raw-log.sh', 'lintDebug', 'testDebugUnitTest', 'connectedDebugAndroidTest',
   'protocolCheck',
   'npm run format:check', 'npm run lint', 'npm run typecheck', 'npm test', 'npm run test:bundle', 'npm run test:browser',
   'rustFormat', 'rustLint', 'rustTest', 'verify-apk-jni.sh', 'assert-clean.sh',
-  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', 'test_build_contract.py',
+  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', HOST_SCRIPT_SUITES,
   'bridgeInstallerFormat', 'bridgeInstallerLint', 'bridgeInstallerTest', 'bridgeInstallerScriptsTest',
   'bridgeFormat', 'bridgeLint', 'bridgeTypecheck', 'bridgeNpmTest', 'bridgeRustFormat', 'bridgeRustLint', 'bridgeRustTest',
   'workflow-contracts.test.mjs',
@@ -1246,7 +1248,7 @@ test('every pre-split CI command runs in exactly one check workflow', async () =
   for (const command of CI_COMMAND_INVENTORY) {
     assert.deepEqual(inventoryOwners(sources, command).length, 1, `${command} must run in exactly one check workflow, found ${inventoryOwners(sources, command).join(', ') || 'none'}`);
   }
-  assert.deepEqual(inventoryOwners(sources, 'test_build_contract.py'), ['check-native-host.yml'], 'the host build-contract suite belongs to native-host');
+  assert.deepEqual(inventoryOwners(sources, HOST_SCRIPT_SUITES), ['check-native-host.yml'], 'the host script suites, the build contract among them, belong to native-host');
   assert.deepEqual(inventoryOwners(sources, 'bridgeInstallerScriptsTest'), ['check-installer.yml'], 'the installer script suites belong to installer');
   assert.deepEqual(inventoryOwners(sources, 'workflow-contracts.test.mjs'), ['check-tooling.yml'], 'the workflow contracts belong to tooling');
   assert.match(sources['check-tooling.yml'], /\.\/gradlew scriptsTest/, 'tooling must run the scripts/ tests');
