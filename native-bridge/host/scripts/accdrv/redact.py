@@ -64,7 +64,8 @@ class Redactor:
 
     def _replace(self, value):
         if isinstance(value, dict):
-            return {self._replace(k): self._entry(k, v) for k, v in value.items()}
+            transfer = "expected_sha256" in value  # its label names a test size, never a device
+            return {self._replace(k): self._replace(v) if transfer else self._entry(k, v) for k, v in value.items()}
         if isinstance(value, (list, tuple)):
             return [self._replace(item) for item in value]
         return self._text(value) if isinstance(value, str) else value

@@ -28,6 +28,13 @@ class RedactorTests(unittest.TestCase):
         return {"events": [{"connection_handle": RAW[0], "device_handle": RAW[1], "platform_hint": RAW[2], "label": RAW[3]}],
                 "seen": [RAW[0], {RAW[0]: 1}], "error": f"link {RAW[0]} at {RAW[2]} lost", "label2": "x", "other": "unchanged value"}
 
+    def test_the_size_name_of_a_transfer_stays_readable(self):
+        """The validator finds each transfer by it; a transfer names a test size, never a device."""
+        out = self.r.structure({"transfers": [{"slot": "A", "label": "chunk-1", "expected_sha256": "ab" * 32}],
+                                "devices": [{"label": "chunk-1"}]})
+        self.assertEqual(out["transfers"][0]["label"], "chunk-1")
+        self.assertTrue(out["devices"][0]["label"].startswith("hmac:"))
+
     def test_no_raw_value_remains_and_equal_handles_get_equal_aliases(self):
         out = self.r.structure(self.doc())
         text = json.dumps(out)
