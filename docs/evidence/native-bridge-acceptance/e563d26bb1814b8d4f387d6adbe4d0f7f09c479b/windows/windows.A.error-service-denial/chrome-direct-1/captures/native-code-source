@@ -1,0 +1,14 @@
+{
+  "for_error": {
+    "code": "connect_failed",
+    "stage": "access_denied"
+  },
+  "native_code": "SharingViolation",
+  "source": {
+    "name": "GattOpenStatus",
+    "read_at": "2026-12-28T05:12:16.625822Z",
+    "read_beside_the_bridge": true,
+    "source": "a separate process, service-holder.ps1",
+    "value": "SharingViolation"
+  }
+}

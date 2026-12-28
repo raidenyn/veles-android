@@ -1,0 +1,14 @@
+{
+  "host": {
+    "command": "\"C:\\veles-acceptance\\bin\\veles-native-host.exe\"  chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/ --parent-window=49613712 ",
+    "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "pid": 119080,
+    "ppid": 106108,
+    "start": "/Date(1798434833698)/"
+  },
+  "ready": {
+    "api_version": 1,
+    "bridge_version": "veles-native-host/0.1.0",
+    "platform": "windows"
+  }
+}

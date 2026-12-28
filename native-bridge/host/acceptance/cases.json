@@ -20,6 +20,7 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -42,6 +43,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -60,6 +67,7 @@
         "negotiate_ready",
         "start_scan",
         "observe_device_found",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -83,6 +91,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -104,6 +118,7 @@
         "send_boundary_sizes",
         "send_rejected_sizes",
         "observe_phone_receipts",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -145,6 +160,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -164,6 +185,7 @@
         "start_scan",
         "connect_phone_A",
         "connect_phone_B",
+        "observe_live_hygiene",
         "shutdown_request",
         "observe_process_exit",
         "observe_link_release",
@@ -190,6 +212,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -210,12 +238,15 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "literal_port_disconnect",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "reopen_and_refuse_old_handles",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -247,6 +278,13 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -267,12 +305,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "close_connector_tab",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -304,6 +344,13 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -324,12 +371,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "chrome_owned_pipe_closure",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -361,6 +410,13 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -381,12 +437,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "shutdown_request",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "observe_pending_cancellation"
+        "observe_pending_cancellation",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -422,6 +480,12 @@
         ],
         "synthesized": false,
         "ordering": "terminal_error_before_shutdown_complete"
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -441,10 +505,12 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "fail_phone_A_link",
         "observe_pending_cancellation",
         "survivor_transfer_phone_B",
-        "observe_link_release"
+        "observe_link_release",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -479,6 +545,12 @@
         ],
         "synthesized": false,
         "ordering": "none"
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -559,11 +631,15 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "start_scan",
+        "connect_phone_A",
+        "observe_live_hygiene",
         "radio_off",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -579,8 +655,8 @@
         "require_classification": true,
         "require_recoverability": true
       },
-      "min_links": 0,
-      "active_scans": false,
+      "min_links": 1,
+      "active_scans": true,
       "requires_chrome": true,
       "requires_signing": false,
       "requires_test_manifest": true,
@@ -596,6 +672,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -612,11 +694,13 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "adapter_absent",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -649,6 +733,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -665,11 +755,13 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "synthetic_service_denial",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -702,6 +794,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -718,6 +816,7 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -735,7 +834,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.A.scanning-hygiene",
@@ -753,6 +862,7 @@
         "negotiate_ready",
         "start_scan",
         "observe_device_found",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -771,7 +881,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.AB.transfer-boundaries",
@@ -792,6 +912,7 @@
         "send_boundary_sizes",
         "send_rejected_sizes",
         "observe_phone_receipts",
+        "observe_live_hygiene",
         "observe_hygiene"
       ],
       "required_controls": [
@@ -828,7 +949,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.AB.teardown-hygiene",
@@ -847,6 +978,7 @@
         "start_scan",
         "connect_phone_A",
         "connect_phone_B",
+        "observe_live_hygiene",
         "shutdown_request",
         "observe_process_exit",
         "observe_link_release",
@@ -868,7 +1000,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.AB.lifecycle-port-disconnect",
@@ -888,12 +1030,15 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "literal_port_disconnect",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "reopen_and_refuse_old_handles",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -920,6 +1065,17 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
       }
     },
     {
@@ -940,12 +1096,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "close_connector_tab",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -972,6 +1130,17 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
       }
     },
     {
@@ -992,12 +1161,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "chrome_owned_pipe_closure",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "record_pending_disposition"
+        "record_pending_disposition",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -1024,6 +1195,17 @@
         "host_correlated_cancellation_claim": "forbidden",
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
+      },
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
       }
     },
     {
@@ -1044,12 +1226,14 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "shutdown_request",
         "observe_last_json",
         "observe_stdout_close",
         "observe_process_exit",
         "observe_link_release",
-        "observe_pending_cancellation"
+        "observe_pending_cancellation",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -1080,6 +1264,16 @@
         ],
         "synthesized": false,
         "ordering": "terminal_error_before_shutdown_complete"
+      },
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
       }
     },
     {
@@ -1099,10 +1293,12 @@
         "connect_phone_A",
         "connect_phone_B",
         "prove_bytes_both_links",
+        "observe_live_hygiene",
         "fail_phone_A_link",
         "observe_pending_cancellation",
         "survivor_transfer_phone_B",
-        "observe_link_release"
+        "observe_link_release",
+        "observe_hygiene"
       ],
       "required_controls": [
         "bytes_proven_before_trigger",
@@ -1132,6 +1328,16 @@
         ],
         "synthesized": false,
         "ordering": "none"
+      },
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
       }
     },
     {
@@ -1212,11 +1418,15 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "start_scan",
+        "connect_phone_A",
+        "observe_live_hygiene",
         "radio_off",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -1232,8 +1442,8 @@
         "require_classification": true,
         "require_recoverability": true
       },
-      "min_links": 0,
-      "active_scans": false,
+      "min_links": 1,
+      "active_scans": true,
       "requires_chrome": true,
       "requires_signing": true,
       "requires_test_manifest": true,
@@ -1244,7 +1454,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.A.error-no-adapter",
@@ -1260,11 +1480,13 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "adapter_absent",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -1292,7 +1514,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     },
     {
       "id": "macos.A.error-service-denial",
@@ -1308,11 +1540,13 @@
         "load_extension",
         "connect_native",
         "negotiate_ready",
+        "observe_live_hygiene",
         "synthetic_service_denial",
         "observe_error_event",
         "restore_condition",
         "fresh_request_after_restore",
-        "observe_recovery"
+        "observe_recovery",
+        "observe_hygiene"
       ],
       "required_controls": [
         "baseline_works_before_condition",
@@ -1340,7 +1574,17 @@
         "no_network_endpoint",
         "no_filesystem_write_outside_test_dirs",
         "no_launchservices_registration_change"
-      ]
+      ],
+      "observation_methods": {
+        "no_filesystem_write_outside_test_dirs": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        },
+        "no_launchservices_registration_change": {
+          "method": "before_after_comparison",
+          "decision": "2026-12-27, owner: \"Before/after comparison only\""
+        }
+      }
     }
   ]
 }

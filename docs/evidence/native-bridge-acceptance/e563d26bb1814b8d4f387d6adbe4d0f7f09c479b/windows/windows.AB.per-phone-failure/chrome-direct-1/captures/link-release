@@ -1,0 +1,17 @@
+{
+  "bound_s": 30.0,
+  "results": {
+    "A": {
+      "gap_ms": 1234.298828125,
+      "released_at": "2026-12-28T05:10:19.845689Z",
+      "released_at_host_ms": 1798434619845.689,
+      "uncertainty_ms": 35.519
+    },
+    "B": {
+      "held": true
+    }
+  },
+  "source": "fixture peers list (phone-side), not host process exit",
+  "tracked_peer": "the host's own central peer hash recorded when the link was bound",
+  "trigger": "fail_phone_A_link"
+}

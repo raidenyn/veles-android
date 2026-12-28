@@ -526,7 +526,7 @@ function assertInstallerProducer(source, platform) {
   assert.ok(executable.includes(`${spec.gradle} bridgeInstallerUnsigned`) && executable.includes(`${spec.gradle} bridgeInstallerDebug`), `${name} must invoke Gradle directly with the platform wrapper`);
   for (const scaffold of ['bridgePackage', 'bridgeHostBuild']) assert.ok(!executable.includes(scaffold), `${name} must not invoke ${scaffold}`);
   for (const directory of ['native-bridge/installer', 'native-bridge/host']) {
-    assert.match(executable, new RegExp(`working-directory:\\s*${directory.replace(/\//g, '\\/')}\\s*\\n\\s*run:\\s*rustup show active-toolchain`), `${name} must activate the pinned Rust toolchain of ${directory}`);
+    assert.match(executable, new RegExp(`working-directory:\\s*${escapeRegexp(directory)}\\s*\\n\\s*run:\\s*rustup show active-toolchain`), `${name} must activate the pinned Rust toolchain of ${directory}`);
   }
   assert.match(executable, /actions\/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1[\s\S]*?python-version:\s*['"]3\.12['"]/, `${name} must pin Python 3.12 for the assembler`);
   // The planned installer version: an optional caller input exported, through the step env only,
@@ -678,12 +678,14 @@ const CHECK_WORKFLOWS = ['android', 'web-extension', 'rust', 'protocol', 'native
 // Every command ci.yml and build-native-host.yml ran before the component split. Each must run in exactly
 // one check-*.yml (per owner: the host build-contract suite in native-host, the installer suites through
 // bridgeInstallerScriptsTest in installer).
+// One command runs every host script suite, test_build_contract.py among them.
+const HOST_SCRIPT_SUITES = "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_*.py'";
 const CI_COMMAND_INVENTORY = [
   'spotlessCheck', 'detekt', 'check-raw-log.sh', 'lintDebug', 'testDebugUnitTest', 'connectedDebugAndroidTest',
   'protocolCheck',
   'npm run format:check', 'npm run lint', 'npm run typecheck', 'npm test', 'npm run test:bundle', 'npm run test:browser',
   'rustFormat', 'rustLint', 'rustTest', 'verify-apk-jni.sh', 'assert-clean.sh',
-  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', 'test_build_contract.py',
+  'bridgeHostToolchainCheck', 'bridgeHostFormat', 'bridgeHostLint', 'bridgeHostTest', 'bridgeHostFuzzSmoke', 'bridgeHostBuild', HOST_SCRIPT_SUITES,
   'bridgeInstallerFormat', 'bridgeInstallerLint', 'bridgeInstallerTest', 'bridgeInstallerScriptsTest',
   'bridgeFormat', 'bridgeLint', 'bridgeTypecheck', 'bridgeNpmTest', 'bridgeRustFormat', 'bridgeRustLint', 'bridgeRustTest',
   'workflow-contracts.test.mjs',
@@ -1246,7 +1248,7 @@ test('every pre-split CI command runs in exactly one check workflow', async () =
   for (const command of CI_COMMAND_INVENTORY) {
     assert.deepEqual(inventoryOwners(sources, command).length, 1, `${command} must run in exactly one check workflow, found ${inventoryOwners(sources, command).join(', ') || 'none'}`);
   }
-  assert.deepEqual(inventoryOwners(sources, 'test_build_contract.py'), ['check-native-host.yml'], 'the host build-contract suite belongs to native-host');
+  assert.deepEqual(inventoryOwners(sources, HOST_SCRIPT_SUITES), ['check-native-host.yml'], 'the host script suites, the build contract among them, belong to native-host');
   assert.deepEqual(inventoryOwners(sources, 'bridgeInstallerScriptsTest'), ['check-installer.yml'], 'the installer script suites belong to installer');
   assert.deepEqual(inventoryOwners(sources, 'workflow-contracts.test.mjs'), ['check-tooling.yml'], 'the workflow contracts belong to tooling');
   assert.match(sources['check-tooling.yml'], /\.\/gradlew scriptsTest/, 'tooling must run the scripts/ tests');
@@ -2584,13 +2586,13 @@ test('installer tool lock pins exact NSIS, Rust and Xcode/SDK identities', async
   const rust = lock.tools.rust.identity;
   assert.equal(rust.channel, '1.98.0', 'the installer crate pins Rust 1.98.0');
   assert.match(toolchain, /^\[toolchain\]$/m, 'the installer crate must carry rust-toolchain.toml');
-  assert.match(toolchain, new RegExp(`channel\\s*=\\s*"${rust.channel.replace(/\./g, '\\.')}"`), 'rust-toolchain.toml must pin the locked Rust channel');
+  assert.match(toolchain, new RegExp(`channel\\s*=\\s*"${escapeRegexp(rust.channel)}"`), 'rust-toolchain.toml must pin the locked Rust channel');
   assert.match(toolchain, /profile\s*=\s*"minimal"/, 'the installer crate must use the minimal Rust profile');
   for (const component of rust.components.split(',')) {
     assert.match(toolchain, new RegExp(`components\\s*=\\s*\\[[^\\]]*"${component}"`), `rust-toolchain.toml must declare ${component}`);
   }
   for (const target of rust.targets.split(',')) {
-    assert.match(toolchain, new RegExp(`targets\\s*=\\s*\\[[^\\]]*"${target.replace(/\./g, '\\.')}"`), `rust-toolchain.toml must declare the ${target} target`);
+    assert.match(toolchain, new RegExp(`targets\\s*=\\s*\\[[^\\]]*"${escapeRegexp(target)}"`), `rust-toolchain.toml must declare the ${target} target`);
   }
 });
 
@@ -3026,7 +3028,7 @@ test('reusable component workflows referenced by the caller graph exist and rema
   for (const [callerFile, files] of Object.entries(callers)) {
     const caller = await workflow(callerFile);
     for (const file of files) {
-      assert.match(caller, new RegExp(`uses: \\./\\.github/workflows/${file.replace(/\./g, '\\.')}`), `${callerFile} must reuse ${file}`);
+      assert.match(caller, new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(file)}`), `${callerFile} must reuse ${file}`);
       const reusable = await workflow(file);
       assert.match(reusable, /workflow_call:/, `${file} must remain reusable (workflow_call)`);
     }

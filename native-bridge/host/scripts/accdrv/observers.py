@@ -6,7 +6,9 @@ file-write, registry-write and LaunchServices monitors have no stdlib implementa
 unless the controller injects a reviewed one.
 """
 import json
+import os
 import re
+import socket
 
 from .errors import Blocked
 
@@ -74,8 +76,8 @@ def parse_win_endpoints(rc, out):
 class Observer:
     """Interface. `run(argv) -> (rc, stdout, stderr)` is injected; `family` is 'windows' or 'macos'."""
 
-    def __init__(self, family, run, windows_census=None):
-        self.family, self.run, self.windows_census = family, run, windows_census
+    def __init__(self, family, run, windows_census=None, socket_factory=socket.socket):
+        self.family, self.run, self.windows_census, self.socket_factory = family, run, windows_census, socket_factory
 
     def _ps(self):
         if self.family == "macos":
@@ -124,10 +126,34 @@ class Observer:
             raise Blocked("host exited during the endpoint probe; 'no endpoint' cannot be concluded")
         return found
 
-    def windows(self, pid):
+    def windows(self, pid, control_pid=None):
+        """`control_pid` names a process whose window the census has to find too."""
         if self.windows_census is None:
             raise Blocked("no reviewed top-level/message-only window census is wired in for this platform")
-        return self.windows_census(pid)
+        return self.windows_census(pid) if control_pid is None else self.windows_census(pid, control_pid)
+
+    def endpoint_control(self):
+        """A listening socket of the driver has to show up, or an empty answer for the bridge would prove nothing."""
+        listener = self.socket_factory()
+        try:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            if not any(found == port or f":{port} " in str(found) for found in self.endpoints(os.getpid())):
+                raise Blocked("the control socket was not found by the endpoint query")
+        finally:
+            listener.close()
+
+    def between(self, row, chrome_pid):
+        """The processes from the bridge's parent up to, not including, Chrome."""
+        by_pid = {r["pid"]: r for r in self._ps()}
+        found, pid = [], row["ppid"]
+        while pid != chrome_pid:
+            if pid not in by_pid or len(found) > 16:
+                raise Blocked("the chain of parents of the bridge does not reach Chrome")
+            found.append(by_pid[pid])
+            pid = by_pid[pid]["ppid"]
+        return found
 
     def no_write_monitor(self, what):
         raise Blocked(f"no independent monitor for {what} (needs ETW/fs_usage/registry auditing); not inferred from a snapshot")

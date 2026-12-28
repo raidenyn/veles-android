@@ -1,0 +1,23 @@
+{
+  "provenance": {
+    "channel": "Chrome",
+    "extension_id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "extension_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "launch_args_sha256": "525d871b38456d4d766f4e88bf680635c0600703528bb0e69d5a1dd0004e410d",
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "profile": {
+      "disposable": true,
+      "is_default_profile": false,
+      "path": "C:\\veles-acceptance\\runs\\veles-otp24-acc-eq_ywpy1\\chrome-profile"
+    },
+    "sha256": "15462c6d9bfd83f047f47944637c605a0493e0dd973007d936a36678d6c001d4",
+    "version": "Chrome/159.0.8154.113"
+  },
+  "version": {
+    "jsVersion": "15.9.128.73",
+    "product": "Chrome/159.0.8154.113",
+    "protocolVersion": "1.3",
+    "revision": "@d5259508ce2741a8a95a777bc5322901f84ffbf2",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+  }
+}

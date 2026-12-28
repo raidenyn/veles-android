@@ -18,11 +18,14 @@ import threading
 import time
 
 from .errors import Blocked, Refused
-from .recorder import ProductFailure
+from .recorder import NOT_OBSERVABLE, ProductFailure
 from .registration import RestoreFailed
 
 SERVICE_UUID = "8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51"
 EXIT_WAIT_S = 10.0  # the host's own bound is 5 s (README); double it so only a genuine hang fails
+LIVE_GAP_S = 1.0  # between the two checks of a living bridge
+REOPEN_SCAN_S = 30.0
+WRAPPER_SCOPE = "windows_chrome_never_visible_wrapper_only"  # the one exception that the validator knows
 CONNECTOR_READY_S = 5.0  # extension page load budget before the native connect is attempted
 
 
@@ -30,7 +33,7 @@ class UnattachedRig:
     """Default rig: nothing is attached, so every phone/condition/link measurement is Blocked."""
 
     def __getattr__(self, name):
-        if name.startswith("_") or name in ("cleanup", "before_trigger"):
+        if name.startswith("_") or name in ("cleanup", "fire_shutdown"):
             raise AttributeError(name)
 
         def blocked(ctx, st):
@@ -40,17 +43,21 @@ class UnattachedRig:
 
 class Ctx:
     def __init__(self, case, rec, chrome=None, observer=None, host_exe=None, host_name=None, ext_dir=None, ext_id=None,
-                 origin=None, rig=None, pipe_tap=None, clock=time.time, sleep=time.sleep, popen=subprocess.Popen, env=None, guard=None):
+                 origin=None, rig=None, pipe_tap=None, clock=time.time, sleep=time.sleep, popen=subprocess.Popen, env=None, guard=None,
+                 write_monitor=None, relay_exe=None):
         self.guard = guard  # callable(where): raises Blocked unless the host executable still has the anchored bytes
         self.case, self.rec, self.chrome, self.observer = case, rec, chrome, observer
         self.host_exe, self.host_name, self.ext_dir, self.ext_id, self.origin = host_exe, host_name, ext_dir, ext_id, origin
         self.rig = rig or UnattachedRig()
+        self.write_monitor, self.relay_exe = write_monitor, relay_exe
         self.pipe_tap, self.clock, self.sleep, self.popen, self.env = pipe_tap, clock, sleep, popen, env or {}
 
     def js(self, st, expression, timeout=60):
         if self.guard is not None and "velesAcceptance.connect(" in expression:
             self.guard("immediately before connect_native/reconnect")  # Chrome execs the host on this call, every time
-        return self.chrome.js(st["session"], expression, timeout)
+        reply = self.chrome.js(st["session"], expression, timeout)
+        self.rec.redactor.learn(reply)  # handles must be known before any capture names them
+        return reply
 
 
 def _need(st, key, why):
@@ -67,7 +74,12 @@ def launch_chrome_disposable(ctx, st):
     ctx.rec.capture("baseline-processes", "process", {"host_processes_before_launch": before})
     ctx.rec.control("baseline_observation_before_launch", "pass", "baseline-processes")
     st["before"] = before
+    if ctx.write_monitor is not None:
+        ctx.write_monitor.start()  # what is there now is not the run's doing
     version = ctx.chrome.start()
+    placed = st.get("registration")
+    if placed is not None:
+        _record_manifest(ctx, placed.read_back(ctx.chrome.profile), placed.manifest_bytes)
     prov = ctx.chrome.provenance()
     prov.update(channel=(version.get("product") or "").split("/")[0] or None, extension_id=ctx.ext_id,
                 extension_origin=ctx.origin)
@@ -126,13 +138,94 @@ def start_scan(ctx, st):
     st["scan_handle"] = reply.get("scan_handle")
 
 
+def _monitored(ctx, wanted, blocked):
+    """Records what the write monitor says and returns the observation names that it answers for."""
+    covered = set(wanted) & set(getattr(ctx.write_monitor, "covers", ()))
+    if not covered:
+        return covered
+    try:
+        results = ctx.write_monitor.observe()
+    except Blocked as e:
+        blocked.append(f"{sorted(covered)}: {e}")
+        return covered
+    for name in sorted(covered):
+        word, detail = results[name]
+        ref = ctx.rec.capture(f"hygiene-{name}", "hygiene", {"observed": word, "detail": detail})
+        ctx.rec.observation(name, word, ref)
+    return covered
+
+
+def _chrome_pid(ctx):
+    return getattr(getattr(ctx.chrome, "proc", None), "pid", None)
+
+
+def _window_list(census):
+    return [w for kind in ("top_visible", "top_hidden", "message_only") for w in census.get(kind, [])]
+
+
+def _is_relay(ctx, row):
+    command = (row.get("path") or row["command"]).casefold()
+    relay = str(ctx.relay_exe).casefold() if ctx.relay_exe else None
+    return bool(relay) and (command == relay or command.startswith(relay + " "))
+
+
+def _live_sample(ctx, row):
+    chrome = _chrome_pid(ctx)
+    between = [{"pid": p["pid"], "relay": _is_relay(ctx, p), "windows": ctx.observer.windows(p["pid"], chrome)}
+               for p in ctx.observer.between(row, chrome)]
+    sample = {"windows": ctx.observer.windows(row["pid"], chrome), "endpoints": ctx.observer.endpoints(row), "between": between}
+    if not ctx.observer.alive(row):
+        raise Blocked("the bridge ended during the live checks")
+    return sample
+
+
+def _record_wrapper(ctx, between):
+    wrappers = [p for p in between if not p["relay"]]
+    visible = any(p["windows"].get("top_visible") for p in wrappers)
+    ctx.rec.fields["wrapper_exception"] = {"scope": WRAPPER_SCOPE, "used": bool(wrappers), "visible": visible,
+                                           "capture_ref": "live-hygiene"}
+    if visible:
+        raise ProductFailure("the launch wrapper showed a visible window")
+
+
+def observe_live_hygiene(ctx, st):
+    """Windows and endpoints while the bridge lives, twice."""
+    row = _need(st, "host_row", "no host process to observe")
+    ctx.observer.endpoint_control()
+    first = _live_sample(ctx, row)
+    ctx.sleep(LIVE_GAP_S)
+    samples = [first, _live_sample(ctx, row)]
+    between = [p for sample in samples for p in sample["between"]]
+    st["live_hygiene"] = {
+        "windows": [w for sample in samples for w in _window_list(sample["windows"])],
+        "endpoints": [e for sample in samples for e in sample["endpoints"]]}
+    ctx.rec.capture("live-hygiene", "hygiene", {"host_pid": row["pid"], "samples": samples})
+    confirm = st.pop("after_live_hygiene", None)  # what a case needs to have lived through the two samples
+    if confirm is not None:
+        confirm()
+    if ctx.case["platform"] == "windows":
+        _record_wrapper(ctx, between)
+
+
+def _live_and_now(ctx, st, key, query):
+    """The live values, with a new query only while the bridge still lives. A dead process is never asked."""
+    live = st.get("live_hygiene")
+    seen = list(live[key]) if live else []
+    if ctx.observer.alive(st.get("host_row") or st["host_pid"]):
+        return seen + list(query())
+    if live is None:
+        raise Blocked("the bridge has ended and no check was made while it lived")
+    return seen
+
+
 def observe_hygiene(ctx, st):
     pid = _need(st, "host_pid", "no host process to observe")
     blocked = []
     wanted = set(ctx.case["observations"])
+    monitored = _monitored(ctx, wanted, blocked)
 
     def measure(name, fn):
-        if name not in wanted:
+        if name not in wanted - monitored:
             return
         try:
             seen = fn()
@@ -143,11 +236,13 @@ def observe_hygiene(ctx, st):
         ctx.rec.observation(name, "none_observed" if not seen else "observed", ref)
 
     def windows():
-        census = ctx.observer.windows(pid)
-        return [w for k in ("top_visible", "top_hidden", "message_only") for w in census.get(k, [])]
+        return _live_and_now(ctx, st, "windows", lambda: _window_list(ctx.observer.windows(pid, _chrome_pid(ctx))))
+
+    def endpoints():
+        return _live_and_now(ctx, st, "endpoints", lambda: ctx.observer.endpoints(st.get("host_row") or pid))
 
     measure("no_top_level_window", windows)
-    measure("no_network_endpoint", lambda: ctx.observer.endpoints(st.get("host_row") or pid))
+    measure("no_network_endpoint", endpoints)
     for name, what in (("no_filesystem_write_outside_test_dirs", "file writes"),
                        ("no_registry_write_outside_test_manifest", "registry writes"),
                        ("no_launchservices_registration_change", "LaunchServices registration")):
@@ -156,12 +251,83 @@ def observe_hygiene(ctx, st):
         raise Blocked("; ".join(blocked))
 
 
+def _old_handles(st):
+    links = (st.get("rig") or {}).get("links") or {}
+    link = next(iter(links.values()), None)
+    if link is None or not st.get("scan_handle"):
+        raise Blocked("the old handles of this session are not known (no link or no scan)")
+    return {"stop_scan": st["scan_handle"], "disconnect": link["connection"], "connect": link["device"]}
+
+
+def _refuse_old(ctx, st, old):
+    calls = {"stop_scan": "velesAcceptance.stopScan({})", "disconnect": "velesAcceptance.disconnectDevice({})",
+             "connect": "velesAcceptance.connectDevice({{device_handle: {}}})"}
+    refused = {}
+    for message, call in calls.items():
+        reply = ctx.js(st, call.format(json.dumps(old[message])))
+        refused[message] = {"type": reply.get("type"), "code": reply.get("code"), "stage": reply.get("stage")}
+        if reply.get("type") != "error" or reply.get("code") != "unknown_handle":
+            raise ProductFailure(f"an old handle was not refused: {message} answered {refused[message]}")
+    return refused
+
+
+def _new_device(ctx, st, scan):
+    deadline = ctx.clock() + REOPEN_SCAN_S
+    while ctx.clock() < deadline:
+        for entry in ctx.js(st, "velesAcceptance.drainEvents()") or []:
+            event = entry.get("message", entry)  # the connector keeps each event with the time it arrived
+            if event.get("type") == "device_found" and event.get("scan_handle") in (None, scan):
+                return event["device_handle"]
+        ctx.sleep(0.2)
+    raise Blocked("no device was found again after the reopen")
+
+
+def _new_handles(ctx, st, old):
+    reply = ctx.js(st, f"velesAcceptance.startScan({json.dumps(SERVICE_UUID)})")
+    if reply.get("type") != "scan_state" or reply.get("status") != "started":
+        raise ProductFailure(f"start_scan after the reopen: {reply.get('type')!r} code={reply.get('code')!r}")
+    scan = reply.get("scan_handle")
+    if scan == old["stop_scan"]:
+        raise ProductFailure("the new session gave the same scan handle as the old one")
+    device = _new_device(ctx, st, scan)
+    reply = ctx.js(st, f"velesAcceptance.connectDevice({{device_handle: {json.dumps(device)}}})")
+    if reply.get("type") != "connected":
+        raise ProductFailure(f"connect after the reopen: {reply.get('type')!r} code={reply.get('code')!r}")
+    if device == old["connect"] or reply["connection_handle"] == old["disconnect"]:
+        raise ProductFailure("the new session gave the same handle as the old one")
+
+
+def reopen_and_refuse_old_handles(ctx, st):
+    """A new session of the same connector: the old handles are refused, a new connect gives new ones."""
+    old = _old_handles(st)
+    ctx.js(st, f"velesAcceptance.connect({json.dumps(ctx.host_name)})")
+    reply = ctx.js(st, "velesAcceptance.hello()")
+    if reply.get("type") != "ready":
+        raise ProductFailure(f"hello after the reopen did not yield ready: {reply.get('type')!r} code={reply.get('code')!r}")
+    refused = _refuse_old(ctx, st, old)
+    _new_handles(ctx, st, old)
+    _shut_down_reopened(ctx, st)
+    ctx.rec.capture("reopen-old-handles", "host_events", {"refused": refused, "new_handles": True})
+
+
+def _shut_down_reopened(ctx, st):
+    """The second bridge has to end inside the observed window: its answer and then the end of its port."""
+    reply = ctx.js(st, "velesAcceptance.shutdown()")
+    if reply.get("type") != "shutdown_complete":
+        raise ProductFailure(f"shutdown after the reopen answered {reply.get('type')!r}, not shutdown_complete")
+    deadline = ctx.clock() + EXIT_WAIT_S
+    while not ctx.js(st, "velesAcceptance.snapshot()").get("disconnect"):
+        if ctx.clock() >= deadline:
+            raise ProductFailure("the reopened bridge did not close its port after shutdown_complete")
+        ctx.sleep(0.1)
+
+
 def _trigger(ctx, st, how, fn):
     st["host_pid"] = _need(st, "host_pid", "no host process")
     st["trigger"] = how
-    hook = getattr(ctx.rig, "before_trigger", None)
-    if hook is not None:  # lets the rig arm an in-flight request and prove it pending immediately before the trigger fires
-        hook(ctx, st, how)
+    bind = getattr(ctx.pipe_tap, "bind", None)
+    if bind is not None:
+        bind(st["host_pid"])
     st["trigger_wall"] = ctx.rec.clock()
     out = fn()
     ctx.rec.capture(f"trigger-{how}", "chrome_cdp", {"trigger": how, "at": st["trigger_wall"], "result": out})
@@ -181,7 +347,8 @@ def chrome_owned_pipe_closure(ctx, st):
 
 def shutdown_request(ctx, st):
     def go():
-        reply = ctx.js(st, "velesAcceptance.shutdown()")
+        fire = getattr(ctx.rig, "fire_shutdown", None)  # the rig may post requests in the same step, to prove them pending
+        reply = fire(ctx, st) if fire else ctx.js(st, "velesAcceptance.shutdown()")
         st["shutdown_reply"] = reply
         return reply
     _trigger(ctx, st, "shutdown_request", go)
@@ -194,6 +361,8 @@ def observe_last_json(ctx, st):
         ctx.rec.capture("last-json", "host_events", st["shutdown_reply"])
     elif ctx.pipe_tap is not None:
         ctx.rec.capture("last-json", "host_events", ctx.pipe_tap.last_json())
+    elif ctx.case.get("pipe_tap") == "relay_companion":
+        return NOT_OBSERVABLE
     else:
         raise Blocked("the connector is detached once the port/tab/Chrome is gone and Chrome owns the stdout pipe: "
                       "last JSON needs an independent pipe tap, which is not available")
@@ -212,6 +381,8 @@ def observe_stdout_close(ctx, st):
         raise ProductFailure("no port disconnect (stdout close) after shutdown_complete")
     if ctx.pipe_tap is not None:
         ctx.rec.capture("stdout-close", "host_events", ctx.pipe_tap.stdout_closed())
+    elif ctx.case.get("pipe_tap") == "relay_companion":
+        return NOT_OBSERVABLE
     else:
         raise Blocked("stdout close is not observable under Chrome-owned launching without an independent pipe tap")
 
@@ -222,8 +393,9 @@ def observe_process_exit(ctx, st):
     deadline = start + EXIT_WAIT_S
     while ctx.clock() < deadline:
         if not ctx.observer.alive(st.get("host_row") or pid):
-            ctx.rec.capture("process-exit", "process", {"host_pid": pid, "gone_after_s": round(ctx.clock() - start, 3),
-                                                        "trigger": st.get("trigger"), "exit_code": "not observable (Chrome-owned)"})
+            gone_after = round(ctx.clock() - start, 3)
+            code = ctx.pipe_tap.exit_code() if hasattr(ctx.pipe_tap, "exit_code") else {"exit_code": "not observable (Chrome-owned)"}
+            ctx.rec.capture("process-exit", "process", {"host_pid": pid, "gone_after_s": gone_after, "trigger": st.get("trigger"), **code})
             return
         ctx.sleep(0.1)
     ctx.rec.capture("process-exit", "process", {"host_pid": pid, "survived_s": EXIT_WAIT_S, "trigger": st.get("trigger")})
@@ -342,6 +514,7 @@ def direct_observe_process_exit(ctx, st):
 
 CHROME = {"launch_chrome_disposable": launch_chrome_disposable, "load_extension": load_extension, "connect_native": connect_native,
           "negotiate_ready": negotiate_ready, "start_scan": start_scan, "observe_hygiene": observe_hygiene,
+          "observe_live_hygiene": observe_live_hygiene, "reopen_and_refuse_old_handles": reopen_and_refuse_old_handles,
           "literal_port_disconnect": literal_port_disconnect, "close_connector_tab": close_connector_tab,
           "chrome_owned_pipe_closure": chrome_owned_pipe_closure, "shutdown_request": shutdown_request,
           "observe_last_json": observe_last_json, "observe_stdout_close": observe_stdout_close,
@@ -360,17 +533,28 @@ def handler_for(ctx, name):
     return getattr(ctx.rig, name)  # phone/condition/link steps: rig or Blocked
 
 
+def _record_manifest(ctx, data, intended):
+    """Record the manifest bytes that Chrome will read; a difference from the intended bytes blocks."""
+    rec = ctx.rec
+    rec.capture("test-manifest", "test_manifest", data)
+    rec.fields["test_manifest"] = {
+        "path": "captures/test-manifest", "sha256": hashlib.sha256(data).hexdigest(),
+        "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
+        "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
+    if data != intended:
+        raise Blocked("the manifest that Chrome will read differs from the one the driver wrote")
+
+
 def _register(ctx, st, registration):
     """Register the test manifest and record it. Returns the registration that cleanup must undo, or None."""
     rec = ctx.rec
     try:
         rec.capture("registration-setup", "registration", registration.register())
-        rec.capture("test-manifest", "test_manifest", registration.manifest_bytes)
-        rec.fields["test_manifest"] = {
-            "path": "captures/test-manifest", "sha256": hashlib.sha256(registration.manifest_bytes).hexdigest(),
-            "host_sha256": rec.fields.get("binary", {}).get("sha256"), "allowed_origin": ctx.origin,
-            "scope": "test_only_not_production_registration", "host_name": ctx.host_name}
-    except (Refused, Blocked) as e:
+        if getattr(registration, "reads_back_after_launch", False):
+            st["registration"] = registration  # read after Chrome placed it, before the native connect
+        else:
+            _record_manifest(ctx, registration.read_back(), registration.manifest_bytes)
+    except (Refused, Blocked, OSError) as e:
         rec.block(f"registration refused: {e}")
         st["skip_actions"] = True
         # Cleanup is decided by what was actually mutated (journal written), NOT by the exception type.

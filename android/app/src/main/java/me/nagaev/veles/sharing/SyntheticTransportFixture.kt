@@ -156,6 +156,11 @@ internal class TransportTelemetry(
         val mtu: Int?,
         val truncated: Boolean,
         val events: List<Event>,
+        /** Characteristic writes that arrived, counted beyond the event limit. */
+        val arrivals: Long = 0,
+        val inboundDropped: Long = 0,
+        /** Times at which Android itself reported the end of a link; the server's own request is not one. */
+        val linkEnds: List<Long> = emptyList(),
     )
 
     data class Snapshot(val runId: String, val changes: Long, val peersDropped: Int, val truncated: Boolean, val peers: List<Peer>) {
@@ -197,6 +202,9 @@ internal class TransportTelemetry(
         var subscribes = 0
         var mtu: Int? = null
         var truncated = false
+        var arrivals = 0L
+        var inboundDropped = 0L
+        val linkEnds = ArrayList<Long>()
         val events = ArrayList<Event>()
         val pending = ArrayDeque<Long>()
     }
@@ -210,11 +218,26 @@ internal class TransportTelemetry(
     @Synchronized fun inbound(address: String, kind: String, label: String?, bytes: Int, sha256: String?) {
         val p = peerFor(address) ?: return
         changes++
+        if (kind == "fragment_dropped") p.inboundDropped++
         if (p.events.size >= MAX_EVENTS_PER_PEER) {
             p.truncated = true
             return
         }
         p.events.add(Event(++seq, kind, epochMillis(), elapsedMillis(), null, label, bytes, null, sha256))
+    }
+
+    /** One characteristic write arrived, whatever is done with it. */
+    @Synchronized fun arrived(address: String) {
+        val p = peerFor(address) ?: return
+        changes++
+        p.arrivals++
+    }
+
+    /** Android reported that the link ended. Called in the callback itself. */
+    @Synchronized fun linkEnded(address: String) {
+        val p = peerFor(address) ?: return
+        changes++
+        if (p.linkEnds.size >= MAX_EVENTS_PER_PEER) p.truncated = true else p.linkEnds.add(epochMillis())
     }
 
     /** Call when the notify API returned [code] for a fragment of [bytes] bytes. */
@@ -292,6 +315,7 @@ internal class TransportTelemetry(
                 it.peer, it.notifyCalls, it.apiSuccess, it.apiNonZero, it.attemptedBytes, it.callbacks, it.callbackSuccess,
                 it.callbackNonZero, it.unbound, it.pending.size, it.pendingDropped, it.seen,
                 it.seenNonZero, it.afterClose, it.connects, it.disconnects, it.subscribes, it.mtu, it.truncated, it.events.toList(),
+                it.arrivals, it.inboundDropped, it.linkEnds.toList(),
             )
         },
     )
@@ -349,6 +373,20 @@ internal object TransportTelemetryJson {
                 .put("callbacks_seen", peer.callbacksSeen)
                 .put("callbacks", peer.callbacks)
                 .put("callbacks_after_close", peer.callbacksAfterClose)
+                .put("truncated", peer.truncated)
+        },
+    )
+
+    /** The counters of each peer, small enough to write at every live sample. */
+    fun live(snapshot: TransportTelemetry.Snapshot): JSONArray = JSONArray(
+        snapshot.peers.map { peer ->
+            JSONObject().put("peer", peer.peer)
+                .put("mtu", peer.mtu ?: JSONObject.NULL)
+                .put("connects", peer.connects)
+                .put("disconnects", peer.disconnects)
+                .put("link_ends", JSONArray(peer.linkEnds))
+                .put("inbound_total", peer.arrivals)
+                .put("inbound_dropped", peer.inboundDropped)
                 .put("truncated", peer.truncated)
         },
     )

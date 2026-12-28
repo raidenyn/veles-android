@@ -149,7 +149,8 @@ jobs:
       - name: Activate pinned Rust toolchain
         working-directory: native-bridge/host
         run: rustup show active-toolchain
-      - run: python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'
+      - run: python3 -m unittest discover -s native-bridge/host/scripts -p 'test_*.py'
+      - run: python3 native-bridge/host/scripts/physical-matrix.py --check-matrix
 
   compile-windows:
     name: compile (windows)

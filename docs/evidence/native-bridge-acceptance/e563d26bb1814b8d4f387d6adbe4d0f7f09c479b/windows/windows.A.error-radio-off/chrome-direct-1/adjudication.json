@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-28T05:49:03Z",
+  "verdict": "PASS",
+  "run_manifest_sha256": "9427221d6a67cec254e5de03012a6977c851bd2f256cd9ebd16388a89b68ce1b",
+  "adjudicator": "agent-independent-adjudicator",
+  "separate_from_operator": true,
+  "review_ref": "docs/evidence/native-bridge-acceptance/adjudication.md",
+  "statements": {
+    "not_reinterpreting_historical_accessdenied": {
+      "result": "pass",
+      "reason": "This run deliberately switched the Bluetooth radio off and its error is scan_failed with class radio_off. It says nothing about the cause of any earlier AccessDenied result, and none is explained or reclassified by it."
+    }
+  }
+}

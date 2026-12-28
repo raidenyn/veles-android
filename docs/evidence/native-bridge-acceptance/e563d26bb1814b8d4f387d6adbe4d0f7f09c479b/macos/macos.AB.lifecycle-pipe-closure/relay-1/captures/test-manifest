@@ -1,0 +1,9 @@
+{
+  "name": "me.nagaev.veles.otp24.acceptance.60f6fe2589bb",
+  "description": "Veles OTP-24 acceptance test registration (disposable, not a production registration)",
+  "path": "/Users/Shared/veles-acceptance/veles-otp24-acc-udv61rje/relay/pipe-relay",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  ]
+}

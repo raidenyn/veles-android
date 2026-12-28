@@ -1,0 +1,16 @@
+{
+  "proofs": [
+    {
+      "bytes": 128,
+      "phone_epoch_ms": 1798434263401,
+      "sha256": "2f158a4b876d79c643cf7d5d5f4f1f1974f93523c7508e219190152e8c73de8b",
+      "slot": "A"
+    },
+    {
+      "bytes": 128,
+      "phone_epoch_ms": 1798434217572,
+      "sha256": "ec499f1a1f5a7e56018b70b3b39deb08cd88452497accaac896627b36889719b",
+      "slot": "B"
+    }
+  ]
+}

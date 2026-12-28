@@ -221,10 +221,12 @@ def check_host_jobs(source, jobs):
         if "bridgeHostBuild" not in jobs.get(job, ""):
             errors.append("%s does not run bridgeHostBuild" % job)
     contract = jobs.get("build-contract", "")
-    if "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'" not in contract:
-        errors.append("build-contract does not run the host build-contract suite")
-    if source.count("test_build_contract.py") != 1:
-        errors.append("the host build-contract suite must run exactly once")
+    if "python3 -m unittest discover -s native-bridge/host/scripts -p 'test_*.py'" not in contract:
+        errors.append("build-contract does not run the host script suites")
+    if "python3 native-bridge/host/scripts/physical-matrix.py --check-matrix" not in contract:
+        errors.append("build-contract does not check the acceptance matrix")
+    if source.count("unittest discover -s native-bridge/host/scripts") != 1:
+        errors.append("the host script suites must run exactly once")
     return errors
 
 
@@ -539,7 +541,8 @@ class Workflows(unittest.TestCase):
         for old, new in (
             (".\\gradlew.bat bridgeHostToolchainCheck bridgeHostFormat bridgeHostLint bridgeHostTest",
              ".\\gradlew.bat bridgeHostToolchainCheck bridgeHostFormat bridgeHostTest"),
-            ("python3 -m unittest discover -s native-bridge/host/scripts -p 'test_build_contract.py'", "true"),
+            ("python3 -m unittest discover -s native-bridge/host/scripts -p 'test_*.py'", "true"),
+            ("python3 native-bridge/host/scripts/physical-matrix.py --check-matrix", "true"),
             ("bridgeHostTest bridgeHostFuzzSmoke\n", "bridgeHostTest\n"),
             ("      - run: ./gradlew bridgeHostTest bridgeHostFuzzSmoke\n",
              "      - run: ./gradlew bridgeHostTest bridgeHostFuzzSmoke\n      - run: ./gradlew bridgeInstallerTest\n"),

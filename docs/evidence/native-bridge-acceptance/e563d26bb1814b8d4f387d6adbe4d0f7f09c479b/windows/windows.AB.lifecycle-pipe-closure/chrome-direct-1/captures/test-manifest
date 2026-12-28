@@ -1,0 +1,9 @@
+{
+  "name": "me.nagaev.veles.otp24.acceptance.80b46b2bce58",
+  "description": "Veles OTP-24 acceptance test registration (disposable, not a production registration)",
+  "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  ]
+}

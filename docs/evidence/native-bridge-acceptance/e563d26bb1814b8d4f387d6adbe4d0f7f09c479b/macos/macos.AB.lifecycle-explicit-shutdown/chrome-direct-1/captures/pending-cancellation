@@ -1,0 +1,41 @@
+{
+  "armed": {
+    "candidates": [
+      "r9-0pu6b5",
+      "ra-dtsbf2"
+    ],
+    "checked_at": "2026-12-28T05:30:50.153181Z",
+    "connection": "connection-1",
+    "pending_before_trigger": [
+      "r9-0pu6b5",
+      "ra-dtsbf2",
+      "rb-yn76q6"
+    ],
+    "proven": true,
+    "request_id": "r9-0pu6b5",
+    "slot": "A"
+  },
+  "host_log_for_armed": [
+    {
+      "at": "2026-12-28T05:30:50.151Z",
+      "code": "internal",
+      "connection_handle": "connection-1",
+      "request_id": "r9-0pu6b5",
+      "seq": 8,
+      "stage": "shutdown",
+      "type": "error"
+    }
+  ],
+  "pending_after": [],
+  "shutdown_complete": [
+    {
+      "at": "2026-12-28T05:30:50.152Z",
+      "code": null,
+      "connection_handle": null,
+      "request_id": "rb-yn76q6",
+      "seq": 10,
+      "stage": null,
+      "type": "shutdown_complete"
+    }
+  ]
+}

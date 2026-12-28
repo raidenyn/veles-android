@@ -7,6 +7,8 @@ is the portable control plane only — no Tauri, no platform BLE stack, no simul
 - `protocol/docs/veles-v1.md` — wire protocol (framing, envelopes, exit-code contract
   OTP2-BRD-032).
 - `native-bridge/host/tests/process.rs` — the process-contract acceptance suite below.
+- [`docs/native-bridge-acceptance.md`](../../docs/native-bridge-acceptance.md) — the runs on a physical computer with two
+  phones; their results are in [`acceptance/matrix.json`](acceptance/matrix.json).
 - `docs/superpowers/plans/2026-10-31-otp24-production-bridge.md` — task plan; platform
   adapters (WinRT / CoreBluetooth) arrive with Tasks 6/7.
 
@@ -177,7 +179,8 @@ Chrome starts the host with exactly:
 
 - one required argument — the calling origin, `chrome-extension://<32-char-id>/`, which
   must be on the build-time allowlist (below); and
-- at most one documented platform launcher argument, `--parent-window=<handle>`.
+- on Windows only, at most one documented platform launcher argument,
+  `--parent-window=<handle>`. Every other platform refuses it.
 
 Anything else is refused with exit `2` and one bounded line on stderr
 (`veles-native-host: stage=launch_arguments` / `stage=launch_origin`): unknown flags (there

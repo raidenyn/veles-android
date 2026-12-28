@@ -12,6 +12,9 @@ import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -126,12 +129,34 @@ class SharingInteropPhysicalTest {
             val request = JSONObject(command.readText())
             val nonce = request.getString("nonce")
             if (request.getString("run_id") != id || nonce == handledNonce) return
-            require(request.getString("cmd") == "inject_duplicate_connected")
+            when (val cmd = request.getString("cmd")) {
+                "inject_duplicate_connected" -> injectAndAcknowledge(nonce, ack)
+                "drop_links" -> dropLinks(nonce, ack)
+                else -> error("Unknown fixture command $cmd")
+            }
+            handledNonce = nonce
+        }
+
+        private fun injectAndAcknowledge(nonce: String, ack: File) {
             lateinit var before: JSONObject
             instrumentation.runOnMainSync { before = injectDuplicateConnected() }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync { acknowledgeInjection(before, nonce, ack) }
-            handledNonce = nonce
+        }
+
+        /** The server's own disconnect for every link; the fixture keeps running. */
+        private fun dropLinks(nonce: String, ack: File) {
+            var at = 0L
+            var dropped = JSONArray()
+            instrumentation.runOnMainSync {
+                val own = requireNotNull(server)
+                val ids = (field(own, "devices") as Map<*, *>).keys.filterIsInstance<String>()
+                val disconnect = own.javaClass.getDeclaredMethod("disconnect", String::class.java).apply { isAccessible = true }
+                at = System.currentTimeMillis()
+                ids.forEach { disconnect.invoke(own, it) }
+                dropped = JSONArray(ids.map { SyntheticTransportFixture.sha256Hex(it.toByteArray()).take(16) })
+            }
+            write(ack, JSONObject().put("run_id", id).put("nonce", nonce).put("cmd", "drop_links").put("epoch_ms", at).put("peers", dropped))
         }
 
         private fun injectDuplicateConnected(): JSONObject {
@@ -166,8 +191,13 @@ class SharingInteropPhysicalTest {
                 states.put(state)
                 previousState = key
             }
+            val telemetry = requireNotNull(SyntheticTransportFixture.telemetry).snapshot()
             return JSONObject().put("run_id", id).put("status", "RUNNING")
-                .put("states", states).put("records", records).put("injections", injections).toString()
+                .put("states", states).put("records", records).put("injections", injections)
+                .put("transport", TransportTelemetryJson.live(telemetry))
+                .put("sampled_ms", System.currentTimeMillis())
+                .put("peers_dropped", telemetry.peersDropped)
+                .toString()
         }
     }
 
@@ -223,6 +253,38 @@ class SharingInteropPhysicalTest {
             SyntheticTransportFixture.telemetry = null
             TransportMode.instrumentationEcho = false
             readyFile.delete()
+        }
+    }
+
+    /** Advertises a service that is not Veles until the stop file exists: the control of the scan case. */
+    @Test fun holdUnrelatedAdvertiser() {
+        val id = runId()
+        val ready = File(context.filesDir, "otp23-unrelated-ready")
+        val stop = File(context.filesDir, "otp23-stop")
+        listOf(ready, stop).forEach { it.delete() }
+        val advertiser = requireNotNull(context.getSystemService(BluetoothManager::class.java).adapter.bluetoothLeAdvertiser)
+        val started = CountDownLatch(1)
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) = started.countDown()
+        }
+        try {
+            ActivityScenario.launch(PermissionsActivity::class.java).use {
+                advertiser.startAdvertising(
+                    AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).setConnectable(true).build(),
+                    AdvertiseData.Builder().addServiceUuid(ParcelUuid(UNRELATED_SERVICE)).build(),
+                    callback,
+                )
+                assertTrue("Advertising did not start", started.await(10, TimeUnit.SECONDS))
+                ready.writeText(id)
+                val deadline = SystemClock.elapsedRealtime() + 600000
+                while (!stop.exists()) {
+                    check(SystemClock.elapsedRealtime() < deadline) { "Physical fixture deadline expired" }
+                    Thread.sleep(100)
+                }
+            }
+        } finally {
+            advertiser.stopAdvertising(callback)
+            ready.delete()
         }
     }
 
@@ -350,6 +412,7 @@ class SharingInteropPhysicalTest {
     }
 
     private companion object {
+        val UNRELATED_SERVICE: UUID = UUID.fromString("8e40ffff-8f3c-4d1a-b64a-8e3c9b0d2a51")
         val SERVICE: UUID = UUID.fromString("8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51")
         val WRITE: UUID = UUID.fromString("8e400001-8f3c-4d1a-b64a-8e3c9b0d2a51")
         val NOTIFY: UUID = UUID.fromString("8e400002-8f3c-4d1a-b64a-8e3c9b0d2a51")

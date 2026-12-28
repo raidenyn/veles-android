@@ -1,0 +1,9 @@
+{
+  "ends_reported_before_the_stop": 0,
+  "scan_handle": "scan-4",
+  "stop_reply": {
+    "code": null,
+    "status": "stopped",
+    "type": "scan_state"
+  }
+}

@@ -1,0 +1,490 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "windows.AB.lifecycle-port-disconnect",
+  "declared_status": "MEASURED",
+  "recorded_at": "2026-12-28T05:04:58.010163Z",
+  "operator": "agent-operator",
+  "source": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2"
+  },
+  "evaluator": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "files": {
+      "acceptance/cases.json": "89de2e283c2a90b7dda1f401eabd68f746e90b651c1bc8e950d13d7d29317687",
+      "scripts/physical-matrix.py": "4aa6ac577e74a9a9ad8a9486d52d61db0077df934a18a60fdfec5fc76e13384f",
+      "scripts/validate-evidence.py": "e2cfc757e9d6ab7b7c163749e45e0eb4007e2ace38c0dc5138782b4e346adcd9"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "size": 867840,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "built_from_tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2",
+    "sha256_after_run": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb"
+  },
+  "os": {
+    "name": "windows",
+    "version": "11",
+    "build": "10.0.26300",
+    "arch": "AMD64"
+  },
+  "account": {
+    "id_sha256": "808f127894cfef4bae6a0fe939cb95cd787d8bf8717484c44cd62fb9799dc8e5"
+  },
+  "launch": {
+    "kind": "relay",
+    "relay_path": "C:\\veles-acceptance\\runs\\veles-otp24-acc-0bs0982j\\relay\\pipe-relay.exe",
+    "relay_sha256": "ad2a6b56e6b945dd04e4c232c3a84488460f9919fa7ba0c687918e92339b032e"
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "authenticode": "Get-AuthenticodeSignature status: NotSigned"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
+    "id_sha256": "67704ea7e6943068b7e799c5b0989e02c1ae484856cc5a5bcbd51f68c09f0cb6"
+  },
+  "test_manifest": {
+    "path": "captures/test-manifest",
+    "sha256": "86f46cd57c952d2b0b1a94876da53785979bbf1924e49dd229e85846d300cf19",
+    "host_sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "allowed_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "scope": "test_only_not_production_registration",
+    "host_name": "me.nagaev.veles.otp24.acceptance.c13f191a87ff"
+  },
+  "chrome": {
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "sha256": "15462c6d9bfd83f047f47944637c605a0493e0dd973007d936a36678d6c001d4",
+    "launch_args_sha256": "b1ba74e146c59d4eb1a7e232450614070af7ebad9fad6c1b7f35ddc58ea569dd",
+    "version": "Chrome/159.0.8154.113",
+    "profile": {
+      "path": "C:\\veles-acceptance\\runs\\veles-otp24-acc-0bs0982j\\chrome-profile",
+      "disposable": true,
+      "is_default_profile": false
+    },
+    "channel": "Chrome",
+    "extension_id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "extension_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "provenance": {
+      "source": "Browser.getVersion over DevTools",
+      "recorded_at": "2026-12-28T05:04:18.237702Z",
+      "capture_ref": "chrome-launch"
+    }
+  },
+  "phones": [
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "fixture_version": "unknown+1",
+      "clock_offset_ms": 46150.832,
+      "clock_uncertainty_ms": 34.696,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "fixture_version": "unknown+1",
+      "clock_offset_ms": -527.493,
+      "clock_uncertainty_ms": 21.971,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)"
+    }
+  ],
+  "links": [
+    {
+      "slot": "B",
+      "capture_ref": "bind-1",
+      "connected_at": "2026-12-28T05:04:36.451144Z",
+      "capacity": {
+        "kind": "att_mtu",
+        "value": 517
+      },
+      "payload_budget": 508
+    },
+    {
+      "slot": "A",
+      "capture_ref": "bind-2",
+      "connected_at": "2026-12-28T05:04:40.257234Z",
+      "capacity": {
+        "kind": "att_mtu",
+        "value": 517
+      },
+      "payload_budget": 508
+    }
+  ],
+  "wrapper_exception": {
+    "scope": "windows_chrome_never_visible_wrapper_only",
+    "used": true,
+    "visible": false,
+    "capture_ref": "live-hygiene"
+  },
+  "pending_request_handling": {
+    "mode": "eof_unobservable",
+    "trigger": "literal_port_disconnect",
+    "per_request_outcome": "unknown",
+    "host_correlated_cancellation_claimed": false,
+    "reason": "abrupt EOF on the Native Messaging pipe: the connector is detached and Chrome owns the pipe, so the host's per-request terminal events are not observable; any connector-synthesized port_closed is local only and is not host evidence",
+    "capture_ref": "pending-disposition"
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "launch_chrome_disposable",
+      "started_at": "2026-12-28T05:04:16.134510Z",
+      "ended_at": "2026-12-28T05:04:18.237741Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "load_extension",
+      "started_at": "2026-12-28T05:04:18.237761Z",
+      "ended_at": "2026-12-28T05:04:18.365189Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "connect_native",
+      "started_at": "2026-12-28T05:04:18.365222Z",
+      "ended_at": "2026-12-28T05:04:18.600076Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "negotiate_ready",
+      "started_at": "2026-12-28T05:04:18.600105Z",
+      "ended_at": "2026-12-28T05:04:21.241180Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "start_scan",
+      "started_at": "2026-12-28T05:04:21.241208Z",
+      "ended_at": "2026-12-28T05:04:21.335560Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "connect_phone_A",
+      "started_at": "2026-12-28T05:04:21.335597Z",
+      "ended_at": "2026-12-28T05:04:40.413705Z",
+      "result": "ok"
+    },
+    {
+      "seq": 6,
+      "name": "connect_phone_B",
+      "started_at": "2026-12-28T05:04:40.413727Z",
+      "ended_at": "2026-12-28T05:04:40.413735Z",
+      "result": "ok"
+    },
+    {
+      "seq": 7,
+      "name": "prove_bytes_both_links",
+      "started_at": "2026-12-28T05:04:40.413738Z",
+      "ended_at": "2026-12-28T05:04:42.374268Z",
+      "result": "ok"
+    },
+    {
+      "seq": 8,
+      "name": "observe_live_hygiene",
+      "started_at": "2026-12-28T05:04:42.374290Z",
+      "ended_at": "2026-12-28T05:04:49.243124Z",
+      "result": "ok"
+    },
+    {
+      "seq": 9,
+      "name": "literal_port_disconnect",
+      "started_at": "2026-12-28T05:04:49.243145Z",
+      "ended_at": "2026-12-28T05:04:49.249577Z",
+      "result": "ok"
+    },
+    {
+      "seq": 10,
+      "name": "observe_last_json",
+      "started_at": "2026-12-28T05:04:49.249593Z",
+      "ended_at": "2026-12-28T05:04:49.267656Z",
+      "result": "ok"
+    },
+    {
+      "seq": 11,
+      "name": "observe_stdout_close",
+      "started_at": "2026-12-28T05:04:49.267681Z",
+      "ended_at": "2026-12-28T05:04:49.274410Z",
+      "result": "ok"
+    },
+    {
+      "seq": 12,
+      "name": "observe_process_exit",
+      "started_at": "2026-12-28T05:04:49.274427Z",
+      "ended_at": "2026-12-28T05:04:49.643004Z",
+      "result": "ok"
+    },
+    {
+      "seq": 13,
+      "name": "observe_link_release",
+      "started_at": "2026-12-28T05:04:49.643026Z",
+      "ended_at": "2026-12-28T05:04:53.104166Z",
+      "result": "ok"
+    },
+    {
+      "seq": 14,
+      "name": "record_pending_disposition",
+      "started_at": "2026-12-28T05:04:53.104190Z",
+      "ended_at": "2026-12-28T05:04:53.109779Z",
+      "result": "ok"
+    },
+    {
+      "seq": 15,
+      "name": "reopen_and_refuse_old_handles",
+      "started_at": "2026-12-28T05:04:53.109798Z",
+      "ended_at": "2026-12-28T05:04:55.622962Z",
+      "result": "ok"
+    },
+    {
+      "seq": 16,
+      "name": "observe_hygiene",
+      "started_at": "2026-12-28T05:04:55.622983Z",
+      "ended_at": "2026-12-28T05:04:57.348258Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "registration-setup",
+      "kind": "registration",
+      "path": "captures/registration-setup",
+      "sha256": "6bf4749bdc1519bf677692bd947d22981f42c7ff39e1a12ddef8ff2fc12273e6",
+      "size": 368
+    },
+    {
+      "name": "test-manifest",
+      "kind": "test_manifest",
+      "path": "captures/test-manifest",
+      "sha256": "86f46cd57c952d2b0b1a94876da53785979bbf1924e49dd229e85846d300cf19",
+      "size": 363
+    },
+    {
+      "name": "baseline-processes",
+      "kind": "process",
+      "path": "captures/baseline-processes",
+      "sha256": "20e9e3344e28b76208e982117022958e8b2063ef261f4df20237d32896f02072",
+      "size": 41
+    },
+    {
+      "name": "chrome-launch",
+      "kind": "chrome_cdp",
+      "path": "captures/chrome-launch",
+      "sha256": "00284eef21df9f2b62b1bdb3babdbba37c4f86388a0b324e594300b3e36bdf97",
+      "size": 960
+    },
+    {
+      "name": "extension-load",
+      "kind": "chrome_cdp",
+      "path": "captures/extension-load",
+      "sha256": "c3e3a94917c5fe795a8b4e6e695b9113ada35dd683558f4be6128b321d457e6a",
+      "size": 47
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "bb5bb1b4869dad35310e5a622c6e8269d299378e0881074879d0af453a31b8c3",
+      "size": 215
+    },
+    {
+      "name": "host-process",
+      "kind": "process",
+      "path": "captures/host-process",
+      "sha256": "bb1618e2cd522987a44657d65d4faad479f98d848395a06da682a9345a7db2aa",
+      "size": 424
+    },
+    {
+      "name": "start-scan-reply",
+      "kind": "host_events",
+      "path": "captures/start-scan-reply",
+      "sha256": "91be3f92453e741906214d4b0cab31252a641c9b708d349e56d69f80e4f1af1c",
+      "size": 151
+    },
+    {
+      "name": "phone-binding",
+      "kind": "phone_telemetry",
+      "path": "captures/phone-binding",
+      "sha256": "a7f0017229f447c5aa7299f4224d2fe7b6cb1fa33b1c23be765799dc5e04d788",
+      "size": 2339
+    },
+    {
+      "name": "bind-1",
+      "kind": "phone_telemetry",
+      "path": "captures/bind-1",
+      "sha256": "d860ab6587f20d933f379f257364634361d0e457d492263edecdc7657d6cb2a5",
+      "size": 190
+    },
+    {
+      "name": "bind-2",
+      "kind": "phone_telemetry",
+      "path": "captures/bind-2",
+      "sha256": "5b9747652779664f958dc86407990a6772fd1c8dadd73402fcb6024c5df48cb3",
+      "size": 190
+    },
+    {
+      "name": "bytes-proven",
+      "kind": "phone_telemetry",
+      "path": "captures/bytes-proven",
+      "sha256": "3c0a11221c2367dbe334781afcce9417e062dd585c46a9d3153ac27340e51361",
+      "size": 369
+    },
+    {
+      "name": "live-hygiene",
+      "kind": "hygiene",
+      "path": "captures/live-hygiene",
+      "sha256": "e8e304db6a0cb57e2014f69cbbbd3ed8bf41eccdf2277fcaace0617c810f9a0b",
+      "size": 1538
+    },
+    {
+      "name": "trigger-literal_port_disconnect",
+      "kind": "chrome_cdp",
+      "path": "captures/trigger-literal_port_disconnect",
+      "sha256": "3dc9ba2b55f8ba35aa38db0b89036a0ae6d809b416101c4504e4f9ac94e0bced",
+      "size": 100
+    },
+    {
+      "name": "last-json",
+      "kind": "host_events",
+      "path": "captures/last-json",
+      "sha256": "388fec9e0dd0cbae4cc2326e384e2472728d9f47e1b2714de9e9b487ea0eb132",
+      "size": 199
+    },
+    {
+      "name": "stdout-close",
+      "kind": "host_events",
+      "path": "captures/stdout-close",
+      "sha256": "770b27a74f815c360c78c0f009c042dc77c9985091f2a643a3ed2275bc5ecbb2",
+      "size": 74
+    },
+    {
+      "name": "process-exit",
+      "kind": "process",
+      "path": "captures/process-exit",
+      "sha256": "9f3d52635a2c2b25808ff2c1892c673433310f262d50752cb2e53f6885d8bbd5",
+      "size": 107
+    },
+    {
+      "name": "link-release",
+      "kind": "phone_telemetry",
+      "path": "captures/link-release",
+      "sha256": "e8b5f5c87436763c889172e03fc2a20eb47b36971e7828e2106053f7bde71d20",
+      "size": 602
+    },
+    {
+      "name": "pending-disposition",
+      "kind": "host_events",
+      "path": "captures/pending-disposition",
+      "sha256": "e927b44e305a515d2df991b15cf6ce9fba474be8cb40a62706901ebc3077c1f5",
+      "size": 450
+    },
+    {
+      "name": "reopen-old-handles",
+      "kind": "host_events",
+      "path": "captures/reopen-old-handles",
+      "sha256": "01e4c25a7507d8aff951a7d8c7b9afce6eec4a4ccab3cb4c613a3705d06d9550",
+      "size": 382
+    },
+    {
+      "name": "hygiene-no_filesystem_write_outside_test_dirs",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_filesystem_write_outside_test_dirs",
+      "sha256": "fd0002fc93edaf503a5dc98c80507f69099d6ec6804700f132d7597a2412fb53",
+      "size": 282
+    },
+    {
+      "name": "hygiene-no_registry_write_outside_test_manifest",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_registry_write_outside_test_manifest",
+      "sha256": "90e7a839d1d3cf136b2419f974b84e7e70d37ceadbdb55709d21195c383594b3",
+      "size": 353
+    },
+    {
+      "name": "hygiene-no_top_level_window",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_top_level_window",
+      "sha256": "1b4d301eae2a65a246c59e7f4be6609fac77923ee014cf6006be863bb32fc5a2",
+      "size": 43
+    },
+    {
+      "name": "hygiene-no_network_endpoint",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_network_endpoint",
+      "sha256": "1b4d301eae2a65a246c59e7f4be6609fac77923ee014cf6006be863bb32fc5a2",
+      "size": 43
+    },
+    {
+      "name": "registration-restore",
+      "kind": "registration",
+      "path": "captures/registration-restore",
+      "sha256": "57ed2552de977f0a33dd04ea2fb2e267af3d9876a9ed1f7b3004514eb67107f1",
+      "size": 296
+    }
+  ],
+  "observations": [
+    {
+      "name": "no_filesystem_write_outside_test_dirs",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_filesystem_write_outside_test_dirs"
+    },
+    {
+      "name": "no_registry_write_outside_test_manifest",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_registry_write_outside_test_manifest"
+    },
+    {
+      "name": "no_top_level_window",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_top_level_window"
+    },
+    {
+      "name": "no_network_endpoint",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_network_endpoint"
+    }
+  ],
+  "controls": [
+    {
+      "name": "baseline_observation_before_launch",
+      "result": "pass",
+      "evidence_ref": "baseline-processes"
+    },
+    {
+      "name": "bytes_proven_before_trigger",
+      "result": "pass",
+      "evidence_ref": "bytes-proven"
+    },
+    {
+      "name": "release_measured_independently_of_process_exit",
+      "result": "pass",
+      "evidence_ref": "link-release"
+    },
+    {
+      "name": "survivor_progress_not_applicable_for_global_trigger",
+      "result": "pass",
+      "evidence_ref": "link-release"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "cd07986f5e6993b30a15aa5bed5de0bf3b4db588c02f969618a6fa2a1e199800"
+  }
+}

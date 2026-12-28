@@ -1,0 +1,166 @@
+{
+  "ack_phone_ms": 1798434664967,
+  "candidates": [
+    "rn-et66nt"
+  ],
+  "checked_at": "2026-12-28T05:10:19.969562Z",
+  "command_ms": 1798434618613,
+  "connection": "connection-1",
+  "feed": [
+    {
+      "code": null,
+      "ended_ms": 1798434618706,
+      "posted_ms": 1798434618612,
+      "request_id": "ra-zkfj94",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434618800,
+      "posted_ms": 1798434618612,
+      "request_id": "rb-uodwek",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434618894,
+      "posted_ms": 1798434618612,
+      "request_id": "rc-vj6x7s",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434618988,
+      "posted_ms": 1798434618612,
+      "request_id": "rd-k8sfdo",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619081,
+      "posted_ms": 1798434618706,
+      "request_id": "re-bgz8xm",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619175,
+      "posted_ms": 1798434618800,
+      "request_id": "rf-fsxnr2",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619269,
+      "posted_ms": 1798434618894,
+      "request_id": "rg-j9f73d",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619362,
+      "posted_ms": 1798434618988,
+      "request_id": "rh-fjdliv",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619455,
+      "posted_ms": 1798434619081,
+      "request_id": "ri-g29hma",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619549,
+      "posted_ms": 1798434619176,
+      "request_id": "rj-k8037i",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619642,
+      "posted_ms": 1798434619270,
+      "request_id": "rk-uah9zf",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619736,
+      "posted_ms": 1798434619363,
+      "request_id": "rl-0dxkp2",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798434619831,
+      "posted_ms": 1798434619455,
+      "request_id": "rm-58o61c",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798434619869,
+      "posted_ms": 1798434619549,
+      "request_id": "rn-et66nt",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798434619869,
+      "posted_ms": 1798434619642,
+      "request_id": "ro-iqffeu",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798434619869,
+      "posted_ms": 1798434619736,
+      "request_id": "rp-mhawmw",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798434619869,
+      "posted_ms": 1798434619831,
+      "request_id": "rq-yatomz",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    }
+  ],
+  "proven": true,
+  "slot": "A"
+}

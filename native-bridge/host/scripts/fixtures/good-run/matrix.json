@@ -1,0 +1,160 @@
+{
+  "synthetic": true,
+  "statement": "SYNTHETIC fixture for the tests of the matrix check. Nothing here ran.",
+  "frozen_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "decision": "OPEN",
+  "physical_acceptance_complete": false,
+  "rows": [
+    {
+      "id": "windows.none.ready-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.A.scanning-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.transfer-boundaries",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.teardown-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.lifecycle-port-disconnect",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.lifecycle-tab-close",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.lifecycle-pipe-closure",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.lifecycle-explicit-shutdown",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.AB.per-phone-failure",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.none.direct-eof-clean",
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/windows/windows.none.direct-eof-clean/1",
+          "launch": "direct",
+          "verdict": "PASS",
+          "run_sha256": "40b88d66bc15937b8b23c257ce96057a9ab93942fc6c040b8936912d41e1a93a"
+        }
+      ],
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/anchor-windows.json",
+      "cases": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cases.json",
+      "adjudication": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/review.md",
+      "not_shown": []
+    },
+    {
+      "id": "windows.none.direct-eof-truncated",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.A.error-radio-off",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.A.error-no-adapter",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "windows.A.error-service-denial",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.none.ready-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.A.scanning-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.transfer-boundaries",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.teardown-hygiene",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.lifecycle-port-disconnect",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.lifecycle-tab-close",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.lifecycle-pipe-closure",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.lifecycle-explicit-shutdown",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.AB.per-phone-failure",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.none.direct-eof-clean",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.none.direct-eof-truncated",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.A.error-radio-off",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.A.error-no-adapter",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    },
+    {
+      "id": "macos.A.error-service-denial",
+      "status": "BLOCKED",
+      "reason": "synthetic: not run"
+    }
+  ]
+}

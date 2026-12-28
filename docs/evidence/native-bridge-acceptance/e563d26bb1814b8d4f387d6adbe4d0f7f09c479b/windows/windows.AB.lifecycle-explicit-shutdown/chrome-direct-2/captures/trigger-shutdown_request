@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-28T05:13:22.252252Z",
+  "result": {
+    "api_version": 1,
+    "envelope_version": 1,
+    "request_id": "rb-wade54",
+    "type": "shutdown_complete"
+  },
+  "trigger": "shutdown_request"
+}

@@ -1,0 +1,130 @@
+{
+  "ack_phone_ms": 1798435989212,
+  "candidates": [
+    "rj-1mov44"
+  ],
+  "checked_at": "2026-12-28T05:32:24.270437Z",
+  "command_ms": 1798435942733,
+  "connection": "connection-1",
+  "feed": [
+    {
+      "code": null,
+      "ended_ms": 1798435942734,
+      "posted_ms": 1798435942732,
+      "request_id": "ra-gicv0m",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435942735,
+      "posted_ms": 1798435942732,
+      "request_id": "rb-pztjkb",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435942886,
+      "posted_ms": 1798435942733,
+      "request_id": "rc-njoz20",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943068,
+      "posted_ms": 1798435942733,
+      "request_id": "rd-mkfo2h",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943223,
+      "posted_ms": 1798435942734,
+      "request_id": "re-6les6d",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943401,
+      "posted_ms": 1798435942735,
+      "request_id": "rf-4sxt3y",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943550,
+      "posted_ms": 1798435942887,
+      "request_id": "rg-p1xdqi",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943820,
+      "posted_ms": 1798435943069,
+      "request_id": "rh-8b4398",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": null,
+      "ended_ms": 1798435943998,
+      "posted_ms": 1798435943224,
+      "request_id": "ri-cqj0z3",
+      "stage": null,
+      "synthesized": false,
+      "type": "sent"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798435944072,
+      "posted_ms": 1798435943403,
+      "request_id": "rj-1mov44",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798435944072,
+      "posted_ms": 1798435943551,
+      "request_id": "rk-3gt36b",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798435944072,
+      "posted_ms": 1798435943821,
+      "request_id": "rl-oaynym",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    },
+    {
+      "code": "send_failed",
+      "ended_ms": 1798435944072,
+      "posted_ms": 1798435944000,
+      "request_id": "rm-a6kj5j",
+      "stage": "link_lost",
+      "synthesized": false,
+      "type": "error"
+    }
+  ],
+  "proven": true,
+  "slot": "A"
+}

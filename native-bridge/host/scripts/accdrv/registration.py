@@ -20,6 +20,7 @@ import re
 import sys
 from pathlib import Path
 
+from . import files
 from .errors import Blocked, Refused
 from .ids import ORIGIN_RE
 
@@ -53,8 +54,9 @@ def _abs_ok(path, family):
     return path.startswith("/") and "\x00" not in path
 
 
-def build_manifest(name, exe, origin, family):
-    """The exact host manifest for `exe`. Refuses anything but the real production executable."""
+def build_manifest(name, exe, origin, family, program="veles-native-host"):
+    """The exact host manifest for `exe`. Refuses anything but the real production executable, or the relay in front of it
+    when `program` names it."""
     exe = str(exe)
     if not name.startswith(NAME_PREFIX) or not HOST_NAME_RE.match(name):
         raise Refused(f"host name must be {NAME_PREFIX}<run id>")
@@ -63,7 +65,7 @@ def build_manifest(name, exe, origin, family):
     if family not in ("windows", "posix") or not _abs_ok(exe, family):
         raise Refused(f"{exe!r} is not an absolute {family} path")
     base = re.split(r"[\\/]", exe)[-1]
-    if base.casefold() != ("veles-native-host.exe" if family == "windows" else "veles-native-host"):
+    if base.casefold() != (program + ".exe" if family == "windows" else program):
         raise Refused(f"{base!r} is not the production host name for {family}")
     if re.search(r"(^|[\\/])\.\.?([\\/]|$)", exe):
         raise Refused("executable path must be normalized")
@@ -100,13 +102,8 @@ def check_executable(exe, family):
 
 
 def write_exclusive(path, data):
-    """Create `path` with `data`; never overwrites; durable before returning."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    try:
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    """Create `path` with `data`; never overwrites; complete, durable and read back before returning."""
+    files.write_new(path, data)
 
 
 # ---- macOS: manifest inside the disposable profile only -----------------------------------------------------------
@@ -175,6 +172,12 @@ class ProfileManifestRegistration:
         self.path = directory / f"{self.name}.json"
         write_exclusive(self.path, self.manifest_bytes)
         return str(self.path)
+
+    reads_back_after_launch = True  # the file exists only once Chrome's profile does
+
+    def read_back(self, profile):
+        """The bytes of the manifest in the disposable profile, which is the file that Chrome reads."""
+        return (Path(profile) / "NativeMessagingHosts" / f"{self.name}.json").read_bytes()
 
     recovery_hint = ""  # nothing global exists to recover on macOS
 
@@ -444,6 +447,10 @@ class WindowsRegistration:
             raise Refused("registry read-back differs from the written manifest path")
         self._write_journal("registered")
         return {"scope": "hkcu_unique_key", "key": self.key, "manifest_path": self.manifest_path, "subkeys_before": self.before}
+
+    def read_back(self):
+        """The bytes of the file that the registry value names, which is what Chrome reads."""
+        return Path(self.b.get_default(self.key)).read_bytes()
 
     def unregister(self):
         return restore(self.b, self.journal)

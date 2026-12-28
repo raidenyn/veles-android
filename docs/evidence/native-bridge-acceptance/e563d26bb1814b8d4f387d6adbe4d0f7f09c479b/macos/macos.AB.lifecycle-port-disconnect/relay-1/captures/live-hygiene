@@ -1,0 +1,43 @@
+{
+  "host_pid": 35314,
+  "samples": [
+    {
+      "between": [
+        {
+          "pid": 35297,
+          "relay": true,
+          "windows": {
+            "message_only": [],
+            "top_hidden": [],
+            "top_visible": []
+          }
+        }
+      ],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    },
+    {
+      "between": [
+        {
+          "pid": 35297,
+          "relay": true,
+          "windows": {
+            "message_only": [],
+            "top_hidden": [],
+            "top_visible": []
+          }
+        }
+      ],
+      "endpoints": [],
+      "windows": {
+        "message_only": [],
+        "top_hidden": [],
+        "top_visible": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "exit_code": "not observable (Chrome-owned)",
+  "gone_after_s": 0.08,
+  "host_pid": 38107,
+  "trigger": "shutdown_request"
+}

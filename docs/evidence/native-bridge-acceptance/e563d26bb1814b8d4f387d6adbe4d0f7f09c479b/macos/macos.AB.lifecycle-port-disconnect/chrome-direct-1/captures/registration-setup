@@ -1,0 +1,18 @@
+{
+  "dirs_checked": [
+    "/Library/Google/Chrome/NativeMessagingHosts",
+    "/Users/<user>/.config/chromium/NativeMessagingHosts",
+    "/Users/<user>/.config/google-chrome/NativeMessagingHosts",
+    "/Users/<user>/Library/Application Support/Google/Chrome/NativeMessagingHosts",
+    "/etc/opt/chrome/native-messaging-hosts"
+  ],
+  "entry_counts": {
+    "/Library/Google/Chrome/NativeMessagingHosts": 5,
+    "/Users/<user>/.config/chromium/NativeMessagingHosts": null,
+    "/Users/<user>/.config/google-chrome/NativeMessagingHosts": null,
+    "/Users/<user>/Library/Application Support/Google/Chrome/NativeMessagingHosts": 6,
+    "/etc/opt/chrome/native-messaging-hosts": null
+  },
+  "scope": "disposable_profile_only",
+  "snapshot_sha256": "09d8cad38d8fc93488ff439cf77e109472f2dee9797167694b26372dae5006bd"
+}

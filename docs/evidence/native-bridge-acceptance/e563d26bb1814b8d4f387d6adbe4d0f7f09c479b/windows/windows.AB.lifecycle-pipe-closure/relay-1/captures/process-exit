@@ -1,0 +1,6 @@
+{
+  "exit_code": 0,
+  "gone_after_s": 0.327,
+  "host_pid": 116708,
+  "trigger": "chrome_owned_pipe_closure"
+}

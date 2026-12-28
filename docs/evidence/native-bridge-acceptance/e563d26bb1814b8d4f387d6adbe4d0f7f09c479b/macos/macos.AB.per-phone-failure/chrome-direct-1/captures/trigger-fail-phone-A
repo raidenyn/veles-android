@@ -1,0 +1,5 @@
+{
+  "armed_in_flight_send": true,
+  "at": "2026-12-28T05:32:22.731191Z",
+  "trigger": "fail_phone_A_link"
+}

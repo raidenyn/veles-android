@@ -20,6 +20,7 @@ from . import chrome as chrome_mod
 from .chrome import ChromeSession
 from .errors import Blocked, Refused
 from .lifecycle import Ctx, UnattachedRig, run_case
+from . import redact, wiring
 from .recorder import Recorder
 
 HOST_DIR = Path(__file__).resolve().parents[2]
@@ -57,9 +58,21 @@ def anchor_fields(anchor, host, attest):
     }
 
 
-def os_fields(family):
+def new_redactor(key=None):
+    """The redactor of one run. Without the run set's private key the hashes are unlinkable between runs."""
+    return redact.Redactor(key or os.urandom(32), login=getpass.getuser())
+
+
+def os_fields(family, redactor):
     return {"os": {"name": family, "version": platform.release(), "build": platform.version(), "arch": platform.machine()},
-            "account": {"id_sha256": hashlib.sha256(getpass.getuser().encode()).hexdigest()}}
+            "account": {"id_sha256": redactor.identity("account", getpass.getuser())}}
+
+
+def private_signing(signing, redactor):
+    """The signing identity names a person: keep the certificate hash, key the rest. The identity was checked before."""
+    return {**signing, "identity": "Apple Development (name withheld)",
+            "authority_id": redactor.identity("authority", signing["identity"]),
+            "team_id": redactor.identity("team", signing["team_id"])}
 
 
 def blocked_record(case, host, out, reasons, fields=None):
@@ -85,8 +98,9 @@ class _Assembly:
     """The parts of one case run, put together step by step. It owns the work directory and the run lock, so whatever was
     acquired before a step failed is still given back by `release`."""
 
-    def __init__(self, case, host, family, rec, run, guard):
+    def __init__(self, case, host, family, rec, run, guard, launch):
         self.case, self.host, self.family, self.rec, self.run, self.guard = case, host, family, rec, run, guard
+        self.launch = launch
         self.host_name = self.work = self.lock = self.observer = self.chrome = self.registration = None
 
     def choose_host_name(self):
@@ -100,7 +114,8 @@ class _Assembly:
         try:
             self.work = Path(tempfile.mkdtemp(prefix=reg.WORK_PREFIX, dir=temp_root))
             if self.case["requires_signing"] or self.family == "macos":
-                self.rec.fields["signing"] = macid.read_signing(self.host, self.run, self.work / "certs")
+                signing = macid.read_signing(self.host, self.run, self.work / "certs")
+                self.rec.fields["signing"] = private_signing(signing, self.rec.redactor)
                 self.guard("after codesign")  # the signature read must describe the bytes that were anchored
             elif self.family == "windows":
                 self.rec.fields["signing"] = {"authenticode": macid.windows_authenticode(str(self.host), self.run)}
@@ -112,11 +127,20 @@ class _Assembly:
 
     def _record_adapter(self, probe, adapter_run):
         try:
-            self.rec.fields["adapter"] = probe(self.family, adapter_run)
+            adapter = probe(self.family, adapter_run)
+            self.rec.fields["adapter"] = {**adapter, "id_sha256": self.rec.redactor.identity("adapter", adapter["id_sha256"])}
         except Blocked as e:
             self.rec.block(f"adapter identity: {e}")
             return False
         return True
+
+    def monitor_writes(self, factory, child_env):
+        """The write monitor of a Chrome case, or None. What it sets in the environment applies to Chrome."""
+        if factory is None or self.case["kind"] != "chrome":
+            return None
+        monitor = factory(self.family, self.case, self.work, self.host)
+        child_env.update(getattr(monitor, "env", {}))
+        return monitor
 
     def add_observer(self, windows_census):
         self.observer = observers.Observer("windows" if self.family == "windows" else "macos", self.run, windows_census)
@@ -126,7 +150,9 @@ class _Assembly:
         reason is recorded."""
         if self.case["kind"] != "chrome":
             return True
-        manifest = reg.build_manifest(self.host_name, self.host, origin, _path_family(self.case))
+        self.launch.prepare(self.work, _sha256_of)
+        self.rec.fields["launch"] = self.launch.block()
+        manifest = reg.build_manifest(self.host_name, self.launch.path, origin, _path_family(self.case), self.launch.program)
         if self.family == "macos":
             self._prepare_macos_chrome(manifest, home, system_root, new_session)
             return True
@@ -171,6 +197,21 @@ class _Assembly:
             _rmtree(self.work)
 
 
+def _sha256_of(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _launch_guard(host, sha256, launch):
+    """The bridge, and the relay once it is in place, still have the anchored bytes."""
+    bridge = anchor_mod.host_guard(host, sha256)
+
+    def check(where):
+        bridge(where)
+        if launch.sha256 is not None and _sha256_of(launch.path) != launch.sha256:
+            raise Blocked(f"the relay changed {where}")
+    return check
+
+
 def _given(**options):
     """The options that were given a value; the callee's own defaults apply to the others."""
     return {name: value for name, value in options.items() if value}
@@ -184,10 +225,10 @@ def _path_family(case):
     return "windows" if case["platform"] == "windows" else "posix"
 
 
-def _identify(case, host, anchor, family, attest, extension_dir):
+def _identify(case, host, anchor, family, attest, extension_dir, operator):
     """(run.json identity fields, extension (id, origin) or None, blocker or None) before anything is started."""
     try:
-        fields = {"operator": getpass.getuser(), **anchor_fields(anchor, host, attest)}
+        fields = {"operator": operator, **anchor_fields(anchor, host, attest)}
     except Blocked as e:
         return {}, None, str(e)
     if case["platform"] != family:
@@ -203,7 +244,8 @@ def _identify(case, host, anchor, family, attest, extension_dir):
 def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=False, run=None, backend_factory=None,
                  session_factory=ChromeSession, popen=subprocess.Popen, rig=None, pipe_tap=None, windows_census=None,
                  home=None, env=None, extension_dir=EXT_DIR, clock=None, sleep=None, rec_clock=None, state_dir=None,
-                 system_root="/", temp_root=None, adapter=None):
+                 system_root="/", temp_root=None, adapter=None, operator="agent-operator", key=None, launch="chrome-direct",
+                 relay=None, write_monitor=None):
     """Returns the finalized run.json dict (never PASS). Anything that goes wrong after the output directory exists
     still yields a BLOCKED record (unexpected exceptions are flagged `driver_errors`).
 
@@ -219,33 +261,37 @@ def execute_case(case, host, chrome_path, out, anchor, *, family=None, attest=Fa
     if out.exists():
         raise Refused(f"{out} exists; evidence is never overwritten")
     reg.check_executable(host, _path_family(case))
-    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir)
+    started = wiring.launch_for(case, launch, host, relay, anchor)
+    fields, extension, blocker = _identify(case, host, anchor, family, attest, extension_dir, operator)
     if blocker is not None:
         return blocked_record(case, host, out, [blocker], fields)
     ext_id, origin = extension
     anchored_sha = anchor.get("binary_sha256") or fields["binary"]["sha256"]
-
-    def guard(where):
-        return anchor_mod.host_guard(host, anchored_sha)(where)
-    fields.update(os_fields(family))
+    guard = _launch_guard(host, anchored_sha, started)
+    redactor = new_redactor(key)
+    fields.update(os_fields(family, redactor))
     child_env = chrome_mod.clean_env(env)  # one scrubbed environment for Chrome AND direct launches
-    rec = Recorder(out, case, **_given(clock=rec_clock))
+    rec = Recorder(out, case, redactor=redactor, **_given(clock=rec_clock))
     rec.fields.update(fields)
+    rec.fields["launch"] = started.block()
 
     def new_session(work, before_launch):
         return session_factory(chrome_path, work, home, child_env, before_launch=before_launch, **_session_options(popen, sleep))
-    parts = _Assembly(case, host, family, rec, run, guard)
+    parts = _Assembly(case, host, family, rec, run, guard, started)
     try:
         parts.choose_host_name()
         rec.fields["chrome_extension"] = {"id": ext_id, "origin": origin}
         if not parts.record_identity(temp_root, adapter or probes.adapter_context, adapter_run):
             return rec.finalize()
+        monitor = parts.monitor_writes(write_monitor, child_env)
         parts.add_observer(windows_census)
         if not parts.prepare_chrome(origin, new_session, home, system_root, backend_factory, state_dir, env):
             return rec.finalize()
         ctx = Ctx(case, rec, chrome=parts.chrome, observer=parts.observer, host_exe=str(host), host_name=parts.host_name, ext_dir=str(extension_dir),
-                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap, popen=guarded_popen(popen, guard), guard=guard,
-                  env=child_env, **_given(sleep=sleep, clock=clock))
+                  ext_id=ext_id, origin=origin, rig=rig or UnattachedRig(), pipe_tap=pipe_tap or started.tap,
+                  popen=guarded_popen(popen, guard), guard=guard, env=child_env, write_monitor=monitor,
+                  relay_exe=started.relay_exe,
+                  **_given(sleep=sleep, clock=clock))
         return run_case(ctx, parts.registration, post_checks=(_rehash_check(host, anchored_sha),))
     except (KeyboardInterrupt, SystemExit):
         raise
