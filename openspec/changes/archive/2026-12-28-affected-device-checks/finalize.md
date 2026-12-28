@@ -6,9 +6,9 @@
 ## Branch state
 - **Branch**: `feat/264-device-checks-in-5-minutes-affected-case`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/275`
+- **Archive**: `openspec/changes/archive/2026-12-28-affected-device-checks/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-264-device-checks--bcde48fd4a24ab43`
