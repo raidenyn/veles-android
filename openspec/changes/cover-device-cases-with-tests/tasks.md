@@ -7,8 +7,8 @@
 
 ## 2. Replay in the native host
 
-- [ ] 2.1 `recorded_runs.rs` replays the records of D3 marked H through the core and compares every event; what the core decides itself is not injected
-- [ ] 2.2 The end of the input with two open links, and with an open connect, gives every link and scan to the backend for release; `cargo test --locked` passes
+- [x] 2.1 `recorded_runs.rs` replays the records of D3 marked H through the core and compares every event; what the core decides itself is not injected (evidence: `recorded_runs.rs` 17/17 at e3514d6b)
+- [x] 2.2 The end of the input with two open links, and with an open connect, gives every link and scan to the backend for release; `cargo test --locked` passes (evidence: `end_of_input_releases_*`, `cargo test --locked` at e3514d6b)
 
 ## 3. Browser with a simulated host
 
