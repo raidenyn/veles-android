@@ -102,7 +102,8 @@
         "protocol/"
       ],
       "ci-paths": [
-        ".githooks/install-hooks.gradle.kts"
+        ".githooks/install-hooks.gradle.kts",
+        "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/"
       ],
       "jobs": [
         "lint",
@@ -135,7 +136,15 @@
         "gradle.properties"
       ],
       "ci-paths": [
-        ".editorconfig"
+        ".editorconfig",
+        "docs/device-runs.md",
+        "docs/evidence/",
+        "native-bridge/host/tests/",
+        "android/system-tests/",
+        "android/app/src/test/java/me/nagaev/veles/delivery/",
+        "android/app/src/test/java/me/nagaev/veles/sharing/",
+        "android/app/src/androidTest/java/me/nagaev/veles/connections/",
+        "android/app/src/androidTest/java/me/nagaev/veles/pairing/"
       ],
       "jobs": [
         "lint",
@@ -250,7 +259,7 @@
       ],
       "ci-paths": [
         "docs/reproducible-builds.md",
-        "docs/evidence/native-bridge-acceptance/"
+        "docs/evidence/"
       ],
       "jobs": [
         "lint",
@@ -375,7 +384,8 @@
         ".agents/harness/",
         ".agents/harness.json",
         ".agents/hooked-rules/",
-        "native-bridge/feasibility/scripts/"
+        "native-bridge/feasibility/scripts/",
+        "web-extension/test/device-matrix/coverage.json"
       ],
       "jobs": [
         "unit-tests"

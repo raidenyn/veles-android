@@ -319,6 +319,21 @@ describe('resetting unreadable pairing data', () => {
         expect(fixture.app.trustStatus).toBe('re-pair-required');
     }
 
+    it.each([
+        { unreadable: false, connects: 1 },
+        { unreadable: true, connects: 0 },
+    ])(
+        'connects no phone when the store is damaged at the start (damaged: $unreadable)',
+        async ({ unreadable, connects }) => {
+            const fixture = await createAppFixture({ automatic: true, hint: 'address-1' });
+            fixture.trust.faults.unreadable = unreadable;
+            await startApp(fixture);
+            for (let step = 0; step < 12; step++) await tick(fixture, 5_000);
+            expect(posted(fixture, 'connect').length > 0).toBe(connects > 0);
+            expect(codePhones(fixture)).toEqual([]);
+        },
+    );
+
     it('does nothing while the store is healthy', async () => {
         const fixture = await started();
         await reset(fixture);

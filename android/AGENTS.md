@@ -1,7 +1,7 @@
 # android/AGENTS.md
 
 The Android app node. `android/` is an independent Gradle build (`settings.gradle.kts` includes
-`:app` and `../rust`); the root `./gradlew` forwards common commands. Architecture, flows, packages,
+`:app`, `:system-tests` and `../rust`); the root `./gradlew` forwards common commands. Architecture, flows, packages,
 sensitive notifications and testing: `docs/android.md`.
 
 ## Signing identities (Android)
@@ -23,7 +23,8 @@ Run from `android/`; root aliases cannot carry `--tests`.
 ./gradlew assembleRelease          # R8-minified; signed only with VELES_KEYSTORE_* set
 ./gradlew testDebugUnitTest --tests "me.nagaev.veles.otp.handlers.RegexMessageHandlerTest"
 ./gradlew connectedDebugAndroidTest
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=me.nagaev.permissions.ui.VelesPermissionsAppTests
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=me.nagaev.permissions.ui.VelesPermissionsAppTests
+./gradlew :system-tests:connectedDebugAndroidTest   # emulator only: force-stop, crash, permission, lock screen
 ```
 
 Clean assembly needs rustup/cargo and NDK r29; Node >= 22 is not needed for the APK alone. The OTP-02

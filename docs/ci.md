@@ -46,10 +46,10 @@ What each check runs:
 | `android / lint` | `spotlessCheck`, `detekt`, the raw `android.util.Log` guard, `lintDebug` |
 | `android / unit-tests` | `testDebugUnitTest` |
 | `android / release-hook-guard` | `:app:releaseHookGuard` (also runs `:app:releasePermissionGuard`) |
-| `android / instrumented-tests` | `connectedDebugAndroidTest` on an API 33 emulator (KVM) |
+| `android / instrumented-tests` | `connectedDebugAndroidTest` of `:app` and `:system-tests` on an API 33 emulator (KVM) |
 | `web-extension / lint` | `./gradlew rustWasm`, `npm run format:check`, `npm run lint`, `npm run typecheck` |
 | `web-extension / unit-tests` | `./gradlew rustWasm`, `npm test`, `npm run build && npm run test:bundle` |
-| `web-extension / browser-tests` | `./gradlew rustWasm`, `npm run build`, Playwright Chromium, `npm run test:browser` |
+| `web-extension / browser-tests` | `./gradlew rustWasm`, `npm run build`, Playwright Chromium, `npm run test:browser` (its last script, `test-host-browser.mjs`, registers a simulated Native Messaging host that Chromium starts) |
 | `rust / lint` | `rustFormat`, `rustLint` (host, WASM and Android targets) |
 | `rust / unit-tests` | `rustTest` (native and WASM) |
 | `rust / jni-integration` | the clean contract in one job, in this order: `assembleDebug` (root alias), `verify-apk-jni.sh`, `rustHostJni`, `rustWasm`, extension `npm ci && npm run build`, `./gradlew clean`, `assert-clean.sh`, `assembleDebug` (root alias), `verify-apk-jni.sh`, then the Rust tool cache refill |
@@ -164,6 +164,11 @@ lists are exact, so a new top-level `verify/` file is unaccounted until the map 
 A path that a gate reads from a `docs`-owned file is added to the reading node's `ci-paths`, so a
 documentation-only edit cannot pass pull request CI and fail on `master`: `docs/reproducible-builds.md`
 selects `native-host` in addition to `docs`, and `docs/otp-25-installers.md` selects `installer`.
+
+The same rule covers test inputs: the `android` `ci-paths` name the recorded run of the locked phone that
+`LockedPhoneTest` replays, and the `web-extension` `ci-paths` name `android/system-tests/` and the Android
+test folders that `coverage.json` names, so the check of the table runs when only one of those tests
+changes.
 
 Every node also declares `jobs`, its expected job display names without the `<node> / ` prefix; the
 workflow contract suite derives them from the reusable workflow each caller invokes and fails on drift,

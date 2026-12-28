@@ -1,13 +1,13 @@
 # Android app architecture and flows
 
-The Android app node. `android/` is an independent Gradle build (`settings.gradle.kts` includes `:app`
-and the `../rust` build); the repository-root `./gradlew` forwards to it for the common commands. The
+The Android app node. `android/` is an independent Gradle build (`settings.gradle.kts` includes `:app`,
+the test-only `:system-tests` and the `../rust` build); the repository-root `./gradlew` forwards to it for the common commands. The
 agent contract and commands live in [`android/AGENTS.md`](../android/AGENTS.md); this page holds the
 architecture, flows and testing detail that used to live there.
 
 ## Architecture Overview
 
-Veles is a single-module Android app (minSdk 33) that intercepts bank OTP notifications, extracts the
+Veles is an Android app of one module, `:app` (minSdk 33), that intercepts bank OTP notifications, extracts the
 OTP code, amount and merchant, then re-presents the OTP as a concise notification with a one-tap "Copy"
 action.
 
@@ -206,6 +206,18 @@ connect it." See [Several phones and computers](otp-19-multi-peer.md).
   `NotificationListener` service tests using `mockkStatic` to mock Android framework classes.
 - `TestTags` in `common/ui/TestTags.kt` are the stable selectors for UI tests — keep them in sync when
   adding new UI.
+- **`LockedPhoneTest`** replays the recorded locked-phone run through the app's own dependency graph on a
+  simulated phone and takes the expected answers from the record.
+- **Emulator tests of the ended app** (module `android/system-tests`) check what Android does to the app
+  from outside: a force-stop, an ended process, a revoked permission and the lock screen. They are not part
+  of `:app`, because its instrumented tests run inside the app's process and would end with it. They run on
+  emulators only (they stop the app and change its permissions and the lock screen there, and leave it sharing with the
+  permissions and the notification access granted) and use the
+  installed debug app. Run them from `android/` with `./gradlew :system-tests:connectedDebugAndroidTest`;
+  for a build with another app id add
+  `-Pandroid.testInstrumentationRunnerArguments.app=<id>`. `./gradlew connectedDebugAndroidTest` from
+  `android/` runs both modules, the root alias only `:app`. A class filter needs the task of its module,
+  such as `:app:connectedDebugAndroidTest`: the other module does not have the class and fails.
 
 ### Adding a New Bank Handler
 
