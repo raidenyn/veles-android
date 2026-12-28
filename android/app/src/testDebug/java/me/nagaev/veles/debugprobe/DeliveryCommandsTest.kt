@@ -13,12 +13,15 @@ import me.nagaev.veles.delivery.DeliveryClock
 import me.nagaev.veles.delivery.DeliveryDecision
 import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
+import me.nagaev.veles.delivery.LIFETIME_MILLIS
 import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.ShortLifetime
 import me.nagaev.veles.otp.handlers.Money
 import me.nagaev.veles.otp.handlers.Otp
 import me.nagaev.veles.otp.handlers.OtpMessage
 import me.nagaev.veles.settings.SettingsRepository
 import me.nagaev.veles.trust.IdentityKeyStore
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,6 +84,10 @@ class DeliveryCommandsTest {
         val harness = Harness(this)
         if (enabled) harness.coordinator.onSharingEnabledChanged(true)
         harness.test()
+    }
+
+    @After fun restoreLifetime() {
+        ShortLifetime.set((LIFETIME_MILLIS / 1_000).toInt())
     }
 
     @Test fun `eligible lists short ids and lifetimes oldest first`() = harness {
@@ -154,6 +161,23 @@ class DeliveryCommandsTest {
         assertEquals("identity key missing", dropIdentityKey(keys))
 
         verify(exactly = 1) { keys.delete() }
+    }
+
+    @Test fun `a short lifetime holds for new events only`() = harness {
+        offer("111111")
+        commands.setLifetime("30")
+        offer("222222")
+
+        assertEquals("VelesLifetime seconds=30", results.last())
+        assertEquals(listOf(600_000L, 30_000L), coordinator.bufferedTimes().map { it.expiresAtMillis - it.receivedAtMillis })
+    }
+
+    @Test fun `other lifetimes are refused and change nothing`() = harness {
+        for (value in listOf(null, "", "4", "601", "-30", "30.5", "x")) {
+            commands.setLifetime(value)
+            assertEquals("VelesLifetime refused", results.last())
+            assertEquals(LIFETIME_MILLIS, ShortLifetime.millis())
+        }
     }
 
     @Test fun `no result holds message content`() = harness {

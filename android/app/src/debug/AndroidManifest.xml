@@ -56,6 +56,7 @@
                 <action android:name="me.nagaev.veles.debug.DELIVERY_POLICY" />
                 <action android:name="me.nagaev.veles.debug.DROP_NEXT" />
                 <action android:name="me.nagaev.veles.debug.DELIVERY_TIMES" />
+                <action android:name="me.nagaev.veles.debug.DELIVERY_LIFETIME" />
                 <action android:name="me.nagaev.veles.debug.DROP_IDENTITY_KEY" />
             </intent-filter>
         </receiver>
