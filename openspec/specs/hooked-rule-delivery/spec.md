@@ -73,8 +73,8 @@ stale. Each pointer MUST keep its rule's must-never-miss fact always on:
 - reminder: before each superspec step its instructions are read again, and `openspec/decision-policy.md` decides;
 - ship flow: which project checks the verify step uses, what `master` needs beside the schema's flow, a branch that is not behind, answered and resolved threads and
   the two required checks;
-- real-device testing: a behaviour change needs a real device, emulator or Chrome run before it is called done,
-  stated in the PR or report;
+- real-device testing: a behaviour change needs automated tests, and a change that touches the contract with real
+  devices, or behaviour that only a device case checks, also needs a run on them, stated in the PR or report;
 - pre-push checks: before a push, commit and run `node .agents/harness/verify-gate/cli.mjs run task-end`, whose pass
   the push gate requires;
 - harness copies: `.agents/harness/` is never edited by hand;
