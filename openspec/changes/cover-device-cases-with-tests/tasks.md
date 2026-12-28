@@ -26,7 +26,7 @@
 
 ## 5. Proof and close
 
-- [ ] 5.1 One deliberate break of product code for each kind of test makes a new test fail and is put back; `evidence.md` has the break, the test and its message
-- [ ] 5.2 All tests of the extension and the host, lint, types, format, complexity, `check_site.py` and the verify gate pass; the documentation page of the new capability is prepared for the archive step
+- [x] 5.1 One deliberate break of product code for each kind of test makes a new test fail and is put back; `evidence.md` has the break, the test and its message (evidence: `evidence.md`, four breaks at 0479208a)
+- [x] 5.2 All tests of the extension and the host, lint, types, format, complexity, `check_site.py` and the verify gate pass; the documentation page of the new capability is prepared for the archive step (evidence: `npm test` 2181 passed, lint, types, format, `test:browser`, `bridgeHostTest`, complexity, `check_site.py`, verify gate turn-end; page prepared for the archive step at 0479208a)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
