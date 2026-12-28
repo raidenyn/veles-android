@@ -94,9 +94,5 @@
    "actual_sha256": "8bdc4c113f16f33810433d340e0d1b6972779f34c1cfcb572e3b98ac5ea070d4",
    "match": true
   }
- ],
- "run_json": {
-  "sha256": "691632db1da48e276d87452db8b43a8ddc89a176d1302955c3843307fdd4eb58",
-  "size": 4823
- }
+ ]
 }

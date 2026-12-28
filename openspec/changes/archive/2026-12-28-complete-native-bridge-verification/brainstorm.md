@@ -98,7 +98,8 @@ Batched review: 3 rounds, clean
 - Apply: a relay run's private output bytes are not kept; records without `launch.kind` are refused.
 - Apply, deferred: the per-run scratch folder is not removed; the Windows capture holds only mixed counts of allowed and requested entries; the validator gives `PARTIAL` for a declared `FAIL` whose only defect is `pipe_not_observable`.
 - Apply, deferred (second adjudication): one capture note of the held-service case is wrong; its recovery capture has no phone identity and no bytes were sent over the recovered link.
-- Head review: the retained records held unsalted hashes of the login names and the Mac's adapter address; they are removed from the files.
+- Head review: the retained records held unsalted hashes of the login names and the Mac's adapter address, and published the digests of the original `run.json` files, which would confirm a guess of them; both are removed from the files.
+- Head review: the lists of installed Chrome host names are hidden behind a count and an unkeyed SHA-256, which someone who can guess every name could confirm; it is left, because installed software is not an identity that the spec keys.
 - CodeQL, which is not a required check, flags a test sentinel write in `test_evidence.py` that is already on `master`; it is left.
 
 ## Open Questions

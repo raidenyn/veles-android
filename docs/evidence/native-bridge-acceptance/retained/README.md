@@ -15,9 +15,5 @@ identity (`adapter`), from which those values can be guessed; they are replaced 
 lists the published files. The Windows `review.json` is the separate byte check of the captures; the macOS archive holds
 no review file. The archives also hold build logs, the anchor and the binary, which are not published.
 
-| Record | SHA-256 of the original `run.json` |
-|---|---|
-| `windows/direct-eof-clean` | `34b53c652039ee21f67e487bb45caad3376f1d5eb0f80a7905942b9bfbcc34d5` |
-| `windows/direct-eof-truncated` | `691632db1da48e276d87452db8b43a8ddc89a176d1302955c3843307fdd4eb58` |
-| `macos/direct-eof-clean` | `4f98e1757a7065c4c25e70337a31be0e7cb52f5168486db7147c9964d8ade82b` |
-| `macos/direct-eof-truncated` | `1db72fd3aa0a9307cd069f11cec4387a2e7506705a2e7ac7b9eddb26672ae82a` |
+The SHA-256 of each original `run.json`, also in the two `review.json` files, is not published: a published file and
+the digest of its original would confirm a guess of the removed values.

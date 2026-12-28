@@ -131,9 +131,8 @@ Fix: connect to phone A again after the release, best with a byte proof, and run
 
 ### Corrections of text
 
-- `retained/README.md:19` and `:20`: both Windows hashes have 63 characters; the last one is missing. Correct:
-  `34b53c652039ee21f67e487bb45caad3376f1d5eb0f80a7905942b9bfbcc34d5` (clean) and
-  `691632db1da48e276d87452db8b43a8ddc89a176d1302955c3843307fdd4eb58` (truncated).
+- `retained/README.md`: both Windows digests of the original `run.json` had 63 characters. Those digests are removed now,
+  with the macOS ones: they would confirm a guess of the values removed from the records.
 - `earlier-runs.md:3` also announces the runs of the superseded frozen commit, but every row is in the group `trial`. The
   private folder of that commit is an identical copy of the trial records, so no run is missing; the text should say so.
 
