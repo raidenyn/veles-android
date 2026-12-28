@@ -131,3 +131,9 @@ Found in the trial: macOS refuses the test job 311 folders of the user's tempora
 apps' data). The design says an unreadable place blocks the case. Options: compare the rest and record these folders as not
 compared; give the test job Full Disk Access; leave the macOS file observations unmeasured.
 Answer (2026-12-27): "Skip and list them (Recommended)" (a refused folder named after the bridge still blocks).
+
+### 2026-12-28: Windows, the Security log keeps its larger size
+
+A 20 MB Security log wraps within a second while Chrome starts, so the monitor enlarges it to 256 MB and puts the limit back.
+Found in the trial: Windows keeps the larger file (159 MB then) until someone clears the log, which the tooling never does.
+Options: accept the larger file; do not enlarge it, so that the Windows write observations stay unmeasured when events are lost.
