@@ -12,7 +12,9 @@ import { realClock, waitFor, type Clock, type Stoppable } from './waits.ts';
 import { Usage } from './load.ts';
 import { readShown } from './page.ts';
 import { namesToHide } from './picture.ts';
-import { installTap, type LogEntry } from './tap.ts';
+import { isClean, judge } from './judge.ts';
+import { TapReports } from './tap-reports.ts';
+import type { LogEntry } from './tap.ts';
 
 export interface Options {
     output: string;
@@ -32,6 +34,20 @@ export interface Surroundings {
 
 export type { Case, Step };
 
+/** What one case hands to the next: its open page and the log of the open port. */
+export interface Handed {
+    /** The name of the case before. */
+    from: string;
+    page: Page;
+    /** The page's own number of the open port. */
+    localPort: number;
+    /** Of that port, from its `open` on, with port 1. */
+    entries: LogEntry[];
+    /** The driver's times of these entries. */
+    arrivals: number[];
+    secrets: ReadonlySet<string>;
+}
+
 const OPPOSITES = new Set(['restoreStore', 'dropPeer', 'copyOff']);
 
 export class Run {
@@ -42,7 +58,10 @@ export class Run {
     private readonly ports = new Map<Page, Map<number, number>>();
     private opened = 0;
     private lastText = '';
-    private readonly waits = new MessageWaits();
+    private waits = new MessageWaits();
+    private readonly taps: TapReports;
+    /** The handed page, until the first `open` takes it instead of opening one. */
+    private untaken = false;
     completed = false;
     private browser: Browser;
     private readonly options: Options;
@@ -56,12 +75,63 @@ export class Run {
     readonly unjudged: number[] = [];
     private current = 0;
 
-    constructor(browser: Browser, options: Options, surroundings: Surroundings = {}) {
+    constructor(
+        browser: Browser,
+        options: Options,
+        surroundings: Surroundings & { taps?: TapReports; handed?: Handed } = {},
+    ) {
         this.browser = browser;
         this.options = options;
         this.surroundings = surroundings;
         this.usage = surroundings.usage ?? new Usage();
         this.device = new DeviceSteps(this);
+        this.taps = surroundings.taps ?? new TapReports();
+        if (surroundings.handed) this.takeOver(surroundings.handed);
+    }
+
+    private takeOver(handed: Handed): void {
+        this.log('action', { carried: handed.from });
+        for (const [index, entry] of handed.entries.entries()) {
+            this.arrivals.set(entry, handed.arrivals[index]);
+            this.entries.push(entry);
+        }
+        for (const secret of handed.secrets) this.secrets.add(secret);
+        this.pages.push(handed.page);
+        this.ports.set(handed.page, new Map([[handed.localPort, 1]]));
+        this.opened = 1;
+        this.untaken = true;
+        this.waits = new MessageWaits(this.entries.length);
+    }
+
+    /** What the next case can take, or why it cannot. Nothing is awaited, so no report is lost. */
+    handOver(name: string): Handed | string {
+        const [page] = this.pages;
+        if (this.pages.length !== 1 || page.isClosed()) return 'not exactly one page is open';
+        const ended = new Set(this.entries.filter((e) => e.dir === 'end').map((e) => e.port));
+        const open = this.entries.filter((e) => e.dir === 'open' && !ended.has(e.port));
+        if (open.length !== 1) return 'not exactly one port is open';
+        if (!isClean(judge(this.entries))) return 'the log does not judge clean';
+        const [{ port }] = open;
+        const localPort = this.localPort(page, port);
+        if (localPort === undefined) return 'the open port is not of the open page';
+        const carried = this.entries
+            .slice(this.entries.indexOf(open[0]))
+            .filter((entry) => entry.port === port);
+        this.taps.receive(null);
+        this.pages.splice(0);
+        return {
+            from: name,
+            page,
+            localPort,
+            entries: carried.map((entry) => ({ ...entry, port: 1 })),
+            arrivals: carried.map((entry) => this.arrivals.get(entry) ?? entry.at),
+            secrets: new Set(this.secrets),
+        };
+    }
+
+    /** The case has done all of its own steps; its page went to the next one. */
+    markHanded(): void {
+        this.completed = true;
     }
 
     get clock(): Clock {
@@ -167,15 +237,8 @@ export class Run {
 
     async prepare(): Promise<void> {
         if (!this.options.tap) return;
-        const { context } = this.browser;
-        await context.exposeBinding('__velesTapReport', ({ page }, entry: LogEntry) =>
-            this.record(page, entry),
-        );
-        await context.addInitScript(`
-            if (location.protocol === 'chrome-extension:' && location.pathname === '/connector.html') {
-                window.__velesTap = (${installTap.toString()})(
-                    chrome.runtime, (entry) => void window.__velesTapReport(entry), Date.now);
-            }`);
+        this.taps.receive((page, entry) => this.record(page, entry));
+        await this.taps.install(this.browser.context);
     }
 
     private url(path: string): string {
@@ -189,6 +252,10 @@ export class Run {
     }
 
     private async open(): Promise<void> {
+        if (this.untaken) {
+            this.untaken = false;
+            return;
+        }
         const page = await this.browser.context.newPage();
         this.pages.push(page);
         await page.goto(this.url('connector.html'));
@@ -298,8 +365,13 @@ export class Run {
     /** How long each step took, for the record of a rehearsal. */
     readonly durations: { step: number; do: string; seconds: number }[] = [];
 
-    async steps(steps: Step[]): Promise<void> {
-        for (const [index, step] of steps.entries()) {
+    /** How many steps of the case are done. */
+    private done = 0;
+
+    /** `last` false: more steps of the case follow. */
+    async steps(steps: Step[], { last = true } = {}): Promise<void> {
+        for (const step of steps) {
+            const index = this.done++;
             this.current = index + 1;
             this.log('action', { step: index + 1, command: step.do });
             try {
@@ -315,7 +387,7 @@ export class Run {
                 throw new Error(`step ${index + 1} (${step.do}): ${message}`);
             }
         }
-        this.completed = true;
+        this.completed = last;
     }
 
     /**

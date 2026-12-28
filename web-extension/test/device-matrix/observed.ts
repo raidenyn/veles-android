@@ -73,8 +73,13 @@ const READS = new Set([
  * that did something, so that a message from before a disturbance cannot answer for it.
  */
 export class MessageWaits {
-    private floor = 0;
+    private floor: number;
     private readonly cursors = new Map<string, number>();
+
+    /** No message before `first` answers a wait, such as one of the case before. */
+    constructor(first = 0) {
+        this.floor = first;
+    }
 
     before(step: Step, length: number): void {
         if (!READS.has(step.do)) this.floor = length;
