@@ -18,7 +18,7 @@
 
 ## 4. Proof and close
 
-- [ ] 4.1 A deliberate break of product code makes a Robolectric test fail and another one an emulator test; both are put back, and `evidence.md` has the break, the test and its message
-- [ ] 4.2 All unit and emulator tests, the extension's tests, the tooling tests, lint, format, complexity, `check_site.py` and the verify gate pass; `evidence.md` has the counts
+- [x] 4.1 A deliberate break of product code makes a Robolectric test fail and another one an emulator test; both are put back, and `evidence.md` has the break, the test and its message (evidence: `evidence.md`, both breaks, at 9d54cf2f)
+- [x] 4.2 All unit and emulator tests, the extension's tests, the tooling tests, lint, format, complexity, `check_site.py` and the verify gate pass; `evidence.md` has the counts (evidence: `evidence.md` full run at 9d54cf2f)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
