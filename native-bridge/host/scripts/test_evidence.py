@@ -2262,7 +2262,7 @@ class SourceSymlinkTests(unittest.TestCase):
 class HostileAncestorTests(EvidenceTestBase):
     """Directory-fd traversal: an ancestor swapped at ANY moment cannot redirect a read outside the run directory."""
 
-    SECRET = b"OUTSIDE-SECRET-MUST-NEVER-BE-READ"
+    OUTSIDE = b"OUTSIDE-BYTES-MUST-NEVER-BE-READ"
 
     def setUp(self):
         self.addCleanup(setattr, self.v, "_RACE_HOOK", None)
@@ -2272,7 +2272,7 @@ class HostileAncestorTests(EvidenceTestBase):
         self.addCleanup(d.cleanup)
         out = Path(d.name)
         (out / "captures").mkdir()
-        (out / "captures" / "host_events.bin").write_bytes(self.SECRET)
+        (out / "captures" / "host_events.bin").write_bytes(self.OUTSIDE)
         return out
 
     def test_naive_path_walk_would_leak_in_this_scenario(self):
@@ -2285,7 +2285,7 @@ class HostileAncestorTests(EvidenceTestBase):
         (run / "captures").rename(run / "captures.real")
         (run / "captures").symlink_to(out / "captures")  # ... ancestor swapped ...
         with open(target, "rb") as handle:  # ... path-based open follows it
-            self.assertEqual(handle.read(), self.SECRET)
+            self.assertEqual(handle.read(), self.OUTSIDE)
 
     def test_swap_before_the_ancestor_is_opened(self):
         run = self.run_dir(WIN_AB)
@@ -2299,7 +2299,7 @@ class HostileAncestorTests(EvidenceTestBase):
         self.v._RACE_HOOK = hook
         with self.assertRaises(self.v.PathError) as cm:
             self.v.secure_read(run, "captures/host_events.bin")
-        self.assertNotIn("SECRET", str(cm.exception))
+        self.assertNotIn("OUTSIDE-BYTES", str(cm.exception))
 
     def test_swap_after_the_ancestor_fd_is_held(self):
         run = self.run_dir(WIN_AB)
@@ -2314,7 +2314,7 @@ class HostileAncestorTests(EvidenceTestBase):
         self.v._RACE_HOOK = hook
         data = self.v.secure_read(run, "captures/host_events.bin")
         self.assertEqual(data, original)  # served from the verified fd, never the outside secret
-        self.assertNotEqual(data, self.SECRET)
+        self.assertNotEqual(data, self.OUTSIDE)
 
     def test_final_component_swapped_for_symlink(self):
         run = self.run_dir(WIN_AB)
@@ -2358,7 +2358,7 @@ class HostileAncestorTests(EvidenceTestBase):
         self.v._RACE_HOOK = hook
         files, problems = self.v.list_regular(run)
         self.assertTrue(problems or "captures/host_events.bin" not in files, (files, problems))
-        self.assertFalse(any("SECRET" in p for p in problems))
+        self.assertFalse(any("OUTSIDE-BYTES" in p for p in problems))
 
     def test_threaded_flipping_ancestor_never_yields_outside_bytes(self):
         import os
