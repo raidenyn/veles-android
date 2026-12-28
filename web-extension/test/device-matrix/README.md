@@ -72,7 +72,8 @@ session. Each of these values is kept out of the log.
 what it shows; [`cases/compare.test.ts`](cases/compare.test.ts) proves that no step of an earlier
 case file was lost and that no wait after the first disturbance is shorter. Cases use the roles `a`
 and `b`, which `cases/pair-phones.json` sets by pairing. `locked-default-policy` runs for over half
-an hour on phone `a`, and `expired-code` as long.
+an hour on phone `a`, and `expired-code` as long. `locked-default-policy` locks phone `a`, so that
+phone needs a swipe lock: with its lock screen turned off the case cannot run.
 
 ```json
 { "steps": [{ "do": "open" }, { "do": "text", "text": "Connector ready." }], "secrets": [] }
