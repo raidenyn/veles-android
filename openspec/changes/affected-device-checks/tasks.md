@@ -32,8 +32,8 @@
 
 ## 7. Rule and documentation
 
-- [ ] 7.1 The rule for real devices, `docs/device-runs.md`, `docs/releasing.md`, the tool's `README.md` and the documentation site describe the command, the session, the rehearsal and the short cases
-- [ ] 7.2 All checks of the verify gate pass, and deliberate breaks show that the release check, the session's verdict and the used files are noticed
+- [x] 7.1 The rule for real devices, `docs/device-runs.md`, `docs/releasing.md`, the tool's `README.md` and the documentation site describe the command, the session, the rehearsal and the short cases (evidence: check_site.py and check_offline.py at 4f26aeb6)
+- [x] 7.2 All checks of the verify gate pass, and deliberate breaks show that the release check, the session's verdict and the used files are noticed (evidence: verify gate turn-end and the breaks of tasks 2, 8 and 13 at 4f26aeb6)
 
 ## 8. Real devices (Windows PC and both phones)
 
