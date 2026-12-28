@@ -137,5 +137,4 @@ class OtpEventBufferTest {
         buffer.offer(otpMessage(code = "code1"))
         assertEquals(600, buffer.live().single().remainingLifetimeSeconds)
     }
-
 }

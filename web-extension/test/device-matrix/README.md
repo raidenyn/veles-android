@@ -149,15 +149,15 @@ A case may also have `platforms`, `times` (record the host's exit, the links' en
 A wait has a timeout of 30 s unless the step says otherwise, at most 330 s. `since` is the `text` of
 an earlier `mark`, or `ready` for a `quiet` right after the awaited `ready`.
 
-| `phone` action                        | What it does                                    |
-| ------------------------------------- | ----------------------------------------------- |
-| `shareOn`, `shareOff`                 | switches sharing with paired devices            |
-| `stopApp`                             | force stops the app                             |
-| `startApp`                            | opens the app and starts sharing again          |
-| `killProcess`                         | crashes the app's process                       |
-| `burst`                               | posts codes one after another in the background |
-| `lock`, `unlock`                      | the swipe lock                                  |
-| `revokePermission`, `grantPermission` | the Bluetooth permission                        |
+| `phone` action                        | What it does                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `shareOn`, `shareOff`                 | switches sharing with paired devices                                                       |
+| `stopApp`                             | force stops the app                                                                        |
+| `startApp`                            | opens the app and starts sharing again                                                     |
+| `killProcess`                         | crashes the app's process                                                                  |
+| `burst`                               | posts codes one after another in the background                                            |
+| `lock`, `unlock`                      | the swipe lock                                                                             |
+| `revokePermission`, `grantPermission` | the Bluetooth permission                                                                   |
 | `lifetime`                            | a debug build gives new codes `value` seconds, 5 to 600; put back to 600 when the run ends |
 
 | `computer` action                          | Where   | What it does                                 |
