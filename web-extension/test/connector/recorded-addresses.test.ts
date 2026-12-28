@@ -1,40 +1,12 @@
 // The device cases about addresses, each replayed from a recorded run of real devices.
 import { describe, expect, it } from 'vitest';
 
-import type { ConnectorAction } from '../../src/connector';
 import { RecordType } from '../../src/session/wire';
-import { eventBytes } from '../delivery/event-bytes';
 import { RecordedRun, handleOf } from './recorded-host';
+import { act, code, connects, linkOf, row, savedHint, shownCodes, states } from './recorded-steps';
 
 const GATE_C = 'gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers';
 const FOLLOW_UP = ['273add6/windows', '34c2a40/macos'];
-
-/** The address that is stored for a phone: 0 is the first one, 1 the second. */
-async function savedHint(run: RecordedRun, phone = 0): Promise<string | undefined> {
-    const { fixture } = run;
-    const peerId = phone === 0 ? fixture.peerId : fixture.extra[phone - 1]?.peerId;
-    const peers = await fixture.trust.peers();
-    return peers.find((peer) => peer.installationId === peerId)?.platformHint;
-}
-
-function row(run: RecordedRun, phone = 0) {
-    const { fixture } = run;
-    const peerId = phone === 0 ? fixture.peerId : fixture.extra[phone - 1]?.peerId;
-    const found = fixture.view.last.phones.find((entry) => entry.peerId === peerId);
-    if (found === undefined) throw new Error(`no row for phone ${phone}`);
-    return found;
-}
-
-const states = (run: RecordedRun): string[] => [row(run, 0).state, row(run, 1).state];
-
-/** Does what the user did, when the recorded page posted what came of it. */
-async function act(run: RecordedRun, at: number, action: ConnectorAction): Promise<void> {
-    await run.until(at);
-    void run.fixture.app.handleAction(action);
-}
-
-const connects = (run: RecordedRun): void =>
-    expect(run.posts('connect')).toHaveLength(run.recorded({ type: 'connect' }));
 
 describe('stale address', () => {
     it.each(FOLLOW_UP)(
@@ -165,20 +137,6 @@ describe('phone that is not there', () => {
         },
     );
 });
-
-const code = (phoneId: string, n: number, value: string): Uint8Array =>
-    Uint8Array.from(
-        eventBytes({ phoneId, n, code: value, merchant: 'Shop', lifetimeSeconds: 600 }),
-    );
-
-function linkOf(run: RecordedRun, alias: string) {
-    const link = run.links.get(handleOf(alias));
-    if (link === undefined) throw new Error(`no ${alias}`);
-    return link;
-}
-
-const shownCodes = (run: RecordedRun): string[] =>
-    run.fixture.view.last.codeCards.map((card) => card.code).sort();
 
 describe('one phone fails', () => {
     it.each(FOLLOW_UP)(
