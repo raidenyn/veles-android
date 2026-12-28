@@ -31,10 +31,8 @@ interface Events {
     events: { id: string; received: number; expires: number }[];
 }
 
-/** What a phone holds, as hashes; `codes` is null when the app does not answer. */
-export type PhoneFields = Record<Exclude<StateField, 'session' | 'codes'>, string> & {
-    codes: string | null;
-};
+/** What a phone holds, as hashes; null for what is not known, such as the process of a stopped app. */
+export type PhoneFields = Record<Exclude<StateField, 'session'>, string | null>;
 
 export interface Phone {
     run(action: string, value?: string): Promise<unknown>;
@@ -397,7 +395,7 @@ class AdbPhone implements Phone {
         );
         const codes = (await this.readTimes())?.events;
         return {
-            process: hash(pid.trim()),
+            process: pid.trim() === '' ? null : hash(pid.trim()),
             bank: hash(
                 bank
                     .map((r) => r[3])

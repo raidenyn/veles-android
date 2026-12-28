@@ -94,6 +94,7 @@ Batched review: 5 rounds, capped
 - Low findings of the branch review left open: an interrupted `remove-phone` can block later runs, a clipboard without text is not restored, a failed `device-setup` prints some output of the computer.
 - Follow-up issues: #264, #265 and #266 for the owner's decision of 2026-12-28, #267 and #268 for the two failing cases.
 - Head review, round 1: two high and five low findings fixed. Low, documented and not changed: `setHint` has no opposite; the extension stores the real address when it next connects.
+- Head review, round 2: no critical or high finding, one low finding fixed.
 - The fixes of the head review are in the tool and have unit tests. No case ran on a device again after them.
 
 ## Questions to the owner

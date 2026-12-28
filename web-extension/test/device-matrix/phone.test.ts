@@ -335,6 +335,13 @@ describe('codes and reads', () => {
         expect((await a.state()).codes).toMatch(/^[0-9a-f]{16}$/);
     });
 
+    it('tells a process that does not run from a known one', async () => {
+        const { phone: a, device } = setup('on');
+        expect((await a.state()).process).toBeNull();
+        device.answers.pidof = '123\n';
+        expect((await a.state()).process).toMatch(/^[0-9a-f]{16}$/);
+    });
+
     it('removes a computer from the phone by its id', async () => {
         const { phone: a, device } = setup('on');
         await a.forget('abc');
