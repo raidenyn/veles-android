@@ -99,7 +99,7 @@ Batched review: 3 rounds, clean
 - Apply, deferred: the per-run scratch folder is not removed; the Windows capture holds only mixed counts of allowed and requested entries; the validator gives `PARTIAL` for a declared `FAIL` whose only defect is `pipe_not_observable`.
 - Apply, deferred (second adjudication): one capture note of the held-service case is wrong; its recovery capture has no phone identity and no bytes were sent over the recovered link.
 - Head review: the retained records held unsalted hashes of the login names and the Mac's adapter address, and published the digests of the original `run.json` files, which would confirm a guess of them; both are removed from the files.
-- Head review: the lists of installed Chrome host names are hidden behind a count and an unkeyed SHA-256, which someone who can guess every name could confirm; it is left, because installed software is not an identity that the spec keys.
+- Head review: the lists of installed Chrome host names are hidden behind a count and an unkeyed SHA-256, which someone who can guess every name could confirm; it is left, because installed software is not an identity that the spec keys. The same holds for the unkeyed `snapshot_sha256` of the macOS registration captures.
 - CodeQL, which is not a required check, flags a test sentinel write in `test_evidence.py` that is already on `master`; it is left.
 
 ## Open Questions
@@ -186,3 +186,10 @@ not show the bridge's last output; macOS files and registrations are only compar
 explicit shutdown failed to connect a phone, cause unexplained; the Windows binaries of the two commits differ by hash.
 Options: accept and file an issue for the connect failure (recommended); accept without an issue; do not accept.
 Answer (2026-12-28): "Accept, no issue".
+
+### 2026-12-28: the branch history
+
+Question after the head review: earlier pushed commits of the branch still hold the unsalted hashes of the login names and
+the Mac's adapter address, and digests that help to guess them; a squash merge keeps them out of `master`, but they stay
+reachable through the pull request. Options: leave the history (recommended); rewrite and force-push; rewrite on a new
+branch with a new pull request. Answer (2026-12-28): "Leave history (Recommended)".
