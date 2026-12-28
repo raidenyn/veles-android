@@ -1,0 +1,32 @@
+## 1. Replay in the extension
+
+- [ ] 1.1 `recorded-host.ts` answers requests from a record, ends links and ports at the recorded times and plays the phones; `SessionClock` has `nextDue`; `recorded-host.test.ts` shows with a small made-up record that a late request gets its answer after the recorded delay, that an open request stays open, that an unexpected request fails with record and request, and that a second port has its own answers
+- [ ] 1.2 `recorded-addresses.test.ts` covers the rows of D3 for stale, made-up, unusable and ambiguous addresses, the held service and the absent phone, each naming its record
+- [ ] 1.3 `recorded-endings.test.ts` covers the rows of D3 for disconnect, shutdown, stopped app, the other failing phone, killed host (three cases), closed port, Retry and late events, with the quiet times at the end
+- [ ] 1.4 `recorded-radio.test.ts` covers the rows of D3 for Bluetooth off and on with links, for a long time, during a search, with the pairing panel, and with codes in the pull
+
+## 2. Replay in the native host
+
+- [ ] 2.1 `recorded_runs.rs` replays the records of D3 marked H through the core and compares every event; what the core decides itself is not injected
+- [ ] 2.2 The end of the input with two open links, and with an open connect, gives every link and scan to the backend for release; `cargo test --locked` passes
+
+## 3. Browser with a simulated host
+
+- [ ] 3.1 `simulated-host.ts` and `test-host-browser.mjs` start Chromium with a host process whose phones sign in and deliver a code; the part "Registration" of D5 passes
+- [ ] 3.2 The part "Host" passes: replaced host, killed host, Retry
+- [ ] 3.3 The part "Page and browser" passes: new page, closed browser, codes posted meanwhile, expired code
+- [ ] 3.4 The part "Toolbar, worker, copy, store" passes
+- [ ] 3.5 `npm run test:browser` runs the script; it passes three times in a row in Chromium 145 and in the local one, and the documents that list the browser checks name it
+
+## 4. Table
+
+- [ ] 4.1 `coverage.ts` and `coverage.test.ts` find a missing case or check, an empty row, a test that does not exist, and a list that differs from the table, each shown with a made-up table
+- [ ] 4.2 `coverage.json` has all cases and checks by D3 with the real test names; the check passes on the repository
+- [ ] 4.3 `docs/device-runs.md` lists the automated cases and says when they run; the README of the device tool explains the table; the `ci-paths` of the extension and the native host name the files outside their folders that the tests read
+
+## 5. Proof and close
+
+- [ ] 5.1 One deliberate break of product code for each kind of test makes a new test fail and is put back; `evidence.md` has the break, the test and its message
+- [ ] 5.2 All tests of the extension and the host, lint, types, format, complexity, `check_site.py` and the verify gate pass; the documentation page of the new capability is prepared for the archive step
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
