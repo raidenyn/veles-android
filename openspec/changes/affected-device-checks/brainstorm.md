@@ -70,6 +70,7 @@ Source: criteria
 
 Re-check: holds
 Batched review: 3 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
@@ -77,6 +78,8 @@ Batched review: 3 rounds, clean
 - Review mode: batch, by the criteria.
 - Re-check: holds
 - Batched review: 3 rounds, clean
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - `docs/device-runs.md` said that a change to the contract runs the affected cases also when they are automated. The issue says that such a case is not chosen. The page and the rule now say the latter, together with the smoke case.
 - No device case installs the bridge. For a change of an installer the command names the cases about how Chrome starts and ends the host, and prints a note that the installation itself needs a check by hand.
