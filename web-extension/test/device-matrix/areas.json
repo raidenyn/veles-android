@@ -114,8 +114,7 @@
         {
             "paths": [
                 "native-bridge/installer/macos/**",
-                "native-bridge/installer/src/platform/macos*.rs",
-                "native-bridge/installer/src/platform/macos/**"
+                "native-bridge/installer/src/platform/macos*.rs"
             ],
             "topics": ["host-start"],
             "platform": "macos",
@@ -124,8 +123,7 @@
         {
             "paths": [
                 "native-bridge/installer/windows/**",
-                "native-bridge/installer/src/platform/windows*.rs",
-                "native-bridge/installer/src/platform/windows/**"
+                "native-bridge/installer/src/platform/windows*.rs"
             ],
             "topics": ["host-start"],
             "platform": "windows",

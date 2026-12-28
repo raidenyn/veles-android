@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -181,6 +182,12 @@ describe('the committed table', () => {
     it('warns about a pattern without a file', () => {
         const table = { topics: {}, areas: [{ paths: ['a/*', 'gone/*'], topics: [] }] };
         expect(stale({ ...table, notChosen: {} }, ['a/b'])).toEqual(['gone/*']);
+    });
+
+    it('has a file for every pattern of the committed table', () => {
+        const cwd = join(HERE, '../../..');
+        const tracked = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8' });
+        expect(stale(TABLE, tracked.split('\0'))).toEqual([]);
     });
 
     it('takes the first row that matches', () => {
