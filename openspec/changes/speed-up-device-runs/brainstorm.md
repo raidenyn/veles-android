@@ -120,3 +120,11 @@ Answer: "Wait for the Mac"
 ## Open Questions
 
 None.
+
+### 2026-12-28: Accessibility permission for the Mac toolbar case
+
+The `toolbar` case on macOS fails because the script over SSH has no Accessibility permission (System Events, error
+-10003). Only the owner can grant it, under System Settings > Privacy & Security > Accessibility. Options: grant it, or
+run the case on Windows only and list the Mac variant as not run.
+
+Answer: "I'll grant it (Recommended)".
