@@ -22,7 +22,7 @@
 
 - [x] 4.1 `rehearsal.ts` computes the identity, stores a passed rehearsal and decides whether a run may start; tests show a changed case, tool, configuration, app, extension and host, the 60 s limit, and that `rehearsal.json` says it is no evidence (evidence: rehearsal and store tests at e610cb73)
 - [x] 4.2 `run.ts` is split and runs the new steps, `--rehearse` and `--computer`, and checks, holds and gates in the order of design D5 and D6; a run with `--fake-host` in a local Chrome passes for a small case, a rehearsal of it writes no judgement, and an earlier case file still runs (evidence: fake-host run, rehearsal, misspelled selector and step, f4-shutdown case in local Chrome at e610cb73)
-- [x] 4.3 `device-setup up` and `down` make and remove the test setup on Windows and on macOS, and put an earlier registration back (evidence: setup.test.ts, also for an earlier registration, which neither computer had; `up` on 2026-12-27 did every step on macOS and every step but `pair` on Windows, where `pair-phones` then paired the phones; `down` ended with done on both, tool at a2f49d03; rehearsals.md)
+- [x] 4.3 `device-setup up` and `down` make and remove the test setup on Windows and on macOS, and put an earlier registration back (evidence: setup.test.ts, also for an earlier registration (neither computer had one, as the agent that ran it states); `up` on 2026-12-27 did every step on macOS and every step but `pair` on Windows, where `pair-phones` then paired the phones; `down` ended with done on both, tool at a2f49d03; rehearsals.md)
 
 ## 5. Cases
 
