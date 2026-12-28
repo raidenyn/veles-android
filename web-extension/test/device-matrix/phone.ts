@@ -237,6 +237,11 @@ class AdbPhone implements Phone {
 
     private async unlock(): Promise<void> {
         await this.wake();
+        // The keyguard goes later than the command returns; a request before that is refused.
+        await waitFor(async () => (await this.readTimes())?.unlocked || null, {
+            what: `the unlock of phone ${this.options.role}`,
+            clock: this.options.clock,
+        });
         await this.options.undo.done(this.step('unlock'));
     }
 

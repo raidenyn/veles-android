@@ -268,6 +268,14 @@ describe('codes and reads', () => {
         'Broadcast completed: result=0, data="times wall=9 elapsed=500 policy=unlocked ' +
         'interactive=true unlocked=false events=aa11:100:400,bb22:200:600"';
 
+    it('unlocks only when the phone says that it is unlocked', async () => {
+        const { phone: a, device } = setup('on');
+        device.answers.DELIVERY_TIMES = TIMES;
+        await expect(a.run('unlock')).rejects.toThrow('did not happen');
+        device.answers.DELIVERY_TIMES = TIMES.replace('unlocked=false', 'unlocked=true');
+        await expect(a.run('unlock')).resolves.toBeUndefined();
+    });
+
     it('reads the times of the held events', async () => {
         const { phone: a, device } = setup('on');
         device.answers.DELIVERY_TIMES = TIMES;
