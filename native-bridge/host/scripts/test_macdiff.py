@@ -209,11 +209,11 @@ class Registrations(Machine):
         self.assertEqual(self.registrations(lambda: None)[0], "none_left_in_compared_places")
 
     def test_the_age_that_the_dump_prints_beside_a_date_is_not_a_change(self):
-        record = "bundle id:  X (0x1)\nreg date:  2026-11-16 12:34 (POSIX 1794807272, {})\npath: " + macdiff.APPROVED_BUNDLE_ID
-        ages = [macdiff.registrations(record.format(age), [macdiff.APPROVED_BUNDLE_ID])
+        record = "bundle id:  X (0x1)\nreg date:  2026-11-16 12:34 (POSIX 1794807272, {})\npath: " + M.APPROVED_BUNDLE_ID
+        ages = [M.registrations(record.format(age), [M.APPROVED_BUNDLE_ID])
                 for age in ("\U0001d6e5 5wks 3days 22hrs 40min 59secs", "\U0001d6e5 5wks 3days 22hrs 41min 9secs")]
         self.assertEqual(ages[0], ages[1])
-        moved = macdiff.registrations(record.replace("1794807272", "1794807999").format("\U0001d6e5 1secs"), [macdiff.APPROVED_BUNDLE_ID])
+        moved = M.registrations(record.replace("1794807272", "1794807999").format("\U0001d6e5 1secs"), [M.APPROVED_BUNDLE_ID])
         self.assertNotEqual(ages[0], moved)
 
     def test_a_changed_and_another_registration_count(self):
