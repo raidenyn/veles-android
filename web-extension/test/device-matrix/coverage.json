@@ -130,7 +130,8 @@
                     "name": "a computer that connects again gets a new session"
                 }
             ],
-            "fault": 268
+            "fault": 268,
+            "faultOn": "windows"
         }
     ],
     "close-port": [

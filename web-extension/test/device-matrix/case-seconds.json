@@ -1,0 +1,179 @@
+{
+    "start": 20,
+    "fresh": 12,
+    "work": {
+        "after-disconnect": {
+            "windows": 8,
+            "macos": 56
+        },
+        "after-shutdown": {
+            "windows": 8,
+            "macos": 9
+        },
+        "after-tab-closed": {
+            "windows": 8,
+            "macos": 10
+        },
+        "ambiguous-address": {
+            "windows": 27
+        },
+        "browser-reopened": {
+            "windows": 12,
+            "macos": 12
+        },
+        "close-browser": {
+            "windows": 57,
+            "macos": 88
+        },
+        "close-host-killed": {
+            "macos": 96
+        },
+        "close-port": {
+            "windows": 65,
+            "macos": 97
+        },
+        "close-shutdown": {
+            "windows": 65,
+            "macos": 94
+        },
+        "close-tab": {
+            "windows": 66,
+            "macos": 95
+        },
+        "connect-to-absent-phone": {
+            "windows": 28
+        },
+        "copy": {
+            "windows": 21,
+            "macos": 67
+        },
+        "damaged-trust-store": {
+            "windows": 11,
+            "macos": 11
+        },
+        "delivery": {
+            "windows": 9,
+            "macos": 10
+        },
+        "expired-code": {
+            "windows": 28,
+            "macos": 21
+        },
+        "force-stop": {
+            "windows": 45,
+            "macos": 80
+        },
+        "host-missing": {
+            "windows": 40,
+            "macos": 10
+        },
+        "host-removed": {
+            "windows": 21,
+            "macos": 22
+        },
+        "host-replaced": {
+            "windows": 21,
+            "macos": 22
+        },
+        "kill-host": {
+            "windows": 32,
+            "macos": 20
+        },
+        "kill-open": {
+            "windows": 61
+        },
+        "kill-scheduled": {
+            "windows": 69
+        },
+        "late-events": {
+            "windows": 34,
+            "macos": 32
+        },
+        "locked-default-policy": {
+            "windows": 29,
+            "macos": 29
+        },
+        "made-up-address": {
+            "windows": 16,
+            "macos": 17
+        },
+        "one-phone-fails": {
+            "windows": 46,
+            "macos": 82
+        },
+        "page-reopened": {
+            "windows": 18,
+            "macos": 19
+        },
+        "permission-revoked": {
+            "windows": 46,
+            "macos": 80
+        },
+        "process-ended": {
+            "windows": 47,
+            "macos": 81
+        },
+        "pull": {
+            "windows": 13,
+            "macos": 14
+        },
+        "radio-links-long": {
+            "windows": 25,
+            "macos": 60
+        },
+        "radio-links": {
+            "windows": 30,
+            "macos": 50
+        },
+        "radio-pull": {
+            "windows": 18,
+            "macos": 43
+        },
+        "radio-search-panel": {
+            "windows": 13,
+            "macos": 50
+        },
+        "radio-search": {
+            "windows": 24,
+            "macos": 44
+        },
+        "reconnect": {
+            "windows": 16,
+            "macos": 18
+        },
+        "remove-phone": {
+            "windows": 9,
+            "macos": 10
+        },
+        "service-held": {
+            "windows": 21
+        },
+        "stale-address": {
+            "windows": 50,
+            "macos": 17
+        },
+        "stop-app": {
+            "windows": 44,
+            "macos": 79
+        },
+        "toolbar": {
+            "windows": 11,
+            "macos": 14
+        },
+        "unusable-address": {
+            "windows": 16,
+            "macos": 15
+        },
+        "worker-restarted": {
+            "windows": 11,
+            "macos": 11
+        },
+        "smoke": {
+            "windows": 32,
+            "macos": 20
+        },
+        "pair-again": {
+            "windows": 40
+        }
+    }
+}

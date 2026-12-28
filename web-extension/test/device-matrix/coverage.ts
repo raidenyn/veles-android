@@ -1,6 +1,8 @@
 // The table of covered device cases and what can be wrong with it. No file access of its own, so
 // that a made-up table shows each problem.
 
+import type { Platform } from './case.ts';
+
 export interface Row {
     /** The text of the case file, word for word. */
     check: string;
@@ -10,6 +12,8 @@ export interface Row {
     device?: string;
     /** The number of the open issue of a fault that the case shows. */
     fault?: number;
+    /** The only platform on which the fault holds; without it, on both. */
+    faultOn?: Platform;
 }
 
 export type Coverage = Record<string, Row[]>;
@@ -24,7 +28,7 @@ export interface CoverageInput {
     listed: string[];
 }
 
-const FIELDS = new Set(['check', 'tests', 'device', 'fault']);
+const FIELDS = new Set(['check', 'tests', 'device', 'fault', 'faultOn']);
 
 const automated = (row: Row): boolean =>
     (row.tests?.length ?? 0) > 0 && row.device === undefined && row.fault === undefined;
