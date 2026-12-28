@@ -33,7 +33,7 @@
 - [ ] 6.1 The devices are agreed with the threads that use them, the state to put back is recorded, and the test setup is up on Windows and on macOS
 - [ ] 6.2 `close-port` ran on Windows twice with the earlier driver and twice with the new case on the same builds; the same checks and verdict and both durations are recorded
 - [ ] 6.3 A rehearsal with a deliberately broken selector, one with a broken screen label and a case with a broken step name fail before the long run and name the place
-- [ ] 6.4 Every committed case passed a rehearsal on each of its platforms, or is listed as failing with an issue; a driver that did not run is removed and listed; the cases that the review fixes touched passed again, a case with the same script on both platforms on one of them
+- [ ] 6.4 Every committed case passed a rehearsal on each of its platforms, or is listed as failing with an issue; a driver that did not run is removed and listed; the cases that the review fixes touched passed again on Windows, by the owner's decision not on macOS
 - [ ] 6.5 The five endings and `radio-links` ran in full on both platforms, and so did the locked-phone case and every case with a step that its rehearsal did not judge; a second run on a held phone was refused; a run that failed with the radio off turned it on again
 - [ ] 6.6 The records are reduced, scanned and stored under `docs/evidence/device-runs/`, an agent that ran no case checked them, and the devices are back in their recorded state
 

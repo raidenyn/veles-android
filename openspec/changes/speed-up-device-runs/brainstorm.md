@@ -143,3 +143,9 @@ devices", then on the summary with the five proposals for 5-minute checks: "We n
 Effect: the rule changes here. Follow-up issues: affected cases only, one session, longer valid rehearsals and short expiry in
 debug builds; automated tests for the extension and host cases; automated tests for the Android cases. The remaining device
 work of this change is one short check of what the review fixes touched.
+
+### 2026-12-28: Mac in the last device check
+
+Owner: "For the real device check in this PR, can you use only Windows machine and skip Mac?" So the check after the review
+fixes runs on Windows only. This replaces "Wait for the Mac" for that check. The pull request says what did not run again on
+macOS: every case after the review fixes, with the changed script that finds the replaced host. The Mac is only put back.
