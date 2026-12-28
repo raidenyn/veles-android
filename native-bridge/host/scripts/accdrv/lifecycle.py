@@ -200,6 +200,9 @@ def observe_live_hygiene(ctx, st):
         "windows": [w for sample in samples for w in _window_list(sample["windows"])],
         "endpoints": [e for sample in samples for e in sample["endpoints"]]}
     ctx.rec.capture("live-hygiene", "hygiene", {"host_pid": row["pid"], "samples": samples})
+    confirm = st.pop("after_live_hygiene", None)  # what a case needs to have lived through the two samples
+    if confirm is not None:
+        confirm()
     if ctx.case["platform"] == "windows":
         _record_wrapper(ctx, between)
 

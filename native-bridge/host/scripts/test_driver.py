@@ -1464,6 +1464,13 @@ class LiveHygieneTests(LiveContext):
         self.assertEqual(self.sleeps, [1.0])
         self.assertEqual(self.observer.queries, [("windows", 4242), ("endpoints", 4242)] * 2)
 
+    def test_what_must_have_lived_through_the_checks_is_confirmed_after_them(self):
+        ctx, st = self.context()
+        seen = []
+        st["after_live_hygiene"] = lambda: seen.append(len(self.observer.queries))
+        lifecycle.observe_live_hygiene(ctx, st)
+        self.assertEqual(seen, [4])
+
     def test_the_bridge_ending_between_the_checks_blocks(self):
         ctx, st = self.context(ends_after=1)
         with self.assertRaisesRegex(Blocked, "ended"):

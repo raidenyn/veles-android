@@ -1342,6 +1342,25 @@ class ScanControlTests(RigBase):
         self.assertNotIn(F.UNRELATED_SERVICE_UUID, scans[-1])
         self.assertIn("scan_handle", self.case_state)
 
+    def confirm(self, event=None):
+        ctx = self.scan()
+        if event:
+            self.world.events.append({"at": "t", "message": {**event, "scan_handle": self.case_state["scan_handle"]},
+                                      "orphan_correlated": False})
+        self.case_state["after_live_hygiene"]()
+        return (ctx.rec.out / "captures" / "scan-alive-after-hygiene").read_text()
+
+    def test_the_scan_is_shown_to_have_lived_through_the_checks(self):
+        self.assertIn('"stopped"', self.confirm())
+        self.assertNotIn("scan_handle", self.case_state)
+
+    def test_a_scan_that_ended_during_the_checks_blocks_the_case(self):
+        for event in ({"type": "scan_state", "status": "stopped"}, {"type": "error", "code": "scan_failed"}):
+            with self.subTest(event=event["type"]):
+                self.world = World()
+                with self.assertRaisesRegex(Blocked, "ended during"):
+                    self.confirm(event)
+
     def test_the_advertiser_is_found_by_its_service_and_not_by_the_veles_scan(self):
         ctx = self.scan()
         self.assertEqual({c["name"]: c["result"] for c in ctx.rec.controls}["unrelated_advertiser_not_reported"], "pass")
@@ -1598,6 +1617,8 @@ class ServiceRecoveryTests(RigBase):
         self.assertEqual(len(self.connects), 1)
         self.assertIn("HINT-A", self.connects[0])
         self.assertIn('disconnectDevice("conn-A")', self.world.js_log[-1])
+        record = (ctx.rec.out / "captures" / "recovery").read_text()
+        self.assertIn('"connect_by_hint_of_phone_A"', record)
 
     def test_a_refused_connect_after_the_release_is_a_product_failure(self):
         rig, ctx, st = self.after_release(self.REFUSED)

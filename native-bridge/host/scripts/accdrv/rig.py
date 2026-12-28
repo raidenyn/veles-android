@@ -782,8 +782,24 @@ class PhoneRig(UnattachedRig):
         self.unrelated_advertiser.other = {(key, e[key]) for e in other for key in ("device_handle", "platform_hint") if e.get(key)}
         seen = self._scan_for(ctx, st, SERVICE_UUID)
         self._ensure_scan(ctx, st)  # the window and endpoint checks that follow are about a scanning bridge
-        self._cap(ctx, "scan-during-hygiene", "host_events", {"type": "scan_state", "status": "started"})
+        self._cap(ctx, "scan-during-hygiene", "host_events", {"type": "scan_state", "status": "started",
+                                                              "scan_handle": st["scan_handle"]})
+        seen_before = len(self._rs(ctx, st)["events"])
+        st["after_live_hygiene"] = lambda: self._confirm_scan_lived(ctx, st, seen_before)
         return seen
+
+    def _confirm_scan_lived(self, ctx, st, seen_before):
+        """No end of the scan was reported up to now, and the host still stops it: it ran while the checks looked."""
+        handle = st.pop("scan_handle")
+        self._rs(ctx, st)["own_scan"] = False
+        ended = [e for e in self._drain(ctx, st)[seen_before:] if e.get("scan_handle") == handle
+                 and (e.get("type") == "error" or e.get("status") == "stopped")]
+        reply = ctx.js(st, f"velesAcceptance.stopScan({js_handle(handle)})")
+        self._cap(ctx, "scan-alive-after-hygiene", "host_events", {
+            "scan_handle": handle, "ends_reported_before_the_stop": len(ended),
+            "stop_reply": {k: reply.get(k) for k in ("type", "status", "code")}})
+        if ended or reply.get("status") != "stopped":
+            raise Blocked("the scan ended during the window and endpoint checks")
 
     # -- transfers -----------------------------------------------------------------------------------------------------------
     def _prove_send(self, ctx, st, slot, data, label, expect_reply=True):
@@ -1402,8 +1418,11 @@ class PhoneRig(UnattachedRig):
 
     def observe_recovery(self, ctx, st):
         reply = st.get("fresh_reply") or {}
-        self._cap(ctx, "recovery", "host_events", {k: reply.get(k) for k in ("type", "status", "code", "stage")})
-        recovered = (reply.get("type") == "connected" if st.get("condition") == "synthetic_service_denial"
+        by_hint = st.get("condition") == "synthetic_service_denial"
+        self._cap(ctx, "recovery", "host_events", {
+            "request": "connect_by_hint_of_phone_A" if by_hint else "start_scan",
+            **{k: reply.get(k) for k in ("type", "status", "code", "stage")}})
+        recovered = (reply.get("type") == "connected" if by_hint
                      else reply.get("type") == "scan_state" and reply.get("status") == "started")
         if not recovered:
             raise ProductFailure(f"fresh request after restore: {reply.get('type')!r} code={reply.get('code')!r}")
