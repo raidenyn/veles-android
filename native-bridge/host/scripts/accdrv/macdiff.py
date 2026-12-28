@@ -218,9 +218,14 @@ class MacWriteMonitor:
         if self.before is None:
             raise Blocked("no snapshot from before the run")
         found = self._compare(self.before, self._snapshot())
-        if found.unreadable:
-            raise Blocked(f"these places could not be read: {found.unreadable[:5]}")
+        refused = [line for line in found.unreadable if self._matters(line)]
+        if refused:
+            raise Blocked(f"these places could not be read: {refused[:5]}")
         return found
+
+    def _matters(self, line):
+        """macOS refuses other programs' folders. Such a folder of a shared place is only listed, unless it names the bridge."""
+        return line.partition(": ")[0] in {p.label for p in self.own} or any(n in line for n in self.names)
 
     def observe(self):
         """{observation name: (result word, detail for the capture)}"""

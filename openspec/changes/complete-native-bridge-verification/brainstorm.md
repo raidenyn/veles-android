@@ -123,9 +123,11 @@ Answer: "Build of the frozen commit (Recommended)".
 Found in the trial: the Windows audit log records a changed value and a deleted key, but nothing when a program creates a new key by
 its path. The monitor's control for this fails, so no Windows run can be judged. Options: add a before/after comparison of the
 user's registry key names; accept and record that the creation of an empty key is not seen; allow ProcMon.
+Answer (2026-12-27): "Accept the gap" (records state that creating an empty key is not seen).
 
 ### 2026-12-27: macOS, folders that the comparison cannot read
 
 Found in the trial: macOS refuses the test job 311 folders of the user's temporary folder and of `~/Library` (Apple's and other
 apps' data). The design says an unreadable place blocks the case. Options: compare the rest and record these folders as not
 compared; give the test job Full Disk Access; leave the macOS file observations unmeasured.
+Answer (2026-12-27): "Skip and list them (Recommended)" (a refused folder named after the bridge still blocks).

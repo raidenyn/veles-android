@@ -43,6 +43,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -85,6 +91,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -148,6 +160,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -194,6 +212,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -255,7 +279,13 @@
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
       },
-      "pipe_tap": "relay_companion"
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
+      }
     },
     {
       "id": "windows.AB.lifecycle-tab-close",
@@ -315,7 +345,13 @@
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
       },
-      "pipe_tap": "relay_companion"
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
+      }
     },
     {
       "id": "windows.AB.lifecycle-pipe-closure",
@@ -375,7 +411,13 @@
         "synthesized_port_closed": "local_only_never_host_proof",
         "rationale": "Option 2 (user decision 2026-11-02): an abrupt EOF on the Native Messaging pipe (literal port.disconnect(), connector tab close, Chrome-owned pipe closure) leaves no channel on which the host's per-request terminal events can be observed: the connector is detached and Chrome owns the pipe. The individual pending request's outcome is therefore recorded as unknown / not observable. The connector's own synthesized internal/port_closed is local only and is never evidence that the host cancelled anything. This case verifies process exit and OS BLE link release for both phones only."
       },
-      "pipe_tap": "relay_companion"
+      "pipe_tap": "relay_companion",
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
+      }
     },
     {
       "id": "windows.AB.lifecycle-explicit-shutdown",
@@ -438,6 +480,12 @@
         ],
         "synthesized": false,
         "ordering": "terminal_error_before_shutdown_complete"
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -497,6 +545,12 @@
         ],
         "synthesized": false,
         "ordering": "none"
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -618,6 +672,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -673,6 +733,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {
@@ -728,6 +794,12 @@
         "allowed": true,
         "scope": "windows_chrome_never_visible_wrapper_only",
         "requires_record": true
+      },
+      "observation_methods": {
+        "no_registry_write_outside_test_manifest": {
+          "method": "audit_log_without_key_creation",
+          "decision": "2026-12-27, owner: \"Accept the gap\""
+        }
       }
     },
     {

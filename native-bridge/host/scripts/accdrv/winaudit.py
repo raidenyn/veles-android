@@ -36,7 +36,9 @@ WRITE_RIGHTS = {  # File: write data, append, write EA, delete child, write attr
     "Key": 0x2 | 0x4 | 0x20 | DELETE | WRITE_DAC | WRITE_OWNER}
 LOSS_EVENTS = {1101, 1102, 4612}  # dropped by the transport, log cleared, queue memory exhausted
 WANTED = {4656, 4657, 4663}
-CONTROL_KINDS = ("file_write", "file_rename", "file_delete", "key_create", "value_set", "key_delete")
+CONTROL_KINDS = ("file_write", "file_rename", "file_delete", "value_set", "key_delete")
+# A program that makes a new key by its path leaves no event (seen on 2026-12-27; the owner accepted the gap).
+NOT_SEEN = {"Key": ["the creation of an empty registry key"]}
 CONTROL_TRIES = 10
 CLIENT_WAIT_S = 60.0
 EPOCH_AS_FILETIME_MS = 11644473600000
@@ -305,7 +307,6 @@ def _control_checks(marker):
         "file_write": lambda e: e.object_type == "File" and e.name.endswith("\\a.txt") and e.access & 0x6,
         "file_rename": lambda e: e.object_type == "File" and e.name.endswith("\\a.txt") and e.access & DELETE,
         "file_delete": lambda e: e.object_type == "File" and e.name.endswith("\\b.txt") and e.access & DELETE,
-        "key_create": lambda e: e.object_type == "Key" and e.name.endswith(marker) and e.access & 0x4,
         "value_set": lambda e: e.event_id == 4657 and e.name.endswith(child),
         "key_delete": lambda e: e.object_type == "Key" and e.name.endswith(child) and e.access & DELETE}
 
@@ -369,6 +370,8 @@ class AuditMonitor:
             written = self._published([e for e in answer["written"] if e["type"] == kind])
             detail = {"written": written, "written_allowed": len(answer["written_allowed"]),
                       "requested_not_written": len(answer["requested_not_written"])}
+            if kind in NOT_SEEN:
+                detail["not_seen"] = NOT_SEEN[kind]
             results[name] = ("observed" if written else "none_observed", detail)
         return results
 

@@ -795,13 +795,13 @@ class CaseListTests(unittest.TestCase):
                                        for how in ("port-disconnect", "tab-close", "pipe-closure")))
         for case_id, case in self.new.items():
             methods = case.get("observation_methods", {})
-            expected = case["platform"] == "macos" and case["kind"] == "chrome" and bool(case["observations"])
-            self.assertEqual(sorted(methods), sorted(["no_filesystem_write_outside_test_dirs",
-                                                      "no_launchservices_registration_change"]) if expected else [], case_id)
-            for method in methods.values():
-                self.assertEqual(method["method"], "before_after_comparison")
-                self.assertIn("2026-12-27", method["decision"])
-                self.assertIn("Before/after comparison only", method["decision"])
+            method, words, names = MARKS[case["platform"]]
+            expected = sorted(n for n in names if n in case["observations"]) if case["kind"] == "chrome" else []
+            self.assertEqual(sorted(methods), expected, case_id)
+            for mark in methods.values():
+                self.assertEqual(mark["method"], method)
+                self.assertIn("2026-12-27", mark["decision"])
+                self.assertIn(words, mark["decision"])
 
 
 def lifecycle_handlers():
@@ -1050,6 +1050,12 @@ def matrix_row(case_id):
     return {"id": case_id, "status": "BLOCKED", "reason": "synthetic: not run"}
 
 
+# platform: (method, the owner's words, the observations that carry it)
+MARKS = {"macos": ("before_after_comparison", "Before/after comparison only",
+                   ("no_filesystem_write_outside_test_dirs", "no_launchservices_registration_change")),
+         "windows": ("audit_log_without_key_creation", "Accept the gap", ("no_registry_write_outside_test_manifest",))}
+
+
 class MatrixCheckTests(unittest.TestCase):
     """Each status of a row needs its proof. Every run here is a synthetic fixture."""
 
@@ -1121,8 +1127,12 @@ class MatrixCheckTests(unittest.TestCase):
         row = self.row(case_id)
         row.clear()
         row.update(id=case_id, status="PASS", runs=runs, anchor=f"{REV}/anchor-{plat}.json", cases=f"{REV}/cases.json",
-                   adjudication=f"{REV}/review.md", not_shown=list(not_shown))
+                   adjudication=f"{REV}/review.md", not_shown=list(not_shown) or self.windows_gap(plat))
         return row
+
+    @staticmethod
+    def windows_gap(platform):
+        return [f"the creation of an empty key: {MARKS['windows'][0]}"] if platform == "windows" else []
 
     def make_exception(self, case_id):
         row = self.row(case_id)
@@ -1314,6 +1324,17 @@ class StoredGoodRunTests(unittest.TestCase):
 
 
 class CommittedMatrixTests(unittest.TestCase):
+    def test_each_windows_registry_result_names_its_gap(self):
+        name = "no_registry_write_outside_test_manifest"
+        cases = [c for c in json.loads(CASES_PATH.read_text())["cases"]
+                 if c["platform"] == "windows" and name in c.get("observations", [])]
+        self.assertGreater(len(cases), 5)
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                method = case.get("observation_methods", {}).get(name, {})
+                self.assertEqual(method.get("method"), "audit_log_without_key_creation")
+                self.assertIn("Accept the gap", method.get("decision", ""))
+
     def test_the_committed_matrix_is_consistent(self):
         pm = load_module("physical-matrix.py", "physical_matrix_committed")
         self.assertEqual(pm.check_matrix(CASES_PATH, MATRIX_PATH, pm.EVIDENCE), [])

@@ -140,16 +140,31 @@ class SharedPlaces(Machine):
 
 
 class Refusals(Machine):
-    def test_an_unreadable_folder_blocks(self):
-        closed = self.home / "Library" / "Caches" / "closed"
-        closed.mkdir()
+    def closed(self, folder):
+        folder.mkdir(parents=True)
         real = os.scandir
 
         def scandir(path):
-            if str(path) == str(closed):
+            if str(path) == str(folder):
                 raise PermissionError(path)
             return real(path)
 
+        return scandir
+
+    def test_a_folder_that_the_system_protects_is_listed_and_not_compared(self):
+        scandir = self.closed(self.home / "Library" / "Caches" / "closed")
+        word, detail = self.files(lambda: None, self.monitor(scandir=scandir))
+        self.assertEqual((word, detail["unreadable"]), ("none_left_in_compared_places", ["Library/Caches: closed/"]))
+
+    def test_an_unreadable_folder_that_names_the_bridge_blocks(self):
+        for name in (BUNDLE, "veles-native-host"):
+            with self.subTest(name=name):
+                scandir = self.closed(self.home / "Library" / "Caches" / name)
+                with self.assertRaisesRegex(Blocked, "could not be read"):
+                    self.files(lambda: None, self.monitor(scandir=scandir))
+
+    def test_an_unreadable_folder_in_an_own_place_blocks(self):
+        scandir = self.closed(self.work / "tmp" / "closed")
         with self.assertRaisesRegex(Blocked, "could not be read"):
             self.files(lambda: None, self.monitor(scandir=scandir))
 

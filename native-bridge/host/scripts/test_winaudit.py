@@ -211,6 +211,12 @@ class MonitorTests(unittest.TestCase):
                 monitor.step()
                 self.assertIn(str(event), monitor.answer(0, 8000)["loss"])
 
+    def test_the_creation_of_a_key_is_not_a_control(self):
+        """Windows records no event for it: the owner accepted this gap on 2026-12-27."""
+        self.machine.missing_kind = "key_create"
+        self.monitor().arm()
+        self.assertTrue((self.exchange / "armed.json").exists())
+
     def test_a_missing_control_kind_blocks_and_restores(self):
         self.machine.missing_kind = "value_set"
         with self.assertRaisesRegex(Blocked, "value_set"):
@@ -313,7 +319,9 @@ class AuditMonitorTests(unittest.TestCase):
         word, detail = result["no_filesystem_write_outside_test_dirs"]
         self.assertEqual(word, "observed")
         self.assertEqual(detail["written"][0]["object"], "<work>\\beside.log")
-        self.assertEqual(result["no_registry_write_outside_test_manifest"][0], "none_observed")
+        word, detail = result["no_registry_write_outside_test_manifest"]
+        self.assertEqual((word, detail["not_seen"]), ("none_observed", ["the creation of an empty registry key"]))
+        self.assertNotIn("not_seen", result["no_filesystem_write_outside_test_dirs"][1])
 
     def test_loss_a_missed_control_or_an_unresolved_request_blocks(self):
         for changes in ({"loss": "events lost"}, {"unresolved": [{"type": "File", "object": "x"}]},

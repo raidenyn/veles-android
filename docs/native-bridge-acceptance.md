@@ -96,6 +96,12 @@ without. A case that cannot run ends `BLOCKED` with its reason. `--list-gaps` pr
    `cases.json` to `<commit>/`, fill the row, and run `physical-matrix.py --check-matrix`. Add `--final` before the matrix is
    offered to the owner: it also compares the checkout's bridge sources with the frozen commit.
 
+## What the write observations do not show
+
+- **Windows:** the creation of an empty registry key leaves no audit event. A value set in it and its deletion are recorded.
+- **Mac:** the comparison sees what is left at the end, not a file that was written and removed. Folders that macOS refuses
+  to the test are listed in the capture and not compared.
+
 ## Clean up after a crash
 
 - A test registration of the host that stayed in the Windows registry: `lifecycle-driver.py --recover-registration

@@ -51,6 +51,10 @@ observation. The monitor MUST show control writes of a known process first, MUST
 and read back every audit setting that it changed, also after an error. An access that was only requested MUST NOT be
 reported as a write, and MUST NOT be ignored.
 
+#### Scenario: An empty registry key
+- **WHEN** a Windows result about registry writes is recorded
+- **THEN** the record names that the creation of an empty key leaves no audit event, and the matrix row says it
+
 #### Scenario: The bridge writes outside the test folders
 - **WHEN** the log holds a write of the bridge process outside the test folders
 - **THEN** the observation is a violation and the case fails
@@ -71,6 +75,10 @@ reported as a write, and MUST NOT be ignored.
 On macOS the driver MUST compare files and app registration before the start and after the observation. Its result without a difference
 MUST be `none_left_in_compared_places`, with the list of the compared places and the number of differences that nobody can attribute. The validator MUST accept this result only for a
 case whose definition names this method and the owner's decision.
+
+#### Scenario: A folder that macOS refuses
+- **WHEN** a folder of a shared place cannot be read and its path does not name the bridge
+- **THEN** it is listed as not compared; a refused place of the run's own, or one that names the bridge, blocks the case
 
 #### Scenario: Nothing was left
 - **WHEN** the comparison finds no difference
