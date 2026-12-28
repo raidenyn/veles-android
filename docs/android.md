@@ -206,6 +206,17 @@ connect it." See [Several phones and computers](otp-19-multi-peer.md).
   `NotificationListener` service tests using `mockkStatic` to mock Android framework classes.
 - `TestTags` in `common/ui/TestTags.kt` are the stable selectors for UI tests — keep them in sync when
   adding new UI.
+- **`LockedPhoneTest`** replays the recorded locked-phone run through the app's own dependency graph on a
+  simulated phone and takes the expected answers from the record.
+- **Emulator tests of the ended app** (module `android/system-tests`) check what Android does to the app
+  from outside: a force-stop, an ended process, a revoked permission and the lock screen. They are not part
+  of `:app`, because its instrumented tests run inside the app's process and would end with it. They run on
+  emulators only (they stop the app and change its permissions and the lock screen there) and use the
+  installed debug app. Run them from `android/` with `./gradlew :system-tests:connectedDebugAndroidTest`;
+  for a build with another app id add
+  `-Pandroid.testInstrumentationRunnerArguments.app=<id>`. `./gradlew connectedDebugAndroidTest` from
+  `android/` runs both modules, the root alias only `:app`. A class filter needs the task of its module,
+  such as `:app:connectedDebugAndroidTest`: the other module does not have the class and fails.
 
 ### Adding a New Bank Handler
 
