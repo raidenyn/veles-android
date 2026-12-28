@@ -246,7 +246,8 @@ class Monitor:
         """Take what is new in the log. It holds 20 MB and wraps during a case, so it is read in steps."""
         newest = self._edge(newest=True)
         if newest > self.last:
-            self._keep(self._events([f"/q:*[System[EventRecordID>{self.last} and EventRecordID<={newest}]]"]))
+            used = " or ".join(f"EventID={n}" for n in sorted(WANTED | LOSS_EVENTS))
+            self._keep(self._events([f"/q:*[System[EventRecordID>{self.last} and EventRecordID<={newest} and ({used})]]"]))
         if self._edge(newest=False) > self.last + 1:
             self.loss = self.loss or "events were overwritten before they were read"
         self.last = newest

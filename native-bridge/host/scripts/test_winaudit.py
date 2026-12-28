@@ -217,6 +217,16 @@ class MonitorTests(unittest.TestCase):
         self.monitor().arm()
         self.assertTrue((self.exchange / "armed.json").exists())
 
+    def test_a_step_reads_only_the_events_that_the_monitor_uses(self):
+        """The log wraps within seconds: handle closes and the like would fill each read."""
+        monitor = self.monitor()
+        monitor.arm()
+        queries = [c for c in self.machine.commands if "/q:" in c]
+        self.assertTrue(queries)
+        for query in queries:
+            for event in (1101, 1102, 4612, 4656, 4657, 4663):
+                self.assertIn(f"EventID={event}", query)
+
     def test_a_missing_control_kind_blocks_and_restores(self):
         self.machine.missing_kind = "value_set"
         with self.assertRaisesRegex(Blocked, "value_set"):
