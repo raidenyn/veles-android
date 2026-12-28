@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { takePicture, type PictureTarget } from './picture';
+import { namesToHide, takePicture, type PictureTarget } from './picture';
 import { hideTexts, readShown, shownIsHidden } from './page';
 
 /** A page whose names the first captures change, as a render during a capture does. */
