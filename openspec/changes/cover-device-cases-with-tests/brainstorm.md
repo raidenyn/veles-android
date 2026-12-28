@@ -67,12 +67,15 @@ Source: criteria
 
 Re-check: holds
 Batched review: 2 rounds, clean
+Re-check: holds (apply)
 
 ## Decided without you
 
 - Review mode: batch, by the criteria.
 - Re-check: holds
 - Batched review: 2 rounds, clean
+- Re-check: holds (apply)
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The issue has no Start section and no task file, so there was no reconcile step. The issue text is the task.
 - No run on real devices is planned: no product code and no contract changes. `docs/device-runs.md` was read; no item of its checklist is needed.
