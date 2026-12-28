@@ -82,6 +82,11 @@ Re-check: holds (apply)
 - `scripts/test-connector-browser.mjs` stays as it is and outside CI, because the Chromium of CI closes when it discards a tab.
 - The probes stay in `probes/` of this folder as the starting point of the implementation. They are not reviewed test code, and nothing runs them.
 - Moving 21 cases to the release set means that a task that changes their behaviour no longer runs them on devices, unless it touches the contract with real devices.
+- Apply: the `ambiguous-address` replay uses one order of the two phones; `service-held` asserts the product's general text for a refused link; the replay drops a found device of a stopped search, as a host does.
+- Apply: the host replay reports no released link when the record refuses the next connect to that address as busy.
+- Apply: the macOS replay of `radio-links` uses `otp-257-radio-off/links-1`, the run after the host fault was fixed.
+- Apply: the helpers of the browser script are in `scripts/host-browser/`, where the lint settings know the Node globals.
+- Apply review: 2 rounds, no open critical or high finding. Left open, low: `coverage.ts` accepts a test name in a comment or a skipped test; `replacement.mjs` prints one line before the next check shows it; five ending replays do not compare the number of connects; on macOS the first code of `one-phone-fails` comes before any failed try; one assertion of the damaged-store unit test cannot fail.
 
 ## Questions to the owner
 
