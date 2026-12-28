@@ -1,0 +1,36 @@
+diff --git a/android/build.gradle.kts b/android/build.gradle.kts
+index 98701c7d..adf50ae2 100644
+--- a/android/build.gradle.kts
++++ b/android/build.gradle.kts
+@@ -7,6 +7,7 @@ import java.io.File
+ plugins {
+     base
+     alias(libs.plugins.android.application) apply false
++    alias(libs.plugins.android.test) apply false
+     alias(libs.plugins.compose) apply false
+     alias(libs.plugins.ksp) apply false
+     alias(libs.plugins.hilt) apply false
+diff --git a/android/gradle/libs.versions.toml b/android/gradle/libs.versions.toml
+index a74b154e..1a279026 100644
+--- a/android/gradle/libs.versions.toml
++++ b/android/gradle/libs.versions.toml
+@@ -77,6 +77,7 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
+ 
+ [plugins]
+ android-application = { id = "com.android.application", version.ref = "agp" }
++android-test = { id = "com.android.test", version.ref = "agp" }
+ androidgitversion = { id = "com.gladed.androidgitversion", version = "0.4.14" }
+ compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+diff --git a/android/settings.gradle.kts b/android/settings.gradle.kts
+index 304d8d20..ad90f51e 100644
+--- a/android/settings.gradle.kts
++++ b/android/settings.gradle.kts
+@@ -23,6 +23,7 @@ dependencyResolutionManagement {
+ 
+ rootProject.name = "VelesAndroid"
+ include(":app")
++include(":system-tests")
+ // The Rust tasks are defined once, in rust/. Android consumes them through included-build task
+ // references so `rustJni`/`rustHostJni` run once per invocation and their outputs stay under the
+ // repository-root build/.

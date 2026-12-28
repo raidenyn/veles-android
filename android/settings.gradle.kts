@@ -23,6 +23,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "VelesAndroid"
 include(":app")
+include(":system-tests")
 // The Rust tasks are defined once, in rust/. Android consumes them through included-build task
 // references so `rustJni`/`rustHostJni` run once per invocation and their outputs stay under the
 // repository-root build/.

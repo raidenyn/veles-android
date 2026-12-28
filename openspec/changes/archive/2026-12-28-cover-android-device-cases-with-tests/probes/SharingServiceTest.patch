@@ -1,0 +1,52 @@
+diff --git a/android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt b/android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt
+index 4d6d46fc..54ffa1e7 100644
+--- a/android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt
++++ b/android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt
+@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineExceptionHandler
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.async
++import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.test.runTest
+@@ -33,6 +34,7 @@ import org.junit.Assert.assertArrayEquals
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNotSame
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+@@ -628,4 +630,31 @@ class SharingServiceTest {
+         assertTrue(shadowOf(service).isStoppedBySelf)
+         assertEquals(SharingAvailability.BluetoothOff, SharingState.availability.value)
+     }
++
++    /** What Android does after the process ended: a new service, started without an intent. */
++    @Test fun aServiceStartedAgainHasANewSessionHost() {
++        singleAdvertisementPhone()
++        val old = startedService()
++        val oldScope = old.sessionScope!!
++        val oldHost = SharingRuntime.live.value!!
++        started.removeAt(started.lastIndex).destroy()
++
++        val service = startedService()
++
++        assertFalse("the old sessions are over", oldScope.isActive)
++        assertNotSame(oldHost, SharingRuntime.live.value!!)
++        assertTrue(service.sessionScope!!.isActive)
++    }
++
++    @Test fun aServiceStartedAgainWithoutThePermissionDoesNotShare() {
++        val app = singleAdvertisementPhone()
++        shadowOf(app).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
++        val service = Robolectric.buildService(SharingService::class.java).create().also { started += it }.get()
++
++        assertEquals(android.app.Service.START_NOT_STICKY, service.onStartCommand(null, 0, 1))
++
++        assertEquals(SharingAvailability.PermissionRequired, SharingState.availability.value)
++        assertNull(SharingRuntime.live.value)
++        assertTrue("sharing is still wanted", app.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("enabled", false))
++    }
+ }

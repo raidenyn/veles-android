@@ -184,5 +184,7 @@ jobs:
         if: always()
         with:
           name: instrumented-test-results
-          path: android/app/build/outputs/androidTest-results/
+          path: |
+            android/app/build/outputs/androidTest-results/
+            android/system-tests/build/outputs/androidTest-results/
           if-no-files-found: ignore

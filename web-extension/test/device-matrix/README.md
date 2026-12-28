@@ -183,7 +183,7 @@ before you commit it.
 ## Which cases automated tests cover
 
 `coverage.json` has one row per check of every case: the tests that show it, and where they cannot, `device` (why only
-a real device shows the rest), `android` (what the Android tests cover) or `fault` (the open issue). A case whose rows
+a real device shows the rest) or `fault` (the open issue). A case whose rows
 all have tests and nothing else is listed in [`docs/device-runs.md`](../../../docs/device-runs.md) as automated.
 `coverage.test.ts` fails when a case, a check, a named test or that list no longer matches. For a new case, or a
 changed check, edit its rows here; write the test first where one can show the check.

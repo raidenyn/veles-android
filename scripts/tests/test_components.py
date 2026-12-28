@@ -486,6 +486,20 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("docs", owner_nodes("android/CLAUDE.md", CMAP))
         self.assertTrue(affected(["android/CLAUDE.md"], CMAP)["docs"])
 
+    def test_every_file_of_the_device_case_table_selects_the_extension(self):
+        with open(os.path.join(REPO, "web-extension/test/device-matrix/coverage.json")) as handle:
+            table = json.load(handle)
+        files = {test["file"] for rows in table.values() for row in rows for test in row.get("tests", [])}
+        self.assertTrue(any(name.startswith("android/system-tests/") for name in files))
+        for name in sorted(files):
+            with self.subTest(name):
+                self.assertIn("web-extension", owner_nodes(name, CMAP))
+
+    def test_the_inputs_of_the_android_tests_and_the_table_select_their_checks(self):
+        record = "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/run.json"
+        self.assertIn("android", owner_nodes(record, CMAP))
+        self.assertIn("tooling", owner_nodes("web-extension/test/device-matrix/coverage.json", CMAP))
+
     def test_gate_read_docs_select_reading_node(self):
         cases = {
             "docs/reproducible-builds.md": "native-host",

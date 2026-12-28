@@ -29,6 +29,7 @@ detekt {
 // (android/build.gradle.kts), so the `../` path arithmetic lives in one file.
 val protocolV1Dir = rootProject.extra["protocolV1Dir"] as File
 val protocolConformanceDir = rootProject.extra["protocolConformanceDir"] as File
+val lockedPhoneRun = rootProject.extra["lockedPhoneRun"] as File
 // The Android NDK version is defined once, in rust/ndk-version, and shared with the Rust
 // build (rustJni resolves the same version from its own file).
 val rustNdkVersion = rootProject.extra["ndkVersion"] as String
@@ -145,6 +146,9 @@ afterEvaluate {
     // TransportBoundaryTest reads these sources; release-only ones would otherwise not re-run it.
     unitTest.inputs.dir("src/main/java").withPropertyName("boundaryMainSources").withPathSensitivity(PathSensitivity.RELATIVE)
     unitTest.inputs.dir("src/release/java").withPropertyName("boundaryReleaseSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    // LockedPhoneTest replays this record.
+    unitTest.inputs.file(lockedPhoneRun).withPropertyName("lockedPhoneRun").withPathSensitivity(PathSensitivity.NONE)
+    unitTest.systemProperty("veles.lockedPhoneRun", lockedPhoneRun.absolutePath)
     // OTP-10 D1: the real Rust core is a host-JVM cdylib built by `rustHostJni`;
     // its directory goes on java.library.path so VelesCrypto's
     // System.loadLibrary("veles_crypto") resolves in JVM tests. Robolectric tests
