@@ -93,6 +93,14 @@ Batched review: 3 rounds, clean
 - Finding, not changed here: the device cases compare the bank's notifications before and after, and both lists are empty, because Veles removes an accepted notification. The emulator tests cover the check with a notification that stays.
 - The probes stay in `probes/` of this folder as the starting point. They are not reviewed test code, and nothing runs them.
 - Moving five cases to the release set means that a task that changes their behaviour no longer runs them on devices, unless it touches the contract with real devices.
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply, ruling: the emulator test taps the sharing control once and then waits, because a second tap turned sharing off again. A tap that is lost fails the setup with a named state.
+- Apply, whole-branch review: 1 round, 0 critical, 0 high, 5 low. The low findings are deferred:
+  - `docs/android.md` still says that `settings.gradle.kts` includes only `:app` and `../rust`; `:system-tests` is missing.
+  - `LockedPhoneTest`: the message "the code stays for the next computer" is checked with a second pull of the same session.
+  - `SharingPhoneTest` leaves the app's permissions, its listener access and sharing on; it puts back the two global settings.
+  - `Phone`: the 60 s bound does not end a shell command that hangs.
+  - The count of skipped emulator tests in CI is read from the pull request's run.
 
 ## Questions to the owner
 
