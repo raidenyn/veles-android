@@ -6,7 +6,7 @@
 > Its times are those of the commits that changed it (`git log --follow --format=%cI -- <file>`).
 
 **Change**: `affected-device-checks`
-**Iteration**: `1`
+**Iteration**: `2`
 **Executor**: `executing-plans`
 
 ---
@@ -22,8 +22,8 @@
 
 ## Commits
 
-- **Range**: `579cc6da..7473f80d`
-- **Count**: `33`
+- **Range**: `579cc6da..ec0a384e`
+- **Count**: `36`
 
 ---
 
