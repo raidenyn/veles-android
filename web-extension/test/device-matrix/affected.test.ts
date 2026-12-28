@@ -193,7 +193,9 @@ describe('the committed table', () => {
     it.each([
         'android/app/src/release/java/me/nagaev/veles/session/BuildSessionExtensions.kt',
         'android/app/src/release/java/me/nagaev/veles/delivery/EventLifetime.kt',
-    ])('leads the release source %s to a case', (file) => {
+        'android/app/src/debug/java/me/nagaev/veles/session/BuildSessionExtensions.kt',
+        'android/app/src/debug/java/me/nagaev/veles/delivery/EventLifetime.kt',
+    ])('leads the build-type source %s to a case', (file) => {
         expect(named(file)).not.toEqual([]);
     });
 

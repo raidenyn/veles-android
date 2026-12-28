@@ -12,6 +12,7 @@ import {
     newRun,
     restore,
     say,
+    sessionRecord,
     stop,
     type Session,
 } from './case-run.ts';
@@ -77,7 +78,7 @@ async function report(options: Arguments, results: CaseResult[]): Promise<void> 
     if (options.casePaths.length === 1) return;
     const started = results.filter((result) => result.start !== null).map((result) => result.name);
     const record = { cases: results, seconds: Math.round(process.uptime()), started };
-    await writeFile(join(options.output, 'session.json'), `${JSON.stringify(record, null, 4)}\n`);
+    await writeFile(sessionRecord(options), `${JSON.stringify(record, null, 4)}\n`);
 }
 
 /** Says how the call ended; returns whether every case ran and is clean. */

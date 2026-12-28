@@ -9,6 +9,7 @@ import {
     countsAll,
     gate,
     makeFolder,
+    sessionRecord,
     newRun,
     notReady,
     restore,
@@ -58,6 +59,12 @@ describe('makeFolder', () => {
             writeFileSync(join(output, record), '{}');
             await expect(makeFolder(options(output, rehearsal), 'a')).rejects.toThrow('records');
         }
+    });
+
+    // The gate prints one rehearsal folder, so it must serve again, and then the real run.
+    it('gives the record of a rehearsed session another name than evidence', () => {
+        expect(sessionRecord(options('out', false))).toBe(join('out', 'session.json'));
+        expect(sessionRecord(options('out', true))).toBe(join('out', 'rehearsal-session.json'));
     });
 
     it('takes a folder that holds a rehearsal only', async () => {

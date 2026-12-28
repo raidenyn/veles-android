@@ -179,7 +179,8 @@
         {
             "paths": [
                 "android/app/src/main/java/me/nagaev/veles/session/**",
-                "android/app/src/release/**/session/**"
+                "android/app/src/release/**/session/**",
+                "android/app/src/debug/**/session/**"
             ],
             "topics": ["transfer"]
         },
@@ -209,7 +210,8 @@
         {
             "paths": [
                 "android/app/src/main/java/me/nagaev/veles/delivery/**",
-                "android/app/src/release/**/delivery/**"
+                "android/app/src/release/**/delivery/**",
+                "android/app/src/debug/**/delivery/**"
             ],
             "topics": ["transfer", "lock", "expiry"]
         },

@@ -50,7 +50,9 @@ this. `--fake-host` runs need no rehearsal. Passed rehearsals are kept under
 All cases are checked and, where needed, their rehearsals found before a device is touched. With
 several cases each one writes into `<output folder>/<case name>`, and `session.json` records the
 verdict, the kind of start and the seconds of each case and the total. The exit code is 0 only when
-every case ran and is clean.
+every case ran and is clean. A rehearsal of several cases records `rehearsal-session.json` instead. A
+folder that holds a `judgement.json` of a listed case or a `session.json` is refused: run cases again
+in a new folder.
 
 A case takes over the open page and links of the one before when both start in the usual way (`open`,
 `text` "Connector ready.", `phones` 2) and end with the ordinary ending (two rows disconnected, each

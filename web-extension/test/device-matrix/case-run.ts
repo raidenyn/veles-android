@@ -301,6 +301,10 @@ const exists = (path: string): Promise<boolean> =>
         () => false,
     );
 
+/** Where a call of several cases writes its record; a rehearsal's is no evidence. */
+export const sessionRecord = (options: Arguments): string =>
+    join(options.output, options.rehearsal ? 'rehearsal-session.json' : 'session.json');
+
 /**
  * A folder with the records of an earlier run is refused: a case that does not run this time would
  * keep its old verdict, and a rehearsal leaves evidence alone.
