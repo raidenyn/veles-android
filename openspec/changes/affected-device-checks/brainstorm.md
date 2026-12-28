@@ -92,7 +92,7 @@ Re-check: holds (apply)
 - The path table also leads the debug and release sources of `session` and `delivery` to cases, and a folder with the records of an earlier run is refused.
 - The documentation page of the new capability is added after the archive, when the specification it shows exists.
 - `openspec validate --strict` warns that one requirement is longer than 500 characters, as the main specification already is.
-- The device runs ran before the fixes of the review. Those change the tool's records, its folder check, the path table and tests, not the device steps.
+- The device runs ran before the fixes of the review and of the first verification. Those change only the test tool (records, folder check, path table, an unreadable case file, a browser that is gone), not the device steps or the code on the phones.
 - Left open, minor: without `--computer` a printed rehearsal command of a local run of several cases is wrong; a refused gate ends with "run again:" and no names; the example in `docs/device-runs.md` shows older times; `restore()` has a parameter without a caller.
 
 ## Questions to the owner
