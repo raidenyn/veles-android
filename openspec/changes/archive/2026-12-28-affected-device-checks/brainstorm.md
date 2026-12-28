@@ -92,7 +92,7 @@ Re-check: holds (apply)
 - The path table also leads the debug and release sources of `session` and `delivery` to cases, and a folder with the records of an earlier run is refused.
 - The documentation page of the new capability is added after the archive, when the specification it shows exists.
 - `openspec validate --strict` warns that one requirement is longer than 500 characters, as the main specification already is.
-- The device runs ran before the fixes of the review and of the first verification. Those change only the test tool (records, folder check, path table, an unreadable case file, a browser that is gone), not the device steps or the code on the phones.
+- The first device runs were made before the fixes of the review and of the first verification. After the head review the typical change and the short locked case ran again on the current tool. In the first of those sessions `smoke` was not clean once (phones not both back within 60 s after the host was killed); run again it was clean, and the cause is not known.
 - Left open, minor: a refused gate ends with "run again:" and no names; `restore()` has a parameter without a caller.
 - Head review, round 1 (0 critical, 2 high, 3 low), all fixed. The short locked case takes a lifetime of 50 s, not the 90 s of the design, to end in under 3 minutes.
 
