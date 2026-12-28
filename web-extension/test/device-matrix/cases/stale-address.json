@@ -1,0 +1,105 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-stale.json",
+    "checks": [
+        "a stored address that went stale is kept while the tries fail",
+        "the new address is stored after the next link"
+    ],
+    "steps": [
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOff"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the phone takes a new address when sharing starts again"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "delay",
+            "seconds": 10,
+            "reason": "the phone advertises its new address before the page opens"
+        },
+        {
+            "do": "address",
+            "name": "stored",
+            "row": "a"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "mark",
+            "text": "opened"
+        },
+        {
+            "do": "quiet",
+            "seconds": 20,
+            "reason": "the address is read at the same times as in the old case",
+            "since": "opened"
+        },
+        {
+            "do": "expectAddress",
+            "name": "stored",
+            "row": "a",
+            "holds": true
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the address is read at the same times as in the old case"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "expectAddress",
+            "name": "stored",
+            "row": "a",
+            "holds": false
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

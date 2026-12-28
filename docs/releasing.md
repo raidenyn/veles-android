@@ -60,27 +60,29 @@ Only `raidenyn` can publish. The `guard` job (and every other job's `if:`) requi
 `raidenyn`, and a full 40-hex `github.sha`. A dispatch or re-run by anyone else builds nothing.
 
 1. **Check the preview** of the latest `master` push: the next versions are what you expect.
-2. **Dispatch** *Actions → publish-release → Run workflow* on `master`. The workflow has no inputs.
+2. **Check on real devices.** Run the full set of device cases
+   ([`device-runs.md`](device-runs.md)). A single task runs only the cases that it affects.
+3. **Dispatch** *Actions → publish-release → Run workflow* on `master`. The workflow has no inputs.
    Runs are serialized (`concurrency: publish-release`, never cancelled): a second dispatch waits. GitHub keeps at most one pending run per concurrency group, so a third
    dispatch while one run is active and one is waiting cancels the waiting one.
-3. `plan` classifies each component as RELEASE or CARRY. It fails, before anything is built, when:
+4. `plan` classifies each component as RELEASE or CARRY. It fails, before anything is built, when:
    - nothing is RELEASE ("nothing to release");
    - the checkout is shallow;
    - a component tag is newer than the version listed in the latest combined release (orphaned
      tags; see Recovery);
    - the latest combined release has no `release-manifest.json`.
-4. **Approve the signing environments** when asked:
+5. **Approve the signing environments** when asked:
    - `android-release` for `sign-android` (only when Android is RELEASE);
    - `native-release` for `sign-windows` and `sign-macos` (only when the installer is RELEASE;
      both platforms are always built and signed together).
-5. `gate-installer` runs `release_gate.py bundle` and `validate` for both platforms. `carry`
+6. `gate-installer` runs `release_gate.py bundle` and `validate` for both platforms. `carry`
    verifies the carried assets. `ready` checks that every job of every RELEASE component succeeded
    and every CARRY component's jobs were skipped.
-6. `draft` checks the embedded versions (installer descriptors, extension manifest) against the plan,
+7. `draft` checks the embedded versions (installer descriptors, extension manifest) against the plan,
    stages the seven assets, attests the new ones and creates a **draft** release. No tag exists yet.
-7. **Review the draft** under *Releases*: the version table, the changelog sections and the seven
+8. **Review the draft** under *Releases*: the version table, the changelog sections and the seven
    assets.
-8. **Approve `release-publish`.** The `publish` job then:
+9. **Approve `release-publish`.** The `publish` job then:
    1. downloads the draft's assets and compares them with the digests `draft` recorded;
    2. pushes the tags of the RELEASE components at the release commit in one `git push --atomic`
       (carried components' tags are never touched);

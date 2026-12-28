@@ -1,0 +1,32 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-shutdown.json",
+    "checks": ["nothing connects after shutdown"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "click",
+            "action": "shutdown"
+        },
+        {
+            "do": "event",
+            "type": "shutdown_complete"
+        },
+        {
+            "do": "quiet",
+            "seconds": 60,
+            "reason": "nothing may connect by itself after this ending",
+            "none": ["connect"]
+        }
+    ]
+}

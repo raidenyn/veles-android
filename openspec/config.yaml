@@ -27,6 +27,8 @@ rules:
   specs: *review-note
   tasks: *review-note
   plan: *review-note
+  brainstorm:
+    - "When a planned test needs a real phone or computer, read `docs/device-runs.md` first: compare its checklist with the standing answers and the owner's comment, and ask for all missing items in one batch."
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.

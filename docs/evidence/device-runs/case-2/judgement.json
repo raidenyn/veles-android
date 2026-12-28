@@ -1,0 +1,117 @@
+{
+    "clean": true,
+    "completed": true,
+    "ports": 2,
+    "expectsNoPort": false,
+    "judgement": {
+        "violations": [],
+        "crossed": [],
+        "unfinished": [],
+        "openAtEnd": [
+            130
+        ],
+        "endedTwice": [],
+        "repeatedSends": [],
+        "beforeReady": [],
+        "connectWaits": [
+            {
+                "target": "target-1",
+                "waits": [
+                    2005,
+                    4003
+                ]
+            },
+            {
+                "target": "target-2",
+                "waits": [
+                    6064
+                ]
+            },
+            {
+                "target": "target-3",
+                "waits": [
+                    1020,
+                    2019,
+                    4010,
+                    6230
+                ]
+            },
+            {
+                "target": "target-4",
+                "waits": [
+                    6063
+                ]
+            }
+        ]
+    },
+    "rawLog": "f7553701f1b1a86b1c6093619ec36ba36dc0d0759fec8efc91641db7293f718d",
+    "sources": {
+        "README.md": "4390fddb7706f968d67031976dfb5fefe8abc4b6e3bf3af156eef01152a4a143",
+        "browser.ts": "f27ae0b118cb2622a33dae04e7461ddf03326d4705af7fcd3a43eff05ac07526",
+        "case.ts": "567c5935f27ec322dfa085e2bf8942e205526aa8cb50c649df5bc2c2b52e732e",
+        "codes.ts": "af0ebbcf8b5a28d415354db076e7abf3ddca13e836d17a5298c9ff0e2af75f9c",
+        "computer.ts": "85ee5275bc8c04f6dcd0e826f484a7a01ee9079bbda96280ee45de78bb5a6d21",
+        "config.example.json": "4956ebb4acc2ad7a145a21183ff6f2d75b17ad09505590afa8079d45bf3c96ab",
+        "config.ts": "61ee0481359b1607f87969eb505f4f415c792e769749a78eee57f5d61e3071b3",
+        "device-steps.ts": "07c7d61183020222a9dace0a6e2624ebe62030ae77f30ceb8f728d8553a35b64",
+        "exec.ts": "c536500ff0b70a252ae2472bfeb6f85e8fa9f968dcbe9a8570bac4ac68274046",
+        "fake-host.ts": "10b4dcf15cc675e5300b1a225805aa9c34a6ad671288e1077d70aae0fd679710",
+        "hold.ts": "a7162c81652b2067db4864f7413d5770cc6501b9a497a8990e28aa7b2fd7fdec",
+        "judge.ts": "4ad0a4e46bf170296b41d80302dc1660d3f610595cc253ddd20399ed349286a9",
+        "locked.ts": "fc21e65d65a8a95a91bad39eda98b6ae2cbc4ab15c4cd07e5477e98c0d461ddd",
+        "observed.ts": "fdc8e0616a9184aacf657caba523ffce35e31648e4fac092d86737f578314219",
+        "outside.ts": "3f474c863cd81d2806ff42f3ce1de40521b1ca22066dfa61354b6778a973168a",
+        "page.ts": "7170a8ba8c24fb6dd6887d385504f273dee0e737a1078f8e01422372f51ccac1",
+        "phone.ts": "1fb419d7e2aa7ce0548d6f2c815de4e67d0d70b014997bce096265f9e284b2e4",
+        "picture.ts": "7987568ecbaabaa3820ce194ed457074f534e64ff11e1544dfa10aedd298027e",
+        "private-data.ts": "acc98ee20f7eec7971912b5db76bdfff8133a5496160317b9572c46ccf381dea",
+        "rehearsal.ts": "f602375b84b390c618fea63cedada9125168cde9b76c4b085439b193c9ce885c",
+        "remote/macos/browser.sh": "e4929274b06880e1451060a2b19119a4ab3d195cf27a1d7fd23aab0a227b0a9b",
+        "remote/macos/host.sh": "38fa07d5fd72c40fdb63e56c6a23f88df3254cd4930e2148ba82c2df2e38968e",
+        "remote/macos/observe.py": "724a9ccf9370f062bfade8743d90cec12c29e108511ce68a2b322b09c988e19f",
+        "remote/macos/radio.applescript": "8f570b225c40613c42a7e46b20db963c11d9e3cc7c3bd0763271dc733b21df63",
+        "remote/macos/setup.sh": "179a656757bb9710138e553180166e85fce6c87cc0b82b11a616cd2d48dc7d75",
+        "remote/macos/stop.sh": "cc617f70c0f30457d9cac6dc2a7312f78e7a99623d66a44d4f6a5252fa8be926",
+        "remote/macos/toolbar.applescript": "542873a2e344bd2b9bf08b2f4085e848cee1870a54b9e7da2e4e6ce974a6fbe9",
+        "remote/windows/browser.ps1": "12991d42cbe34500a125ad9fb3470ffd6e95f52b89a593970e0adc97de0de6a7",
+        "remote/windows/common.ps1": "afa4db947251f83424f6dd242b54c8f9f677e6ec947948c03961a37b3a511765",
+        "remote/windows/hold.ps1": "74028ebe0447d5de80cf837ea3772412d7c740992541ddfb1ce1a5b483d32dba",
+        "remote/windows/host.ps1": "d863b2215944f14b160c7ca9c203a023e421a3dd40bc87cf54505b1675c243ce",
+        "remote/windows/observe.ps1": "92f52f544b8049c591e0b9e1c2099c8ae4c470d78f5cf1fbcc4b1c9e96e8cbc1",
+        "remote/windows/radio.ps1": "b3b91452c63c30955f24b3855e75aba184f7d6abd6df2268e2c9c1ba2b7b6912",
+        "remote/windows/setup.ps1": "aaca484421ea462791ee5a80360171bff691b7237c15c5831a09a6200928689a",
+        "remote/windows/stop.ps1": "fd82aace52366af0a5fa0217d6dfcffc1a4d9e44190777e2c6eab633477e894f",
+        "remote/windows/toolbar.ps1": "2ea584fa9eb69de69553163a0a2a7190e5f670b60a80897990dbe1da86c23784",
+        "run-times.ts": "398e30e1b9ae1b8fb20d393065d95ef9c3694f152f5bc0094d07d15a6e500231",
+        "run.ts": "39e4299ac77ed074dbc05d8e8a94553a05ca18d2d6c90a5b77d9b699b8af4c8e",
+        "setup-plan.ts": "1e33eaabdcd8921f64f343625cd0749ae6a837474565403baa01686e25ce27df",
+        "setup-run.ts": "fbcd67a1ec67c8980be2ed36026212d51507deaaf9ec72043280f66c114352b5",
+        "setup.ts": "544c286800071fc620dff1e52b6613b58515b02ccd9ea467caf7feb2e6165661",
+        "steps.ts": "76cf9435933040e4c7555e977e24ba9c8e1082a105dd851b69d023eb932cbc89",
+        "store.ts": "01923604647058fbaf92e287ee5d385864ba28154f666b1f4e398c34920f84cf",
+        "tap.ts": "988b908feee316dd9162419480494ae3f5b78d94baa521c597991baec74fa8cf",
+        "times.ts": "cb7c9e392daf5895b496536fca834ca9e5d9d52aebe152797eb158d7c110a8bb",
+        "waits.ts": "5aea85e27483523a9cab9bd5ac26dd87852a2e214bf230ca80b2636c7319fcd7"
+    },
+    "seconds": 105.871,
+    "quiet": [
+        {
+            "quiet": 30,
+            "reason": "no late event of the old port and no second connect may follow"
+        },
+        {
+            "quiet": 5,
+            "reason": "the link that was ended on purpose stays ended"
+        },
+        {
+            "quiet": 5,
+            "reason": "as above"
+        },
+        {
+            "quiet": 5,
+            "reason": "as above"
+        }
+    ],
+    "notRestored": [],
+    "problems": []
+}

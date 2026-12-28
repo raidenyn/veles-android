@@ -1,0 +1,27 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-closetab.json",
+    "checks": ["nothing is posted after the page closed"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "closeTab"
+        },
+        {
+            "do": "quiet",
+            "seconds": 60,
+            "reason": "nothing may connect by itself after this ending",
+            "none": ["connect"]
+        }
+    ]
+}

@@ -1,0 +1,117 @@
+{
+    "from": "row.py, cycle.sh: process ended",
+    "checks": [
+        "the session ends and the next one is new",
+        "the bank's notification and the local code stay"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "before"
+        },
+        {
+            "do": "phoneState",
+            "phone": "a",
+            "name": "before"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "killProcess"
+        },
+        {
+            "do": "mark",
+            "text": "ended"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "ended"
+        },
+        {
+            "do": "expectState",
+            "phone": "a",
+            "name": "before",
+            "same": ["bank", "local"],
+            "other": ["session"]
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "startApp"
+        },
+        {
+            "do": "mark",
+            "text": "back"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "back"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "after"
+        },
+        {
+            "do": "expectState",
+            "phone": "a",
+            "name": "before",
+            "other": ["session"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

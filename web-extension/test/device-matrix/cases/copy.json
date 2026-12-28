@@ -1,0 +1,121 @@
+{
+    "from": "regress.py: copy",
+    "checks": [
+        "manual copy puts the code on the clipboard",
+        "automatic copy does so for a pushed code",
+        "a refused copy says so and leaves the clipboard"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "manual"
+        },
+        {
+            "do": "computer",
+            "action": "clearClipboard"
+        },
+        {
+            "do": "copyCode",
+            "name": "manual"
+        },
+        {
+            "do": "clipboard",
+            "name": "manual",
+            "holds": true
+        },
+        {
+            "do": "computer",
+            "action": "clearClipboard"
+        },
+        {
+            "do": "click",
+            "action": "set_automatic_copy"
+        },
+        {
+            "do": "text",
+            "text": "Automatic copy is on."
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "auto"
+        },
+        {
+            "do": "clipboard",
+            "name": "auto",
+            "holds": true
+        },
+        {
+            "do": "click",
+            "action": "set_automatic_copy"
+        },
+        {
+            "do": "text",
+            "text": "Automatic copy is off."
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "failing"
+        },
+        {
+            "do": "computer",
+            "action": "clearClipboard"
+        },
+        {
+            "do": "copyCode",
+            "name": "failing",
+            "fail": true
+        },
+        {
+            "do": "text",
+            "text": "Could not copy."
+        },
+        {
+            "do": "clipboard",
+            "name": "failing",
+            "holds": false
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

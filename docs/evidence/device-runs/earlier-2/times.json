@@ -1,0 +1,8 @@
+{
+  "from": "ending",
+  "linkEndMs": {
+    "phone a": 3179,
+    "phone b": 3248
+  },
+  "uncertaintyMs": 178
+}

@@ -21,10 +21,13 @@ const COVERED = [
 /** A style, not a mask: it also covers what the page adds or moves during the capture. */
 const STYLE = `:is(${COVERED}), :is(${COVERED}) * { visibility: hidden !important; }`;
 
+/** The names of a page that are to be hidden: not the mark that hiding wrote over one. */
+export function namesToHide(names: string[]): string[] {
+    return names.filter((name) => name !== '' && !name.includes('[redacted]'));
+}
+
 async function learn(page: PictureTarget, secrets: Set<string>): Promise<void> {
-    for (const name of await page.readNames()) {
-        if (name !== '' && !name.includes('[redacted]')) secrets.add(name);
-    }
+    for (const name of namesToHide(await page.readNames())) secrets.add(name);
 }
 
 async function attempt(page: PictureTarget, secrets: Set<string>): Promise<Buffer | null> {

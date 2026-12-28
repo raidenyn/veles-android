@@ -1,0 +1,36 @@
+{
+    "from": "pair.sh",
+    "checks": ["both phones are paired and known by their roles"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "pair",
+            "phone": "a"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOn"
+        },
+        {
+            "do": "pair",
+            "phone": "b"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        }
+    ]
+}

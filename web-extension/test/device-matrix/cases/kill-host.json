@@ -1,0 +1,76 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-kill-host.json",
+    "checks": ["after a killed host the new port connects both phones and both deliver"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "computer",
+            "action": "killHost"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 2
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "code",
+            "phone": "b",
+            "name": "b"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "a"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}
