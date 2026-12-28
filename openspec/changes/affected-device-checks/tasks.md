@@ -5,8 +5,8 @@
 
 ## 2. The tool in smaller modules
 
-- [ ] 2.1 The rarely used steps are in modules under `steps/` that are loaded when a step needs them, with the behaviour and tests unchanged
-- [ ] 2.2 The phone actions are in modules under `phone-actions/`, with the behaviour and tests unchanged
+- [x] 2.1 The rarely used steps are in modules under `steps/` that are loaded when a step needs them, with the behaviour and tests unchanged (evidence: device-matrix unit tests and a case without devices before and after, at 471f26ae)
+- [x] 2.2 The phone actions are in modules under `phone-actions/`, with the behaviour and tests unchanged (evidence: device-matrix unit tests and a case without devices before and after, at 471f26ae)
 
 ## 3. Rehearsals that depend on what a case uses
 
