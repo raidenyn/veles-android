@@ -5,7 +5,7 @@
   "default_status": "NOT RUN",
   "decision": "OPEN",
   "physical_acceptance_complete": false,
-  "statement": "Runs of the frozen commit on one Windows PC and one Mac, adjudicated by a party that ran no case. Three rows are owner exceptions and three are open (BLOCKED). The decision is open; no release approval or gate pass follows.",
+  "statement": "Runs of the frozen commits on one Windows PC and one Mac, adjudicated by a party that ran no case. Three rows were run again at a later frozen commit, which each of them names. Three rows are owner exceptions. The decision is open; no release approval or gate pass follows.",
   "identity_distinctions": {
     "production_binary": "veles-native-host[.exe] built by ./gradlew bridgeHostBuild (locked, release, no features); its sha256 is recorded per run",
     "test_manifest": "narrowly scoped native-messaging manifest pointing at that exact executable with one exact extension origin; test-only, not the OTP-25 production registration",
@@ -90,8 +90,22 @@
       "action": "scanning-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "Not confirmed by the adjudication: the test tool had stopped the scan before the window and endpoint checks. No rerun (owner, 2026-12-28)."
+      "status": "PASS",
+      "frozen_commit": "7a20d3a3787af340e8bce57b8a41d5201e8cd544",
+      "anchor": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/anchor-windows.json",
+      "cases": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/cases.json",
+      "adjudication": "adjudication-rerun.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ],
+      "runs": [
+        {
+          "path": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/windows/windows.A.scanning-hygiene/chrome-direct-2",
+          "run_sha256": "199a9f4ad35bcf0b7951ceef2effd7657c0f405e458b9a0833ac381224455981",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ]
     },
     {
       "id": "windows.AB.transfer-boundaries",
@@ -377,8 +391,22 @@
       "action": "error-service-denial",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "Not confirmed by the adjudication: access_denied was shown, but recovery was not, because no connect was tried after the service was released. No rerun (owner, 2026-12-28)."
+      "status": "PASS",
+      "frozen_commit": "7a20d3a3787af340e8bce57b8a41d5201e8cd544",
+      "anchor": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/anchor-windows.json",
+      "cases": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/cases.json",
+      "adjudication": "adjudication-rerun.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ],
+      "runs": [
+        {
+          "path": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/windows/windows.A.error-service-denial/chrome-direct-2",
+          "run_sha256": "ca46d6b4e40c7e166f6aede1cdfaf74fc92b040a4661d4c1ab7fcdf212cb5509",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ]
     },
     {
       "id": "macos.none.ready-hygiene",
@@ -410,8 +438,22 @@
       "action": "scanning-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "Not confirmed by the adjudication: the test tool had stopped the scan before the window and endpoint checks. No rerun (owner, 2026-12-28)."
+      "status": "PASS",
+      "frozen_commit": "7a20d3a3787af340e8bce57b8a41d5201e8cd544",
+      "anchor": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/anchor-macos.json",
+      "cases": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/cases.json",
+      "adjudication": "adjudication-rerun.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ],
+      "runs": [
+        {
+          "path": "7a20d3a3787af340e8bce57b8a41d5201e8cd544/macos/macos.A.scanning-hygiene/chrome-direct-2",
+          "run_sha256": "73630b5902d1dcf186e5efbc5d7f24d02384a10020ccb8b9014fa8ce965a9982",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ]
     },
     {
       "id": "macos.AB.transfer-boundaries",

@@ -1,0 +1,23 @@
+{
+  "provenance": {
+    "channel": "Chrome",
+    "extension_id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "extension_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "launch_args_sha256": "186db12150a8c5ac3277a185211e86df89f8e00d362d512c4a0416ae1e8d5cde",
+    "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "profile": {
+      "disposable": true,
+      "is_default_profile": false,
+      "path": "/Users/Shared/veles-acceptance/veles-otp24-acc-zail06x5/chrome-profile"
+    },
+    "sha256": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468",
+    "version": "Chrome/159.0.8154.113"
+  },
+  "version": {
+    "jsVersion": "15.9.128.73",
+    "product": "Chrome/159.0.8154.113",
+    "protocolVersion": "1.3",
+    "revision": "@d5259508ce2741a8a95a777bc5322901f84ffbf2",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+  }
+}

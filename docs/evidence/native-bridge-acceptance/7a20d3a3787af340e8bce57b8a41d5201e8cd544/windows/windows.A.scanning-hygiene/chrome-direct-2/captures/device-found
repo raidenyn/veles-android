@@ -1,0 +1,8 @@
+{
+  "binding": "single_fixture_inference",
+  "device_handles": 1,
+  "labels_sha256": [
+    "c890d98127f2c0b54eaf92dcce3b9e48ac904d4b3244e8aab99558c07af4aab8"
+  ],
+  "note": "a scan result is not byte-proven to be the adb-bound phone; no connection is made in this case"
+}

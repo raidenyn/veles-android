@@ -1,7 +1,8 @@
 # Native bridge acceptance: ledger
 
 One line for each checkbox of issue #125 and platform. Frozen commit: `e563d26bb1814b8d4f387d6adbe4d0f7f09c479b`; runs of
-2026-12-28. Run folders are below `e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/`; names of installed software are hidden in them,
+2026-12-28. Three rows were run again the same day at `7a20d3a3787af340e8bce57b8a41d5201e8cd544` (see "Rows run again").
+Run folders are below `e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/`, those of the three rows below `7a20d3a3787af340e8bce57b8a41d5201e8cd544/`; names of installed software are hidden in them,
 see `redaction.md`. Results: `PASS`, `PARTIAL` (a run without
 the relay, where Chrome hides the bridge's last output), `FAIL`, `EXCEPTION`, `REUSED`, `FIXED`, `RETIRED`, `LINKED`
 (belongs to #89 or #103). No result here is a release approval or a gate pass.
@@ -19,7 +20,7 @@ the relay, where Chrome hides the bridge's last output), `FAIL`, `EXCEPTION`, `R
 | Item of the issue | Windows | macOS | Evidence | Not shown |
 |---|---|---|---|---|
 | `none.ready-hygiene` | `PASS` | `PASS` | `*.none.ready-hygiene/` | H |
-| `A.scanning-hygiene` | open | open | `*.A.scanning-hygiene/` | H |
+| `A.scanning-hygiene` | `PASS` | `PASS` | `*.A.scanning-hygiene/` | H |
 | `AB.transfer-boundaries` | `PASS` | `PASS` | `*.AB.transfer-boundaries/` | H |
 | `AB.teardown-hygiene` | `PASS` | `PASS` | `*.AB.teardown-hygiene/` | H |
 | `AB.lifecycle-port-disconnect` | `PASS` (relay) and `PARTIAL` (direct) | `PASS` (relay) and `PARTIAL` (direct) | `*.AB.lifecycle-port-disconnect/` (relay and direct) | H; A |
@@ -29,17 +30,26 @@ the relay, where Chrome hides the bridge's last output), `FAIL`, `EXCEPTION`, `R
 | `AB.per-phone-failure` | `PASS` | `PASS` | `*.AB.per-phone-failure/` | H |
 | `A.error-radio-off` | `PASS` | `PASS` | `*.A.error-radio-off/` | H |
 | `A.error-no-adapter` | `EXCEPTION` | `EXCEPTION` | owner, 2026-12-27 | the bridge's answer on a computer without an adapter |
-| `A.error-service-denial` | open | `EXCEPTION` | `windows.A.error-service-denial/`; owner, 2026-12-27 | macOS: the answer while another program holds the service |
+| `A.error-service-denial` | `PASS` | `EXCEPTION` | `windows.A.error-service-denial/`; owner, 2026-12-27 | macOS: the answer while another program holds the service |
 
-Results are those of the adjudication (`adjudication.md`), and the matrix holds them. Open rows (`BLOCKED`), with no
-rerun by the owner's decision of 2026-12-28:
+Results are those of the adjudications (`adjudication.md`, and `adjudication-rerun.md` for the three rows), and the matrix
+holds them.
 
-- `A.scanning-hygiene`, both platforms: the test tool stopped the scan before the window and endpoint checks, so they
-  did not look at a scanning bridge. The device was found; hygiene while scanning is not shown.
-- `A.error-service-denial`, Windows: `access_denied` while another program holds the service is shown. Recovery is not:
-  after the release the tool only started a scan, which the held service never affected.
+## Rows run again
 
-The tool is not changed here; both faults must be fixed before these rows are run again.
+The first adjudication did not confirm three rows, and they were run again after a fix of the test tool (owner, 2026-12-28):
+
+- `A.scanning-hygiene`, both platforms: the tool had stopped the scan before the window and endpoint checks. It now keeps a
+  scan running through them and records that the scan had not ended.
+- `A.error-service-denial`, Windows: after the release the tool had only started a scan, which the held service never
+  affects. It now connects to the held phone again.
+
+The new frozen commit is `7a20d3a3787af340e8bce57b8a41d5201e8cd544`. Between the two commits, what builds the bridge, the relay and the Android
+apps did not change, and `cases.json` is the same, so the other rows keep their runs at the first commit. The apps, the Mac relay
+and the unsigned Mac bridge are bit-identical. The signed Mac programs and the Windows bridge and relay are not; for
+Windows only the same source is shown. Three earlier attempts at the new commit ended `BLOCKED` by mistakes in the setup
+(see `earlier-runs.md`). The unconfirmed runs stay as `chrome-direct-1` in the folder of the first commit.
+The macOS permission log of the rerun holds 3 request records for the test app and no prompt or grant line.
 
 - H, hygiene. Windows: the creation of an empty registry key is not seen (the audit log records no event for it).
   macOS: files and registrations are compared before and after, so a write that was undone in between is not seen, and
@@ -53,12 +63,12 @@ The tool is not changed here; both faults must be fixed before these rows are ru
 
 | Item of the issue | Result | Evidence | Not shown |
 |---|---|---|---|
-| Ready, scanning, two-phone transfer and teardown; no window, endpoint or side effect | `PASS`, but open for scanning | the four rows above | H; hygiene while scanning |
+| Ready, scanning, two-phone transfer and teardown; no window, endpoint or side effect | `PASS` | the four rows above | H |
 | Four lifecycle triggers, each separately with an active scan and two links | `PASS` / `PARTIAL` | the four lifecycle rows | A |
 | Abrupt-end rule: pending outcomes unknown; explicit shutdown and per-phone failure correlated | `PASS` | lifecycle and per-phone rows; rule `AB.*` in `cases.json` | A |
 | Stale handles, fresh generations, per-phone queue isolation, cancellation while pending | `PASS` | per-phone row; queue isolation also `native-bridge/host/tests/queues.rs` | isolation under load is shown by the host's tests, not by a physical run |
 | Size boundaries 0, minimum, chunk edges, 4096, 4097, 5120; rejected records cause no GATT write | `PASS` | transfer-boundaries row | capacity is the fixture's MTU, not CoreBluetooth's write size |
-| Radio off, missing adapter, held service, recovery with new requests | radio off `PASS`; held service open; `EXCEPTION` | error rows | see the two exceptions; a privacy-policy denial was not tried |
+| Radio off, missing adapter, held service, recovery with new requests | radio off and held service `PASS`; `EXCEPTION` | error rows | see the two exceptions; a privacy-policy denial was not tried |
 | Publish the four direct EOF records | `REUSED` | `retained/README.md`; rerun at the frozen commit in `*.none.direct-eof-*/` | the old records show no Chrome or phone behaviour |
 
 ## Observation tooling
@@ -89,7 +99,7 @@ The tool is not changed here; both faults must be fixed before these rows are ru
 |---|---|---|
 | Keep all earlier attempts and adjudications | partly `FAIL` | runs of this change: `earlier-runs.md`, `no-monitor` and `chrome-direct-1` folders. Old archives: digests below; they stay where they are, unchanged and unpublished. See "Not shown" below |
 | Each new verdict binds source, binaries, identities, context, actions, phones, codes, captures, checksums | `PASS` | each `run.json`, `SHA256SUMS`, the anchors and `products.json` |
-| Independent adjudication and the validator with the external anchor | `PASS` | `adjudication.md`, `adjudication.json` in each run folder |
+| Independent adjudication and the validator with the external anchor | `PASS` | `adjudication.md`, `adjudication-rerun.md`, `adjudication.json` in the run folders |
 | Reconcile the matrix and the narrative | `PASS` | `native-bridge/host/acceptance/matrix.json` |
 | Revalidate on the installed signed candidate; distribution identity, install and packaging | `LINKED` | #89, #103. Not done here. #103 gets the short repeat on the signed, installed version |
 | Ledger and owner decision before #103 closes | open | this file; the owner's decision is in `matrix.json` |

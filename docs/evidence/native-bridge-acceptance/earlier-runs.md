@@ -72,3 +72,14 @@ changing, so they prove no matrix row. Their records stay private; this list kee
 | trial | `windows/w-tab-d2` | `windows.AB.lifecycle-tab-close` | 2026-12-28T03:25:35 | BLOCKED | 43c15478 | `0af656b7dff8daa308c7de9829c8df3763385f1e077beffd113cbc1610edc01a` | observe_hygiene: ['no_filesystem_write_outside_test_dirs', 'no_registry_write_outside_test_manifest' |
 | trial | `windows/w-tab-r2` | `windows.AB.lifecycle-tab-close` | 2026-12-28T03:28:14 | BLOCKED | 43c15478 | `f3f4a50dd9b51e3dde31f1ee5856dd78a8bb850928de51a58bba55cb41810ca6` | observe_hygiene: ['no_filesystem_write_outside_test_dirs', 'no_registry_write_outside_test_manifest' |
 | trial | `windows/w-tear-1` | `windows.AB.teardown-hygiene` | 2026-12-28T03:21:54 | BLOCKED | 43c15478 | `3dc92d28165c6569ef2719faa60468ba5c7a2ef55d8f5f77e8e4ee08eded18cb` | observe_hygiene: ['no_filesystem_write_outside_test_dirs', 'no_registry_write_outside_test_manifest' |
+
+## Setup mistakes at the rerun commit
+
+The audit monitor was not named in the rig configuration, one phone ran the wrong fixture, and the Mac's way to the
+phones was not open. No product failure.
+
+| Group | Run | Case | Recorded (UTC) | Status | source | SHA-256 of run.json | First failed or blocked action |
+|---|---|---|---|---|---|---|---|
+| rerun setup | `macos/ev7-A.scanning-hygiene-r1` | `macos.A.scanning-hygiene` | 2026-12-28T06:21:35 | BLOCKED | 7a20d3a3 | `d31b8c6f513f731a5f5cfe4f4ab39b6a510894ec136641b95704fb0d80fda7f6` | observe_device_found: slot A: fixture ready file absent (the controller starts the fixture; this dri |
+| rerun setup | `windows/ev-A.error-service-denial-chrome-direct-r1` | `windows.A.error-service-denial` | 2026-12-28T06:19:02 | BLOCKED | 7a20d3a3 | `86d0ff0acce977652e2ec1a1c34176efef1f5fc549e0f35791e7e029e0fddf72` | synthetic_service_denial: fixture telemetry unreadable (rc 1, No such file) |
+| rerun setup | `windows/ev-A.scanning-hygiene-chrome-direct-r1` | `windows.A.scanning-hygiene` | 2026-12-28T06:17:15 | BLOCKED | 7a20d3a3 | `8258d4e3abfa5615455b71f7d2d2ab6a6fd22ebee33145346e9b23dae2b96e16` | observe_hygiene: no_filesystem_write_outside_test_dirs: no independent monitor for file writes (need |

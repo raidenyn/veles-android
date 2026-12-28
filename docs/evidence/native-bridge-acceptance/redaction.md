@@ -67,3 +67,16 @@ The originals are kept privately. Paths are below `e563d26bb1814b8d4f387d6adbe4d
 | `windows/windows.AB.transfer-boundaries/chrome-direct-no-monitor/run.json` | `e3f16e2cdfd650706ce4e5ba26f1ac734fd10bdbf3f840a3207334a4a9d08238` |
 | `windows/windows.none.ready-hygiene/chrome-direct-1/captures/registration-setup` | `f70205adf822e6d4c0a53589f49723252e94d9c3eb0147585306d4db65faf719` |
 | `windows/windows.none.ready-hygiene/chrome-direct-1/run.json` | `7e4d16964be9abe4e1b6a1ed5e06679bca3434e7852362b4a54c62c8e96a3a45` |
+
+## The rows run again at `7a20d3a3787af340e8bce57b8a41d5201e8cd544`
+
+Their name lists were hidden the same way, before their adjudication read them. Paths are below that folder.
+
+| File | SHA-256 of the original |
+|---|---|
+| `macos/macos.A.scanning-hygiene/chrome-direct-2/captures/hygiene-no_filesystem_write_outside_test_dirs` | `78fdc4b9ea72abdba48bab45b5e5c3e5b06fe3587ed1d343f62cd3a001588a3c` |
+| `macos/macos.A.scanning-hygiene/chrome-direct-2/run.json` | `e950f7ca0216c7799e054ba487577ce2006267f1ecb1287798b60d504498038e` |
+| `windows/windows.A.error-service-denial/chrome-direct-2/captures/registration-setup` | `31e8e705fa4a45105621876d5aa3067abe41f9b37751eafc2256dedeec86c996` |
+| `windows/windows.A.error-service-denial/chrome-direct-2/run.json` | `a028f3d3ae3d227b123b26e3a1d0b19e4aa335188243eade9a03a5be112a9db5` |
+| `windows/windows.A.scanning-hygiene/chrome-direct-2/captures/registration-setup` | `b1b1d4906868c21d590fe189921fd7df61d08029fecd4042cc88574d26ae5665` |
+| `windows/windows.A.scanning-hygiene/chrome-direct-2/run.json` | `000664632e19a49a24d42f8f1fa9e5561c2e84ac91480b7cfa6b000fba0980ad` |

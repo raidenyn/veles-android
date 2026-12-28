@@ -1,0 +1,13 @@
+{
+  "host": {
+    "command": "/Users/Shared/veles-acceptance/bin/bridge-app/VelesOtpDebug.app/Contents/MacOS/veles-native-host chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "pid": 48572,
+    "ppid": 48546,
+    "start": "Mon Dec 28 13:22:39 2026"
+  },
+  "ready": {
+    "api_version": 1,
+    "bridge_version": "veles-native-host/0.1.0",
+    "platform": "macos"
+  }
+}
