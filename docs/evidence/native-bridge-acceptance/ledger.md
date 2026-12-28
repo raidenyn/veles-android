@@ -49,6 +49,8 @@ apps did not change, and `cases.json` is the same, so the other rows keep their 
 and the unsigned Mac bridge are bit-identical. The signed Mac programs and the Windows bridge and relay are not; for
 Windows only the same source is shown. Three earlier attempts at the new commit ended `BLOCKED` by mistakes in the setup
 (see `earlier-runs.md`). The unconfirmed runs stay as `chrome-direct-1` in the folder of the first commit.
+`c1ad132e` changed the driver after both commits: the write-counter control of `AB.transfer-boundaries` can no longer equal a
+1 byte record of the case. The old control could only fail a good run, so the stored runs of that case hold.
 The macOS permission log of the rerun holds 3 request records for the test app and no prompt or grant line.
 
 - H, hygiene. Windows: the creation of an empty registry key is not seen (the audit log records no event for it).

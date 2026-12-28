@@ -35,7 +35,7 @@
     "arch": "AMD64"
   },
   "account": {
-    "id_sha256": "2d2e7c7b359bfb69a69263124d51344509ed107b9aebd7418022f8e8eb62a8bb"
+    "id_sha256": "<removed>"
   },
   "chrome_extension": {
     "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
@@ -47,7 +47,7 @@
   "adapter": {
     "kind": "bluetooth",
     "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
-    "id_sha256": "8ccf8475811c70fbd9dfb5bd13fca55ba639d128f2af35bf272cb3a4222aa5e3"
+    "id_sha256": "<removed>"
   },
   "process": {
     "exit_code": 2

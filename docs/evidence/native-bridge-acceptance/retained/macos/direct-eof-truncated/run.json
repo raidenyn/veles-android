@@ -35,7 +35,7 @@
     "arch": "arm64"
   },
   "account": {
-    "id_sha256": "332b415a1734317d5964423f458441492ecd04445ecebaa7cfc9556e2e9fcb77"
+    "id_sha256": "<removed>"
   },
   "chrome_extension": {
     "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
@@ -53,7 +53,7 @@
   "adapter": {
     "kind": "bluetooth",
     "name": "BCM_4387 (PCIe)",
-    "id_sha256": "7d49df1d575b8cfd57db18a1a54ae9729c2d5ba40fd739fd9b42b169758fe8cb"
+    "id_sha256": "<removed>"
   },
   "process": {
     "exit_code": 2
