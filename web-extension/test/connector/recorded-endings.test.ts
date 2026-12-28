@@ -157,11 +157,16 @@ describe('the bridge ends', () => {
         },
     );
 
-    it.each(['kill-open', 'kill-scheduled'])(
+    it.each([
+        // The connect to the first phone was still open when the bridge was killed.
+        ['kill-open', ['connect address-1']],
+        ['kill-scheduled', []],
+    ])(
         '%s: repeats nothing on the ended port and connects both phones on the next',
-        async (name) => {
+        async (name, staysOpen) => {
             const run = await RecordedRun.start(`${RUNS}/34c2a40/windows/f4/${name}`, {
                 phoneAt: { 'address-3': 0 },
+                staysOpen,
             });
             await run.until(run.time({ type: 'hello' }, 2));
             expect(posted(run, 1, 'connect')).toBe(4);

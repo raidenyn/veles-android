@@ -17,18 +17,18 @@ const radioOff = (run: RecordedRun): number =>
 
 describe('Bluetooth off with links', () => {
     it.each([
-        ['windows', BOTH],
-        // The record has one phone back: the Mac host refused the other one until Retry.
-        ['macos', ['connected', 'searching']],
+        ['windows', `${RUNS}/windows/radio-off-links`],
+        // The Mac run after the host fault was fixed, in which both phones come back.
+        ['macos', 'otp-257-radio-off/links-1'],
     ])(
         'radio-links: asks for Bluetooth and connects again after it (%s)',
-        async (platform, after) => {
-            const run = await RecordedRun.start(`${RUNS}/${platform}/radio-off-links`);
+        async (_platform, record) => {
+            const run = await RecordedRun.start(record);
             await run.until(radioOff(run));
             expect(page(run)).toContain(ASKS);
             expect(states(run)).not.toContain('connected');
             await run.until(run.time({ type: 'disconnect' }) - 1);
-            expect(states(run)).toEqual(after);
+            expect(states(run)).toEqual(BOTH);
             connects(run);
         },
     );

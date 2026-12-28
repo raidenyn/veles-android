@@ -75,12 +75,16 @@ const errors = (run: RecordedRun) =>
 
 describe('recorded host', () => {
     it('answers a request after the recorded delay, also when it comes later', async () => {
-        const run = await RecordedRun.play('made-up', [
-            ...opening(1, 0),
-            connect(100, 'c2', HINT_A),
-            connect(100, 'c3', HINT_B),
-            refused(3100, 'c2'),
-        ]);
+        const run = await RecordedRun.play(
+            'made-up',
+            [
+                ...opening(1, 0),
+                connect(100, 'c2', HINT_A),
+                connect(100, 'c3', HINT_B),
+                refused(3100, 'c2'),
+            ],
+            { staysOpen: [`connect ${HINT_B}`] },
+        );
         await run.until(T0 + 7000);
         expect(run.posts('connect')).toHaveLength(2);
         const posted = run.postedAt({ type: 'connect', platform_hint: HINT_A });
@@ -91,24 +95,37 @@ describe('recorded host', () => {
         expect(errors(run)).toHaveLength(1);
     });
 
-    it('leaves a request open that the record did not answer', async () => {
-        const run = await RecordedRun.play('made-up', [
-            ...opening(1, 0),
-            connect(5000, 'c2', HINT_A),
-            connect(5000, 'c3', HINT_B),
-            refused(5100, 'c2'),
-            connect(6100, 'c4', HINT_A),
-        ]);
+    const unanswered = (): Line[] => [
+        ...opening(1, 0),
+        connect(5000, 'c2', HINT_A),
+        connect(5000, 'c3', HINT_B),
+        refused(5100, 'c2'),
+        connect(6100, 'c4', HINT_A),
+    ];
+
+    it('leaves a request open that the record did not answer, when the test says so', async () => {
+        const run = await RecordedRun.play('made-up', unanswered(), {
+            staysOpen: [`connect ${HINT_B}`, `connect ${HINT_A}`],
+        });
         await run.until(T0 + 20_000);
         expect(run.posts('connect')).toHaveLength(3);
         expect(errors(run).map(({ message }) => message.request_id)).toHaveLength(1);
+    });
+
+    it('fails for a request that the record does not answer', async () => {
+        const started = RecordedRun.play('made-up', unanswered()).then((run) =>
+            run.until(T0 + 20_000),
+        );
+        await expect(started).rejects.toThrow(
+            /made-up: the record does not answer connect address-2 on port 1 at \d+ ms/,
+        );
     });
 
     it('fails for a request that the record does not have', async () => {
         const started = RecordedRun.play(
             'made-up',
             [...opening(1, 0), connect(5000, 'c2', HINT_A)],
-            { extraHints: ['address-9'] },
+            { extraHints: ['address-9'], staysOpen: [`connect ${HINT_A}`] },
         ).then((run) => run.until(T0 + 20_000));
         await expect(started).rejects.toThrow(
             /made-up: no recorded answer to connect address-9 on port 1 at \d+ ms/,

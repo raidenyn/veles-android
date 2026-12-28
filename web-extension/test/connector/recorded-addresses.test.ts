@@ -150,6 +150,22 @@ describe('one phone fails', () => {
             });
             const { fixture } = run;
             const [other] = fixture.extra;
+            const sends = async (n: number, value: string): Promise<void> => {
+                await linkOf(run, 'connection-2').send(
+                    RecordType.PUSH_EVENT,
+                    code(other?.peerId ?? '', n, value),
+                );
+                await run.until(run.now);
+                expect(shownCodes(run)).toContain(value);
+                expect(row(run, 0).state).not.toBe('connected');
+                expect(row(run, 1).state).toBe('connected');
+            };
+            const stopped = { type: 'connect', platform_hint: 'address-1' };
+            // Between two failed tries, and then while the search runs.
+            await run.until(run.time(stopped, 3) - 100);
+            await sends(1, '771204');
+            await run.until(run.time({ type: 'start_scan' }) + 10_000);
+            await sends(2, '305518');
             await run.until(
                 run.time({ type: 'message', connection_handle: 'connection-3' }, 1, 'in') + 60_000,
             );
@@ -157,13 +173,9 @@ describe('one phone fails', () => {
                 RecordType.PUSH_EVENT,
                 code(fixture.peerId, 1, '482913'),
             );
-            await linkOf(run, 'connection-2').send(
-                RecordType.PUSH_EVENT,
-                code(other?.peerId ?? '', 1, '771204'),
-            );
             const first = run.time({ type: 'disconnect' });
             await run.until(first - 1);
-            expect(shownCodes(run)).toEqual(['482913', '771204']);
+            expect(shownCodes(run)).toEqual(['305518', '482913', '771204']);
             await act(run, first, {
                 type: 'disconnect',
                 connectionHandle: handleOf('connection-3'),

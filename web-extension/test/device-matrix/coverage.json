@@ -281,7 +281,11 @@
             "tests": [
                 {
                     "file": "web-extension/scripts/host-browser/toolbar.mjs",
-                    "name": "a damaged store is named, and no phone is connected"
+                    "name": "a damaged store is named"
+                },
+                {
+                    "file": "web-extension/test/connector/remove-phone.test.ts",
+                    "name": "connects no phone when the store is damaged at the start"
                 }
             ]
         }
@@ -660,10 +664,6 @@
                 {
                     "file": "native-bridge/host/tests/recorded_runs.rs",
                     "name": "radio_off_with_links_answers_as_recorded_on_windows"
-                },
-                {
-                    "file": "native-bridge/host/tests/recorded_runs.rs",
-                    "name": "radio_off_with_links_answers_as_recorded_on_macos"
                 }
             ],
             "device": "the system must accept links again after the radio returns"

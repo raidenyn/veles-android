@@ -128,7 +128,7 @@ The script has four parts, each with its own profile and socket, all started tog
 1. **Registration:** missing host is named; Retry connects after the registration; a removed registration leaves the running host and its links alone; a new page names the missing host; the restored registration works.
 2. **Host:** a replaced host does not disturb the running one; the next port gets the new one, told apart by its version text; a killed host is replaced and both phones sign in and deliver; Retry opens a new port.
 3. **Page and browser:** the host ends with the page; a new page connects both phones and shows a code posted meanwhile; the host ends with the browser; a new browser connects both and shows a code posted meanwhile; an expired code is not shown.
-4. **Toolbar, worker, copy, store:** toolbar twice and one page; stopped worker, toolbar and still one page that takes a code; automatic copy of a pushed code; a refused copy says so and leaves the clipboard; a damaged store is named and no code is shown.
+4. **Toolbar, worker, copy, store:** toolbar twice and one page; stopped worker, toolbar and still one page that takes a code; automatic copy of a pushed code; a refused copy says so and leaves the clipboard; a damaged store is named (that no phone is then connected needs an injected clock, so a unit test shows it).
 
 Rules for the script:
 - It waits for a report of the host or a state of the page, each with a bound and a name. It has no fixed wait. To show that something does not happen, it first waits for a later state that proves the page is done: after the toolbar for the end of the launcher's work, after a removed registration for a code that the running host delivers.

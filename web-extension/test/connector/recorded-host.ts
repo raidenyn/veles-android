@@ -32,6 +32,8 @@ export interface Line {
 export interface ReplayOptions extends AppFixtureOptions {
     /** Which phone answers at an address that a search found: 0 or 1. */
     phoneAt?: Record<string, number>;
+    /** Requests that the record does not answer and that may stay open, as `connect address-1`. */
+    staysOpen?: string[];
     /** The body of the answer to the pull of a phone, by its number and its how-manieth link. */
     pull?: (phone: number, link: number) => Uint8Array;
 }
@@ -397,19 +399,23 @@ export class RecordedRun {
             this.answerSend(page, message);
             return;
         }
-        const answer = page.recorded.answers.get(keyOf(message))?.shift();
-        if (answer === undefined) {
-            throw new Error(
-                `${this.name}: no recorded answer to ${keyOf(message)} on port ${page.number} ` +
-                    `at ${this.now - this.opened} ms`,
-            );
-        }
+        const key = keyOf(message);
+        const answer = page.recorded.answers.get(key)?.shift();
+        if (answer === undefined) this.fail(`no recorded answer to ${key}`, page);
         const { event } = answer;
-        if (event === undefined) return;
+        if (event === undefined) {
+            if (this.options.staysOpen?.includes(key)) return;
+            this.fail(`the record does not answer ${key}`, page);
+        }
         this.due.push({
             at: this.now + answer.delay,
             run: () => this.reply(page, message, event),
         });
+    }
+
+    private fail(what: string, page: PagePort): never {
+        const at = this.now - this.opened;
+        throw new Error(`${this.name}: ${what} on port ${page.number} at ${at} ms`);
     }
 
     private async reply(page: PagePort, request: Message, event: Message): Promise<void> {
