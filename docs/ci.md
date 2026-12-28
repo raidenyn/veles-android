@@ -49,7 +49,7 @@ What each check runs:
 | `android / instrumented-tests` | `connectedDebugAndroidTest` on an API 33 emulator (KVM) |
 | `web-extension / lint` | `./gradlew rustWasm`, `npm run format:check`, `npm run lint`, `npm run typecheck` |
 | `web-extension / unit-tests` | `./gradlew rustWasm`, `npm test`, `npm run build && npm run test:bundle` |
-| `web-extension / browser-tests` | `./gradlew rustWasm`, `npm run build`, Playwright Chromium, `npm run test:browser` |
+| `web-extension / browser-tests` | `./gradlew rustWasm`, `npm run build`, Playwright Chromium, `npm run test:browser` (its last script, `test-host-browser.mjs`, registers a simulated Native Messaging host that Chromium starts) |
 | `rust / lint` | `rustFormat`, `rustLint` (host, WASM and Android targets) |
 | `rust / unit-tests` | `rustTest` (native and WASM) |
 | `rust / jni-integration` | the clean contract in one job, in this order: `assembleDebug` (root alias), `verify-apk-jni.sh`, `rustHostJni`, `rustWasm`, extension `npm ci && npm run build`, `./gradlew clean`, `assert-clean.sh`, `assembleDebug` (root alias), `verify-apk-jni.sh`, then the Rust tool cache refill |

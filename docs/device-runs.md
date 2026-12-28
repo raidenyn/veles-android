@@ -10,8 +10,33 @@ uses them. The device cases themselves are in
   `web-extension/test/device-matrix/cases/` says what the case shows.
 - **Full set:** all cases, each on every computer that it supports, before a release and when a new version of an operating system or of Chrome
   must be checked.
-- **Automated cases:** none is listed yet. A case is listed here when automated tests cover all of its checks. Until then a
-  change to the behaviour that it checks runs it on a device.
+- **Automated cases:** automated tests cover all checks of the cases below, so they run with the full set. A change
+  to the behaviour that another case checks runs that case on a device, and a change to the contract with real devices
+  runs the affected cases in any case. `web-extension/test/device-matrix/coverage.json` names the tests of each check.
+
+<!-- automated-cases -->
+- `after-disconnect`
+- `after-shutdown`
+- `after-tab-closed`
+- `browser-reopened`
+- `connect-to-absent-phone`
+- `copy`
+- `damaged-trust-store`
+- `expired-code`
+- `host-missing`
+- `host-removed`
+- `host-replaced`
+- `late-events`
+- `made-up-address`
+- `one-phone-fails`
+- `page-reopened`
+- `reconnect`
+- `remove-phone`
+- `stale-address`
+- `toolbar`
+- `unusable-address`
+- `worker-restarted`
+<!-- /automated-cases -->
 
 ## Checklist
 

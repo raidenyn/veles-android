@@ -80,6 +80,11 @@ export class SessionClock {
         }
     }
 
+    /** When the next timer is due; `Infinity` without one. */
+    get nextDue(): number {
+        return Math.min(...[...this.tasks.values()].map((task) => task.due));
+    }
+
     get pendingTimers(): number {
         return this.tasks.size;
     }
