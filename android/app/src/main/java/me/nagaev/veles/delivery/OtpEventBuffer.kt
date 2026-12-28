@@ -19,11 +19,16 @@ internal const val ID_PREFIX_CHARS = 8
 /**
  * At most five events for at most ten minutes, in memory only. Not thread-safe: the coordinator
  * owns it and locks. Each operation reads the clock once and removes expired entries first.
+ * [lifetimeMillis] is asked once for a new event, so a debug build can shorten it for later ones.
  */
-internal class OtpEventBuffer(private val clock: DeliveryClock, private val newId: () -> String) {
+internal class OtpEventBuffer(
+    private val clock: DeliveryClock,
+    private val lifetimeMillis: () -> Long = { LIFETIME_MILLIS },
+    private val newId: () -> String,
+) {
     /** Deliberately not a data class: [source] would print its OTP. */
-    private class Entry(val event: OtpEvent, val source: OtpMessage, val receivedAt: Long) {
-        fun remaining(now: Long): Long = LIFETIME_MILLIS - (now - receivedAt)
+    private class Entry(val event: OtpEvent, val source: OtpMessage, val receivedAt: Long, val lifetime: Long) {
+        fun remaining(now: Long): Long = lifetime - (now - receivedAt)
     }
 
     private val entries = ArrayDeque<Entry>()
@@ -33,7 +38,8 @@ internal class OtpEventBuffer(private val clock: DeliveryClock, private val newI
         val content = OtpEventContent.from(message) ?: return OfferResult.REJECTED
         if (entries.any { it.source == message }) return OfferResult.DUPLICATE
         if (entries.size >= MAX_EVENTS) entries.removeFirst()
-        entries.addLast(Entry(OtpEvent(newId(), clock.epochSeconds(), content), message, now))
+        val lifetime = lifetimeMillis().coerceIn(MIN_REMAINING_MILLIS, LIFETIME_MILLIS)
+        entries.addLast(Entry(OtpEvent(newId(), clock.epochSeconds(), content), message, now, lifetime))
         return OfferResult.ADDED
     }
 
@@ -53,7 +59,7 @@ internal class OtpEventBuffer(private val clock: DeliveryClock, private val newI
     /** Oldest first. */
     fun times(): List<BufferedEventTime> {
         purgeNow()
-        return entries.map { BufferedEventTime(it.event.id.take(ID_PREFIX_CHARS), it.receivedAt, it.receivedAt + LIFETIME_MILLIS) }
+        return entries.map { BufferedEventTime(it.event.id.take(ID_PREFIX_CHARS), it.receivedAt, it.receivedAt + it.lifetime) }
     }
 
     /** Returns the number of events left. */
@@ -62,10 +68,10 @@ internal class OtpEventBuffer(private val clock: DeliveryClock, private val newI
         return entries.size
     }
 
-    /** The wait after which the oldest event is expired, at least 1; null when empty. */
+    /** The wait after which the next event is expired, at least 1; null when empty. */
     fun millisToNextExpiry(): Long? {
         val now = purgeNow()
-        return entries.firstOrNull()?.let { (it.remaining(now) - MIN_REMAINING_MILLIS + 1).coerceAtLeast(1) }
+        return entries.minOfOrNull { it.remaining(now) }?.let { (it - MIN_REMAINING_MILLIS + 1).coerceAtLeast(1) }
     }
 
     fun clear() = entries.clear()
