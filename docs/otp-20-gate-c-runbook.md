@@ -76,6 +76,9 @@ Write `run.json` with the times in phone monotonic milliseconds: `start`, `state
 python3 -I docs/checks/gate_c_timing.py "$RAW/run.json"
 ```
 
+A short run of a debug build (`locked-default-policy-short`) is judged with `--event-at <seconds> --lifetime <seconds>`
+added. Its record is not one of this gate: the check without the two options refuses it.
+
 A failed run is kept as `FAIL` and explained before it is repeated.
 
 ## Phone lifecycle rows (NE2215 or OnePlus 6T)

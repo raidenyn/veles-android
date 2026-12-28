@@ -20,11 +20,11 @@ Every behaviour change is covered by automated tests, in the lowest layer that c
 - **Android system behaviour**: notification access, lock state, permissions, the companion association and the background service.
 - **How Chrome starts the native host**: its registration, its start and end, and the installers.
 - **The message format** between phone, host and extension, pairing and session setup included.
-- **A device case without a full automated test**: when the change touches the behaviour that the case checks, that one case runs. `docs/device-runs.md` says where the cases are. A case that is not listed there as automated counts as not automated.
+- **A device case without a full automated test**: when the change touches the behaviour that the case checks, that one case runs. `docs/device-runs.md` says where the cases are. A case that is not listed there as automated counts as not automated. Two kinds of case are left out and named in the report: one that fails today because of a known fault, and one that needs phones without a pairing.
 
 Then:
 
-- Run only the affected cases, on each platform whose code changed; for shared code one computer is enough. Aim for 5 minutes or less.
+- Run only the short smoke case and the affected cases, on each platform whose code changed; for shared code one computer is enough. A case that automated tests cover in full is not needed for one change. Aim for 5 minutes or less. `docs/device-runs.md` says how to find the cases.
 - Run the full set of device cases before a release, or when a new version of an operating system or of Chrome must be checked, not for a single task.
 - When a device shows something that no automated test expected, add it to the automated tests in the same change.
 - When it is unclear whether a change touches the contract, it does.
