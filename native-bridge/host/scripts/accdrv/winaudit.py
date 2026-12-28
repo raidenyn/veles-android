@@ -28,6 +28,7 @@ if not __package__:
 from accdrv.errors import Blocked, Refused  # noqa: E402
 
 STATE_FILE = "saved-state.json"
+LOG_BYTES = 256 * 1024 * 1024  # the Security log while armed; 20 MB wraps within a second of a busy start
 CATEGORIES = ("File System", "Registry", "Handle Manipulation")
 NO_RULE = "no global SACL"
 DELETE, WRITE_DAC, WRITE_OWNER = 0x10000, 0x40000, 0x80000
@@ -191,14 +192,24 @@ class Monitor:
             if not self._no_rule(kind):
                 raise Blocked(f"a global audit rule for {kind} exists already; nothing foreign is replaced")
         saved = self._backup("policy-before.csv")
-        _write_json(self.exchange / STATE_FILE, {"policy": str(saved)})
+        _write_json(self.exchange / STATE_FILE, {"policy": str(saved), "log_bytes": self._log_bytes()})
         try:
             self._switch_on()
         except BaseException:
             self.restore()
             raise
 
+    def _log_bytes(self):
+        found = re.search(r"maxSize:\s*(\d+)", self._do(["wevtutil", "gl", "Security"]))
+        if not found:
+            raise Blocked("the size of the Security log could not be read")
+        return int(found.group(1))
+
+    def _set_log_bytes(self, size):
+        return ["wevtutil", "sl", "Security", f"/ms:{size}"]
+
     def _switch_on(self):
+        self._do(self._set_log_bytes(max(LOG_BYTES, self._log_bytes())))
         for category in CATEGORIES:
             self._do(["auditpol", "/set", f"/subcategory:{category}", "/success:enable"])
         for kind, mask in WRITE_RIGHTS.items():
@@ -214,12 +225,14 @@ class Monitor:
         state = self.exchange / STATE_FILE
         if not state.exists():
             return
-        saved = Path(json.loads(state.read_text(encoding="utf-8"))["policy"])
+        kept = json.loads(state.read_text(encoding="utf-8"))
+        saved, log_bytes = Path(kept["policy"]), kept["log_bytes"]
         problems = []
         for kind in WRITE_RIGHTS:
             self._attempt(problems, ["auditpol", "/resourceSACL", "/clear", f"/type:{kind}"])
         self._attempt(problems, ["auditpol", "/restore", f"/file:{saved}"])
-        problems += self._read_back(saved)
+        self._attempt(problems, self._set_log_bytes(log_bytes))
+        problems += self._read_back(saved, log_bytes)
         if problems:
             raise Blocked(f"audit settings not restored (the saved state is kept): {problems}")
         state.unlink()
@@ -231,12 +244,14 @@ class Monitor:
         except (Blocked, OSError, subprocess.SubprocessError) as e:
             problems.append(str(e))
 
-    def _read_back(self, saved):
+    def _read_back(self, saved, log_bytes):
         problems = []
         try:
             problems += [f"a global rule for {kind} is left" for kind in WRITE_RIGHTS if not self._no_rule(kind)]
             if self._backup("policy-after.csv").read_bytes() != saved.read_bytes():
                 problems.append("the audit policy differs from the saved one")
+            if self._log_bytes() != log_bytes:
+                problems.append("the size of the Security log differs from the saved one")
         except (Blocked, OSError, subprocess.SubprocessError) as e:
             problems.append(f"read-back failed: {e}")
         return problems

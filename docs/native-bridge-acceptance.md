@@ -35,8 +35,8 @@ root (`C:\veles-acceptance` or `/Users/Shared/veles-acceptance`) each computer h
    session, run `macos-test-bundle.sh -b <bridge> -o <bin>` for the bridge's app and once more, with another output folder, for
    the radio program's app. Compare each app's designated requirement with the accepted one before its first run.
 4. **Windows:** the write monitor runs in a second, elevated console, from a copy outside every clone:
-   `python -I -B winaudit.py serve --exchange <folder> --image <bridge> --allow <runs folder>`. It saves the audit policy
-   before it changes it. After a crash, `python -I -B winaudit.py restore --exchange <folder>` puts it back.
+   `python -I -B winaudit.py serve --exchange <folder> --image <bridge> --allow <runs folder>`. It saves the audit policy and
+   the size of the Security log before it changes them. After a crash, `python -I -B winaudit.py restore --exchange <folder>` puts it back.
 5. Build the fixture app and its test app in `build/android` and install both on each phone with `adb install -r -g`.
 6. Write the anchors from an original Git worktree at the frozen commit, outside every checkout:
    `lifecycle-driver.py --emit-anchor <new file> --repo <worktree> --binary-path <bridge> --binary-sha256 <hash>

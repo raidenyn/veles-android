@@ -79,6 +79,7 @@ class Machine:
     """auditpol, wevtutil and the control child of a Windows computer, in memory."""
 
     def __init__(self, exchange):
+        self.log_size = 20971520
         self.exchange, self.log, self.record, self.commands = exchange, [], 100, []
         self.sacl, self.enabled, self.fail, self.missing_kind = set(), False, None, None
         self.wrap_after_read, self.lose = False, False
@@ -121,6 +122,11 @@ class Machine:
 
     def wevtutil(self, argv):
         line = " ".join(argv)
+        if argv[1] == "gl":
+            return 0, f"name: Security\n  maxSize: {self.log_size}\n", ""
+        if argv[1] == "sl":
+            self.log_size = int(line.split("/ms:", 1)[1])
+            return 0, "", ""
         if "/c:1" in line:
             kept = self.log[-1:] if "/rd:true" in line else self.log[:1]
         else:
@@ -226,6 +232,26 @@ class MonitorTests(unittest.TestCase):
         for query in queries:
             for event in (1101, 1102, 4612, 4656, 4657, 4663):
                 self.assertIn(f"EventID={event}", query)
+
+    def test_the_security_log_is_larger_while_armed_and_then_as_before(self):
+        """Bursts of the whole computer overwrite a 20 MB log before it is read."""
+        for before, armed in ((20971520, W.LOG_BYTES), (W.LOG_BYTES * 2, W.LOG_BYTES * 2)):
+            with self.subTest(before=before):
+                self.setUp()
+                self.machine.log_size = before
+                monitor = self.monitor()
+                monitor.arm()
+                self.assertEqual(self.machine.log_size, armed)
+                monitor.restore()
+                self.assertEqual(self.machine.log_size, before)
+
+    def test_a_log_size_that_is_not_put_back_keeps_the_saved_state(self):
+        monitor = self.monitor()
+        monitor.arm()
+        self.machine.fail = "sl Security /ms:20971520"
+        with self.assertRaisesRegex(Blocked, "not restored"):
+            monitor.restore()
+        self.assertTrue((self.exchange / W.STATE_FILE).exists())
 
     def test_a_missing_control_kind_blocks_and_restores(self):
         self.machine.missing_kind = "value_set"
