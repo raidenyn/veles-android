@@ -15,8 +15,9 @@ logs, finds no missed message in them. The changed quiet windows are covered by 
 ## Rehearsals
 
 `–`: the case is for the other platform only. "Not judged" names a step that only the skipped time can bring; both such
-cases ran in full. `pair-phones` has no rehearsal: it ran in full
-on Windows, and on macOS the setup paired the phones with the same step. A cell with ¹ or ² is explained below the table.
+cases ran in full. `pair-phones` has no rehearsal, because the setup needs it
+first. On macOS `device-setup up` did every step. On Windows it did every step but the last, `pair`; the phones were then paired
+by a full run of `pair-phones`. A cell with ¹ or ² is explained below the table.
 
 | Case | Windows (s) | macOS (s) | After the review, Windows (s) | Not judged |
 | --- | --- | --- | --- | --- |
@@ -68,20 +69,21 @@ on Windows, and on macOS the setup paired the phones with the same step. A cell 
 ¹ Not valid: a wait was answered by an older message, so the state that the case is about was not reached. The fixed tool
 passes the case on Windows; on macOS it is not shown.
 
-² Passed with a check that the review made stricter. No wrong pass was found, but the stricter check did not run on macOS.
+² Passed with a check that the review made stricter. The logs cannot show whether one of them passed wrongly,
+and the stricter check did not run on macOS.
 
 Two cases fail and stay in the set:
 
 - `other-fails`, step 11, both platforms: the phone that comes back with a new address is not connected. A second run on macOS
-  failed at step 3 already, because the phones did not connect in 150 s while another task used them
-  ([#267](https://github.com/raidenyn/veles-android/issues/267)).
+  failed at step 3 already, because the phones did not connect in 150 s. By a misunderstanding
+  another task used the phones at that time, as the agent that ran the cases states ([#267](https://github.com/raidenyn/veles-android/issues/267)).
 - `close-host-killed`, step 19, Windows: both phones refuse the new session
   ([#268](https://github.com/raidenyn/veles-android/issues/268)).
 
 ## Full runs
 
 The last full run of each case. All ran before the review fixes, and all were clean. An earlier full run of `radio-links` on
-Windows was not clean, and the case was corrected after it.
+Windows was not clean, and the tool was corrected after it.
 
 | Case | Windows (s) | macOS (s) |
 | --- | --- | --- |
@@ -130,7 +132,8 @@ change that cannot be put back. An earlier case file ran with the new tool in a 
 
 ## Devices afterwards
 
-On 2026-12-28 `device-setup down` ended with `done` on both computers. Read again and equal to the record from before the runs:
+As the agent that ran the cases states: the devices were agreed with the only other task that used them. On 2026-12-28
+`device-setup down` ended with `done` on both computers. Read again and equal to the record from before the runs:
 no test folder and no test registration on the computers, Bluetooth on everywhere; on both phones the debug app installed
-with its permissions, no paired computer, sharing off, notification access off, screen off, no stay-awake setting, and the
+with its permissions and its setting for sensitive notifications, no paired computer, sharing off, notification access off, screen off, no stay-awake setting, and the
 lock setting as before.
