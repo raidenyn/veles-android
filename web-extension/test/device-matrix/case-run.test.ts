@@ -9,6 +9,7 @@ import {
     countsAll,
     gate,
     makeFolder,
+    mayHandOn,
     sessionRecord,
     newRun,
     noted,
@@ -141,6 +142,14 @@ describe('noted', () => {
         expect(await noted(problems, Promise.reject(new Error('adb failed')))).toBeNull();
         expect(await noted(problems, Promise.resolve(3))).toBe(3);
         expect(problems).toEqual(['adb failed']);
+    });
+});
+
+describe('mayHandOn', () => {
+    it('keeps the page of a case that already went wrong from the next one', () => {
+        expect(mayHandOn(true, [])).toBe(true);
+        expect(mayHandOn(true, ['adb failed'])).toBe(false);
+        expect(mayHandOn(false, [])).toBe(false);
     });
 });
 

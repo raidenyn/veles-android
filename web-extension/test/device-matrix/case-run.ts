@@ -200,6 +200,10 @@ export async function noted<T>(problems: string[], work: Promise<T>): Promise<T 
     }
 }
 
+/** A case that already went wrong beside its steps does not hand its page on. */
+export const mayHandOn = (mayHand: boolean, problems: string[]): boolean =>
+    mayHand && problems.length === 0;
+
 /** Why the next case cannot take this page, or null. */
 export async function notReady(session: Session, run: Run): Promise<string | null> {
     const open = session.attached?.opposites.open(keptAwake) ?? [];
@@ -376,7 +380,7 @@ async function runCase(
         session,
         run,
         entry,
-        mayHand,
+        mayHandOn(mayHand, beside),
     );
     session.handed = done.given;
     clock.resume();

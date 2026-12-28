@@ -64,6 +64,8 @@ describe('affected', () => {
         ],
         ['native-bridge/installer/src/operations.rs', ['kill-host', 'close-browser'], 'windows'],
         ['native-bridge/installer/src/platform/macos.rs', ['kill-host', 'close-browser'], 'macos'],
+        ['native-bridge/src/manifest.mjs', ['kill-host', 'close-browser'], 'windows'],
+        ['native-bridge/scripts/manifests.mjs', ['kill-host', 'close-browser'], 'windows'],
         [`${A}/otp/PackageReplacedReceiver.kt`, ['smoke', 'stop-app'], 'windows'],
         ['protocol/v1/envelope.schema.json', ['pair-again', 'delivery'], 'windows'],
         [`${W}/session/engine.ts`, ['delivery'], 'windows'],

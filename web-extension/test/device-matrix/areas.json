@@ -135,7 +135,11 @@
             "note": "no device case installs the bridge; check the installation itself by hand"
         },
         {
-            "paths": ["native-bridge/src-tauri/**"],
+            "paths": [
+                "native-bridge/src-tauri/**",
+                "native-bridge/src/**",
+                "native-bridge/scripts/**"
+            ],
             "topics": ["host-start"],
             "note": "no device case installs the bridge; check the installation itself by hand"
         },

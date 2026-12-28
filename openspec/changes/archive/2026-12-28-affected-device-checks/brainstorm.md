@@ -95,6 +95,7 @@ Re-check: holds (apply)
 - The first device runs were made before the fixes of the review and of the first verification. After the head review the typical change and the short locked case ran again on the current tool. In the first of those sessions `smoke` was not clean once (phones not both back within 60 s after the host was killed); run again it was clean, and the cause is not known.
 - Left open, minor: a refused gate ends with "run again:" and no names; `restore()` has a parameter without a caller.
 - Head review, round 1 (0 critical, 2 high, 3 low), all fixed. The short locked case takes a lifetime of 50 s, not the 90 s of the design, to end in under 3 minutes.
+- Head review, round 2 (0 critical, 0 high, 4 low): two fixed. Left open: the line about a case that fails today names no computer; the console gives the reason of a fresh start, not of a failure, for a case that was not clean.
 
 ## Questions to the owner
 
