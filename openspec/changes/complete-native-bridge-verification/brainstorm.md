@@ -163,3 +163,9 @@ record counts and hashes and run all cases again (recommended); publish the list
 Answer (2026-12-28): "No reruns. Hide the names in the existing files and continue with the." (the answer ends there).
 So the names were replaced in the stored files (`docs/evidence/native-bridge-acceptance/redaction.md`), the pushed history
 never held them, and the three rows stay open.
+
+### 2026-12-28: the matrix and its three open rows
+
+Question after the adjudication: accept the matrix (22 rows passed, 3 owner exceptions, 3 open: scanning hygiene on both
+platforms and recovery from the held service on Windows) and file a follow-up; keep issue #125 open; or fix the test tool
+and run the three rows again. Answer (2026-12-28): "Fix and rerun the 3 now".

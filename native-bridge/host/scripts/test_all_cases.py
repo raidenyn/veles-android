@@ -64,7 +64,9 @@ class CaseChrome(T.WorldChrome):
         if self.reopened:
             return self.again(expr)
         if "platform_hint" in expr:
-            return {"type": "error", "code": "connect_failed", "stage": "service_open", "recoverability": "retryable"}
+            if self.world.condition:  # refused only while another program holds the service
+                return {"type": "error", "code": "connect_failed", "stage": "service_open", "recoverability": "retryable"}
+            return {"type": "connected", "connection_handle": "conn-recovered"}
         reply = super().js(session, expr, timeout)
         return self.seen(expr, reply)
 

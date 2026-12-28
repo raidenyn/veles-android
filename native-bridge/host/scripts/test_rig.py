@@ -1332,7 +1332,15 @@ class ScanControlTests(RigBase):
         rig = self.make_rig(unrelated_advertiser=F.UnrelatedAdvertiser())
         ctx, st = self.ctx("windows.A.scanning-hygiene", rig)
         rig.observe_device_found(ctx, st)
+        self.case_state = st
         return ctx
+
+    def test_a_veles_scan_keeps_running_for_the_checks_that_follow(self):
+        self.scan()
+        scans = [e for e in self.world.js_log if "startScan(" in e or "stopScan(" in e]
+        self.assertIn("startScan(", scans[-1])
+        self.assertNotIn(F.UNRELATED_SERVICE_UUID, scans[-1])
+        self.assertIn("scan_handle", self.case_state)
 
     def test_the_advertiser_is_found_by_its_service_and_not_by_the_veles_scan(self):
         ctx = self.scan()
@@ -1562,6 +1570,41 @@ def without(ctx, *actions, key=None):
 
 
 # ---- whole-case behaviour through the real case runner ----------------------------------------------------------------------------------------
+class ServiceRecoveryTests(RigBase):
+    CONNECTED = {"type": "connected", "connection_handle": "conn-A"}
+    REFUSED = {"type": "error", "code": "connect_failed", "stage": "access_denied"}
+
+    def after_release(self, reply):
+        world_js = self.world.js
+        self.connects = []
+
+        def js(expr):
+            if "platform_hint" in expr and "connectDevice" in expr:
+                self.connects.append(expr)
+                return reply
+            return world_js(expr)
+
+        self.world.js = js
+        cfg = R.RigConfig({"A": SERIALS["A"]}, EXPECTED_CERT, run_id="r1")
+        rig = self.make_rig(cfg, conditions=Conditions(self.world))
+        ctx, st = self.ctx("windows.A.error-service-denial", rig)
+        st.update(condition="synthetic_service_denial", hint="HINT-A")
+        rig.fresh_request_after_restore(ctx, st)
+        return rig, ctx, st
+
+    def test_recovery_is_a_new_connect_to_phone_A_that_is_let_go_again(self):
+        rig, ctx, st = self.after_release(self.CONNECTED)
+        rig.observe_recovery(ctx, st)
+        self.assertEqual(len(self.connects), 1)
+        self.assertIn("HINT-A", self.connects[0])
+        self.assertIn('disconnectDevice("conn-A")', self.world.js_log[-1])
+
+    def test_a_refused_connect_after_the_release_is_a_product_failure(self):
+        rig, ctx, st = self.after_release(self.REFUSED)
+        with self.assertRaises(ProductFailure):
+            rig.observe_recovery(ctx, st)
+
+
 class IntegrationTests(RigBase):
     def run_case(self, case_id, unmarked=None, **rig_kw):
         self.world = World()

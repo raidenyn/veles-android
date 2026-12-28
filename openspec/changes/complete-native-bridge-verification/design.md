@@ -142,7 +142,7 @@ gives new handles); `pipe_tap` and `observation_methods` as above. A test compar
 
 ### D13. Matrix
 
-A row has `status`, `reason` (for `BLOCKED`, `NOT RUN`, `FAIL`), and for `PASS`: `runs` (`path`, `launch`, `verdict`, `run_sha256`), `anchor`, `cases`, `adjudication`, `not_shown`. `EXCEPTION`: `owner_words`, `date`, `where`, `not_shown`. `FAIL` names its runs too. The top level has `frozen_commit`, `decision`, and `owner_decision` when it is not `OPEN`.
+A row has `status`, `reason` (for `BLOCKED`, `NOT RUN`, `FAIL`), and for `PASS`: `runs` (`path`, `launch`, `verdict`, `run_sha256`), `anchor`, `cases`, `adjudication`, `not_shown`. `EXCEPTION`: `owner_words`, `date`, `where`, `not_shown`. `FAIL` names its runs too. The top level has `frozen_commit`, `decision`, and `owner_decision` when it is not `OPEN`. A row that was run again at a later frozen commit (D14) names that `frozen_commit` itself; `--final` compares the sources with each commit named.
 
 Evidence is in `docs/evidence/native-bridge-acceptance/<commit>/<platform>/<case>/<attempt>/`, with the anchor and the used `cases.json` in `<commit>/`. `--check-matrix` validates each named run with these two files again. It needs one `PASS` run, and for the six rows with an abrupt end one relay run with `PASS` and one direct run with `PARTIAL`.
 `--check-matrix --final` also demands that the checkout's `cases.json` and the bridge's sources equal those of the frozen commit; CI does not use `--final`, so that later work on the bridge does not break it. The validator of the present checkout must accept the runs; its tests hold one stored good run for that.

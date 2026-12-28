@@ -780,7 +780,10 @@ class PhoneRig(UnattachedRig):
             raise Blocked("control unrelated_advertiser_not_reported: the unrelated advertiser was not found with its own service, "
                           "so its absence from the Veles scan would show nothing")
         self.unrelated_advertiser.other = {(key, e[key]) for e in other for key in ("device_handle", "platform_hint") if e.get(key)}
-        return self._scan_for(ctx, st, SERVICE_UUID)
+        seen = self._scan_for(ctx, st, SERVICE_UUID)
+        self._ensure_scan(ctx, st)  # the window and endpoint checks that follow are about a scanning bridge
+        self._cap(ctx, "scan-during-hygiene", "host_events", {"type": "scan_state", "status": "started"})
+        return seen
 
     # -- transfers -----------------------------------------------------------------------------------------------------------
     def _prove_send(self, ctx, st, slot, data, label, expect_reply=True):
@@ -1387,6 +1390,12 @@ class PhoneRig(UnattachedRig):
         # is interpreted, not something this rig can measure. The case stays BLOCKED on it until the adjudicator records it.
 
     def fresh_request_after_restore(self, ctx, st):
+        """The request that the condition refused, made again: a held service never affects a scan."""
+        if st.get("condition") == "synthetic_service_denial":
+            reply = st["fresh_reply"] = self._elicit(ctx, st, st["condition"])
+            if reply.get("type") == "connected":
+                ctx.js(st, f"velesAcceptance.disconnectDevice({js_handle(reply['connection_handle'])})")
+            return
         st["fresh_reply"] = ctx.js(st, 'velesAcceptance.startScan("8e400000-8f3c-4d1a-b64a-8e3c9b0d2a51")')
         if st["fresh_reply"].get("type") == "scan_state" and st["fresh_reply"].get("status") == "started":
             ctx.js(st, f"velesAcceptance.stopScan({js_handle(st['fresh_reply']['scan_handle'])})")  # leave nothing running
@@ -1394,5 +1403,7 @@ class PhoneRig(UnattachedRig):
     def observe_recovery(self, ctx, st):
         reply = st.get("fresh_reply") or {}
         self._cap(ctx, "recovery", "host_events", {k: reply.get(k) for k in ("type", "status", "code", "stage")})
-        if reply.get("type") != "scan_state" or reply.get("status") != "started":
+        recovered = (reply.get("type") == "connected" if st.get("condition") == "synthetic_service_denial"
+                     else reply.get("type") == "scan_state" and reply.get("status") == "started")
+        if not recovered:
             raise ProductFailure(f"fresh request after restore: {reply.get('type')!r} code={reply.get('code')!r}")

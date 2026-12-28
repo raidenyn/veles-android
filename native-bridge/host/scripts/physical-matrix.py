@@ -83,7 +83,9 @@ def check_matrix(cases_path=CASES, matrix_path=MATRIX, evidence_root=EVIDENCE, f
             problems += row_problems(matrix, cases[row["id"]], row)
     problems += decision_problems(doc, rows)
     if final:
-        problems += frozen_problems(doc.get("frozen_commit"), repo)
+        commits = [doc.get("frozen_commit")] + [r["frozen_commit"] for r in rows if "frozen_commit" in r]
+        for commit in dict.fromkeys(commits):
+            problems += frozen_problems(commit, repo)
     return problems
 
 
@@ -165,15 +167,20 @@ def _check_run(matrix, row, run):
     launch = "relay" if manifest.get("launch", {}).get("kind") == "relay" else "direct"
     _require(run.get("launch") == launch, f"the stated launch differs from the run's ({launch})")
     anchor = _read_json(_inside(matrix.root, row.get("anchor")), "the anchor")
-    _require(anchor.get("source_revision") == matrix.doc.get("frozen_commit"), "the anchor is not of the frozen commit")
+    _require(anchor.get("source_revision") == _commit_of(matrix, row), "the anchor is not of the frozen commit")
     result = matrix.validator.validate_run(folder, _inside(matrix.root, row.get("cases")), anchor)
     _require(result.verdict == run.get("verdict"),
              f"the stated verdict {run.get('verdict')} differs from the validator's {result.verdict}: {result.defects[:3]}")
 
 
+def _commit_of(matrix, row):
+    """The frozen commit of the row's runs: its own when it was run again later (design D14), else the matrix's."""
+    return row.get("frozen_commit", matrix.doc.get("frozen_commit"))
+
+
 def _check_origin(matrix, row, folder, manifest):
     case_id = row["id"]
-    commit = str(matrix.doc.get("frozen_commit"))
+    commit = str(_commit_of(matrix, row))
     _require(manifest.get("case_id") == case_id, f"the run belongs to the case {manifest.get('case_id')!r}")
     _require(folder.parent == matrix.root / commit / case_id.split(".")[0] / case_id,
              "the run is not in the folder of the frozen commit and this case")

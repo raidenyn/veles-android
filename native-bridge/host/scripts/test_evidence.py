@@ -1199,6 +1199,15 @@ class MatrixCheckTests(unittest.TestCase):
         self.doc["frozen_commit"] = "b" * 40
         self.assertProblem("frozen commit")
 
+    def test_a_row_may_name_its_own_frozen_commit(self):
+        self.make_pass(WIN_AB)["frozen_commit"] = REV
+        self.doc["frozen_commit"] = "b" * 40  # the other rows were run at a later commit
+        self.assertEqual(self.check(), [])
+
+    def test_a_row_commit_that_is_not_the_one_of_its_runs_fails(self):
+        self.make_pass(WIN_AB)["frozen_commit"] = "b" * 40
+        self.assertProblem("frozen commit")
+
     def test_an_abrupt_end_needs_both_runs(self):
         for name, modes, accepted in (("both", ("relay", "unobservable"), True), ("relay", ("relay",), False),
                                       ("direct", ("unobservable",), False)):
@@ -1306,6 +1315,15 @@ class FinalMatrixCheckTests(unittest.TestCase):
 
     def test_changed_cases_fail(self):
         write(self.cases, CASES_PATH.read_bytes() + b"\n")
+        self.assertTrue(any("bridge sources" in p for p in self.check()))
+
+    def test_final_compares_the_commit_of_each_row_too(self):
+        first = self.doc["frozen_commit"]
+        write(self.repo / "native-bridge" / "host" / "src" / "lib.rs", "// changed\n")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "later")
+        self.doc["frozen_commit"] = self.git("rev-parse", "HEAD").strip()
+        self.assertEqual(self.check(), [])
+        self.doc["rows"][0]["frozen_commit"] = first
         self.assertTrue(any("bridge sources" in p for p in self.check()))
 
     def test_no_frozen_commit_fails(self):
