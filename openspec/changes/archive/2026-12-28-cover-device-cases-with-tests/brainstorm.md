@@ -88,6 +88,8 @@ Re-check: holds (apply)
 - Apply: the helpers of the browser script are in `scripts/host-browser/`, where the lint settings know the Node globals.
 - Apply review: 2 rounds, no open critical or high finding. Left open, low: `coverage.ts` accepts a test name in a comment or a skipped test; `replacement.mjs` prints one line before the next check shows it; five ending replays do not compare the number of connects; on macOS the first code of `one-phone-fails` comes before any failed try; one assertion of the damaged-store unit test cannot fail.
 
+- Head review: 1 round, no critical or high finding. Both low ones are fixed: the table check now names the check in its messages, and `remove-phone` names a test of a removal that the computer starts.
+
 ## Questions to the owner
 
 None.

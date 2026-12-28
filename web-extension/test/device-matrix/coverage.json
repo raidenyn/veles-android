@@ -767,7 +767,7 @@
                 },
                 {
                     "file": "web-extension/test/connector/remove-phone.test.ts",
-                    "name": "leaves the list, and the search for it closes"
+                    "name": "closes the link that a connect in flight opens"
                 }
             ]
         }

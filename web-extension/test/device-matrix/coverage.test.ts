@@ -44,18 +44,34 @@ describe('coverage problems', () => {
         [
             'a changed check',
             { cases: { ...input().cases, 'by-test': ['works well'] } },
-            'by-test: the checks differ',
+            'by-test: no row for the check "works well"',
+        ],
+        [
+            'a row whose check the case does not have',
+            { cases: { ...input().cases, 'by-test': ['works well'] } },
+            'by-test: the case has no check "works"',
+        ],
+        [
+            'checks in another order',
+            {
+                table: {
+                    ...TABLE,
+                    'by-test': [...(TABLE['by-device'] ?? []), ...(TABLE['by-test'] ?? [])],
+                },
+                cases: { ...input().cases, 'by-test': ['works', 'links end'] },
+            },
+            'by-test: the checks are in another order than in the case',
         ],
         [
             'an empty row',
             { table: { ...TABLE, 'by-test': [{ check: 'works' }] } },
             'by-test: "works" has no test, device or android',
         ],
-        ['a missing file', { read: () => null }, 'by-test: a.test.ts does not exist'],
+        ['a missing file', { read: () => null }, 'by-test: "works": a.test.ts does not exist'],
         [
             'a test that the file does not have',
             { read: () => 'something else' },
-            'by-test: a.test.ts has no "it works"',
+            'by-test: "works": a.test.ts has no "it works"',
         ],
         [
             'an unknown field',

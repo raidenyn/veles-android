@@ -70,7 +70,7 @@ R is a new replay test of the extension (D4), H a new test of the native host (D
 | one-phone-fails | 1: R `{273add6/windows,34c2a40/macos}/f4/stop-app`: a link ends unasked, and the other phone still delivers during the tries and the search |
 | page-reopened | 1: B new page |
 | reconnect | 1: R `273add6/windows/reconnect`, B Retry |
-| remove-phone | 1: X remove-phone "asks a connected phone to remove this computer and drops it", "leaves the list, and the search for it closes" |
+| remove-phone | 1: X remove-phone "asks a connected phone to remove this computer and drops it", "closes the link that a connect in flight opens" |
 | stale-address | 1, 2: R `273add6/windows/f4/stale`, `34c2a40/macos/f4/stale` |
 | toolbar | 1: B toolbar |
 | unusable-address | 1: R and H `…/f4/unusable` of both platforms, X host core "unresolvable_target_is_refused_before_any_backend_side_effect", and for the real parsers macos_map "unresolvable_macos_hints_are_refused_before_any_adapter_submission" and winrt_map "malformed_hints_are_refused"; 2: R |

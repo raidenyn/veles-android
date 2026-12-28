@@ -54,15 +54,26 @@ function sameCases({ table, cases }: CoverageInput): string[] {
     ];
 }
 
+function checkProblems(rows: string[], checks: string[]): string[] {
+    const problems = [
+        ...checks
+            .filter((check) => !rows.includes(check))
+            .map((check) => `no row for the check "${check}"`),
+        ...rows
+            .filter((check) => !checks.includes(check))
+            .map((check) => `the case has no check "${check}"`),
+    ];
+    if (problems.length > 0 || JSON.stringify(rows) === JSON.stringify(checks)) return problems;
+    return ['the checks are in another order than in the case'];
+}
+
 function sameChecks({ table, cases }: CoverageInput): string[] {
-    return Object.keys(table)
-        .filter((name) => cases[name] !== undefined)
-        .filter(
-            (name) =>
-                JSON.stringify(table[name]?.map((row) => row.check)) !==
-                JSON.stringify(cases[name]),
-        )
-        .map((name) => `${name}: the checks differ`);
+    return Object.entries(table).flatMap(([name, rows]) => {
+        const checks = cases[name];
+        if (checks === undefined) return [];
+        const texts = rows.map((row) => row.check);
+        return checkProblems(texts, checks).map((problem) => `${name}: ${problem}`);
+    });
 }
 
 function testProblem({ read }: CoverageInput, test: { file: string; name: string }): string | null {
@@ -81,7 +92,8 @@ function rowProblems(input: CoverageInput, row: Row): string[] {
             : [];
     const tests = (row.tests ?? [])
         .map((test) => testProblem(input, test))
-        .filter((problem) => problem !== null);
+        .filter((problem) => problem !== null)
+        .map((problem) => `"${row.check}": ${problem}`);
     return [...unknown, ...empty, ...tests];
 }
 
