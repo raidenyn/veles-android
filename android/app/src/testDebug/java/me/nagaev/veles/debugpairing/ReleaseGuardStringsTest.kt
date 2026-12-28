@@ -1,6 +1,8 @@
 package me.nagaev.veles.debugpairing
 
 import me.nagaev.veles.debugprobe.PowerManagerWakeResource
+import me.nagaev.veles.delivery.ShortLifetime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -66,6 +68,20 @@ class ReleaseGuardStringsTest {
     fun gate_b_wake_lock_tag_is_forbidden_in_release() {
         val tag = PowerManagerWakeResource.TAG
         assertTrue("$tag is missing from releaseHookForbidden", "\"$tag\"" in releaseHookForbidden())
+    }
+
+    /** The release build holds only the constant: a debug build alone can shorten the lifetime. */
+    @Test
+    fun the_short_lifetime_is_forbidden_in_release() {
+        assertTrue("\"${ShortLifetime.REPLY}\"" in releaseHookForbidden())
+        val release = firstExisting(
+            "src/release/java/me/nagaev/veles/delivery/EventLifetime.kt",
+            "app/src/release/java/me/nagaev/veles/delivery/EventLifetime.kt",
+        ).readText()
+        val code = release.lines().filterNot { line ->
+            line.isBlank() || listOf("package ", "/*", "*").any { line.trim().startsWith(it) }
+        }
+        assertEquals(listOf("internal fun eventLifetimeMillis(): Long = LIFETIME_MILLIS"), code)
     }
 
     private fun debugStrings(): Map<String, String> {

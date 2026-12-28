@@ -1,0 +1,39 @@
+{
+    "cases": [
+        {
+            "name": "smoke",
+            "verdict": "clean",
+            "start": "fresh",
+            "seconds": 32.611,
+            "why": "the first case",
+            "ending": "kill-host"
+        },
+        {
+            "name": "stop-app",
+            "verdict": "clean",
+            "start": "linked",
+            "seconds": 94.734,
+            "ending": "kill-host"
+        },
+        {
+            "name": "delivery",
+            "verdict": "clean",
+            "start": "linked",
+            "seconds": 1.212,
+            "ending": "kill-host"
+        },
+        {
+            "name": "kill-host",
+            "verdict": "clean",
+            "start": "linked",
+            "seconds": 43.51
+        }
+    ],
+    "seconds": 178,
+    "started": [
+        "smoke",
+        "stop-app",
+        "delivery",
+        "kill-host"
+    ]
+}

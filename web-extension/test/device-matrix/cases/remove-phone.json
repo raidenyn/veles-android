@@ -1,6 +1,7 @@
 {
     "from": "regress.py: remove",
     "checks": ["a removed phone leaves the list and its link"],
+    "fresh": "removes a phone",
     "steps": [
         {
             "do": "open"

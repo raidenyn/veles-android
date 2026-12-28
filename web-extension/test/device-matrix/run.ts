@@ -1,90 +1,26 @@
-// The driver of the device matrix: it runs one case against the unmodified built extension and
-// writes what crossed the port, redacted. Raw messages stay in its memory. Test tool, not product
-// code. Usage: see README.md.
+// Runs device cases: `run.ts <case.json>... <output folder> [options]`.
 
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { writeFile } from 'node:fs/promises';
 
-import { attach, launch, type Browser } from './browser.ts';
-import { checkCase, fixedSeconds, type Case, type Platform, type Step } from './case.ts';
-import { configSecrets } from './config.ts';
-import { endStarted } from './computer.ts';
-import { onSignals, settle, type Place } from './outside.ts';
-import { fileStore, mayRun } from './rehearsal.ts';
+import { attach, launch } from './browser.ts';
 import {
-    endTiming,
-    hasSamples,
-    offsets,
-    startTiming,
-    storeLocked,
-    type Timing,
-} from './run-times.ts';
-import {
-    devices,
-    hold,
-    identityOf,
-    loadConfig,
-    browserUp,
-    startTunnel,
-    type Attached,
-    type Loaded,
-} from './setup-run.ts';
-import { Run, type Options } from './steps.ts';
-import { storeRehearsal, storeRun, withoutSecrets } from './store.ts';
-import { realClock, stoppable } from './waits.ts';
-
-const USAGE =
-    'usage: run.ts <case.json> <output folder> [--computer windows|macos] [--rehearse] ' +
-    '[--fake-host] [--no-tap]';
-
-interface Arguments extends Options {
-    casePath: string;
-    computer: Platform | null;
-    command: string;
-}
-
-function parse(args: string[]): Arguments {
-    const at = args.indexOf('--computer');
-    const computer = at < 0 ? null : (args[at + 1] as Platform);
-    if (computer !== null && computer !== 'windows' && computer !== 'macos') throw new Error(USAGE);
-    const rest = args.filter((_, index) => at < 0 || (index !== at && index !== at + 1));
-    const [casePath, output] = rest.filter((arg) => !arg.startsWith('--'));
-    if (casePath === undefined || output === undefined) throw new Error(USAGE);
-    return {
-        casePath,
-        output,
-        computer,
-        tap: !args.includes('--no-tap'),
-        fakeHost: args.includes('--fake-host'),
-        rehearsal: args.includes('--rehearse'),
-        command: `npm run device-matrix -- ${args.filter((a) => a !== '--rehearse').join(' ')}`,
-    };
-}
-
-/** Ctrl+C stops it, which ends every wait; the run then puts the devices back as after a failure. */
-const clock = stoppable(realClock);
-
-/** Prints a problem without the ids and codes of the run. */
-function say(session: Session, message: string): void {
-    const config = session.loaded ? configSecrets(session.loaded.config) : [];
-    console.error(withoutSecrets(message, [...(session.run?.secrets ?? []), ...config]));
-}
-
-/** Everything that a run holds and has to give back. */
-interface Session {
-    options: Arguments;
-    test: Case;
-    caseText: string;
-    loaded: Loaded | null;
-    run?: Run;
-    attached?: Attached;
-    browser?: Browser;
-    /** Ends of what was started, last started first. */
-    closing: (() => unknown)[];
-    notRestored: string[];
-}
+    clock,
+    caseRunner,
+    gate,
+    makeFolder,
+    newRun,
+    restore,
+    say,
+    sessionRecord,
+    stop,
+    type Session,
+} from './case-run.ts';
+import { parse, readCases, type Arguments } from './case-list.ts';
+import type { Step } from './case.ts';
+import { onSignals, type Place } from './outside.ts';
+import { runSession, type CaseResult } from './session.ts';
+import { browserUp, devices, hold, loadConfig, startTunnel } from './setup-run.ts';
+import { TapReports } from './tap-reports.ts';
 
 /** The opposite of a change, done as a step. */
 async function act(session: Session, step: Step): Promise<void> {
@@ -110,7 +46,7 @@ async function recover(session: Session, place: Place): Promise<void> {
 }
 
 /** Holds the devices, attaches the browser and puts back what a killed run left. */
-async function open(session: Session): Promise<Run> {
+async function open(session: Session): Promise<void> {
     const { options, loaded } = session;
     session.closing.push((await hold(loaded)).release);
     if (loaded) {
@@ -123,173 +59,12 @@ async function open(session: Session): Promise<Run> {
     }
     const pc = loaded?.config.computers[loaded.platform];
     const endpoint = pc?.cdp ?? process.env.VELES_BROWSER_CDP;
-    const connect = () =>
+    session.connect = () =>
         endpoint === undefined ? launch(options.fakeHost) : attach(endpoint, pc?.extensionId);
-    const browser = await connect();
-    session.browser = browser;
-    const run = new Run(browser, options, {
-        devices: session.attached?.devices,
-        clock,
-        attach: async () => (session.browser = await connect()),
-    });
-    session.run = run;
-    for (const secret of session.test.secrets ?? []) run.secrets.add(secret);
-    for (const secret of loaded ? configSecrets(loaded.config) : []) run.secrets.add(secret);
-    await run.prepare();
+    session.browser = await session.connect();
+    const run = await newRun(session);
     await recover(session, 'browser');
-    return run;
-}
-
-/** Refuses a long run without a passed rehearsal; returns the identity of this setup. */
-async function gate(session: Session, run: Run): Promise<string | null> {
-    const { options, loaded, attached, test, caseText } = session;
-    let id: string | null = null;
-    if (loaded && attached) {
-        const page = await run.newExtensionPage('options.html');
-        const version = session.browser?.context.browser()?.version() ?? '';
-        const input = { caseText, tap: options.tap, loaded, attached, page, browser: version };
-        id = await identityOf(input);
-        await page.close();
-    }
-    if (options.rehearsal) return id;
-    const refusal = mayRun({
-        seconds: fixedSeconds(test),
-        fakeHost: options.fakeHost,
-        realDevices: loaded !== null || process.env.VELES_BROWSER_CDP !== undefined,
-        known: id !== null && (await fileStore(process.env, homedir()).has(id)),
-        command: options.command,
-    });
-    if (refusal !== null) {
-        const why = loaded ? '' : ' (the installed builds cannot be read without --computer)';
-        throw new Error(`${refusal}${why}`);
-    }
-    return id;
-}
-
-async function drive(run: Run, steps: Step[]): Promise<void> {
-    let reading = true;
-    // Five times a second, while the steps run.
-    const reader = (async () => {
-        while (reading) {
-            await run.readPage();
-            await delay(200);
-        }
-    })();
-    try {
-        await run.steps(steps);
-    } finally {
-        await run.readPage();
-        reading = false;
-        await reader;
-    }
-}
-
-/** The phones start awake and stay so, except in a case that locks one. */
-async function keepAwake(session: Session): Promise<void> {
-    if (!session.attached) return;
-    const { a, b } = session.attached.phones;
-    await a.wake();
-    await b.wake();
-    if (session.test.steps.some((step) => step.action === 'lock')) return;
-    await a.keepAwake();
-    await b.keepAwake();
-}
-
-/** The end of the observation; a run that failed has its observer ended only. */
-async function endObservation(
-    session: Session,
-    run: Run,
-    timing: Timing | null,
-    cleanedAt: number,
-): Promise<string[]> {
-    const { attached, options } = session;
-    if (!attached) return [];
-    try {
-        if (timing && run.completed) {
-            const ending = {
-                output: options.rehearsal ? null : options.output,
-                attached,
-                clock: realClock,
-                timing,
-                cleanedAt,
-            };
-            return await endTiming({ ...ending, log: run.entries });
-        }
-        await attached.devices.computer.endObserver();
-        return [];
-    } catch (error) {
-        return [(error as Error).message];
-    }
-}
-
-async function restore(session: Session): Promise<void> {
-    const { attached } = session;
-    if (!attached) return;
-    clock.resume();
-    await settle(attached.phones);
-    session.notRestored = await attached.opposites.restore();
-    if (session.notRestored.length > 0) {
-        console.error(`NOT put back: ${session.notRestored.join(', ')}`);
-    }
-}
-
-/** Runs the steps and everything after them; returns whether the run is clean. */
-async function execute(session: Session, run: Run): Promise<boolean> {
-    const { options, test, attached } = session;
-    const id = await gate(session, run);
-    await keepAwake(session);
-    // A rehearsal times an ending too, to show a missing exit or link end.
-    const samples = !options.rehearsal && hasSamples(test);
-    const timed = attached && (test.times === true || samples);
-    const timing = timed ? await startTiming(attached, realClock) : null;
-    const began = realClock.now();
-    let failure: unknown = null;
-    try {
-        await drive(run, test.steps);
-    } catch (error) {
-        failure = error;
-    }
-    clock.resume();
-    await run.cleanUp();
-    const cleanedAt = realClock.now();
-    const times = test.times === true ? timing : null;
-    const problems = await endObservation(session, run, times, cleanedAt);
-    if (attached) problems.push(...(await settle(attached.phones)));
-    if (timing && !test.times) await writeClocks(session, timing);
-    await restore(session);
-    if (failure) say(session, (failure as Error).message);
-    const clean = await store(session, run, problems, (cleanedAt - began) / 1000);
-    if (options.rehearsal && clean && id !== null) {
-        await fileStore(process.env, homedir()).add(id, { passed: true });
-    }
-    return clean;
-}
-
-async function writeClocks(session: Session, timing: Timing): Promise<void> {
-    if (!session.attached) return;
-    const after = await offsets(session.attached, realClock);
-    const text = JSON.stringify({ before: timing.before, after }, null, 4);
-    await writeFile(join(session.options.output, 'clock.json'), `${text}\n`);
-}
-
-async function store(
-    session: Session,
-    run: Run,
-    found: string[],
-    seconds: number,
-): Promise<boolean> {
-    const { options, test, notRestored } = session;
-    const { output, tap } = options;
-    if (options.rehearsal) {
-        const passed = run.completed && notRestored.length === 0 && found.length === 0;
-        for (const problem of found) say(session, problem);
-        await storeRehearsal(run, output, passed, notRestored);
-        return passed;
-    }
-    const locked = hasSamples(test) ? await storeLocked(output, run.entries) : [];
-    const problems = [...found, ...locked];
-    for (const problem of problems) say(session, problem);
-    return storeRun(run, { output, tap, test, seconds, notRestored, problems });
+    await gate(session, run);
 }
 
 async function close(session: Session): Promise<void> {
@@ -297,62 +72,67 @@ async function close(session: Session): Promise<void> {
     for (const end of session.closing.splice(0).reverse()) await end();
 }
 
-/** A rehearsal leaves older evidence alone. */
-async function refuseEvidence(options: Arguments): Promise<void> {
-    if (!options.rehearsal) return;
-    const taken = await access(join(options.output, 'judgement.json')).then(
-        () => true,
-        () => false,
-    );
-    if (taken) throw new Error('the output folder holds a judgement.json: take another one');
+/** The record of several cases, without private data. */
+async function report(options: Arguments, results: CaseResult[]): Promise<void> {
+    if (options.casePaths.length === 1) return;
+    const started = results.filter((result) => result.start !== null).map((result) => result.name);
+    const record = { cases: results, seconds: Math.round(process.uptime()), started };
+    await writeFile(sessionRecord(options), `${JSON.stringify(record, null, 4)}\n`);
+}
+
+/** Says how the call ended; returns whether every case ran and is clean. */
+function summary(options: Arguments, results: CaseResult[]): boolean {
+    const clean = results.length > 0 && results.every((result) => result.verdict === 'clean');
+    const name = options.rehearsal ? 'rehearsal passed' : 'clean';
+    if (options.casePaths.length === 1) {
+        console.log(clean ? name : 'NOT clean: see the output folder');
+        return clean;
+    }
+    for (const result of results) {
+        const why = result.verdict === 'clean' || !result.why ? '' : ` (${result.why})`;
+        console.log(`${result.name}: ${result.verdict}${why}`);
+    }
+    const again = results.filter((result) => result.verdict !== 'clean').map((one) => one.name);
+    console.log(clean ? name : `NOT clean, run again: ${again.join(' ')}`);
+    return clean;
 }
 
 async function prepare(args: string[]): Promise<Session | null> {
     const options = parse(args);
-    const caseText = await readFile(options.casePath, 'utf8');
-    const test = JSON.parse(caseText) as Case;
-    const problems = checkCase(test, options.computer, { tap: options.tap });
+    const { cases, problems } = await readCases(options);
     if (problems.length > 0) {
         console.error(problems.join('\n'));
         return null;
     }
-    await refuseEvidence(options);
-    await mkdir(options.output, { recursive: true });
+    for (const { name } of cases) await makeFolder(options, name);
     const loaded = await loadConfig(options.computer);
-    return { options, test, caseText, loaded, closing: [], notRestored: [] };
-}
-
-/** A broken case file is named; the parser's message would quote from it. */
-async function prepared(args: string[]): Promise<Session | null> {
-    try {
-        return await prepare(args);
-    } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        console.error('the case file is not valid JSON');
-        return null;
-    }
+    return {
+        options,
+        cases,
+        loaded,
+        taps: new TapReports(),
+        closing: [],
+        ids: new Map(),
+        pending: new Map(),
+        stopped: false,
+    };
 }
 
 async function main(): Promise<void> {
-    const session = await prepared(process.argv.slice(2));
+    const session = await prepare(process.argv.slice(2));
     if (!session) {
         process.exitCode = 1;
         return;
     }
-    let stopped = false;
+    const { options, cases } = session;
     const off = onSignals(process, () => {
-        stopped = true;
-        clock.stop();
-        // A second signal does not wait for the restore; the next run does it.
-        process.once('SIGINT', () => {
-            endStarted();
-            process.exit(130);
-        });
+        stop(session);
         return Promise.resolve();
     });
-    let clean = false;
+    let results: CaseResult[] = [];
     try {
-        clean = await execute(session, await open(session));
+        await open(session);
+        results = await runSession(cases, caseRunner(session), (now) => report(options, now));
     } catch (error) {
         say(session, (error as Error).message);
     } finally {
@@ -360,10 +140,8 @@ async function main(): Promise<void> {
         await close(session);
         off();
     }
-    if (stopped) process.exit(130);
-    const name = session.options.rehearsal ? 'rehearsal passed' : 'clean';
-    console.log(clean ? name : 'NOT clean: see the output folder');
-    if (!clean) process.exitCode = 1;
+    if (session.stopped) process.exit(130);
+    if (!summary(options, results)) process.exitCode = 1;
 }
 
 await main();

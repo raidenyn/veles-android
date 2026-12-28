@@ -1,6 +1,7 @@
 {
     "from": "matrix_cases.py: stale-address",
     "checks": ["a made-up address of the right form is replaced by a search"],
+    "fresh": "changes the stored address before the page opens",
     "steps": [
         {
             "do": "setHint",

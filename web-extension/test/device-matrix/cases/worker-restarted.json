@@ -1,6 +1,7 @@
 {
     "from": "matrix_cases.py: worker-restarted",
     "checks": ["a stopped service worker leaves one connector page that still works"],
+    "fresh": "ends by closing the page after the worker stopped",
     "steps": [
         {
             "do": "open"

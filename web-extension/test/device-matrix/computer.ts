@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import type { Platform, Step } from './case.ts';
 import type { Computer } from './config.ts';
 import type { Exec } from './exec.ts';
+import type { Usage } from './load.ts';
 import type { Undo } from './phone.ts';
 import { waitFor, type Clock } from './waits.ts';
 
@@ -166,6 +167,29 @@ const ACTIONS: Record<string, Action> = {
     releaseService: { files: HOLD, does: 'release', restores: 'releaseService' },
 };
 
+/** The host script tells the time and hashes the host; on Windows one file goes before each. */
+export const ALWAYS: Record<Platform, string[]> = {
+    windows: ['remote/windows/common.ps1', `remote/windows/${HOST.windows}`],
+    macos: [`remote/macos/${HOST.macos}`],
+};
+
+/** The scripts that observe the hosts and stop the observer. */
+export const OBSERVER: Record<Platform, string[]> = {
+    windows: ['remote/windows/observe.ps1', 'remote/windows/stop.ps1'],
+    macos: ['remote/macos/observe.py', 'remote/macos/stop.sh'],
+};
+
+/** The files that an action and its opposite send. */
+export function scriptsOf(action: string, platform: Platform): string[] {
+    if (action === 'observe') return OBSERVER[platform];
+    const found = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
+    const names = [found, found?.opposite ? ACTIONS[found.opposite] : undefined];
+    return names.flatMap((one) => {
+        const file = one?.files[platform];
+        return file ? [`remote/${platform}/${file}`] : [];
+    });
+}
+
 export interface ComputerControl {
     run(action: string, value?: string): Promise<unknown>;
     clock(): Promise<number>;
@@ -184,6 +208,8 @@ interface Options {
     start: Start;
     clock: Clock;
     undo: Undo;
+    /** Where each file that is sent is noted. */
+    usage?: Usage;
 }
 
 interface Observer {
@@ -203,7 +229,9 @@ class ShellComputer implements ComputerControl {
     }
 
     private input(file: string, action: string, value: string): string {
-        const { platform, config } = this.options;
+        const { platform, config, usage } = this.options;
+        const common = platform === 'windows' ? ['common.ps1'] : [];
+        for (const name of [...common, file]) usage?.note(`remote/${platform}/${name}`);
         return remoteInput(platform, config, { file, action, value });
     }
 
@@ -287,7 +315,11 @@ class ShellComputer implements ComputerControl {
     async endObserver(): Promise<HostExit[]> {
         const observer = this.observer;
         if (!observer) return [];
-        if (observer.ended) throw new Error('the observer ended before it was asked to');
+        if (observer.ended) {
+            // Once is enough: the next case has no part in it.
+            this.observer = null;
+            throw new Error('the observer ended before it was asked to');
+        }
         const file = this.options.platform === 'windows' ? 'stop.ps1' : 'stop.sh';
         await this.send(file, 'stop');
         // The script deletes the stop file when it starts, so a stop sent too early is lost.

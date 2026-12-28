@@ -3,11 +3,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 
-import type { PhoneRole, Platform, Step } from './case.ts';
+import type { Case, PhoneRole, Platform, Step } from './case.ts';
 import { Codes } from './codes.ts';
 import { computer, start } from './computer.ts';
 import {
@@ -21,10 +23,11 @@ import {
 import type { Devices } from './device-steps.ts';
 import { exec } from './exec.ts';
 import { computerId, holdDevices, holdName } from './hold.ts';
+import { Loader, Usage } from './load.ts';
 import { fileJournal, Opposites } from './outside.ts';
 import { phone, type Phone } from './phone.ts';
 import { identity } from './rehearsal.ts';
-import { sources } from './store.ts';
+import { usedConfig, usedFiles } from './uses.ts';
 import { waitFor, type Clock } from './waits.ts';
 
 export interface Loaded {
@@ -100,6 +103,8 @@ export interface Attached {
     devices: Devices;
     phones: Record<PhoneRole, Phone>;
     opposites: Opposites;
+    /** What the case used of the modules and scripts, for its rehearsal. */
+    usage: Usage;
 }
 
 export function devices(
@@ -119,6 +124,8 @@ export function devices(
         },
         act,
     );
+    const usage = new Usage();
+    const loader = new Loader(usage);
     const make = (role: PhoneRole) =>
         phone({
             role,
@@ -128,12 +135,22 @@ export function devices(
             clock,
             secret,
             undo: opposites,
+            loader,
         });
     const phones = { a: make('a'), b: make('b') };
-    const made = computer({ platform, config: pc, exec, start, clock, undo: opposites });
+    const made = computer({
+        platform,
+        config: pc,
+        exec,
+        start,
+        clock,
+        undo: opposites,
+        usage,
+    });
     return {
         phones,
         opposites,
+        usage,
         devices: {
             platform,
             phone: (role) => phones[role],
@@ -160,7 +177,14 @@ async function extensionFiles(page: Page) {
     });
 }
 
+/** The files of the tool that the case uses, by their hashes. */
+export function usedBy(test: Case, platform: Platform): Record<string, string> {
+    const read = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8');
+    return usedFiles(test, platform, read);
+}
+
 export async function identityOf(input: {
+    test: Case;
     caseText: string;
     tap: boolean;
     loaded: Loaded;
@@ -168,7 +192,7 @@ export async function identityOf(input: {
     page: Page;
     browser: string;
 }): Promise<string> {
-    const { caseText, tap, loaded, attached, page, browser } = input;
+    const { test, caseText, tap, loaded, attached, page, browser } = input;
     const phones: Record<string, string> = {};
     for (const role of ['a', 'b'] as const) {
         const facts = await attached.phones[role].facts();
@@ -179,8 +203,8 @@ export async function identityOf(input: {
         caseText,
         platform: loaded.platform,
         tap,
-        tool: await sources(import.meta.dirname),
-        config: loaded.text,
+        tool: usedBy(test, loaded.platform),
+        config: usedConfig(loaded.config, loaded.platform),
         phones,
         browser,
         extension: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, sha256(v)])),

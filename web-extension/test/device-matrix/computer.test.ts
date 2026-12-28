@@ -35,6 +35,8 @@ interface Setup {
     log: string[];
     observer: string[];
     failing?: string;
+    /** The observer ends on its own. */
+    dies?: boolean;
 }
 
 function setup(platform: Platform) {
@@ -57,6 +59,7 @@ function setup(platform: Platform) {
         async function* lines() {
             yield 'observer ready';
             yield* state.observer.slice(0, 1);
+            if (state.dies) return;
             await stopped;
             yield* state.observer.slice(1);
         }
@@ -226,6 +229,16 @@ describe('observer', () => {
             expect(state.scripts.at(-1)).toContain('observe.stop');
         },
     );
+});
+
+describe('an observer that ended early', () => {
+    it('is reported once, so that the next case is not blamed for it', async () => {
+        const { computer: pc, state } = setup('windows');
+        state.dies = true;
+        await pc.run('observe');
+        await expect(pc.endObserver()).rejects.toThrow('ended before it was asked to');
+        expect(await pc.endObserver()).toEqual([]);
+    });
 });
 
 describe('parseObserver of a host that cannot be watched', () => {

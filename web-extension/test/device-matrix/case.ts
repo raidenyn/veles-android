@@ -45,6 +45,8 @@ export interface Case {
     /** The case opens no port on purpose. */
     noPort?: boolean;
     platforms?: Platform[];
+    /** Why the case cannot take over the page of the case before it. */
+    fresh?: string;
     /** Record the times of the ending: clocks, traces and the host observer. */
     times?: boolean;
     from?: string | string[];
@@ -63,6 +65,7 @@ export const PHONE_ACTIONS: Record<string, { reads: boolean }> = Object.fromEntr
         'unlock',
         'revokePermission',
         'grantPermission',
+        'lifetime',
     ].map((action) => [action, { reads: false }]),
 );
 
@@ -150,6 +153,7 @@ const CASE_FIELDS: Record<string, Kind> = {
     times: 'boolean',
     from: 'texts',
     checks: 'strings',
+    fresh: 'string',
 };
 
 const isRole = (value: unknown): boolean => value === 'a' || value === 'b';
@@ -249,12 +253,17 @@ function fieldProblems(step: Step, form: Shape): string[] {
     return [...missing.map((field) => `missing field "${field}"`), ...wrong];
 }
 
+function phoneProblems(action: string, value: unknown): string[] {
+    if (!Object.hasOwn(PHONE_ACTIONS, action)) return [`unknown action "${action}"`];
+    const seconds = Number(value);
+    const whole = Number.isInteger(seconds) && seconds >= 5 && seconds <= 600;
+    return action !== 'lifetime' || whole ? [] : ['"value" must be whole seconds, 5 to 600'];
+}
+
 function actionProblems(step: Step, platform: Platform | null): string[] {
     if (step.do !== 'phone' && step.do !== 'computer') return [];
     const action = String(step.action);
-    if (step.do === 'phone') {
-        return Object.hasOwn(PHONE_ACTIONS, action) ? [] : [`unknown action "${action}"`];
-    }
+    if (step.do === 'phone') return phoneProblems(action, step.value);
     if (!Object.hasOwn(COMPUTER_ACTIONS, action)) return [`unknown action "${action}"`];
     const fits = platform === null || COMPUTER_ACTIONS[action].platforms.includes(platform);
     const problems = fits ? [] : [`"${action}" does not exist on ${platform}`];

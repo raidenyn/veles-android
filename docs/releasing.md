@@ -61,7 +61,8 @@ Only `raidenyn` can publish. The `guard` job (and every other job's `if:`) requi
 
 1. **Check the preview** of the latest `master` push: the next versions are what you expect.
 2. **Check on real devices.** Run the full set of device cases
-   ([`device-runs.md`](device-runs.md)). A single task runs only the cases that it affects.
+   ([`device-runs.md`](device-runs.md)), with the expiry cases that wait for the real lifetime of a code.
+   A single task runs only the cases that it affects.
 3. **Dispatch** *Actions → publish-release → Run workflow* on `master`. The workflow has no inputs.
    Runs are serialized (`concurrency: publish-release`, never cancelled): a second dispatch waits. GitHub keeps at most one pending run per concurrency group, so a third
    dispatch while one run is active and one is waiting cancels the waiting one.

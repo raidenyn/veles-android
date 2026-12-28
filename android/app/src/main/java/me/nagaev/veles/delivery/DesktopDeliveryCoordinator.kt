@@ -49,7 +49,7 @@ class DesktopDeliveryCoordinator @Inject constructor(
     private val random = SecureRandom()
 
     // Guarded by lock.
-    private val buffer = OtpEventBuffer(clock) {
+    private val buffer = OtpEventBuffer(clock, ::eventLifetimeMillis) {
         ByteArray(ID_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
     }
     private var enabled = false

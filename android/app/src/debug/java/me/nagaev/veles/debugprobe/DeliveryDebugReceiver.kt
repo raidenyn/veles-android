@@ -20,6 +20,7 @@ import me.nagaev.veles.delivery.DeliveryPolicy
 import me.nagaev.veles.delivery.DesktopDeliveryCoordinator
 import me.nagaev.veles.delivery.ID_PREFIX_CHARS
 import me.nagaev.veles.delivery.PhoneState
+import me.nagaev.veles.delivery.ShortLifetime
 import me.nagaev.veles.settings.SettingsRepository
 import me.nagaev.veles.trust.AndroidIdentityKeyStore
 import me.nagaev.veles.trust.IdentityKeyStore
@@ -70,6 +71,12 @@ internal class DeliveryCommands(
         result("delivery policy=${policy.wireName()}")
     }
 
+    /** For the expiry checks: the lifetime of the events that arrive from now on. */
+    fun setLifetime(seconds: String?) {
+        val accepted = seconds?.toIntOrNull()?.takeIf(ShortLifetime::set)
+        result("${ShortLifetime.REPLY} ${accepted?.let { "seconds=$it" } ?: "refused"}")
+    }
+
     private fun DeliveryPolicy.wireName() = name.lowercase()
 
     private fun state(policy: DeliveryPolicy, state: PhoneState) = "policy=${policy.wireName()} interactive=${state.interactive} unlocked=${state.unlocked}"
@@ -99,6 +106,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
         if (context == null) return
         val policy = intent.getStringExtra(EXTRA_POLICY)
         val record = intent.getStringExtra(EXTRA_RECORD)
+        val seconds = intent.getStringExtra(EXTRA_SECONDS)
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
             DeliveryDebugEntryPoint::class.java,
@@ -116,6 +124,7 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
                     ACTION_DELIVERY_POLICY -> commands.setPolicy(policy)
                     ACTION_DROP_NEXT -> pending.setResultData(dropNext(record))
                     ACTION_DELIVERY_TIMES -> commands.times()
+                    ACTION_DELIVERY_LIFETIME -> commands.setLifetime(seconds)
                     ACTION_DROP_IDENTITY_KEY -> pending.setResultData(dropIdentityKey(AndroidIdentityKeyStore()))
                 }
             } catch (e: Exception) {
@@ -136,6 +145,8 @@ class DeliveryDebugReceiver : BroadcastReceiver() {
         const val ACTION_DROP_NEXT = "me.nagaev.veles.debug.DROP_NEXT"
         const val EXTRA_RECORD = "record"
         const val ACTION_DELIVERY_TIMES = "me.nagaev.veles.debug.DELIVERY_TIMES"
+        const val ACTION_DELIVERY_LIFETIME = "me.nagaev.veles.debug.DELIVERY_LIFETIME"
+        const val EXTRA_SECONDS = "seconds"
         const val ACTION_DROP_IDENTITY_KEY = "me.nagaev.veles.debug.DROP_IDENTITY_KEY"
     }
 }

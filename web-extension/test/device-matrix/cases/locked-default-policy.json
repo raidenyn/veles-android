@@ -5,6 +5,7 @@
         "the code arrives after the unlock",
         "it is gone from phone and page after its expiry"
     ],
+    "fresh": "locks a phone and waits for the expiry",
     "steps": [
         {
             "do": "open"

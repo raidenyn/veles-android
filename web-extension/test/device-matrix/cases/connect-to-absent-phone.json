@@ -4,6 +4,7 @@
         "connecting to a phone that stopped sharing shows the bridge error",
         "the other phone stays"
     ],
+    "fresh": "ends with its own checks and closes the page",
     "steps": [
         {
             "do": "open"

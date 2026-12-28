@@ -206,6 +206,8 @@ val releaseHookForbidden = listOf(
     "me.nagaev.veles.debug:GateBPush",
     "INJECT_PEER",
     "REVOKE_PEER",
+    // The reply of the debug switch that shortens the lifetime of new codes.
+    "VelesLifetime",
     // OTP-10 D5 debug pairing surface: the package path survives R8 renaming in the DEX
     // descriptor, and the action/screen strings survive in the manifest and resources.
     "me/nagaev/veles/debugpairing",

@@ -118,4 +118,23 @@ class OtpEventBufferTest {
         clock.elapsed = 599_001
         assertEquals(0, buffer.purge())
     }
+
+    @Test fun `a later short lifetime ends first and moves no earlier expiry`() {
+        var lifetime = LIFETIME_MILLIS
+        val buffer = OtpEventBuffer(clock, { lifetime }) { "id${++ids}" }
+        buffer.offer(otpMessage(code = "code1"))
+        lifetime = 30_000
+        buffer.offer(otpMessage(code = "code2"))
+        assertEquals(listOf(600, 30), buffer.live().map { it.remainingLifetimeSeconds })
+        assertEquals(29_001L, buffer.millisToNextExpiry())
+        clock.elapsed = 29_001
+        assertEquals(listOf("code1"), buffer.live().map { it.event.content.code })
+        assertEquals(listOf(600_000L), buffer.times().map { it.expiresAtMillis })
+    }
+
+    @Test fun `no lifetime is longer than ten minutes`() {
+        val buffer = OtpEventBuffer(clock, { 601_000 }) { "id${++ids}" }
+        buffer.offer(otpMessage(code = "code1"))
+        assertEquals(600, buffer.live().single().remainingLifetimeSeconds)
+    }
 }

@@ -4,6 +4,7 @@
         "a stored address that went stale is kept while the tries fail",
         "the new address is stored after the next link"
     ],
+    "fresh": "turns sharing off before the page opens",
     "steps": [
         {
             "do": "phone",

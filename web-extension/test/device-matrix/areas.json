@@ -1,0 +1,340 @@
+{
+    "topics": {
+        "link-end": [
+            "close-port",
+            "close-shutdown",
+            "close-tab",
+            "close-browser",
+            "close-host-killed",
+            "kill-host",
+            "after-shutdown",
+            "after-tab-closed",
+            "after-disconnect"
+        ],
+        "link-start": [
+            "delivery",
+            "kill-open",
+            "kill-scheduled",
+            "reconnect",
+            "connect-to-absent-phone",
+            "stale-address",
+            "unusable-address",
+            "made-up-address",
+            "late-events"
+        ],
+        "phone-link": ["stop-app", "delivery", "one-phone-fails", "force-stop"],
+        "phone-service": [
+            "stop-app",
+            "delivery",
+            "force-stop",
+            "process-ended",
+            "permission-revoked"
+        ],
+        "advertising": ["stop-app", "kill-scheduled"],
+        "several-phones": ["other-fails", "ambiguous-address", "one-phone-fails"],
+        "search": ["radio-search", "radio-search-panel", "ambiguous-address"],
+        "radio": ["radio-links", "radio-links-long", "radio-pull", "radio-search"],
+        "service-busy": ["service-held"],
+        "transfer": ["delivery", "pull"],
+        "pairing": ["pair-again", "remove-phone", "damaged-trust-store"],
+        "host-start": [
+            "kill-host",
+            "close-browser",
+            "host-missing",
+            "host-removed",
+            "host-replaced",
+            "browser-reopened"
+        ],
+        "lock": ["locked-default-policy", "locked-default-policy-short"],
+        "expiry": ["expired-code", "expired-code-short", "page-reopened", "worker-restarted"],
+        "page": ["copy", "toolbar"]
+    },
+    "areas": [
+        {
+            "paths": ["native-bridge/host/src/winrt*.rs"],
+            "topics": ["link-end", "link-start", "search", "radio", "service-busy"],
+            "platform": "windows"
+        },
+        {
+            "paths": ["native-bridge/host/src/macos*.rs", "native-bridge/host/vendor/bluest/**"],
+            "topics": ["link-end", "link-start", "search", "radio"],
+            "platform": "macos"
+        },
+        {
+            "paths": [
+                "native-bridge/host/src/runtime.rs",
+                "native-bridge/host/src/cleanup.rs",
+                "native-bridge/host/src/closejoin.rs"
+            ],
+            "topics": ["link-end"]
+        },
+        {
+            "paths": [
+                "native-bridge/host/src/host.rs",
+                "native-bridge/host/src/core.rs",
+                "native-bridge/host/src/ingress.rs",
+                "native-bridge/host/src/bin/**"
+            ],
+            "topics": ["link-end", "link-start", "host-start"]
+        },
+        {
+            "paths": [
+                "native-bridge/host/src/framing.rs",
+                "native-bridge/host/src/strict_json.rs",
+                "native-bridge/host/src/base64.rs",
+                "native-bridge/host/src/protocol.rs",
+                "native-bridge/host/src/limits.rs",
+                "native-bridge/host/src/buffer.rs",
+                "native-bridge/host/src/fragment.rs",
+                "native-bridge/host/src/outqueue.rs",
+                "native-bridge/host/src/admission.rs"
+            ],
+            "topics": ["transfer", "link-start"]
+        },
+        {
+            "paths": [
+                "native-bridge/host/src/**",
+                "native-bridge/host/Cargo.toml",
+                "native-bridge/host/Cargo.lock"
+            ],
+            "topics": ["link-end", "link-start", "search", "radio", "transfer"]
+        },
+        {
+            "paths": [
+                "native-bridge/installer/tests/**",
+                "native-bridge/installer/acceptance/**",
+                "native-bridge/installer/scripts/test_*.py",
+                "native-bridge/installer/scripts/evidence.py",
+                "native-bridge/installer/**/*.md",
+                "native-bridge/installer/.gitignore"
+            ],
+            "topics": [],
+            "note": "tests, evidence and documentation of the installer"
+        },
+        {
+            "paths": [
+                "native-bridge/installer/macos/**",
+                "native-bridge/installer/src/platform/macos*.rs"
+            ],
+            "topics": ["host-start"],
+            "platform": "macos",
+            "note": "no device case installs the bridge; check the installation itself by hand"
+        },
+        {
+            "paths": [
+                "native-bridge/installer/windows/**",
+                "native-bridge/installer/src/platform/windows*.rs"
+            ],
+            "topics": ["host-start"],
+            "platform": "windows",
+            "note": "no device case installs the bridge; check the installation itself by hand"
+        },
+        {
+            "paths": ["native-bridge/installer/**"],
+            "topics": ["host-start"],
+            "note": "no device case installs the bridge; check the installation itself by hand"
+        },
+        {
+            "paths": [
+                "native-bridge/src-tauri/**",
+                "native-bridge/src/**",
+                "native-bridge/scripts/**"
+            ],
+            "topics": ["host-start"],
+            "note": "no device case installs the bridge; check the installation itself by hand"
+        },
+        {
+            "paths": ["rust/veles-crypto/src/**", "rust/Cargo.*", "rust/veles-crypto/Cargo.toml"],
+            "topics": ["pairing", "transfer"]
+        },
+        {
+            "paths": ["protocol/v1/**"],
+            "topics": ["pairing", "transfer"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt",
+                "android/app/src/main/java/me/nagaev/veles/sharing/GattTransport.kt"
+            ],
+            "topics": ["phone-link"]
+        },
+        {
+            "paths": ["android/app/src/main/java/me/nagaev/veles/sharing/SharingCard*.kt"],
+            "topics": [],
+            "note": "only text on the phone"
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/sharing/SharingService.kt",
+                "android/app/src/main/java/me/nagaev/veles/sharing/SharingRuntime.kt",
+                "android/app/src/main/java/me/nagaev/veles/sharing/DesktopSharing.kt",
+                "android/app/src/main/AndroidManifest.xml"
+            ],
+            "topics": ["phone-service", "advertising"]
+        },
+        {
+            "paths": ["android/app/src/main/java/me/nagaev/veles/sharing/PairingControl.kt"],
+            "topics": ["pairing"]
+        },
+        {
+            "paths": ["android/app/src/main/java/me/nagaev/veles/sharing/**"],
+            "topics": ["phone-link", "advertising"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/session/**",
+                "android/app/src/release/**/session/**",
+                "android/app/src/debug/**/session/**"
+            ],
+            "topics": ["transfer"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/pairing/**",
+                "android/app/src/main/java/me/nagaev/veles/trust/**",
+                "android/app/src/main/java/me/nagaev/veles/crypto/**"
+            ],
+            "topics": ["pairing", "transfer"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/delivery/AndroidPhoneStateSource.kt",
+                "android/app/src/main/java/me/nagaev/veles/delivery/DeliveryPolicy.kt",
+                "android/app/src/main/java/me/nagaev/veles/delivery/DeliveryDecision.kt"
+            ],
+            "topics": ["lock"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/delivery/OtpEventBuffer.kt",
+                "android/app/src/main/java/me/nagaev/veles/delivery/DeliveryClock.kt"
+            ],
+            "topics": ["expiry", "lock"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/delivery/**",
+                "android/app/src/release/**/delivery/**",
+                "android/app/src/debug/**/delivery/**"
+            ],
+            "topics": ["transfer", "lock", "expiry"]
+        },
+        {
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/otp/OtpClipboard.kt",
+                "android/app/src/main/java/me/nagaev/veles/otp/CopyDataReceiver.kt"
+            ],
+            "topics": [],
+            "note": "the clipboard of the phone, outside the contract"
+        },
+        {
+            "paths": ["android/app/src/main/java/me/nagaev/veles/otp/*.kt"],
+            "topics": ["phone-service", "transfer"]
+        },
+        {
+            "paths": ["android/app/src/main/java/me/nagaev/veles/permissions/services/**"],
+            "topics": ["phone-service"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/page-text.ts",
+                "web-extension/src/connector/page-view.ts",
+                "web-extension/src/connector/dialogs.ts",
+                "web-extension/src/connector/focus.ts",
+                "web-extension/src/connector/keyed-list.ts",
+                "web-extension/src/connector/announcer.ts",
+                "web-extension/src/connector/diagnostics.ts"
+            ],
+            "topics": [],
+            "note": "only what the page shows"
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/copy-panel.ts",
+                "web-extension/src/connector/code-cards.ts",
+                "web-extension/src/connector/automatic-copy.ts",
+                "web-extension/src/connector/synthetic-copy.ts",
+                "web-extension/src/background/clipboard.ts",
+                "web-extension/src/background/history-badge.ts",
+                "web-extension/src/delivery/copy-setting.ts"
+            ],
+            "topics": ["page"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/search-devices.ts",
+                "web-extension/src/connector/search-trials.ts",
+                "web-extension/src/connector/panels.ts",
+                "web-extension/src/connector/panel-focus.ts"
+            ],
+            "topics": ["search"]
+        },
+        {
+            "paths": ["web-extension/src/connector/bluetooth-watch.ts"],
+            "topics": ["radio"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/pairing-flow.ts",
+                "web-extension/src/connector/revocation.ts"
+            ],
+            "topics": ["pairing"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/phones.ts",
+                "web-extension/src/connector/phone-connects.ts",
+                "web-extension/src/connector/phone-directory.ts",
+                "web-extension/src/connector/failure-scope.ts",
+                "web-extension/src/connector/hints.ts"
+            ],
+            "topics": ["link-start", "several-phones"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/protocol.ts",
+                "web-extension/src/connector/limits.ts",
+                "web-extension/src/connector/sessions.ts"
+            ],
+            "topics": ["transfer"]
+        },
+        {
+            "paths": [
+                "web-extension/src/connector/port.ts",
+                "web-extension/src/connector/lifecycle.ts",
+                "web-extension/src/connector/bootstrap-lifecycle.ts",
+                "web-extension/src/connector/ownership.ts",
+                "web-extension/src/connector/link-releases.ts"
+            ],
+            "topics": ["link-end"]
+        },
+        {
+            "paths": ["web-extension/src/connector/**", "web-extension/src/connector.ts"],
+            "topics": ["link-start"]
+        },
+        {
+            "paths": [
+                "web-extension/src/manifest.ts",
+                "web-extension/src/background.ts",
+                "web-extension/src/background/**"
+            ],
+            "topics": ["host-start"]
+        },
+        {
+            "paths": ["web-extension/src/delivery/history*.ts"],
+            "topics": ["expiry"]
+        },
+        {
+            "paths": ["web-extension/src/delivery/**", "web-extension/src/session/**"],
+            "topics": ["transfer"]
+        },
+        {
+            "paths": ["web-extension/src/pairing/**", "web-extension/src/trust/**"],
+            "topics": ["pairing", "transfer"]
+        }
+    ],
+    "notChosen": {
+        "smoke": "always runs first",
+        "pair-phones": "needs phones without a pairing: the test setup runs it"
+    }
+}

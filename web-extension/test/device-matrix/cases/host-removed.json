@@ -5,6 +5,7 @@
         "a new page names the missing host",
         "the restored registration works again"
     ],
+    "fresh": "ends by closing the page, with the host removed",
     "steps": [
         {
             "do": "open"

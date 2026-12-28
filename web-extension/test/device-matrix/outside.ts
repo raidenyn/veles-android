@@ -122,9 +122,14 @@ export class Opposites implements Undo {
         return this.undo(open);
     }
 
-    /** Reverse order; returns what could not be put back. */
-    restore(): Promise<string[]> {
-        this.restoring ??= this.undo([...this.added].reverse()).then(({ left }) => {
+    /** The changes of this run that are not put back, without those that `keep` takes. */
+    open(keep: (step: Step) => boolean = () => false): Step[] {
+        return this.added.filter((step) => !keep(step));
+    }
+
+    /** Reverse order; returns what could not be put back. A kept step stays open. */
+    restore(keep?: (step: Step) => boolean): Promise<string[]> {
+        this.restoring ??= this.undo(this.open(keep).reverse()).then(({ left }) => {
             this.restoring = null;
             return left;
         });

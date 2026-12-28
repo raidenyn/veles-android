@@ -1,0 +1,99 @@
+{
+    "from": "expired-code, with the shorter lifetime of a debug build",
+    "checks": [
+        "an expired code is not shown after the bridge and the browser restart (short lifetime)"
+    ],
+    "fresh": "closes the browser and ends with its own checks",
+    "steps": [
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "stopApp"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "startApp"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "stopApp"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "startApp"
+        },
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "computer",
+            "action": "startBrowser"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "lifetime",
+            "value": "30"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "old"
+        },
+        {
+            "do": "delay",
+            "seconds": 35,
+            "reason": "the code must pass its expiry of 30 seconds"
+        },
+        {
+            "do": "computer",
+            "action": "killHost"
+        },
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "computer",
+            "action": "startBrowser"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "an expired code would be pulled in this time"
+        },
+        {
+            "do": "codeAbsent",
+            "name": "old",
+            "needsTime": true
+        }
+    ]
+}

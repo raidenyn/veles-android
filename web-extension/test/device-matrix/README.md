@@ -1,12 +1,12 @@
 # Device matrix tool
 
-A test tool, not product code: no package contains it. It runs one case against the unmodified
+A test tool, not product code: no package contains it. It runs cases against the unmodified
 built connector page, records what crosses the real Native Messaging port, and judges the log with
 the auditor that the unit tests use (`../connector/contract-oracle.ts`).
 
 ```sh
 npm run build
-npm run device-matrix -- <case.json> <output folder> [--computer windows|macos] [--rehearse] [--fake-host] [--no-tap]
+npm run device-matrix -- <case.json>... <output folder> [--computer windows|macos] [--rehearse] [--fake-host] [--no-tap]
 ```
 
 - `--computer` uses the configured phones and that computer ([Configuration](#configuration)). The
@@ -34,13 +34,35 @@ minutes that a case can run. It is never evidence.
 - The first step that fails ends the rehearsal and is named with its number and command.
 - A case with `times` still waits for the hosts and the links to end, and a missing one fails it.
 - The folder gets `rehearsal.json` (`"evidence": false`) and `rehearsal-log.jsonl`, never a
-  judgement, a log or a picture. A folder that holds a `judgement.json` is refused.
+  judgement, a log or a picture. A folder that holds the records of a run is refused.
 
 A run with real devices whose fixed waits add up to 60 s or more, or that has a `pause` step, is
 refused unless a rehearsal of the same setup passed. The setup is the case, the computer, the tap,
-the tool's sources, the configuration, the installed app of each phone, the browser, the served
-extension and the registered host. There is no option to skip this. `--fake-host` runs need no
-rehearsal. Passed rehearsals are kept under `$XDG_STATE_HOME/veles-device-matrix/rehearsals/`.
+the files of the tool and the configuration fields that the case uses, the installed app of each
+phone, the browser, the served extension and the registered host. A change of a step, phone action or
+script that the case does not use keeps the rehearsal. A rehearsal that loads a step file which is
+not counted as used is not kept, and the tool names the file (`uses.ts`). There is no option to skip
+this. `--fake-host` runs need no rehearsal. Passed rehearsals are kept under
+`$XDG_STATE_HOME/veles-device-matrix/rehearsals/`.
+
+## Several cases in one call
+
+All cases are checked and, where needed, their rehearsals found before a device is touched. With
+several cases each one writes into `<output folder>/<case name>`, and `session.json` records the
+verdict, the kind of start and the seconds of each case and the total. The exit code is 0 only when
+every case ran and is clean. A rehearsal of several cases records `rehearsal-session.json` instead. A
+folder that holds a `judgement.json` of a listed case or a `session.json` is refused: run cases again
+in a new folder.
+
+A case takes over the open page and links of the one before when both start in the usual way (`open`,
+`text` "Connector ready.", `phones` 2) and end with the ordinary ending (two rows disconnected, each
+followed by 5 s without a `connect`), neither has `times` or a `lock` step, and the case before
+passed, left one page, one port and both phones connected, put back what it changed and has nothing
+for the judge. A case file that cannot take over says why in `fresh`. The ordinary ending of a chain
+runs once, after its last case; until it is clean there, the cases that left it are not clean, and
+their records name the case that ran it. When the chain breaks, they are named as cases to run again.
+A case that hands on no page runs its own ending. A failed case is put back before the next one starts
+fresh; what cannot be put back ends the session, and the rest is recorded as not run.
 
 ## Holding and restoring
 
@@ -77,7 +99,9 @@ and `b`, which `cases/pair-phones.json` sets by pairing. `locked-default-policy`
 an hour on phone `a`, and `expired-code` as long. `locked-default-policy` locks phone `a`, so that
 phone needs a swipe lock: with its lock screen turned off the case cannot run. A clean run of it says
 only that its steps passed. The verdict on what was shared comes from
-`python3 -I docs/checks/gate_c_timing.py <output folder>/locked.json`.
+`python3 -I docs/checks/gate_c_timing.py <output folder>/locked.json`. The `-short` cases
+(`expired-code-short`, `locked-default-policy-short`) keep these checks with a shorter lifetime of a
+debug build; the timing check needs `--event-at <seconds> --lifetime <seconds>` for them.
 
 ```json
 { "steps": [{ "do": "open" }, { "do": "text", "text": "Connector ready." }], "secrets": [] }
@@ -127,15 +151,16 @@ A case may also have `platforms`, `times` (record the host's exit, the links' en
 A wait has a timeout of 30 s unless the step says otherwise, at most 330 s. `since` is the `text` of
 an earlier `mark`, or `ready` for a `quiet` right after the awaited `ready`.
 
-| `phone` action                        | What it does                                    |
-| ------------------------------------- | ----------------------------------------------- |
-| `shareOn`, `shareOff`                 | switches sharing with paired devices            |
-| `stopApp`                             | force stops the app                             |
-| `startApp`                            | opens the app and starts sharing again          |
-| `killProcess`                         | crashes the app's process                       |
-| `burst`                               | posts codes one after another in the background |
-| `lock`, `unlock`                      | the swipe lock                                  |
-| `revokePermission`, `grantPermission` | the Bluetooth permission                        |
+| `phone` action                        | What it does                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `shareOn`, `shareOff`                 | switches sharing with paired devices                                                       |
+| `stopApp`                             | force stops the app                                                                        |
+| `startApp`                            | opens the app and starts sharing again                                                     |
+| `killProcess`                         | crashes the app's process                                                                  |
+| `burst`                               | posts codes one after another in the background                                            |
+| `lock`, `unlock`                      | the swipe lock                                                                             |
+| `revokePermission`, `grantPermission` | the Bluetooth permission                                                                   |
+| `lifetime`                            | a debug build gives new codes `value` seconds, 5 to 600; put back to 600 when the run ends |
 
 | `computer` action                          | Where   | What it does                                 |
 | ------------------------------------------ | ------- | -------------------------------------------- |
@@ -149,6 +174,22 @@ an earlier `mark`, or `ready` for a `quiet` right after the awaited `ready`.
 | `clickToolbar`                             | both    | `value` real clicks on the toolbar button    |
 | `clearClipboard`, `restoreClipboard`       | both    | the clipboard, kept in a file there          |
 | `holdService`, `releaseService`            | Windows | another program holds the phone's service    |
+
+## Which cases a change affects
+
+`npm run device-affected -- <base>` reads `areas.json` and `case-seconds.json`
+([`docs/device-runs.md`](../../../docs/device-runs.md)).
+
+- **A row of `areas.json`** has `paths` (`*` within one segment, `**` across segments) and `topics`;
+  the first row that matches a path wins. `platform` puts its cases on that computer. A row without
+  topics needs a `note` that says why its files are outside the contract. Every pattern must match a
+  file.
+- **A topic** is a list of case names. A case that automated tests do not cover in full must be in a
+  topic of some row, or in `notChosen` with the reason. `affected.test.ts` checks this.
+- **A time** in `case-seconds.json` is the measured seconds of a case without its fixed waits, per
+  computer. A case without one is shown as an estimate.
+- A `fault` row of `coverage.json` leaves its case out of the command; `faultOn` limits that to one
+  computer.
 
 ## What became of the drivers of earlier runs
 

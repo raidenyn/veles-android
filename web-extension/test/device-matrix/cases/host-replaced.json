@@ -4,6 +4,7 @@
         "a replaced host does not disturb the running one",
         "the new host serves the next port"
     ],
+    "fresh": "ends by closing the page, with the host replaced",
     "steps": [
         {
             "do": "open"

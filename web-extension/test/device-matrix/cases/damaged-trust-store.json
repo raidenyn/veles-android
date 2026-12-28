@@ -1,6 +1,7 @@
 {
     "from": "matrix_cases.py: damaged-trust-store",
     "checks": ["a damaged trust record is named and no code is shown"],
+    "fresh": "damages the stored record and ends with its own checks",
     "steps": [
         {
             "do": "open"

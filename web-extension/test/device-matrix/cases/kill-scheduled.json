@@ -5,6 +5,7 @@
         "no connect of the old port comes",
         "the stopped phone connects once its app is back"
     ],
+    "fresh": "kills the host while the page opens",
     "steps": [
         {
             "do": "open"

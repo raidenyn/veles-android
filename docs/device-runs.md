@@ -6,13 +6,32 @@ uses them. The device cases themselves are in
 
 ## Which cases run
 
-- **One task:** only the cases that the change affects, as the rule for real devices says. `checks` in a case file of
-  `web-extension/test/device-matrix/cases/` says what the case shows.
+- **One task:** what this command prints, run in `web-extension/`. It reads the changes since `<base>`,
+  uncommitted and untracked files included, and touches no device:
+
+  ```sh
+  npm run device-affected -- <base> [--computer windows|macos]
+  ```
+
+  ```text
+  Changed files of the contract:
+    android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt: phone-link
+  Covered by automated tests, not chosen: force-stop, one-phone-fails
+  Run on windows, about 146 s, and about 21 s more for rehearsals:
+    smoke 42 s
+    stop-app 105 s
+    delivery 12 s
+  npm run device-matrix -- test/device-matrix/cases/smoke.json ... <output folder> --computer windows
+  ```
+
+  `smoke` runs with every change of the contract. An agent can add a case and must not leave one out without saying
+  so. `checks` in a case file of `web-extension/test/device-matrix/cases/` says what the case shows.
 - **Full set:** all cases, each on every computer that it supports, before a release and when a new version of an operating system or of Chrome
-  must be checked.
-- **Automated cases:** automated tests cover all checks of the cases below, so they run with the full set. A change
-  to the behaviour that another case checks runs that case on a device, and a change to the contract with real devices
-  runs the affected cases in any case. `web-extension/test/device-matrix/coverage.json` names the tests of each check.
+  must be checked. It has the expiry cases with the real lifetime of a code; their `-short` cases are not needed
+  there.
+- **Automated cases:** automated tests cover all checks of the cases below, so they run with the full set and are
+  not chosen for one change. A change to the behaviour that another case checks runs that case on a device.
+  `web-extension/test/device-matrix/coverage.json` names the tests of each check.
 
 <!-- automated-cases -->
 - `after-disconnect`
@@ -23,12 +42,14 @@ uses them. The device cases themselves are in
 - `copy`
 - `damaged-trust-store`
 - `expired-code`
+- `expired-code-short`
 - `force-stop`
 - `host-missing`
 - `host-removed`
 - `host-replaced`
 - `late-events`
 - `locked-default-policy`
+- `locked-default-policy-short`
 - `made-up-address`
 - `one-phone-fails`
 - `page-reopened`
@@ -103,7 +124,9 @@ question waits: no timeout is consent.
 
 ## During a run
 
-- Rehearse a case before you run it long (`--rehearse`); a long run is refused without that.
+- Name all cases of a run in one call: they share the open page and the links where they can.
+- Rehearse a case before you run it long (`--rehearse`); a long run is refused without that. A rehearsal ends when
+  a file or setting that its case uses changes, or a build, the browser or the host does.
 - The tool holds the devices for one run at a time. It sees only runs of this machine, so also agree with
   the other threads that use the phones or computers before you take them.
 - While a long run goes on, do the builds, the evidence writing and the other work that needs no device.

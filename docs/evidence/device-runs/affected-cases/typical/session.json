@@ -1,0 +1,31 @@
+{
+    "cases": [
+        {
+            "name": "smoke",
+            "verdict": "clean",
+            "start": "fresh",
+            "seconds": 31.75,
+            "why": "the first case",
+            "ending": "delivery"
+        },
+        {
+            "name": "stop-app",
+            "verdict": "clean",
+            "start": "linked",
+            "seconds": 94.851,
+            "ending": "delivery"
+        },
+        {
+            "name": "delivery",
+            "verdict": "clean",
+            "start": "linked",
+            "seconds": 12.057
+        }
+    ],
+    "seconds": 145,
+    "started": [
+        "smoke",
+        "stop-app",
+        "delivery"
+    ]
+}

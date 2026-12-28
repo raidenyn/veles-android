@@ -43,6 +43,22 @@ export interface Outcome {
     notRestored: string[];
     /** What else makes the run not clean. */
     problems: string[];
+    /** The case handed its page on: its record is not clean before the ending of the chain. */
+    handed?: boolean;
+}
+
+/** Writes the record of a case that handed its page on again, when its ending has run. */
+export async function settleJudgement(
+    output: string,
+    own: boolean,
+    ending: { in: string; clean: boolean },
+): Promise<void> {
+    const path = join(output, 'judgement.json');
+    const text = await readFile(path, 'utf8').catch(() => null);
+    if (text === null) return;
+    const record = JSON.parse(text) as object;
+    const settled = { ...record, clean: own && ending.clean, ending };
+    await writeFile(path, `${JSON.stringify(settled, null, 4)}\n`);
 }
 
 export async function storeRun(run: Run, outcome: Outcome): Promise<boolean> {
@@ -59,7 +75,8 @@ export async function storeRun(run: Run, outcome: Outcome): Promise<boolean> {
     const clean = verdict(judgement, facts) && whole;
     const raw = run.entries.map((entry) => JSON.stringify(entry)).join('\n');
     const result = {
-        clean,
+        clean: clean && !outcome.handed,
+        ...(outcome.handed ? { ending: { in: null } } : {}),
         ...facts,
         judgement,
         rawLog: sha256(raw),

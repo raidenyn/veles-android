@@ -3,8 +3,9 @@
 import { createHash } from 'node:crypto';
 
 import type { PhoneRole, StateField, Step } from './case.ts';
-import { Codes, type Code } from './codes.ts';
+import type { Code } from './codes.ts';
 import type { Exec } from './exec.ts';
+import { Loader, PHONE_MODULES, Usage, type ModulePath } from './load.ts';
 import { waitFor, type Clock } from './waits.ts';
 
 export interface Label {
@@ -25,7 +26,7 @@ export interface TraceEvent {
     epoch_ms: number;
 }
 
-interface Events {
+export interface Events {
     at: number;
     unlocked: boolean;
     events: { id: string; received: number; expires: number }[];
@@ -61,6 +62,31 @@ interface Options {
     clock: Clock;
     secret(text: string): void;
     undo: Undo;
+    /** Loads the module of an action and notes that the case used it. */
+    loader?: Loader;
+}
+
+export type Action = (value?: string) => Promise<unknown>;
+
+/** What the modules of the phone actions share. */
+export interface PhoneTools {
+    options: Options;
+    shell(...args: string[]): Promise<string>;
+    step(action: string, value?: string): Step;
+    openSharing(): Promise<Label[]>;
+    /** Taps what leads to the wanted state of sharing and waits for it. */
+    reach(screen: Label[], wanted: Sharing): Promise<void>;
+    wake(): Promise<void>;
+    post(code: Code): Promise<void>;
+    readTimes(): Promise<Events | null>;
+    /** Sends a command to a debug receiver of the app; returns the answer of adb. */
+    probe(receiver: string, action: string, ...extra: string[]): Promise<string>;
+    /** Work that goes on after its action; `settled` waits for it and throws what it returns. */
+    background(work: Promise<unknown>): void;
+}
+
+interface ActionModule {
+    create(tools: PhoneTools): Record<string, Action>;
 }
 
 const ENTITIES: Record<string, string> = {
@@ -91,15 +117,12 @@ export function labels(xml: string): Label[] {
 const SWITCH = 'Share with paired devices';
 const START_AGAIN = 'Start again';
 const STOPPED = 'Turned on, but not running';
-const BLUETOOTH = 'android.permission.BLUETOOTH_CONNECT';
 const DUMP = '/data/local/tmp/veles-case.xml';
 const PROBE = 'me.nagaev.veles.debugprobe';
-const BURST_CODES = 30;
-const BURST_GAP = 1500;
 
-type Sharing = 'on' | 'off' | 'stopped';
+export type Sharing = 'on' | 'off' | 'stopped';
 
-function sharingOf(screen: Label[]): Sharing | null {
+export function sharingOf(screen: Label[]): Sharing | null {
     const has = (start: string) => screen.some((label) => label.text.startsWith(start));
     if (has(STOPPED)) return 'stopped';
     if (has('On.')) return 'on';
@@ -110,11 +133,14 @@ const hash = (text: string): string => createHash('sha256').update(text).digest(
 
 class AdbPhone implements Phone {
     private readonly options: Options;
-    private burst: Promise<unknown> = Promise.resolve(null);
+    private work: Promise<unknown> = Promise.resolve(null);
+    private readonly loader: Loader;
+    private readonly made = new Map<ModulePath, Record<string, Action>>();
     private traceRun = '';
 
     constructor(options: Options) {
         this.options = options;
+        this.loader = options.loader ?? new Loader(new Usage());
     }
 
     private adb(...args: string[]): Promise<string> {
@@ -211,65 +237,6 @@ class AdbPhone implements Phone {
         await this.waitScreen(wanted === 'on' ? 'On.' : 'Off', next);
     }
 
-    private async shareOff(): Promise<void> {
-        const screen = await this.openSharing();
-        if (sharingOf(screen) !== 'off') await this.options.undo.add(this.step('shareOn'));
-        await this.reach(screen, 'off');
-    }
-
-    private async shareOn(): Promise<void> {
-        await this.reach(await this.openSharing(), 'on');
-        await this.options.undo.done(this.step('shareOn'));
-    }
-
-    private async startApp(): Promise<void> {
-        const screen = await this.openSharing();
-        if (sharingOf(screen) === 'stopped') await this.reach(screen, 'on');
-        await this.options.undo.done(this.step('startApp'));
-    }
-
-    private async stopApp(): Promise<void> {
-        await this.options.undo.add(this.step('startApp'));
-        await this.shell('am', 'force-stop', this.options.app);
-    }
-
-    private async killProcess(): Promise<void> {
-        await this.options.undo.add(this.step('startApp'));
-        await this.shell('am', 'crash', this.options.app);
-    }
-
-    private async lock(): Promise<void> {
-        await this.options.undo.add(this.step('unlock'));
-        await this.shell('input', 'keyevent', 'KEYCODE_SLEEP');
-        await this.waitLock(false);
-    }
-
-    /** The keyguard comes and goes later than the command that asks for it returns. */
-    private async waitLock(unlocked: boolean): Promise<void> {
-        await waitFor(async () => (await this.readTimes())?.unlocked === unlocked || null, {
-            what: `the ${unlocked ? 'unlock' : 'lock'} of phone ${this.options.role}`,
-            clock: this.options.clock,
-        });
-    }
-
-    private async unlock(): Promise<void> {
-        await this.wake();
-        await this.waitLock(true);
-        await this.options.undo.done(this.step('unlock'));
-    }
-
-    private async revokePermission(permission: string = BLUETOOTH): Promise<void> {
-        // Restored in reverse order: the grant first, then the app that the revoke ended.
-        await this.options.undo.add(this.step('startApp'));
-        await this.options.undo.add(this.step('grantPermission', permission));
-        await this.shell('pm', 'revoke', this.options.app, permission);
-    }
-
-    private async grantPermission(permission: string = BLUETOOTH): Promise<void> {
-        await this.shell('pm', 'grant', this.options.app, permission);
-        await this.options.undo.done(this.step('grantPermission', permission));
-    }
-
     private async stayOn(value = '0'): Promise<void> {
         await this.shell('settings', 'put', 'global', 'stay_on_while_plugged_in', value);
         await this.options.undo.done(this.step('stayOn', value));
@@ -283,42 +250,39 @@ class AdbPhone implements Phone {
         await this.shell('svc', 'power', 'stayon', 'usb');
     }
 
-    private async postBurst(): Promise<null> {
-        const codes = new Codes(Math.random, this.options.secret);
-        for (let n = 0; n < BURST_CODES; n += 1) {
-            if (n > 0) await this.options.clock.sleep(BURST_GAP);
-            await this.post(codes.make('burst'));
-        }
-        return null;
-    }
-
-    private startBurst(): Promise<void> {
-        // The error is kept for `settled`, which the run awaits before it restores.
-        this.burst = this.postBurst().catch((error: unknown) => error);
-        return Promise.resolve();
-    }
-
     async settled(): Promise<void> {
-        const failure = await this.burst;
+        const work = this.work;
+        // A failure is of the case that started the work, not of the ones after it.
+        this.work = Promise.resolve(null);
+        const failure = await work;
         if (failure) throw failure;
     }
 
-    run(action: string, value?: string): Promise<unknown> {
-        const actions: Record<string, () => Promise<unknown>> = {
-            shareOn: () => this.shareOn(),
-            shareOff: () => this.shareOff(),
-            stopApp: () => this.stopApp(),
-            startApp: () => this.startApp(),
-            killProcess: () => this.killProcess(),
-            burst: () => this.startBurst(),
-            lock: () => this.lock(),
-            unlock: () => this.unlock(),
-            revokePermission: () => this.revokePermission(value),
-            grantPermission: () => this.grantPermission(value),
-            stayOn: () => this.stayOn(value),
+    private tools(): PhoneTools {
+        return {
+            options: this.options,
+            shell: (...args) => this.shell(...args),
+            step: (action, value) => this.step(action, value),
+            openSharing: () => this.openSharing(),
+            reach: (screen, wanted) => this.reach(screen, wanted),
+            wake: () => this.wake(),
+            post: (code) => this.post(code),
+            readTimes: () => this.readTimes(),
+            probe: (receiver, action, ...extra) => this.probe(receiver, action, ...extra),
+            background: (work) => {
+                this.work = work;
+            },
         };
-        if (!Object.hasOwn(actions, action)) throw new Error(`unknown action "${action}"`);
-        return actions[action]();
+    }
+
+    async run(action: string, value?: string): Promise<unknown> {
+        if (action === 'stayOn') return this.stayOn(value);
+        if (!Object.hasOwn(PHONE_MODULES, action)) throw new Error(`unknown action "${action}"`);
+        const path = PHONE_MODULES[action];
+        const module = await this.loader.module<ActionModule>(path);
+        const actions = this.made.get(path) ?? module.create(this.tools());
+        this.made.set(path, actions);
+        return actions[action](value);
     }
 
     async post(code: Code): Promise<void> {

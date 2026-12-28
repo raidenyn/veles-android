@@ -1,6 +1,7 @@
 {
     "from": "regress.py: page_end",
     "checks": ["a new page connects both phones and shows a code posted while none was open"],
+    "fresh": "closes the page and checks the new one",
     "steps": [
         {
             "do": "open"

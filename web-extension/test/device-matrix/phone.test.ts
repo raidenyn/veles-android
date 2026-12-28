@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Step } from './case.ts';
 import { exec, type Exec } from './exec.ts';
+import { PHONE_ACTIONS } from './case.ts';
+import { Loader, PHONE_MODULES, Usage } from './load.ts';
 import { labels, phone } from './phone.ts';
 import type { Clock } from './waits.ts';
 
@@ -54,6 +56,7 @@ const TAPS: Record<string, string> = {
 };
 
 interface Fake {
+    failing?: string;
     screen: string;
     calls: string[];
     exec: Exec;
@@ -73,6 +76,7 @@ function fake(screen: string): Fake {
         exec: async (argv) => {
             const command = argv.slice(3).join(' ');
             state.calls.push(command);
+            if (state.failing && command.includes(state.failing)) throw new Error('adb failed');
             if (command.startsWith('exec-out cat')) return xml(SCREENS[state.screen]);
             const tap = /^shell input tap (\d+) (\d+)$/.exec(command);
             if (tap) state.screen = tapped(state.screen, Number(tap[1]), Number(tap[2]));
@@ -237,6 +241,17 @@ describe('outside actions', () => {
     });
 });
 
+describe('a burst that failed', () => {
+    it('is reported once, so that the next case is not blamed for it', async () => {
+        const { phone: a, device } = setup('on');
+        device.answers['enabled_notification_listeners'] = 'me.example.app/x.Listener';
+        device.failing = 'cmd notification post';
+        await a.run('burst');
+        await expect(a.settled()).rejects.toThrow();
+        await expect(a.settled()).resolves.toBeUndefined();
+    });
+});
+
 describe('codes and reads', () => {
     it('reads the pairing code as six digits and hides it', async () => {
         const { phone: a, secrets } = setup('on');
@@ -380,5 +395,50 @@ describe('exec', () => {
     it('reports the exit code of a program that ends without reading its input', async () => {
         const input = 'x'.repeat(8 * 1024 * 1024);
         await expect(exec(['sh', '-c', 'exit 3'], { input })).rejects.toThrow('sh exited with 3');
+    });
+});
+
+describe('the modules of the actions', () => {
+    it('has every phone action of a case in its module', async () => {
+        const loader = new Loader(new Usage());
+        for (const action of Object.keys(PHONE_ACTIONS)) {
+            const module = await loader.module<{ create(tools: unknown): object }>(
+                PHONE_MODULES[action],
+            );
+            expect(Object.keys(module.create({ options: {} })), action).toContain(action);
+        }
+    });
+});
+
+describe('lifetime', () => {
+    const PROBE = 'me.example.app/me.nagaev.veles.debugprobe.DeliveryDebugReceiver';
+    const sent = (value: string) =>
+        `shell am broadcast -n ${PROBE} -a me.nagaev.veles.debug.DELIVERY_LIFETIME --es seconds ${value}`;
+    const answering = (answer: string) => {
+        const made = setup('on');
+        made.device.answers.DELIVERY_LIFETIME = answer;
+        return made;
+    };
+
+    it('notes the opposite before it sends the seconds', async () => {
+        const { phone: a, device, added, finished } = answering('data="VelesLifetime seconds=30"');
+        await a.run('lifetime', '30');
+        expect(added).toEqual([step('lifetime', '600')]);
+        expect(device.calls).toEqual(['undo lifetime', sent('30')]);
+        expect(finished).toEqual([]);
+    });
+
+    it.each(['data="VelesLifetime refused"', ''])('fails on the answer "%s"', async (answer) => {
+        const { phone: a } = answering(answer);
+        await expect(a.run('lifetime', '30')).rejects.toThrow(
+            'the app on phone a has no shorter lifetime: install the debug app of this version',
+        );
+    });
+
+    it('ends the opposite with 600, also in a fresh process', async () => {
+        const { phone: a, added, finished } = answering('data="VelesLifetime seconds=600"');
+        await a.run('lifetime', '600');
+        expect(added).toEqual([]);
+        expect(finished).toEqual([step('lifetime', '600')]);
     });
 });

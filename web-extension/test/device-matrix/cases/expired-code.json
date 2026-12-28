@@ -1,6 +1,7 @@
 {
     "from": "expire.py",
     "checks": ["an expired code is not shown after the bridge and the browser restart"],
+    "fresh": "closes the browser and ends with its own checks",
     "steps": [
         {
             "do": "open"

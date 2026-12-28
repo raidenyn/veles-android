@@ -176,3 +176,17 @@ describe('settle', () => {
         expect(await settle(phones)).toEqual(['the codes of phone b: no post']);
     });
 });
+
+describe('restore with a step to keep', () => {
+    it('leaves it open and puts the others back', async () => {
+        const { opposites, acted } = setup();
+        const stayOn: Step = { do: 'phone', phone: 'a', action: 'stayOn', value: '0' };
+        const keep = (step: Step) => step.action === 'stayOn';
+        await opposites.add(stayOn);
+        await opposites.add({ do: 'computer', action: 'radioOn' });
+        expect(opposites.open(keep)).toEqual([{ do: 'computer', action: 'radioOn' }]);
+        await opposites.restore(keep);
+        expect(acted).toEqual(['radioOn']);
+        expect(opposites.open()).toEqual([stayOn]);
+    });
+});

@@ -178,3 +178,46 @@ describe('fixedSeconds', () => {
         expect(fixedSeconds({ steps: [{ do: 'pause' }] })).toBe(Infinity);
     });
 });
+
+describe('cases with a shortened lifetime', () => {
+    const folder = join(import.meta.dirname, 'cases');
+    const short = readdirSync(folder)
+        .filter((file) => file.endsWith('.json'))
+        .map(
+            (file) => [file, JSON.parse(readFileSync(join(folder, file), 'utf8')) as Case] as const,
+        )
+        .filter(([, test]) => test.steps.some((step) => step.action === 'lifetime'));
+
+    // The page holds five codes and drops the one that expires first: codes of earlier runs,
+    // which live longer, would push out the code of a short run as soon as it arrives. The phones
+    // hold them in the app's process, the page in the browser session.
+    it.each(short)(
+        '%s empties both phones and the browser before it reads the page',
+        (_file, test) => {
+            const opened = test.steps.findIndex((step) => step.do === 'open');
+            const before = test.steps.slice(0, opened);
+            const did = before.map((step) => [step.action, step.phone].filter(Boolean).join(' '));
+            expect(did).toEqual([
+                'stopApp a',
+                'startApp a',
+                'stopApp b',
+                'startApp b',
+                'closeBrowser',
+                'startBrowser',
+            ]);
+        },
+    );
+
+    // The specification gives the locked case under 3 minutes. Beside the time after the lock it
+    // needs about 100 s for the restarts and the two connects, as measured on the devices.
+    it('keeps the locked case under three minutes, and looks only after the code expired', () => {
+        const [, test] = short.find(([file]) => file.startsWith('locked-')) as (typeof short)[0];
+        const last = Math.max(
+            ...test.steps.map((step) => (step.since === 'locked' ? (step.seconds ?? 0) : 0)),
+        );
+        const posted = test.steps.find((step) => step.do === 'delay')?.seconds ?? 0;
+        const lifetime = Number(test.steps.find((step) => step.action === 'lifetime')?.value);
+        expect(last).toBeGreaterThan(posted + lifetime);
+        expect(last + 100).toBeLessThan(180);
+    });
+});

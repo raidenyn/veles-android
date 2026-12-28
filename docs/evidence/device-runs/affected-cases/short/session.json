@@ -1,0 +1,23 @@
+{
+    "cases": [
+        {
+            "name": "expired-code-short",
+            "verdict": "clean",
+            "start": "fresh",
+            "seconds": 167.404,
+            "why": "closes the browser and ends with its own checks"
+        },
+        {
+            "name": "locked-default-policy-short",
+            "verdict": "clean",
+            "start": "fresh",
+            "seconds": 206.504,
+            "why": "locks a phone and waits for the expiry"
+        }
+    ],
+    "seconds": 385,
+    "started": [
+        "expired-code-short",
+        "locked-default-policy-short"
+    ]
+}

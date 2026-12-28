@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { Run } from './steps.ts';
-import { sources, storeRehearsal, storeRun, withoutSecrets } from './store.ts';
+import { settleJudgement, sources, storeRehearsal, storeRun, withoutSecrets } from './store.ts';
 
 const run = {
     completed: true,
@@ -34,6 +34,26 @@ describe('storeRun', () => {
 
     it('is clean when everything was put back', async () => {
         expect(await storeRun(run, { ...outcome, output: folder(), notRestored: [] })).toBe(true);
+    });
+});
+
+describe('a case that handed its page on', () => {
+    const judged = (output: string) => read(join(output, 'judgement.json'));
+    const handed = async () => {
+        const output = folder();
+        const given = { ...outcome, output, notRestored: [], handed: true };
+        expect(await storeRun(run, given)).toBe(true);
+        return output;
+    };
+
+    it('is not clean while its ending has not run', async () => {
+        expect(judged(await handed())).toMatchObject({ clean: false, ending: { in: null } });
+    });
+
+    it.each([true, false])('takes the verdict of the ending: %s', async (clean) => {
+        const output = await handed();
+        await settleJudgement(output, true, { in: 'last', clean });
+        expect(judged(output)).toMatchObject({ clean, ending: { in: 'last', clean } });
     });
 });
 

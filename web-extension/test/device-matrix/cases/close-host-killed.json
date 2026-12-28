@@ -9,6 +9,7 @@
         "the new host connects both phones"
     ],
     "times": true,
+    "fresh": "records the times of its ending",
     "steps": [
         {
             "do": "setHint",

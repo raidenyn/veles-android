@@ -4,6 +4,7 @@
         "events and messages of an old port change nothing on the new one",
         "codes that are in flight when the port closes do no harm"
     ],
+    "fresh": "ends by removing a made-up peer",
     "steps": [
         {
             "do": "open"
