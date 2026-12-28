@@ -311,7 +311,7 @@ async function prepare(args: string[]): Promise<Session | null> {
     const options = parse(args);
     const caseText = await readFile(options.casePath, 'utf8');
     const test = JSON.parse(caseText) as Case;
-    const problems = checkCase(test, options.computer);
+    const problems = checkCase(test, options.computer, { tap: options.tap });
     if (problems.length > 0) {
         console.error(problems.join('\n'));
         return null;

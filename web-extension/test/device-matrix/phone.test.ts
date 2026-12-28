@@ -179,6 +179,7 @@ describe('sharing', () => {
 
 describe('outside actions', () => {
     it.each([
+        ['killProcess', undefined, 'startApp', undefined, 'am crash me.example.app'],
         ['stopApp', undefined, 'startApp', undefined, 'am force-stop me.example.app'],
         ['lock', undefined, 'unlock', undefined, 'input keyevent KEYCODE_SLEEP'],
         [
@@ -308,7 +309,9 @@ describe('codes and reads', () => {
         device.answers.pidof = '456\n';
         const after = await a.state();
         expect(Object.keys(before)).toEqual(['process', 'bank', 'local', 'codes']);
-        expect(Object.values(before).every((value) => /^[0-9a-f]{16}$/.test(value))).toBe(true);
+        expect(Object.values(before).every((value) => /^[0-9a-f]{16}$/.test(value ?? ''))).toBe(
+            true,
+        );
         expect(after.process).not.toBe(before.process);
         expect(after.bank).toBe(before.bank);
     });
@@ -323,6 +326,13 @@ describe('codes and reads', () => {
         device.answers['dumpsys notification'] =
             `${note(7, 'Codes')}\n${note(204, 'VelesSharing')}`;
         expect((await a.state()).local).toBe(before.local);
+    });
+
+    it('tells codes that it cannot read from no codes', async () => {
+        const { phone: a, device } = setup('on');
+        expect((await a.state()).codes).toBeNull();
+        device.answers.DELIVERY_TIMES = 'elapsed=1 policy=x unlocked=false events=""';
+        expect((await a.state()).codes).toMatch(/^[0-9a-f]{16}$/);
     });
 
     it('removes a computer from the phone by its id', async () => {

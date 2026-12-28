@@ -442,11 +442,7 @@ export class Run {
         }
         if (step.action === 'restoreStore') return this.device.restoreStore();
         if (step.action === 'dropPeer') return this.device.dropPeer(step.value ?? '');
-        if (step.action === 'copyOff') {
-            await this.open();
-            await this.device.copyOff();
-            return this.closeTab();
-        }
+        if (step.action === 'copyOff') return this.device.copyOff();
         throw new Error(`no opposite "${step.action}"`);
     }
 

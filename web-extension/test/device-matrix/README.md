@@ -16,7 +16,8 @@ npm run device-matrix -- <case.json> <output folder> [--computer windows|macos] 
   `VELES_TEST_CHROMIUM` with `dist/` and a new profile. `--fake-host` registers `fake-host.ts` in
   that profile, for a run without phones.
 - `--no-tap` runs the same case without the tap and stores only page texts. Such a case waits with
-  `text` steps, because there is no port log to wait on.
+  `text` steps, because there is no port log to wait on: `event`, `posted` and a `quiet` step with
+  `none` are refused, and `control` steps are skipped.
 
 The exit code is 0 only when every step ran, a port was opened (unless the case says
 `"noPort": true`), the judgement is clean and everything was put back. The judgement is of the state
@@ -49,13 +50,14 @@ hold ends with the process, however it ends. It runs on Linux only. It does not 
 program that uses a device by hand, so agree with other sessions as
 [`docs/device-runs.md`](../../../docs/device-runs.md) says.
 
-A step that changes something (sharing off, app stopped, permission revoked, radio off, host removed
+A step that changes something (sharing off, app stopped or crashed, permission revoked, radio off, host removed
 or replaced, service held, phone kept awake, browser closed, clipboard replaced, trust record
 damaged, automatic copy switched on, made-up peer added, phone removed) notes its opposite before
 the change. The opposites run when the run ends, also after a failed step or a signal. A killed run
 leaves them in `$XDG_STATE_HOME/veles-device-matrix/open/`, and the next run on those devices does
 them first. A failure to put something back makes the run not clean and names what is left. Nothing
-restarts a phone or a computer.
+restarts a phone or a computer. One change has no opposite: `setHint` leaves its made-up address in
+the record until the extension next connects to that phone and stores the real one.
 
 ## Configuration
 

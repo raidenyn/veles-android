@@ -107,7 +107,10 @@ type Kind =
     | 'messages'
     | 'shape'
     | 'events'
-    | 'target';
+    | 'target'
+    | 'steps'
+    | 'platforms'
+    | 'texts';
 
 const FIELDS: Record<string, Kind> = {
     action: 'string',
@@ -139,10 +142,26 @@ const FIELDS: Record<string, Kind> = {
     needsTime: 'boolean',
 };
 
+const CASE_FIELDS: Record<string, Kind> = {
+    steps: 'steps',
+    secrets: 'strings',
+    noPort: 'boolean',
+    platforms: 'platforms',
+    times: 'boolean',
+    from: 'texts',
+    checks: 'strings',
+};
+
 const isRole = (value: unknown): boolean => value === 'a' || value === 'b';
 
 const isListOf = (value: unknown, known: string[]): boolean =>
     Array.isArray(value) && value.length > 0 && value.every((item) => known.includes(item));
+
+const isObject = (value: unknown): boolean =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isTexts = (value: unknown): boolean =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 const KINDS: Record<Kind, (value: unknown) => boolean> = {
     string: (value) => typeof value === 'string',
@@ -150,7 +169,7 @@ const KINDS: Record<Kind, (value: unknown) => boolean> = {
     boolean: (value) => typeof value === 'boolean',
     role: isRole,
     row: (value) => isRole(value) || (Number.isInteger(value) && (value as number) >= 0),
-    strings: (value) => Array.isArray(value) && value.every((item) => typeof item === 'string'),
+    strings: isTexts,
     fields: (value) => isListOf(value, ['process', 'bank', 'local', 'codes', 'session']),
     messages: (value) =>
         isListOf(value, ['hello', 'start_scan', 'stop_scan', 'connect', 'send', 'disconnect']) ||
@@ -158,6 +177,9 @@ const KINDS: Record<Kind, (value: unknown) => boolean> = {
     shape: (value) => value === 'windows' || value === 'macos' || value === 'other',
     events: (value) => value === 'all' || Array.isArray(value),
     target: (value) => value === 'old' || value === 'current',
+    steps: (value) => Array.isArray(value) && value.length > 0 && value.every(isObject),
+    platforms: (value) => isListOf(value, ['windows', 'macos']),
+    texts: (value) => typeof value === 'string' || isTexts(value),
 };
 
 interface Shape {
@@ -299,9 +321,13 @@ function nameProblems(steps: Step[], index: number): string[] {
     const kind = USERS[step.do];
     if (kind === undefined) return [];
     const name = step.name ?? 'last';
-    const made = steps
-        .slice(0, index)
-        .some((other) => MAKERS[other.do] === kind && (other.name ?? 'last') === name);
+    const made = steps.slice(0, index).some(
+        (other) =>
+            MAKERS[other.do] === kind &&
+            (other.name ?? 'last') === name &&
+            // Two phones never have the same state, so a comparison of them says nothing.
+            (kind !== 'state' || other.phone === step.phone),
+    );
     return made ? [] : [`no earlier step made "${name}"`];
 }
 
@@ -315,7 +341,18 @@ function needsTimeProblems(steps: Step[], index: number): string[] {
     return reads && waited ? [] : ['needsTime is only for a read after a fixed wait'];
 }
 
-function stepProblems(steps: Step[], index: number, platform: Platform | null): string[] {
+/** Without the tap there is no port log: a wait never ends, and a quiet window sees nothing. */
+function tapProblems(step: Step): string[] {
+    const reads = step.do === 'event' || step.do === 'posted' || step.none !== undefined;
+    return reads ? ['needs the tap'] : [];
+}
+
+interface Setup {
+    platform: Platform | null;
+    tap: boolean;
+}
+
+function stepProblems(steps: Step[], index: number, { platform, tap }: Setup): string[] {
     const step = steps[index];
     if (!Object.hasOwn(STEPS, step.do)) return ['unknown step'];
     return [
@@ -325,13 +362,31 @@ function stepProblems(steps: Step[], index: number, platform: Platform | null): 
         ...sinceProblems(steps, index),
         ...nameProblems(steps, index),
         ...needsTimeProblems(steps, index),
+        ...(tap ? [] : tapProblems(step)),
     ];
 }
 
+function caseProblems(test: Case): string[] {
+    if (!isObject(test)) return ['the case must be an object'];
+    const data = test as unknown as Record<string, unknown>;
+    const fields = Object.keys({ steps: undefined, ...data });
+    return fields.flatMap((field) => {
+        if (!Object.hasOwn(CASE_FIELDS, field)) return [`unknown field "${field}"`];
+        const kind = CASE_FIELDS[field];
+        return KINDS[kind](data[field]) ? [] : [`"${field}" must be a valid ${kind}`];
+    });
+}
+
 /** All problems of a case, or none. */
-export function checkCase(test: Case, platform: Platform | null): string[] {
+export function checkCase(
+    test: Case,
+    platform: Platform | null,
+    { tap = true }: { tap?: boolean } = {},
+): string[] {
+    const wrong = caseProblems(test);
+    if (wrong.length > 0) return wrong;
     const problems = test.steps.flatMap((step, index) =>
-        stepProblems(test.steps, index, platform).map(
+        stepProblems(test.steps, index, { platform, tap }).map(
             (problem) => `step ${index + 1} (${step.do}): ${problem}`,
         ),
     );

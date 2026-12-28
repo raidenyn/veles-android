@@ -31,6 +31,11 @@ interface Events {
     events: { id: string; received: number; expires: number }[];
 }
 
+/** What a phone holds, as hashes; `codes` is null when the app does not answer. */
+export type PhoneFields = Record<Exclude<StateField, 'session' | 'codes'>, string> & {
+    codes: string | null;
+};
+
 export interface Phone {
     run(action: string, value?: string): Promise<unknown>;
     post(code: Code): Promise<void>;
@@ -38,7 +43,7 @@ export interface Phone {
     /** Takes a computer off the phone's list; a phone that keeps it refuses a new pairing. */
     forget(computerId: string): Promise<void>;
     events(): Promise<Events>;
-    state(): Promise<Record<Exclude<StateField, 'session'>, string>>;
+    state(): Promise<PhoneFields>;
     clock(): Promise<number>;
     traceStart(run: string): Promise<void>;
     traceKinds(): Promise<TraceEvent[]>;
@@ -230,6 +235,11 @@ class AdbPhone implements Phone {
         await this.shell('am', 'force-stop', this.options.app);
     }
 
+    private async killProcess(): Promise<void> {
+        await this.options.undo.add(this.step('startApp'));
+        await this.shell('am', 'crash', this.options.app);
+    }
+
     private async lock(): Promise<void> {
         await this.options.undo.add(this.step('unlock'));
         await this.shell('input', 'keyevent', 'KEYCODE_SLEEP');
@@ -301,7 +311,7 @@ class AdbPhone implements Phone {
             shareOff: () => this.shareOff(),
             stopApp: () => this.stopApp(),
             startApp: () => this.startApp(),
-            killProcess: () => this.shell('am', 'crash', this.options.app),
+            killProcess: () => this.killProcess(),
             burst: () => this.startBurst(),
             lock: () => this.lock(),
             unlock: () => this.unlock(),
@@ -372,7 +382,7 @@ class AdbPhone implements Phone {
         return times;
     }
 
-    async state(): Promise<Record<Exclude<StateField, 'session'>, string>> {
+    async state(): Promise<PhoneFields> {
         const pid = await this.shell('pidof', this.options.app).catch(() => '');
         const notes = await this.shell('dumpsys', 'notification', '--noredact');
         const records = [
@@ -385,7 +395,7 @@ class AdbPhone implements Phone {
         const local = records.filter(
             (r) => r[1] === this.options.app && !r[4].startsWith('VelesSharing'),
         );
-        const codes = (await this.readTimes())?.events ?? [];
+        const codes = (await this.readTimes())?.events;
         return {
             process: hash(pid.trim()),
             bank: hash(
@@ -400,12 +410,15 @@ class AdbPhone implements Phone {
                     .sort()
                     .join(),
             ),
-            codes: hash(
-                codes
-                    .map((event) => event.id)
-                    .sort()
-                    .join(),
-            ),
+            // A stopped app does not answer, which is not the same as an app without codes.
+            codes: codes
+                ? hash(
+                      codes
+                          .map((event) => event.id)
+                          .sort()
+                          .join(),
+                  )
+                : null,
         };
     }
 

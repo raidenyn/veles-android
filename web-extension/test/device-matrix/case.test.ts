@@ -74,6 +74,47 @@ describe('checkCase', () => {
         expect(checkCase(test, null)).toEqual([]);
     });
 
+    it.each<[string, Step[]]>([
+        ['quiet', [{ do: 'quiet', seconds: 1, reason: 'no connect', none: ['connect'] }]],
+        ['event', [{ do: 'event', type: 'ready' }]],
+        ['posted', [{ do: 'posted', type: 'connect' }]],
+    ])('refuses a %s step that reads the port log when the tap is off', (name, steps) => {
+        expect(checkCase({ steps }, 'windows')).toEqual([]);
+        expect(checkCase({ steps }, 'windows', { tap: false })).toEqual([
+            `step 1 (${name}): needs the tap`,
+        ]);
+    });
+
+    it('allows the other steps without the tap', () => {
+        const steps: Step[] = [
+            { do: 'text', text: 'x' },
+            { do: 'control', name: 'hold' },
+            { do: 'quiet', seconds: 1, reason: 'the page settles' },
+        ];
+        expect(checkCase({ steps }, 'windows', { tap: false })).toEqual([]);
+    });
+
+    it.each<[string, unknown, RegExp]>([
+        ['a mistyped field', { steps: [{ do: 'open' }], noport: true }, /unknown field "noport"/],
+        ['a wrong type', { steps: [{ do: 'open' }], times: 'yes' }, /"times" must be/],
+        ['an unknown platform', { steps: [{ do: 'open' }], platforms: ['linux'] }, /"platforms"/],
+        ['no steps', { steps: [] }, /"steps" must be/],
+        ['steps that are no list', { steps: 'open' }, /"steps" must be/],
+        ['a step that is no object', { steps: [null] }, /"steps" must be/],
+        ['no object', null, /must be an object/],
+    ])('refuses a case with %s', (_name, test, message) => {
+        const found = checkCase(test as Case, 'windows');
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatch(message);
+    });
+
+    it('compares a state only with one of the same phone', () => {
+        const state: Step = { do: 'phoneState', phone: 'a', name: 'x' };
+        const check: Step = { do: 'expectState', phone: 'b', name: 'x', same: ['bank'] };
+        expect(only([state, check])).toMatch(/no earlier step made "x"/);
+        expect(problems([state, { ...check, phone: 'a' }])).toEqual([]);
+    });
+
     it('needs a fixed wait before needsTime', () => {
         const read: Step = { do: 'text', text: 'x', needsTime: true };
         expect(problems([read])[0]).toMatch(/needsTime/);

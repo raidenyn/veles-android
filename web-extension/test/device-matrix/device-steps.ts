@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator, Page } from 'playwright-core';
 
+import { writeAutomaticCopy } from '../../src/delivery/copy-setting.ts';
 import type { PhoneRole, Platform, StateField, Step } from './case.ts';
 import { shows, type Codes } from './codes.ts';
 import type { ComputerControl } from './computer.ts';
@@ -51,10 +52,12 @@ const browserStep = (action: string, value?: string): Step =>
     value === undefined ? { do: 'browser', action } : { do: 'browser', action, value };
 
 interface Kept {
-    /** The ids of the events that the phone held before the code was posted. */
-    before: Set<string>;
+    /** The ids of the events that the phone held before the code was posted; null when unread. */
+    before: Set<string> | null;
     event?: string;
 }
+
+const stateKey = (step: Step): string => `${step.phone ?? 'a'}/${step.name ?? 'last'}`;
 
 type StateFields = Awaited<ReturnType<Phone['state']>>;
 
@@ -196,9 +199,9 @@ export class DeviceSteps {
         return shows(await this.codeList(), code);
     }
 
-    private async eventIds(phone: Phone): Promise<Set<string>> {
+    private async eventIds(phone: Phone): Promise<Set<string> | null> {
         const times = await phone.events().catch(() => null);
-        return new Set(times?.events.map((event) => event.id));
+        return times && new Set(times.events.map((event) => event.id));
     }
 
     private async code(step: Step): Promise<void> {
@@ -259,7 +262,8 @@ export class DeviceSteps {
         const times = await this.phoneOf(step).events();
         const name = step.name ?? 'last';
         const kept = this.kept.get(name);
-        if (kept) kept.event ??= times.events.find((e) => !kept.before.has(e.id))?.id;
+        if (kept?.before === null) throw new Error(`the codes before "${name}" are not known`);
+        if (kept) kept.event ??= times.events.find((e) => !kept.before?.has(e.id))?.id;
         const event = times.events.find((e) => e.id === kept?.event);
         const rows = await this.rows();
         const sample: Sample = {
@@ -325,20 +329,18 @@ export class DeviceSteps {
     }
 
     private async phoneState(step: Step): Promise<void> {
-        this.states.set(step.name ?? 'last', await this.stateOf(step));
+        this.states.set(stateKey(step), await this.stateOf(step));
     }
 
     private async expectState(step: Step): Promise<void> {
-        const before = this.states.get(step.name ?? 'last');
+        const before = this.states.get(stateKey(step));
         const now = await this.stateOf(step);
         const change = sessionChange(before?.sessions ?? null, now.sessions);
         const holds = (field: StateField, wanted: 'same' | 'other'): boolean => {
             if (field === 'session') return change === wanted;
-            return (
-                (now.fields[field as keyof StateFields] ===
-                    before?.fields[field as keyof StateFields]) ===
-                (wanted === 'same')
-            );
+            const [old, current] = [before?.fields[field] ?? null, now.fields[field]];
+            if (old === null || current === null) return false;
+            return (current === old) === (wanted === 'same');
         };
         const failed = (fields: StateField[] | undefined, wanted: 'same' | 'other') =>
             (fields ?? [])
@@ -445,9 +447,9 @@ export class DeviceSteps {
         }
     }
 
-    async copyOff(): Promise<void> {
-        const button = this.run.page.locator('button[data-action="set_automatic_copy"]');
-        if ((await button.getAttribute('data-handle')) === 'off') await button.click();
+    /** Writes the setting itself: the button of a page that still loads it looks like "off". */
+    copyOff(): Promise<void> {
+        return writeAutomaticCopy({ set: (items) => this.write(items) }, false);
     }
 
     private async toolbar(step: Step): Promise<void> {
@@ -494,8 +496,18 @@ export class DeviceSteps {
         await this.run.devices?.undo.add(browserStep('dropPeer', id));
     }
 
+    /** The page removes a peer some time after the click. */
     async dropped(id: string): Promise<void> {
-        await this.run.devices?.undo.done(browserStep('dropPeer', id));
+        const devices = this.run.devices;
+        if (!devices) return;
+        await waitFor(
+            async () => {
+                const { peers } = await this.stored();
+                return peers.some((peer) => peer.installationId === id) ? null : true;
+            },
+            { what: 'the removal of the made-up peer', clock: this.run.clock },
+        );
+        await devices.undo.done(browserStep('dropPeer', id));
     }
 
     /** Before a button that changes something: what puts it back. */
