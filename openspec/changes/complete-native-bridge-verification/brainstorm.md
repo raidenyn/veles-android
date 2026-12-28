@@ -86,6 +86,7 @@ Batched review: 3 rounds, clean
 - Re-check: holds
 - Batched review: 3 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews and the head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Issue #125 has no Start section and no task file, so there was no reconcile step. The issue text itself is the input.
 - The two failing script tests are fixed in this change, and all script tests of the host run in CI. Today CI runs only one of the five files.
 - The cases get stricter: window and endpoint checks in every Chrome case, radio off with a running scan and a link, and refused old handles after a reopened port.
@@ -137,3 +138,4 @@ Answer (2026-12-27): "Skip and list them (Recommended)" (a refused folder named 
 A 20 MB Security log wraps within a second while Chrome starts, so the monitor enlarges it to 256 MB and puts the limit back.
 Found in the trial: Windows keeps the larger file (159 MB then) until someone clears the log, which the tooling never does.
 Options: accept the larger file; do not enlarge it, so that the Windows write observations stay unmeasured when events are lost.
+Answer (2026-12-28): "Yes, keep enlarging (Recommended)".
