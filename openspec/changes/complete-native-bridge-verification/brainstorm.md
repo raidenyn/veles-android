@@ -87,11 +87,13 @@ Batched review: 3 rounds, clean
 - Batched review: 3 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for apply reviews and the head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- The write monitor may name the machine registry hive once, to read a key's last write time; the guard test still forbids it everywhere else.
 - Issue #125 has no Start section and no task file, so there was no reconcile step. The issue text itself is the input.
 - The two failing script tests are fixed in this change, and all script tests of the host run in CI. Today CI runs only one of the five files.
 - The cases get stricter: window and endpoint checks in every Chrome case, radio off with a running scan and a link, and refused old handles after a reopened port.
 - The wording of the release workflow about blocked acceptance cases changes to point to the matrix.
 - Reviewer: claude-opus-5-6 for apply reviews and the head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- The write monitor may name the machine registry hive once, to read a key's last write time; the guard test still forbids it everywhere else.
 
 ## Open Questions
 
@@ -139,3 +141,11 @@ A 20 MB Security log wraps within a second while Chrome starts, so the monitor e
 Found in the trial: Windows keeps the larger file (159 MB then) until someone clears the log, which the tooling never does.
 Options: accept the larger file; do not enlarge it, so that the Windows write observations stay unmeasured when events are lost.
 Answer (2026-12-28): "Yes, keep enlarging (Recommended)".
+
+### 2026-12-28: how a pending send is proven when a phone's link fails
+
+The design wanted a send that was open when the phone took the drop command. In the runs the link ends about 1.2 s later, and the
+host queues at most 0.4 s of sends for one link, so no send can be both. A trial that kept sending saw the open sends fail with
+`send_failed` / `link_lost`. Options: count a send as pending when another one was answered `sent` after it was posted and it then
+ended with the link loss (recommended; a new freeze); keep the rule and leave the row not passed.
+Answer (2026-12-28): "Change the rule (Recommended)".

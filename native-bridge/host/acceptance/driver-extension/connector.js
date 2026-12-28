@@ -157,6 +157,11 @@ function startFeed(connection_handle, size, open) {
     return true;
 }
 
+// True once the host answered one of the fed sends with anything but `sent`.
+function feedFailed() {
+    return feed !== null && feed.records.some((record) => record.type !== undefined && record.type !== "sent");
+}
+
 async function stopFeed() {
     if (!feed) return [];
     feed.stopped = true;
@@ -183,6 +188,7 @@ window.velesAcceptance = {
     shutdown: () => request("shutdown"),
     sendsThenShutdown,
     startFeed,
+    feedFailed,
     stopFeed,
     // The literal port.disconnect() lifecycle trigger.
     closePort: () => {

@@ -60,6 +60,7 @@ class World:
         self.link_ends, self.ack, self.ignore_commands, self.other_advertiser = {}, None, False, False
         self.scans, self.samples = 0, 0
         self.posted_ms, self.ended_ms, self.fed_too_late = None, None, False
+        self.feed_polls = 0
 
     # time ------------------------------------------------------------------------------------------------------------------
     def now(self):
@@ -192,13 +193,22 @@ class World:
             self.armed, self.pending, self.posted_ms, self.ended_ms = "pending", ["r-armed"], int(self.now()), None
             self.sleep(0.2)
             return True
+        if expr == "Date.now()":
+            return int(self.now())
+        if expr == "velesAcceptance.feedFailed()":
+            self.feed_polls += 1
+            return self.armed != "pending"
         if expr == "velesAcceptance.stopFeed()":
-            return [] if self.fed_too_late else [self._feed_record()]
+            return [] if self.fed_too_late else [self._delivered_record(), self._feed_record()]
         if expr.endswith("snapshot().portOpen"):
             return self.port_open
         if expr.endswith("snapshot()"):
             return {"portOpen": self.port_open, "pending": list(self.pending), "disconnect": None}
         return UNMODELLED
+
+    def _delivered_record(self):
+        return {"request_id": "r-sent", "posted_ms": self.posted_ms, "ended_ms": self.posted_ms + 1, "type": "sent", "code": None,
+                "stage": None, "synthesized": False}
 
     def _feed_record(self):
         end = self.armed if isinstance(self.armed, dict) else {"type": "error", "code": "timeout", "stage": "connector_timeout",
@@ -999,6 +1009,21 @@ class FailureTests(RigBase):
         self.assertEqual([p["slot"] for p in proof], ["A", "B"])
         self.assertNotEqual(proof[0]["sha256"], proof[1]["sha256"])
 
+    def test_the_feed_goes_on_until_a_send_fails(self):
+        """The link ends some time after the phone takes the command; until then every send is delivered."""
+        rig, ctx, st = self.linked(failer=lambda slot: int(self.world.now() + SKEW))  # acknowledged, link still up
+        later = self.world.sleep
+
+        def sleep(seconds):
+            later(seconds)
+            if self.world.feed_polls == 3:
+                self.world.drop_link("A")
+
+        ctx.sleep = sleep
+        rig.fail_phone_A_link(ctx, st)
+        stopped = self.world.js_log.index("velesAcceptance.stopFeed()")
+        self.assertEqual(self.world.js_log[:stopped].count("velesAcceptance.feedFailed()"), 4)
+
     def test_failing_a_link_needs_an_injected_failer_and_sends_nothing_without_it(self):
         rig, ctx, st = self.linked(failer=None)
         before = len(self.world.js_log)
@@ -1216,21 +1241,34 @@ class PendingProofTests(RigBase):
         with self.assertRaisesRegex(Blocked, "finished with `sent`"):
             rig.observe_pending_cancellation(ctx, st)
 
-    def by_time(self, posted, ended, uncertainty=20):
+    def by_loss(self, records, ack_ms=6000, command_ms=1000):
         rig = self.make_rig()
         ctx, _ = self.ctx(AB_FAIL, rig)
-        rs = {"phones": {"A": {"clock_offset_ms": 5000, "clock_uncertainty_ms": uncertainty}}, "links": {"A": {"connection": "conn-A"}}}
-        record = {"request_id": "r1", "posted_ms": 1000 + posted, "ended_ms": 1000 + ended, "type": "error"}
-        return rig._armed_by_time(ctx, rs, "A", [record], 6000)
+        return rig._armed_by_loss(ctx, {"links": {"A": {"connection": "conn-A"}}}, "A", records, command_ms, ack_ms)
 
-    def test_a_request_open_around_the_acknowledged_time_is_the_armed_one(self):
-        armed = self.by_time(-200, 150)
-        self.assertEqual((armed["proven"], armed["candidates"]), (True, ["r1"]))
+    @staticmethod
+    def fed(request_id, posted, ended, kind="error", code="send_failed", stage="link_lost", synthesized=False):
+        lost = kind == "error"
+        return {"request_id": request_id, "posted_ms": posted, "ended_ms": ended, "type": kind, "code": code if lost else None,
+                "stage": stage if lost else None, "synthesized": synthesized}
 
-    def test_margins_inside_the_clock_uncertainty_prove_nothing(self):
-        for posted, ended in ((-10, 150), (-200, 10), (30, 150), (-200, -30)):
-            with self.subTest(posted=posted, ended=ended):
-                self.assertFalse(self.by_time(posted, ended)["proven"])
+    def test_a_request_that_fails_after_the_link_still_delivered_another_is_the_armed_one(self):
+        armed = self.by_loss([self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)])
+        self.assertEqual((armed["proven"], armed["candidates"]), (True, ["lost"]))
+
+    def test_without_that_order_nothing_is_proven(self):
+        sent, lost = self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)
+        for name, records in (("posted after the last delivery", [sent, self.fed("lost", 1300, 2000)]),
+                              ("nothing was delivered", [lost]),
+                              ("another error", [sent, self.fed("lost", 1200, 2000, stage="write")]),
+                              ("the connector's own error", [sent, self.fed("lost", 1200, 2000, synthesized=True)]),
+                              ("failed before the command", [self.fed("sent", 500, 800, "sent"), self.fed("lost", 700, 999)])):
+            with self.subTest(name):
+                self.assertFalse(self.by_loss(records)["proven"])
+
+    def test_an_unacknowledged_command_proves_nothing(self):
+        armed = self.by_loss([self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)], ack_ms=None)
+        self.assertFalse(armed["proven"])
 
 
 class FeedDepthTests(unittest.TestCase):

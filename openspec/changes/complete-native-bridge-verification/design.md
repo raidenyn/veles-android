@@ -67,7 +67,7 @@ raises the counter by at least 1.
 ### D6. Requests that are pending for sure
 
 - **Shutdown:** the page posts two `send` requests of 4096 bytes and `shutdown` in one synchronous step, and returns the pending ids of that step. That is the proof that they were pending.
-- **Failing link of phone A:** the time between a command over `adb` and its effect is too long for one request. The page keeps two `send` requests open on A and replaces each finished one. The armed request is one that was posted before the phone's `ack` time and ended after it, both by more than the clock uncertainty. No such request means `Blocked`.
+- **Failing link of phone A:** the link ends about a second after the phone takes the command over `adb` (trial, 2026-12-28), longer than the queued sends last. The page keeps four `send` requests open on A, as many as the host queues for one link, and replaces each delivered one until one fails. The armed request is one that the host answered with `send_failed` / `link_lost`, not earlier than the command, and that was posted before another send was answered `sent`: the link still worked then, so the request was pending when it ended. Both times are the page's; no phone clock is used. No such request means `Blocked`. The owner chose this rule over keeping "open at the phone's `ack` time" (2026-12-28), which no run can meet.
 
 `pending_request_handling` in the cases does not change. The driver never sends again what failed.
 

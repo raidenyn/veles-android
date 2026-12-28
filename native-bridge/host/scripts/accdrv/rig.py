@@ -985,28 +985,38 @@ class PhoneRig(UnattachedRig):
         return reply
 
     def _fail_under_load(self, ctx, st, slot):
-        """End the slot's link while the page keeps sends open on it; the armed request is one that was open when the phone
-        acknowledged the command."""
+        """End the slot's link while the page keeps sends open on it, and go on until one of them fails: the phone takes the
+        command well before the link ends."""
         rs = self._rs(ctx, st)
         link = rs["links"][slot]
         ctx.js(st, f"velesAcceptance.startFeed({js_handle(link['connection'])}, {PENDING_BYTES}, {FEED_OPEN})")
+        command_ms = ctx.js(st, "Date.now()")
         ack_ms = self.link_failer(slot)
+        self._await_failed_send(ctx, st)
         records = ctx.js(st, "velesAcceptance.stopFeed()") or []
-        rs["armed"] = self._armed_by_time(ctx, rs, slot, records, ack_ms)
-        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {**rs["armed"], "feed": records, "ack_phone_ms": ack_ms})
+        rs["armed"] = self._armed_by_loss(ctx, rs, slot, records, command_ms, ack_ms)
+        self._cap(ctx, "armed-pending-proof", "chrome_cdp", {**rs["armed"], "feed": records, "command_ms": command_ms,
+                                                             "ack_phone_ms": ack_ms})
         return ack_ms
 
-    def _armed_by_time(self, ctx, rs, slot, records, ack_ms):
+    def _await_failed_send(self, ctx, st):
+        deadline = ctx.clock() + self.cfg.io_timeout_s
+        while not ctx.js(st, "velesAcceptance.feedFailed()") and ctx.clock() < deadline:
+            ctx.sleep(0.2)
+
+    def _armed_by_loss(self, ctx, rs, slot, records, command_ms, ack_ms):
+        """The armed request was pending when the link ended: the host answered `sent` to another send after this one was
+        posted, so the link still worked then, and it answered this one with the case's link loss. Both times are the page's."""
         if ack_ms is None:
             return {"proven": False, "slot": slot, "reason": "the link failure gave no acknowledged time"}
-        phone = rs["phones"][slot]
-        at, margin = ack_ms - phone["clock_offset_ms"], phone["clock_uncertainty_ms"]
-        open_then = [r for r in records if r.get("posted_ms", at) < at - margin and (r.get("ended_ms") or 0) > at + margin]
-        if not open_then:
-            return {"proven": False, "slot": slot, "reason": "no request was open at the acknowledged time by more than the clock "
-                                                             "uncertainty"}
-        chosen = next((r for r in open_then if r.get("type") == "error"), open_then[0])
-        return {"proven": True, "slot": slot, "connection": rs["links"][slot]["connection"], "candidates": [chosen["request_id"]],
+        allowed = [tuple(x) for x in ctx.case["pending_request_handling"]["terminal_error"]]
+        delivered = max((r["ended_ms"] for r in records if r.get("type") == "sent"), default=command_ms)
+        lost = [r for r in records if r.get("type") == "error" and r.get("synthesized") is not True
+                and (r.get("code"), r.get("stage")) in allowed and r["ended_ms"] >= command_ms and r["posted_ms"] < delivered]
+        if not lost:
+            return {"proven": False, "slot": slot, "reason": "no send that failed with the link loss was posted while another "
+                                                             "send was still to be delivered"}
+        return {"proven": True, "slot": slot, "connection": rs["links"][slot]["connection"], "candidates": [lost[0]["request_id"]],
                 "checked_at": ctx.rec.clock()}
 
     @staticmethod
