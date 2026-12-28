@@ -3564,7 +3564,7 @@ function assertAndroidCheckLayout(source, scriptText, pairingScriptText) {
   }
   // The Android outputs live under android/.
   assert.match(source, /path: android\/app\/build\/test-results\//, 'unit-test results upload must read android/app/build/test-results/');
-  assert.match(source, /path: android\/app\/build\/outputs\/androidTest-results\//, 'instrumented results upload must read android/app/build/outputs/androidTest-results/');
+  assert.match(source, /path: \|\n\s+android\/app\/build\/outputs\/androidTest-results\/\n\s+android\/system-tests\/build\/outputs\/androidTest-results\/\n/, 'instrumented results upload must read the results of both modules');
 }
 
 test('check-android runs Gradle from android and guards from the root', async () => {
@@ -3589,6 +3589,7 @@ test('check-android runs Gradle from android and guards from the root', async ()
       .replace('      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2\n        with:\n', '      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2\n        working-directory: android\n        with:\n')
       .replace('          working-directory: android\n          script: ./gradlew connectedDebugAndroidTest\n', '          script: ./gradlew connectedDebugAndroidTest\n'),
     'stale upload path': (text) => text.replace('path: android/app/build/test-results/', 'path: app/build/test-results/'),
+    'emulator results of one module': (text) => text.replace('            android/system-tests/build/outputs/androidTest-results/\n', ''),
   };
   for (const [label, mutate] of Object.entries(mutations)) {
     const mutated = mutate(source);
