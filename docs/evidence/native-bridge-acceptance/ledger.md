@@ -111,6 +111,9 @@ The macOS permission log of the rerun holds 3 request records for the test app a
 - The exploratory exchanges named in the issue (228/228, 114/114, 16 two-link exchanges) keep their own scope. They are
   not repeated here and do not fill a row. Missing replies of the older investigation are not all explained.
 
+`../../gate-c/matrix.json` names issue #125 as the owner of the last output byte and the pipe closure. It is unchanged; the
+lifecycle rows above are those results: a relay run shows both, a direct run does not.
+
 ## Archive digests of the issue
 
 | Archive | SHA-256 | Exists on 2026-12-28 |
