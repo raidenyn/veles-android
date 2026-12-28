@@ -20,9 +20,9 @@
 
 ## 4. Table
 
-- [ ] 4.1 `coverage.ts` and `coverage.test.ts` find a missing case or check, an empty row, a test that does not exist, and a list that differs from the table, each shown with a made-up table
-- [ ] 4.2 `coverage.json` has all cases and checks by D3 with the real test names; the check passes on the repository
-- [ ] 4.3 `docs/device-runs.md` lists the automated cases and says when they run; the README of the device tool explains the table; the `ci-paths` of the extension and the native host name the files outside their folders that the tests read
+- [x] 4.1 `coverage.ts` and `coverage.test.ts` find a missing case or check, an empty row, a test that does not exist, and a list that differs from the table, each shown with a made-up table (evidence: `coverage.test.ts` made-up tables at 5c44d07f)
+- [x] 4.2 `coverage.json` has all cases and checks by D3 with the real test names; the check passes on the repository (evidence: `coverage.test.ts` on the repository, 21 cases automated at 5c44d07f)
+- [x] 4.3 `docs/device-runs.md` lists the automated cases and says when they run; the README of the device tool explains the table; the `ci-paths` of the extension and the native host name the files outside their folders that the tests read (evidence: `scripts/components.py check`, `test_components.py` 89/89, list and README at 5c44d07f)
 
 ## 5. Proof and close
 

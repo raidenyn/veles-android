@@ -53,7 +53,7 @@ async function press(toolbar) {
         timeout: BOUND,
     });
     const connectors = context.pages().filter((open) => open.url().includes('connector.html'));
-    assert.equal(connectors.length, 1);
+    assert.equal(connectors.length, 1, 'the toolbar button leaves one connector page');
 }
 
 async function stopWorkers(context, page) {

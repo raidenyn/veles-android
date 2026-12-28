@@ -17,6 +17,9 @@ describe('stale address', () => {
             });
             await run.until(run.time({ type: 'connect', platform_hint: 'address-1' }, 3) - 1);
             expect(await savedHint(run)).toBe('address-1');
+            // The search runs and has not linked the phone yet: the dead address is dropped.
+            await run.until(run.time({ type: 'start_scan' }) + 1000);
+            expect(await savedHint(run)).toBeUndefined();
             await run.until(run.time({ type: 'disconnect' }) - 1);
             expect(await savedHint(run)).toBe('address-3');
             expect(states(run)).toEqual(['connected', 'connected']);
