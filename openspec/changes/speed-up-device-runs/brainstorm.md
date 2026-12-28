@@ -90,6 +90,9 @@ Batched review: 5 rounds, capped
 - The codes of the cases come from posted bank notifications, not from the app's Test screen: its code for phone B reached the page in only 11 of 27 committed runs.
 - The issue has no Start section and no task file, so there was no reconcile step. The issue text is the task.
 - The step times in the assumptions come from private raw logs, not from committed evidence.
+- The first wait for the phones is 150 s instead of 60 s, and `force-stop` no longer expects Veles's own notification to stay, because Android removes an app's notifications when it is stopped.
+- Low findings of the branch review left open: an interrupted `remove-phone` can block later runs, a clipboard without text is not restored, a failed `device-setup` prints some output of the computer.
+- Follow-up issues: #264, #265 and #266 for the owner's decision of 2026-12-28, #267 and #268 for the two failing cases.
 
 ## Questions to the owner
 

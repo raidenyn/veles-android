@@ -1,9 +1,6 @@
 {
     "from": "row.py, cycle.sh: force stop",
-    "checks": [
-        "the session ends and the next one is new",
-        "the bank's notification and the local code stay"
-    ],
+    "checks": ["the session ends and the next one is new", "the bank's notification stays"],
     "steps": [
         {
             "do": "open"

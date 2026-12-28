@@ -41,6 +41,6 @@
 ## 7. Close
 
 - [x] 7.1 The complexity check, the verify gate and the extension's tests pass, and the documentation pages of the two new capabilities are prepared for the archive step; the archive step also replaces the Purpose of `real-device-testing` with "This capability defines the hook-delivered rule that requires automated tests for every behaviour change and a run on real devices for a change that touches the contract with them, and honest reporting when an environment is unavailable." (evidence: npm test 2106 passed, typecheck, lint, format, build, complexity and turn-end gate at 9c17b9da; pages staged outside git)
-- [ ] 7.2 The text for the pull request lists both durations, the drivers left out, the remaining fixed waits and what would need a change in the conductor or its skills
+- [x] 7.2 The text for the pull request lists both durations, the drivers left out, the remaining fixed waits and what would need a change in the conductor or its skills (evidence: text of the pull request, prepared at 0db9cf9b)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
