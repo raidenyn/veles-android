@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from accdrv import winaudit as W
 from accdrv.errors import Blocked, Refused
@@ -339,6 +340,30 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaisesRegex(Blocked, "no answer"):
             client.observe(0, 1)
         self.assertTrue((self.exchange / "request-1.json").exists())
+
+
+class ResolveKeyTests(unittest.TestCase):
+    """A request without a write is settled by the key's last write time, in a machine hive as in a user hive."""
+    BEFORE_THE_WINDOW_MS = 1_000
+
+    def resolve(self, name):
+        written = (W.EPOCH_AS_FILETIME_MS + self.BEFORE_THE_WINDOW_MS) * 10000
+        registry = mock.MagicMock(HKEY_USERS="users", HKEY_LOCAL_MACHINE="machine")
+        registry.QueryInfoKey.return_value = (0, 0, written)
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            answer = W.resolve_object("Key", name, (5_000, 9_000))
+        return answer, [c.args for c in registry.OpenKey.call_args_list]
+
+    def test_an_unchanged_key_of_the_machine_is_not_written(self):
+        answer, opened = self.resolve(r"\REGISTRY\MACHINE\SYSTEM\ControlSet001\Control\RadioManagement")
+        self.assertEqual((answer, opened), ("not_written", [("machine", r"SYSTEM\ControlSet001\Control\RadioManagement")]))
+
+    def test_an_unchanged_key_of_a_user_is_not_written(self):
+        self.assertEqual(self.resolve(r"\REGISTRY\USER\S-1-5-21-1\Software"),
+                         ("not_written", [("users", r"S-1-5-21-1\Software")]))
+
+    def test_a_key_of_an_unknown_hive_stays_unresolved(self):
+        self.assertEqual(self.resolve(r"\REGISTRY\A\{guid}\Root"), (None, []))
 
 
 class CommandLineTests(unittest.TestCase):

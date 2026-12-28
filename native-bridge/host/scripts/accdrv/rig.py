@@ -63,6 +63,7 @@ HANDLE_RE = re.compile(r"^[A-Za-z0-9._:~-]{1,128}$")
 RELEASE_BOUND_S = 30.0  # OTP-23 pre-declared link-release bound (package1_phone_bound.py); a parameter, not a new claim
 CLOCK_SAMPLES = 7
 PENDING_BYTES = 4096  # the largest record: the longest a send stays open
+FEED_OPEN = 4  # as many of them as the host queues for one link: the last one stays open longest
 BIND_CHALLENGE_BYTES = 64
 PROOF_BYTES = 128
 
@@ -988,7 +989,7 @@ class PhoneRig(UnattachedRig):
         acknowledged the command."""
         rs = self._rs(ctx, st)
         link = rs["links"][slot]
-        ctx.js(st, f"velesAcceptance.startFeed({js_handle(link['connection'])}, {PENDING_BYTES}, 2)")
+        ctx.js(st, f"velesAcceptance.startFeed({js_handle(link['connection'])}, {PENDING_BYTES}, {FEED_OPEN})")
         ack_ms = self.link_failer(slot)
         records = ctx.js(st, "velesAcceptance.stopFeed()") or []
         rs["armed"] = self._armed_by_time(ctx, rs, slot, records, ack_ms)

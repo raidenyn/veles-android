@@ -123,6 +123,14 @@ def sha256_file(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _published(port_file):
+    """True once Chrome wrote both lines. Windows refuses a read while Chrome still holds the file."""
+    try:
+        return len(port_file.read_text().splitlines()) >= 2
+    except (FileNotFoundError, PermissionError):
+        return False
+
+
 class ChromeSession:
     """One Chrome process on one disposable profile. `popen`, `connect` and `sleep` are injectable for tests."""
 
@@ -149,7 +157,7 @@ class ChromeSession:
         self.proc = self.popen(self.args, env=self.env)
         port_file = self.profile / "DevToolsActivePort"
         for _ in range(self.polls):
-            if port_file.exists() and len(port_file.read_text().splitlines()) >= 2:
+            if _published(port_file):
                 break
             if self.proc.poll() is not None:
                 raise Blocked(f"Chrome exited ({self.proc.poll()}) before publishing DevToolsActivePort")

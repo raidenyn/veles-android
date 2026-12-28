@@ -19,6 +19,7 @@ import types
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -728,6 +729,20 @@ class ChromeTests(Tmp):
         s.proc_fake = proc
         return s
 
+    def test_a_port_file_that_chrome_still_holds_is_read_again(self):
+        """Windows refuses a read while Chrome writes the file."""
+        read_text, refused = Path.read_text, []
+
+        def held_once(path, *args, **kwargs):
+            if path.name == "DevToolsActivePort" and not refused:
+                refused.append(path)
+                raise PermissionError("held by Chrome")
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", held_once):
+            self.session().start()
+        self.assertEqual(len(refused), 1)
+
     def test_launch_uses_only_the_fresh_profile_and_clean_env(self):
         s = self.session(env={"PATH": "/bin", "VELES_OTP23_TRACE": "/tmp/t", "VELES_X": "1", "HOME": "/h"})
         s.start()
@@ -970,8 +985,12 @@ class MacIdentityTests(Tmp):
     def test_no_signing_or_keychain_operations_in_sources(self):
         src = "".join(p.read_text() for p in (HERE / "accdrv").glob("*.py") if p.name != "rig.py") + (HERE / "lifecycle-driver.py").read_text()
         for token in ("--sign", "codesign\", \"-s", "security import", "security delete", "tccutil", "find-identity", "delete-identity", "export-key",
-                      "shell=True", "VELES_OTP23_TRACE", "otp23-host", "rm -rf", "HKEY_LOCAL_MACHINE"):
+                      "shell=True", "VELES_OTP23_TRACE", "otp23-host", "rm -rf"):
             self.assertNotIn(token, src, token)
+        # The write monitor alone names the machine hive, once, to read a key's last write time (read access only, test_winaudit).
+        monitor = (HERE / "accdrv" / "winaudit.py").read_text()
+        self.assertEqual(src.count("HKEY_LOCAL_MACHINE"), monitor.count("HKEY_LOCAL_MACHINE"))
+        self.assertEqual(monitor.count("HKEY_LOCAL_MACHINE"), 1)
         # rig.py is the ONLY module that may speak of adb: a read-only allowlist enforced and tested in test_rig.py.
         self.assertIsNone(re.search(r"\badb\b", src), "no adb/phone control belongs outside accdrv/rig.py")
         rig_src = (HERE / "accdrv" / "rig.py").read_text()

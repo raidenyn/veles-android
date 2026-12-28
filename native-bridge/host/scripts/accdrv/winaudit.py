@@ -135,9 +135,10 @@ def _key_write_ms(name):
     import winreg  # Windows only
 
     parts = name.split("\\", 3)  # ['', 'REGISTRY', 'USER' | 'MACHINE', rest]
-    if parts[2].upper() != "USER":  # the bridge is not elevated; a request on a machine key stays unresolved
-        raise OSError("only keys of a user are resolved")
-    with winreg.OpenKey(winreg.HKEY_USERS, parts[3]) as key:
+    hive = {"USER": winreg.HKEY_USERS, "MACHINE": winreg.HKEY_LOCAL_MACHINE}.get(parts[2].upper())
+    if hive is None:
+        raise OSError("only keys of a user or of the machine are resolved")
+    with winreg.OpenKey(hive, parts[3]) as key:
         return winreg.QueryInfoKey(key)[2] / 10000 - EPOCH_AS_FILETIME_MS
 
 

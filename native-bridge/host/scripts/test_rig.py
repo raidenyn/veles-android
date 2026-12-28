@@ -1233,6 +1233,13 @@ class PendingProofTests(RigBase):
                 self.assertFalse(self.by_time(posted, ended)["proven"])
 
 
+class FeedDepthTests(unittest.TestCase):
+    def test_the_feed_keeps_open_as_many_records_as_the_host_queues_for_one_link(self):
+        core = (Path(__file__).resolve().parents[1] / "src" / "core.rs").read_text()
+        queued = re.search(r"SEND_BYTES_PER_LINK: usize = (\d+) \* 1024;", core)
+        self.assertEqual(R.FEED_OPEN, int(queued.group(1)) * 1024 // R.PENDING_BYTES)
+
+
 class DropLinksTests(RigBase):
     def linked(self):
         self.world.telemetry = True
