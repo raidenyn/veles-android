@@ -1,0 +1,119 @@
+{
+    "clean": true,
+    "completed": true,
+    "ports": 1,
+    "expectsNoPort": false,
+    "judgement": {
+        "violations": [],
+        "crossed": [],
+        "unfinished": [],
+        "openAtEnd": [],
+        "endedTwice": [],
+        "repeatedSends": [],
+        "beforeReady": [],
+        "connectWaits": [
+            {
+                "target": "target-1",
+                "waits": [
+                    2016,
+                    4010,
+                    1018,
+                    2017,
+                    4008
+                ]
+            },
+            {
+                "target": "target-2",
+                "waits": [
+                    2013,
+                    4015
+                ]
+            }
+        ]
+    },
+    "rawLog": "055fbb093082957fcb92e093bd9bcb38aa457f7d9ea6da41cd1ac9d1a5ea26d6",
+    "sources": {
+        "README.md": "c65a44b71c2cadaeef129c98bf7dc83396fbbf778886ea8d2cefcc9e808a334e",
+        "affected-cli.ts": "81c88e7275faef9f28498f76abafc7ab1fbb65e2f8d94c072780890034353c29",
+        "affected.ts": "c7e291a40bf4f8700b4f5415a28fa4abcc76fe04810523204d52701cd5711709",
+        "areas.json": "92eecf391d7fb6964048bc720366e8b8d3ccb67bfdbd36745ec2b2de4c56c17a",
+        "browser.ts": "711857ac04058a08e2babbc820166fd9c113dc80ac53b919e1a30fd3c079c050",
+        "case-list.ts": "65a10fd861a552246dbe3bcaa459f3164df0ad263f3ba9f91c264644ae33de65",
+        "case-run.ts": "841dcfb8fcba458b59743bf83c10338fe827c8633e27c2e1e2c74c9443a2a0a9",
+        "case-seconds.json": "e6a7ad3f3b765f555db80f66913453063ecb179bb57f1aed7700c8fb7a927b92",
+        "case.ts": "58cac6b9c5db892025b2b6562c0569157714aea919750e48f682448656bd2d6a",
+        "codes.ts": "af0ebbcf8b5a28d415354db076e7abf3ddca13e836d17a5298c9ff0e2af75f9c",
+        "computer.ts": "f60919f2969afc82b37376ff2db0750a5684629d1da52d7ea1e56a9aaf3dd087",
+        "config.example.json": "4956ebb4acc2ad7a145a21183ff6f2d75b17ad09505590afa8079d45bf3c96ab",
+        "config.ts": "250c5a596727b6e4f43bf573e77082124317ad685975ea55df00f74c5ec0ee06",
+        "coverage.json": "4aec006839866b244a02ad6a36f3513643a2df55c8d1f630f42da5b16b1f099f",
+        "coverage.ts": "8139114037aa17a25fbf3838857d9afbfb80efb1bdcbede7677ae77183abb429",
+        "device-steps.ts": "d1dfe005c12606c4aba3c27b032973e1d8784b6b185b4cc6d7c7e0b9d8a97f20",
+        "exec.ts": "c536500ff0b70a252ae2472bfeb6f85e8fa9f968dcbe9a8570bac4ac68274046",
+        "fake-host.ts": "10b4dcf15cc675e5300b1a225805aa9c34a6ad671288e1077d70aae0fd679710",
+        "hold.ts": "a7162c81652b2067db4864f7413d5770cc6501b9a497a8990e28aa7b2fd7fdec",
+        "judge.ts": "4ad0a4e46bf170296b41d80302dc1660d3f610595cc253ddd20399ed349286a9",
+        "load.ts": "8cf802d1c55daf7f3cbb7fc1a3e23dd3a7aa8ae2fc4eddd79386482618a88282",
+        "locked.ts": "fc21e65d65a8a95a91bad39eda98b6ae2cbc4ab15c4cd07e5477e98c0d461ddd",
+        "observed.ts": "8de4bd58a590ee75eb7ebf39f06b1ccc76a439bc1451a4855f6ee130173aa66b",
+        "outside.ts": "d240ae5204be8be353f73ec4dfcc48f9ee0d744a4c280076054742aaf4f8f80c",
+        "page.ts": "7170a8ba8c24fb6dd6887d385504f273dee0e737a1078f8e01422372f51ccac1",
+        "phone-actions/app.ts": "258d45a9d431e6e6d083f77b0d021e6837aed8a407c61d3ab2c56d7c506ecd2d",
+        "phone-actions/burst.ts": "c5e100ba3ff6f5d7be0bec8e185593b0601e96f2792573b2b5ff04fcf3e88c84",
+        "phone-actions/lifetime.ts": "c8d95167cdc817396dd44040176ab49349cd6906fe5d7cab87984663a963fc35",
+        "phone-actions/lock.ts": "c32fc8fd6b4c33282883a38c5e9ebb5c0c1f1e6b2c831a539bd7c982adced247",
+        "phone-actions/permission.ts": "b2dcf41d3b6b0dad24f35c47f3dc1e0f5f6d5b7578f26e00c40ad3973ef6eb68",
+        "phone-actions/sharing.ts": "e6124c71cf5c24220c6db9d501a70bf932d4741fcca7fb9cb32c37e8f605a4f7",
+        "phone.ts": "2d8b4fe097427fb03cf38751bbca9df67e0909661cdbe4faa74d164694510175",
+        "picture.ts": "3d4ac1712cf284d472ac2d2fda0a324204a155557fa379f2d09dd07e1f7b59c3",
+        "private-data.ts": "67d8951b6602588e0ce0119d5d63edbe2546f84a43ed9a5dd9446efdf2981c18",
+        "rehearsal.ts": "e80fec443cc192f2973fdff80a4aa3193e5120bb4578fd06b18abd53994b0c62",
+        "remote/macos/browser.sh": "e4929274b06880e1451060a2b19119a4ab3d195cf27a1d7fd23aab0a227b0a9b",
+        "remote/macos/host.sh": "f713fdcf3a0305d313c10f5237a8529c30e25b386cad422248c42f514e0af3f0",
+        "remote/macos/observe.py": "724a9ccf9370f062bfade8743d90cec12c29e108511ce68a2b322b09c988e19f",
+        "remote/macos/radio.applescript": "8f570b225c40613c42a7e46b20db963c11d9e3cc7c3bd0763271dc733b21df63",
+        "remote/macos/setup.sh": "179a656757bb9710138e553180166e85fce6c87cc0b82b11a616cd2d48dc7d75",
+        "remote/macos/stop.sh": "cc617f70c0f30457d9cac6dc2a7312f78e7a99623d66a44d4f6a5252fa8be926",
+        "remote/macos/toolbar.applescript": "5d553d4d01c28f901f8a11f3769504f33d768e39add776c5b94b0e08e4438273",
+        "remote/windows/browser.ps1": "12991d42cbe34500a125ad9fb3470ffd6e95f52b89a593970e0adc97de0de6a7",
+        "remote/windows/common.ps1": "afa4db947251f83424f6dd242b54c8f9f677e6ec947948c03961a37b3a511765",
+        "remote/windows/hold.ps1": "d050eff8cbaae4ab89b0771562cf731e93563cf349d1f890893d7e5511c46629",
+        "remote/windows/host.ps1": "c83f7f575f75568495aedd10b7e9169697b58dfbb9800fd06869feb0520a77d7",
+        "remote/windows/observe.ps1": "92f52f544b8049c591e0b9e1c2099c8ae4c470d78f5cf1fbcc4b1c9e96e8cbc1",
+        "remote/windows/radio.ps1": "b3b91452c63c30955f24b3855e75aba184f7d6abd6df2268e2c9c1ba2b7b6912",
+        "remote/windows/setup.ps1": "aaca484421ea462791ee5a80360171bff691b7237c15c5831a09a6200928689a",
+        "remote/windows/stop.ps1": "fd82aace52366af0a5fa0217d6dfcffc1a4d9e44190777e2c6eab633477e894f",
+        "remote/windows/toolbar.ps1": "2ea584fa9eb69de69553163a0a2a7190e5f670b60a80897990dbe1da86c23784",
+        "run-times.ts": "398e30e1b9ae1b8fb20d393065d95ef9c3694f152f5bc0094d07d15a6e500231",
+        "run.ts": "2ac5a2f8a35e5f73191c2717ee543c72500a8843b6f724f07460e66746e48e80",
+        "session-plan.ts": "41f0ec311882633133f3b621f48778594820b46f524c6cac571847b44b95b3bd",
+        "session.ts": "9d2106502821231570a57fa7d545906f68893f4e20b662146737a208e11bf5db",
+        "setup-plan.ts": "1e33eaabdcd8921f64f343625cd0749ae6a837474565403baa01686e25ce27df",
+        "setup-run.ts": "9d2947860423e2e99dc0796e5306049f5eec8fcdee37de24e3489ecd4943fb41",
+        "setup.ts": "2ea403ec7d4da1e7c6652d5f8cffca91fb4f048764bbd0526073dede3e092bc0",
+        "steps.ts": "943756b1e92963e29c28ab2686c0329ece2e74b0ca4a266549ae4bf79c2fcf35",
+        "steps/browser.ts": "0a8189e49b9bb88297997d07cad50fc9b8c5c40e27285852f3f39d0df2412e88",
+        "steps/codes.ts": "46f30fe01e49fa13972e993649d251fba83c44e45ffd42fe3d7e67e7e8ec4699",
+        "steps/peers.ts": "28d38f768b07c82beda8084ba2f1f112ab9a552fc9891a58cc2fec2f538a9352",
+        "steps/state.ts": "4ba05b870dcd3247f46749b6624e150d8675f7e515cec32265a66574d131709c",
+        "store.ts": "aa401df03fd1386a37a5fd2e135901bf4a1a085a49eb8784dc1bae750fc8afac",
+        "tap-reports.ts": "bb628a3a1cd22d075aa305b5bfc0dd196c8214f5e5274dc2d58c6b588cb3e7c5",
+        "tap.ts": "988b908feee316dd9162419480494ae3f5b78d94baa521c597991baec74fa8cf",
+        "times.ts": "cb7c9e392daf5895b496536fca834ca9e5d9d52aebe152797eb158d7c110a8bb",
+        "uses.ts": "7aa6e35599203b8f52eff723efb4bfa78746e2e49647d0d2a8771fafcb36c6a9",
+        "waits.ts": "f6a0de52b70742dfd2d9a778252739d4d481026dab071ea3bdeb85280c96fcd5"
+    },
+    "seconds": 12.084,
+    "quiet": [
+        {
+            "quiet": 5,
+            "reason": "the link that was ended on purpose stays ended"
+        },
+        {
+            "quiet": 5,
+            "reason": "as above"
+        }
+    ],
+    "notRestored": [],
+    "problems": []
+}

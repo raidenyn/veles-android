@@ -66,3 +66,19 @@ and the host's registration on the PC are removed. On both phones the pairing wi
 in the app. Sharing is on and notification access granted, as the other task left them; screens off, no stay-awake
 setting, and the lock screen and the sensitive-notification setting of phone `a` as before. The new debug app stays
 installed.
+
+## After the fixes of the head review
+
+Run on 2026-12-28 on the same devices, with the test tool at `8b88dbc0`; the code on the phones had not changed. The
+records are in [`affected-cases/after-review/`](affected-cases/after-review/).
+
+- The typical change (`smoke`, `stop-app`, `delivery`): the rehearsal passed. In the first session `smoke` was not
+  clean: after the host was killed and started again, the two phones were not both connected within 60 s. Connections
+  failed or were closed again, and then the search ran. `stop-app` and `delivery` were clean. Rehearsal and session
+  took 276 s. The session run again was clean in **146 s**. The cause of the first result is not known.
+- `locked-default-policy-short`, now with a lifetime of 50 s: the rehearsal passed and the run was clean in 166 s of
+  the case, 173 s of the call. `gate_c_timing.py` passed with `--event-at 10 --lifetime 50`.
+
+Afterwards the lock screen and the sensitive-notification setting of phone `a` were as before, `device-setup down`
+ended with `done`, and the pairing with the test browser was removed from both phones.
+
