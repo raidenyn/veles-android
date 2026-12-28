@@ -15,7 +15,7 @@
 
 ## 4. Several cases in one session
 
-- [ ] 4.1 `fresh` is a field of a case, `session-plan.ts` says which cases can take over and hand on a page, and every committed case has `fresh` exactly when it needs it
+- [x] 4.1 `fresh` is a field of a case, `session-plan.ts` says which cases can take over and hand on a page, and every committed case has `fresh` exactly when it needs it (evidence: session-plan.test.ts at 0063667a)
 - [ ] 4.2 A `Run` can hand its page and the log of its open port to the next `Run`; unit tests show the numbers of the ports, the judge's result and that an old message answers no wait
 - [ ] 4.3 `run.ts` takes a list of cases and runs them as a session with one record and verdict each, the shared ending, the restore after a failure and `session.json`; a call with one case behaves as before
 
