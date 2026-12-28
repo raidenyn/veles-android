@@ -100,7 +100,7 @@ Batched review: 3 rounds, clean
 - Apply, deferred (second adjudication): one capture note of the held-service case is wrong; its recovery capture has no phone identity and no bytes were sent over the recovered link.
 - Head review: the retained records held unsalted hashes of the login names and the Mac's adapter address, and published the digests of the original `run.json` files, which would confirm a guess of them; both are removed from the files.
 - Head review: the lists of installed Chrome host names are hidden behind a count and an unkeyed SHA-256, which someone who can guess every name could confirm; it is left, because installed software is not an identity that the spec keys. The same holds for the unkeyed `snapshot_sha256` of the macOS registration captures.
-- CodeQL, which is not a required check, flags a test sentinel write in `test_evidence.py` that is already on `master`; it is left.
+- CodeQL flags 5 high alerts that `master` also has; a code-scanning rule added on 2026-12-28 makes them block the merge, so they are fixed in this change (test code only).
 
 ## Open Questions
 
@@ -200,3 +200,9 @@ Question: the required `ci-ok` of #270 failed on `AppEndedTest.aCrashedAppShares
 added, that also fails on `master` and that the change does not touch. Options: rerun the job and file a follow-up issue
 (recommended); fix the test in #270; wait for a fix elsewhere. Answer (2026-12-28): "Rerun + file issue (Recommended)".
 The follow-up is #274.
+
+### 2026-12-28: CodeQL blocks the merge of PR #270
+
+Question: a new code-scanning rule on `master` blocks #270 on 5 high CodeQL alerts in two test files that the change
+touches. Options: fix them in #270 (recommended); the owner dismisses them; the owner relaxes the rule. Answer
+(2026-12-28): "Yes, fix it here".
