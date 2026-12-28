@@ -1,12 +1,13 @@
 # close-port on Windows: earlier driver and committed case
 
 Two runs of each on 2026-12-27, on the same computer, phones, extension, host and apps, with nothing rebuilt or
-reinstalled between them. Phones are phone `a` and phone `b`. The committed case ran with the tool at `bb4e4de0`.
-Later commits raised its first wait for the phones and the one after the sharing switch to 150 s; no check changed.
+reinstalled between them (as the agent that ran them states). Phones are phone `a` and phone `b`. The committed case ran with the tool at `bb4e4de0`.
+Later commits raised its first wait for the phones and the one after the sharing switch to 150 s. The review then made the waits for messages and
+the quiet windows stricter; the case did not run again after that.
 
 | | earlier 1 | earlier 2 | case 1 | case 2 |
 |---|---|---|---|---|
-| Duration, first step to last output (s) | 265 | 258 | 126 | 126 |
+| Duration of the whole run, start to end (s) | 265 | 258 | 127 | 126 |
 | Clean, completed | yes, yes | yes, yes | yes, yes | yes, yes |
 | Violations, crossed, unfinished, ended twice, repeated sends, sends before ready | 0 | 0 | 0 | 0 |
 | Open at end | 1 | 1 | 1 | 1 |
@@ -15,7 +16,7 @@ Later commits raised its first wait for the phones and the one after the sharing
 | Host exits with code 0 (at the ending and at the clean-up) | 2 | 2 | 2 | 2 |
 | Link end of phone `a`, ms after the ending | 3239 | 3179 | 3249 | 3248 |
 | Link end of phone `b`, ms after the ending | 3248 | 3248 | 3276 | 3281 |
-| Uncertainty, ms | ±178 | ±178 | ±225 | ±225 |
+| Uncertainty, ms | ±178 | ±178 | ±225 | ±222 |
 | Phone `a` transport events | 119 | 119 | 119 | 119 |
 | Phone `b` transport events | 103 | 100 | 89 | 97 |
 

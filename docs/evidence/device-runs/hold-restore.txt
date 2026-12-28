@@ -1,0 +1,29 @@
+== 1 second run on held devices
+second exit=1: phone a is held by another run
+NOT clean: see the output folder
+== 2 Ctrl+C in a delay with sharing untouched
+first exit=130: step 3 (delay): the run was stopped
+== 3 failed step after radioOff
+exit=1: step 4 (click): locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('[data-action="no-such-button"]:visible').first()
+
+NOT clean: see the output folder
+radio: result on
+== 4 Ctrl+C in a delay with the radio off
+radio off seen=0
+exit=130: step 4 (delay): the run was stopped
+radio: result on
+== 5 kill -9 with the radio off
+radio off seen=0
+killed
+exit=137
+radio left: result off
+next exit=0: put back what the last run left: stayOn on phone a, stayOn on phone b, radioOn
+clean
+radio: result on
+== 6 kill -9 after closeBrowser
+killed
+exit=137
+next exit=0: put back what the last run left: stayOn on phone a, stayOn on phone b, startBrowser
+clean

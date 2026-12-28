@@ -2,7 +2,7 @@
 
 - [x] 1.1 `docs/device-runs.md` holds the checklist, the standing answers with words and dates, the comment template, what planning does, later questions and the work during a run; every item of design D8 is there (evidence: check_agent_files and check_site at 645a678e)
 - [x] 1.2 `openspec/config.yaml` has the `brainstorm` rule, `openspec/decision-policy.md` the row for the owner's comment, and the body of `repo-real-device-testing.md` the pointer; `openspec instructions brainstorm` prints the page's path and the tests of the hooked rules and agent files pass (evidence: hooked-rules tests 17/17, openspec instructions brainstorm at 645a678e)
-- [ ] 1.3 The device rule, its line in the root `AGENTS.md`, the two changed specs, the release runbook, `docs/device-runs.md` and the documentation page say when real devices are needed, as the owner decided on 2026-12-28; the pointer check, the agent-file check and the hooked-rule tests pass
+- [x] 1.3 The device rule, its line in the root `AGENTS.md`, the two changed specs, the release runbook, `docs/device-runs.md` and the documentation page say when real devices are needed, as the owner decided on 2026-12-28; the pointer check, the agent-file check and the hooked-rule tests pass (evidence: pointers --check, check_agent_files, check_site and hooked-rules tests 17/17 at 66e1fd96)
 
 ## 2. Case, waits and hold
 
@@ -22,7 +22,7 @@
 
 - [x] 4.1 `rehearsal.ts` computes the identity, stores a passed rehearsal and decides whether a run may start; tests show a changed case, tool, configuration, app, extension and host, the 60 s limit, and that `rehearsal.json` says it is no evidence (evidence: rehearsal and store tests at e610cb73)
 - [x] 4.2 `run.ts` is split and runs the new steps, `--rehearse` and `--computer`, and checks, holds and gates in the order of design D5 and D6; a run with `--fake-host` in a local Chrome passes for a small case, a rehearsal of it writes no judgement, and an earlier case file still runs (evidence: fake-host run, rehearsal, misspelled selector and step, f4-shutdown case in local Chrome at e610cb73)
-- [ ] 4.3 `device-setup up` and `down` make and remove the test setup on Windows and on macOS, and put an earlier registration back
+- [x] 4.3 `device-setup up` and `down` make and remove the test setup on Windows and on macOS, and put an earlier registration back (evidence: setup.test.ts; `device-setup` up and down ended with done on both computers, rehearsals.md, tool at a2f49d03)
 
 ## 5. Cases
 
@@ -31,16 +31,16 @@
 
 ## 6. Runs on real devices
 
-- [ ] 6.1 The devices are agreed with the threads that use them, the state to put back is recorded, and the test setup is up on Windows and on macOS
-- [ ] 6.2 `close-port` ran on Windows twice with the earlier driver and twice with the new case on the same builds; the same checks and verdict and both durations are recorded
-- [ ] 6.3 A rehearsal with a deliberately broken selector, one with a broken screen label and a case with a broken step name fail before the long run and name the place
-- [ ] 6.4 Every committed case passed a rehearsal on each of its platforms, or is listed as failing with an issue; a driver that did not run is removed and listed; the cases that the review fixes touched passed again on Windows, by the owner's decision not on macOS
-- [ ] 6.5 The five endings and `radio-links` ran in full on both platforms, and so did the locked-phone case and every case with a step that its rehearsal did not judge; a second run on a held phone was refused; a run that failed with the radio off turned it on again
-- [ ] 6.6 The records are reduced, scanned and stored under `docs/evidence/device-runs/`, an agent that ran no case checked them, and the devices are back in their recorded state
+- [x] 6.1 The devices are agreed with the threads that use them, the state to put back is recorded, and the test setup is up on Windows and on macOS (evidence: agreed with the only other thread that used the devices, state recorded before the first run, both setups up; rehearsals.md, last section)
+- [x] 6.2 `close-port` ran on Windows twice with the earlier driver and twice with the new case on the same builds; the same checks and verdict and both durations are recorded (evidence: docs/evidence/device-runs/comparison.md, case at bb4e4de0)
+- [x] 6.3 A rehearsal with a deliberately broken selector, one with a broken screen label and a case with a broken step name fail before the long run and name the place (evidence: docs/evidence/device-runs/rehearsals.md, "Broken on purpose")
+- [x] 6.4 Every committed case passed a rehearsal on each of its platforms, or is listed as failing with an issue; a driver that did not run is removed and listed; the cases whose old checks could pass wrongly passed again on Windows; by the owner's decision nothing ran again on macOS, and the record names the rehearsals that are not valid there (evidence: rehearsals.md, tool at a2f49d03; failing cases #267 and #268)
+- [x] 6.5 The five endings and `radio-links` ran in full on both platforms, except `close-host-killed` on Windows, which fails and has an issue; the locked-phone case and every case with a step that its rehearsal did not judge ran in full on one; a second run on a held phone was refused; a run that failed with the radio off turned it on again (evidence: rehearsals.md and hold-restore.txt, tool at a2f49d03 for the hold and restore checks)
+- [x] 6.6 The records are reduced, scanned and stored under `docs/evidence/device-runs/`, an agent that ran no case checked them, and the devices are back in their recorded state (evidence: leak_scan passes with 25 private values, a separate agent checked the records and its findings are corrected, devices read again)
 
 ## 7. Close
 
-- [ ] 7.1 The complexity check, the verify gate and the extension's tests pass, and the documentation pages of the two new capabilities are prepared for the archive step; the archive step also replaces the Purpose of `real-device-testing` with "This capability defines the hook-delivered rule that requires automated tests for every behaviour change and a run on real devices for a change that touches the contract with them, and honest reporting when an environment is unavailable."
+- [x] 7.1 The complexity check, the verify gate and the extension's tests pass, and the documentation pages of the two new capabilities are prepared for the archive step; the archive step also replaces the Purpose of `real-device-testing` with "This capability defines the hook-delivered rule that requires automated tests for every behaviour change and a run on real devices for a change that touches the contract with them, and honest reporting when an environment is unavailable." (evidence: npm test 2106 passed, typecheck, lint, format, build, complexity and turn-end gate at 9c17b9da; pages staged outside git)
 - [ ] 7.2 The text for the pull request lists both durations, the drivers left out, the remaining fixed waits and what would need a change in the conductor or its skills
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

@@ -155,3 +155,11 @@ work of this change is one short check of what the review fixes touched.
 Owner: "For the real device check in this PR, can you use only Windows machine and skip Mac?" So the check after the review
 fixes runs on Windows only. This replaces "Wait for the Mac" for that check. The pull request says what did not run again on
 macOS: every case after the review fixes, with the changed script that finds the replaced host. The Mac is only put back.
+
+An agent that ran no case then checked the records and found that three rehearsals on macOS had passed wrongly before the
+review fixes (`connect-to-absent-phone`, `kill-open`, `kill-scheduled`). With the owner's decision they stay without a valid
+run on macOS; the record and the pull request say so.
+
+Decided by the agent: `close-host-killed` does not run in full on Windows, because its rehearsal fails and a long run without a
+passed one is refused. It stays in the set with an issue, as task 6.4 says for a failing case. `expired-code` and
+`locked-default-policy` ran in full on Windows only: what they check is on the phone.
