@@ -1,0 +1,126 @@
+{
+    "from": "matrix_cases.py: bridge-replaced",
+    "checks": [
+        "a replaced host does not disturb the running one",
+        "the new host serves the next port"
+    ],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "first"
+        },
+        {
+            "do": "computer",
+            "action": "replaceHost"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "second"
+        },
+        {
+            "do": "click",
+            "action": "shutdown"
+        },
+        {
+            "do": "event",
+            "type": "shutdown_complete"
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "nothing may connect by itself after this ending",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "retry"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "mark",
+            "text": "again"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "again"
+        },
+        {
+            "do": "computer",
+            "action": "hosts"
+        },
+        {
+            "do": "computer",
+            "action": "replacedHosts",
+            "value": "1"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "third"
+        },
+        {
+            "do": "computer",
+            "action": "restoreHost"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        },
+        {
+            "do": "closeTab"
+        },
+        {
+            "do": "delay",
+            "seconds": 5,
+            "reason": "the closed page lets its host end"
+        }
+    ]
+}

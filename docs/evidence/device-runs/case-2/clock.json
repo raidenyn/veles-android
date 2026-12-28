@@ -1,0 +1,30 @@
+{
+    "before": {
+        "phone a": {
+            "offset": 46149,
+            "roundTrip": 45
+        },
+        "phone b": {
+            "offset": -288,
+            "roundTrip": 31
+        },
+        "computer": {
+            "offset": 183,
+            "roundTrip": 399
+        }
+    },
+    "after": {
+        "phone a": {
+            "offset": 46148,
+            "roundTrip": 44
+        },
+        "phone b": {
+            "offset": -289,
+            "roundTrip": 31
+        },
+        "computer": {
+            "offset": 185,
+            "roundTrip": 402
+        }
+    }
+}

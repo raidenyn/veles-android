@@ -1,0 +1,75 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/reopen.json",
+    "checks": ["after a browser restart both phones connect", "a code posted meanwhile is shown"],
+    "steps": [
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "delay",
+            "seconds": 8,
+            "reason": "the host and the links end after the browser process"
+        },
+        {
+            "do": "code",
+            "phone": "a",
+            "name": "closed",
+            "wait": false
+        },
+        {
+            "do": "computer",
+            "action": "startBrowser"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "event",
+            "type": "ready"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 90000
+        },
+        {
+            "do": "codeShown",
+            "name": "closed",
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "the state is watched as long as the old case watched it"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

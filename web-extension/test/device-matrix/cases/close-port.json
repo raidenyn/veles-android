@@ -1,0 +1,140 @@
+{
+    "from": [
+        "docs/evidence/otp07-follow-up/cases/windows/close-closeport.json",
+        "docs/evidence/otp07-follow-up/cases/macos/close-closeport.json"
+    ],
+    "checks": [
+        "the page posts nothing on the closed port",
+        "both links end and one host exits",
+        "the new port connects both phones"
+    ],
+    "times": true,
+    "steps": [
+        {
+            "do": "setHint",
+            "row": "a"
+        },
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "keepDevice",
+            "name": "a",
+            "row": "a"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOff"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "code",
+            "phone": "a"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "click",
+            "action": "open_pairing"
+        },
+        {
+            "do": "event",
+            "type": "scan_state"
+        },
+        {
+            "do": "computer",
+            "action": "observe"
+        },
+        {
+            "do": "debugConnect",
+            "device": "a"
+        },
+        {
+            "do": "delay",
+            "seconds": 2,
+            "reason": "a refusal of the open connect would show in this time"
+        },
+        {
+            "do": "control",
+            "name": "closePort"
+        },
+        {
+            "do": "event",
+            "type": "ready",
+            "port": 2
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 30,
+            "reason": "no late event of the old port and no second connect may follow",
+            "since": "ready"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        },
+        {
+            "do": "removeDebugPeer"
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

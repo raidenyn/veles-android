@@ -1,0 +1,90 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-stop-app.json",
+    "checks": ["a stopped app ends its link", "the phone delivers again after its app starts"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "stopApp"
+        },
+        {
+            "do": "mark",
+            "text": "stopped"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "stopped"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "startApp"
+        },
+        {
+            "do": "mark",
+            "text": "started"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "quiet",
+            "seconds": 45,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "started"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}

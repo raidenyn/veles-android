@@ -175,6 +175,12 @@ async function every(cases, check) {
 // ---- the tests ------------------------------------------------------------------------------------------
 
 describe("hooked rules", { concurrency: true }, () => {
+  test("the device rule points to the owner-input page", async () => {
+    const repo = await makeRepo()
+    const answer = await repo.skill("owner-input", "openspec-ff-change")
+    assert.match(answer.text, /docs\/device-runs\.md/)
+  })
+
   test("push forms", async () => {
     const repo = await makeRepo()
     const exempt = [

@@ -13,6 +13,8 @@ phones stay on USB power) and a signed or installed release. Gate B's matrix is 
 
 - **One commit.** Every run names the frozen commit. Record its hash, the APK, extension and host
   hashes and versions in `docs/evidence/gate-c/<commit>/manifest.json`.
+- **Owner input.** What the run needs from the owner is in [docs/device-runs.md](device-runs.md): read it
+  while planning and ask for all missing items at once.
 - **Shared devices.** Ask every thread that uses the phones or computers before you take them, hold a
   lease for the runs, and never stop the emulator or end a session that another thread uses.
 - **No data loss beyond the pairing data of the debug apps.** Never uninstall, never clear app data,
@@ -86,7 +88,7 @@ recovery is as `docs/otp-19-multi-peer.md` says and that the next session has a 
 |---|---|
 | `permission-revoked-in-session` | `adb shell pm revoke $APP android.permission.BLUETOOTH_CONNECT`; grant it again after |
 | `process-ended-in-session` | `adb shell am crash $APP` or `adb shell am kill $APP` |
-| `force-stop` | `adb shell am force-stop $APP` |
+| `force-stop` | `adb shell am force-stop $APP`; Android cancels the app's notifications, so the local code does not stay |
 | `task-removed` | Remove the app's task from Recents |
 | `bluetooth-off-in-pull`, `bluetooth-off-in-push` | `adb shell cmd bluetooth_manager disable` while the record is in flight, then `enable` |
 | `stop-during-start` | Turn sharing on and off again before it says that it is available |
@@ -113,13 +115,15 @@ revoked), post a bank notification and see the local code.
 
 ## Computer rows (Windows and macOS)
 
-Run each row without evidence with the device matrix
-(`web-extension/test/device-matrix/README.md`; earlier case files are in
-`docs/evidence/otp07-follow-up/cases/`), with two phones where the row names a second one:
+Run these rows with the device matrix and its committed cases
+(`web-extension/test/device-matrix/README.md`), after `docs/device-runs.md`. Each case names in `from`
+what it replaces; a row without a case is done by hand. The case files of earlier runs stay in
+`docs/evidence/otp07-follow-up/cases/`.
 
 ```bash
 cd web-extension && npm run build
-npm run device-matrix -- <case.json> "$RAW/<row>"
+npm run device-matrix -- test/device-matrix/cases/<case>.json "$RAW/<row>" --computer <windows|macos> --rehearse
+npm run device-matrix -- test/device-matrix/cases/<case>.json "$RAW/<row>" --computer <windows|macos>
 ```
 
 | Row | Action |

@@ -1,0 +1,115 @@
+{
+    "from": "docs/evidence/otp07-follow-up/cases/windows/f4-other-fails.json",
+    "checks": ["one phone that fails does not stop the other"],
+    "steps": [
+        {
+            "do": "open"
+        },
+        {
+            "do": "text",
+            "text": "Connector ready."
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOff"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOff"
+        },
+        {
+            "do": "mark",
+            "text": "off"
+        },
+        {
+            "do": "phones",
+            "connected": 0,
+            "timeout": 60000
+        },
+        {
+            "do": "quiet",
+            "seconds": 10,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "off"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "shareOn"
+        },
+        {
+            "do": "mark",
+            "text": "b-on"
+        },
+        {
+            "do": "phones",
+            "connected": 1,
+            "timeout": 150000
+        },
+        {
+            "do": "quiet",
+            "seconds": 40,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "b-on"
+        },
+        {
+            "do": "code",
+            "phone": "b"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "shareOn"
+        },
+        {
+            "do": "mark",
+            "text": "a-on"
+        },
+        {
+            "do": "phones",
+            "connected": 2,
+            "timeout": 150000
+        },
+        {
+            "do": "quiet",
+            "seconds": 45,
+            "reason": "the state is watched as long as the old case watched it",
+            "since": "a-on"
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 1
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "the link that was ended on purpose stays ended",
+            "none": ["connect"]
+        },
+        {
+            "do": "click",
+            "action": "disconnect"
+        },
+        {
+            "do": "phones",
+            "connected": 0
+        },
+        {
+            "do": "quiet",
+            "seconds": 5,
+            "reason": "as above",
+            "none": ["connect"]
+        }
+    ]
+}
