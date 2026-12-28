@@ -225,7 +225,12 @@ function actionProblems(step: Step, platform: Platform | null): string[] {
     }
     if (!Object.hasOwn(COMPUTER_ACTIONS, action)) return [`unknown action "${action}"`];
     const fits = platform === null || COMPUTER_ACTIONS[action].platforms.includes(platform);
-    return fits ? [] : [`"${action}" does not exist on ${platform}`];
+    const problems = fits ? [] : [`"${action}" does not exist on ${platform}`];
+    // Without a number the script clicks nothing, and every step after it would still pass.
+    if (action === 'clickToolbar' && !/^[1-9]$/.test(String(step.value))) {
+        problems.push('"value" must be the number of clicks, 1 to 9');
+    }
+    return problems;
 }
 
 function limitProblems(step: Step): string[] {

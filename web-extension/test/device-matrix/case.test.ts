@@ -37,6 +37,8 @@ describe('checkCase', () => {
         [{ do: 'quiet', seconds: 0, reason: 'x' }, /seconds/],
         [{ do: 'text', text: 'x', timeout: 330_001 }, /timeout/],
         [{ do: 'click', action: 'x', needsTime: true }, /needsTime/],
+        [{ do: 'computer', action: 'clickToolbar' }, /number of clicks/],
+        [{ do: 'computer', action: 'clickToolbar', value: '0' }, /number of clicks/],
         [{ do: 'codeShown' }, /no earlier step made "last"/],
         [{ do: 'expectState', phone: 'a', name: 'before' }, /no earlier step made "before"/],
         [{ do: 'delay', seconds: 1, reason: 'x', since: 'start' }, /no earlier mark "start"/],

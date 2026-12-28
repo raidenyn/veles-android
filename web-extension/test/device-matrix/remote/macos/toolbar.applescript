@@ -28,11 +28,11 @@ on run argv
     set clicks to (item 2 of argv) as integer
     set found to do shell script "ps -axo pid=,command= | grep -F -- " & quoted form of ("--user-data-dir=" & root & "/profile") & " | grep -v -e --type= -e grep | awk '{print $1}' | head -1"
     tell application "System Events"
-        set browser to first process whose unix id is (found as integer)
-        set frontmost of browser to true
+        set testChrome to first process whose unix id is (found as integer)
+        set frontmost of testChrome to true
         delay 1
         set button_ to missing value
-        repeat with browserWindow in windows of browser
+        repeat with browserWindow in windows of testChrome
             set button_ to my findButton(browserWindow, 0)
             if button_ is not missing value then exit repeat
         end repeat

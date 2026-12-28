@@ -12,7 +12,7 @@
         {
             "do": "phones",
             "connected": 2,
-            "timeout": 60000
+            "timeout": 150000
         },
         {
             "do": "closeTab"

@@ -141,7 +141,7 @@ an earlier `mark`, or `ready` for a `quiet` right after the awaited `ready`.
 | `closeBrowser`, `startBrowser`             | both    | the test browser                             |
 | `removeHost`, `replaceHost`, `restoreHost` | both    | the host's registration in the test profile  |
 | `radioOff`, `radioOn`                      | both    | the computer's Bluetooth                     |
-| `clickToolbar`                             | both    | a real click on the toolbar button           |
+| `clickToolbar`                             | both    | `value` real clicks on the toolbar button    |
 | `clearClipboard`, `restoreClipboard`       | both    | the clipboard, kept in a file there          |
 | `holdService`, `releaseService`            | Windows | another program holds the phone's service    |
 
