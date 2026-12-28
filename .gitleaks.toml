@@ -73,3 +73,10 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''^web-extension/test/session/client-harness\.ts$''']
 regexes = ['''keys\.p2cPrefix''']
+
+[[allowlists]]
+description = "Acceptance anchors list each tracked file with its SHA-256 (docs/native-bridge-acceptance.md). A path such as KeySchedule.kt beside 64 hex characters looks like a key to the generic rule; only lines of exactly that shape are allowed."
+condition = "AND"
+regexTarget = "line"
+paths = ['''^docs/evidence/native-bridge-acceptance/[0-9a-f]{40}/anchor-(?:windows|macos)\.json$''']
+regexes = ['''^\s*"[^"\s]+": "[0-9a-f]{64}",?\s*$''']

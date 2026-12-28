@@ -147,3 +147,10 @@ host queues at most 0.4 s of sends for one link, so no send can be both. A trial
 `send_failed` / `link_lost`. Options: count a send as pending when another one was answered `sent` after it was posted and it then
 ended with the link loss (recommended; a new freeze); keep the rule and leave the row not passed.
 Answer (2026-12-28): "Change the rule (Recommended)".
+
+### 2026-12-28: the secret scan and the anchor files
+
+An anchor lists each tracked file with its SHA-256, and the generic key rule of gitleaks flags 62 of those lines, where a path
+contains a word such as `key`. All 62 values are the hashes of the files. Options: a narrow exception for such lines of the
+anchor files (recommended); leave the scan, so that the anchors cannot be committed and no row can be validated again.
+Answer (2026-12-28): "Add narrow exception (Recommended)".
