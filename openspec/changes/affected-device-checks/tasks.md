@@ -10,8 +10,8 @@
 
 ## 3. Rehearsals that depend on what a case uses
 
-- [ ] 3.1 `uses.ts` names the files that a case uses, and the identity of a rehearsal holds only these and the used settings; unit tests edit a used and an unused file
-- [ ] 3.2 A rehearsal that used a file which `uses.ts` did not name is not kept, and the tool names the file
+- [x] 3.1 `uses.ts` names the files that a case uses, and the identity of a rehearsal holds only these and the used settings; unit tests edit a used and an unused file (evidence: uses.test.ts at 5f589b58)
+- [x] 3.2 A rehearsal that used a file which `uses.ts` did not name is not kept, and the tool names the file (evidence: uses.test.ts at 5f589b58)
 
 ## 4. Several cases in one session
 
