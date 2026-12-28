@@ -278,7 +278,7 @@ class Monitor:
 
     # observe --------------------------------------------------------------------------------------------------------
     def step(self):
-        """Take what is new in the log. It holds 20 MB and wraps during a case, so it is read in steps."""
+        """Take what is new in the log. The log wraps during a case, so it is read in steps."""
         newest = self._edge(newest=True)
         if newest > self.last:
             used = " or ".join(f"EventID={n}" for n in sorted(WANTED | LOSS_EVENTS))

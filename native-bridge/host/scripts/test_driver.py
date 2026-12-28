@@ -743,6 +743,20 @@ class ChromeTests(Tmp):
             self.session().start()
         self.assertEqual(len(refused), 1)
 
+    def test_the_port_file_is_not_read_again_once_it_was_whole(self):
+        read_text, reads = Path.read_text, []
+
+        def once(path, *args, **kwargs):
+            if path.name == "DevToolsActivePort":
+                reads.append(path)
+                if len(reads) > 1:
+                    raise PermissionError("held again")
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", once):
+            self.session().start()
+        self.assertEqual(len(reads), 1)
+
     def test_launch_uses_only_the_fresh_profile_and_clean_env(self):
         s = self.session(env={"PATH": "/bin", "VELES_OTP23_TRACE": "/tmp/t", "VELES_X": "1", "HOME": "/h"})
         s.start()

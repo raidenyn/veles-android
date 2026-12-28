@@ -352,15 +352,15 @@ class ResolveKeyTests(unittest.TestCase):
         registry.QueryInfoKey.return_value = (0, 0, written)
         with mock.patch.dict(sys.modules, {"winreg": registry}):
             answer = W.resolve_object("Key", name, (5_000, 9_000))
-        return answer, [c.args for c in registry.OpenKey.call_args_list]
+        return answer, [(c.args, c.kwargs) for c in registry.OpenKey.call_args_list]
 
     def test_an_unchanged_key_of_the_machine_is_not_written(self):
         answer, opened = self.resolve(r"\REGISTRY\MACHINE\SYSTEM\ControlSet001\Control\RadioManagement")
-        self.assertEqual((answer, opened), ("not_written", [("machine", r"SYSTEM\ControlSet001\Control\RadioManagement")]))
+        self.assertEqual((answer, opened), ("not_written", [(("machine", r"SYSTEM\ControlSet001\Control\RadioManagement"), {})]))
 
     def test_an_unchanged_key_of_a_user_is_not_written(self):
         self.assertEqual(self.resolve(r"\REGISTRY\USER\S-1-5-21-1\Software"),
-                         ("not_written", [("users", r"S-1-5-21-1\Software")]))
+                         ("not_written", [(("users", r"S-1-5-21-1\Software"), {})]))
 
     def test_a_key_of_an_unknown_hive_stays_unresolved(self):
         self.assertEqual(self.resolve(r"\REGISTRY\A\{guid}\Root"), (None, []))

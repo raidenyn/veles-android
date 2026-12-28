@@ -1005,12 +1005,14 @@ class PhoneRig(UnattachedRig):
             ctx.sleep(0.2)
 
     def _armed_by_loss(self, ctx, rs, slot, records, command_ms, ack_ms):
-        """The armed request was pending when the link ended: the host answered `sent` to another send after this one was
-        posted, so the link still worked then, and it answered this one with the case's link loss. Both times are the page's."""
+        """The armed request was accepted and not finished when the host learned of the loss: the host answered `sent` to
+        another send after this one was posted, and answered this one with the case's link loss. Both times are the page's."""
         if ack_ms is None:
             return {"proven": False, "slot": slot, "reason": "the link failure gave no acknowledged time"}
         allowed = [tuple(x) for x in ctx.case["pending_request_handling"]["terminal_error"]]
-        delivered = max((r["ended_ms"] for r in records if r.get("type") == "sent"), default=command_ms)
+        if any(r.get("code") == "timeout" and r.get("synthesized") is not True for r in records):
+            return {"proven": False, "slot": slot, "reason": "the host gave a fed send up, so it may have ended the link itself"}
+        delivered = max((r["ended_ms"] for r in records if r.get("type") == "sent"), default=float("-inf"))
         lost = [r for r in records if r.get("type") == "error" and r.get("synthesized") is not True
                 and (r.get("code"), r.get("stage")) in allowed and r["ended_ms"] >= command_ms and r["posted_ms"] < delivered]
         if not lost:

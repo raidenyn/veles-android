@@ -92,8 +92,6 @@ Batched review: 3 rounds, clean
 - The two failing script tests are fixed in this change, and all script tests of the host run in CI. Today CI runs only one of the five files.
 - The cases get stricter: window and endpoint checks in every Chrome case, radio off with a running scan and a link, and refused old handles after a reopened port.
 - The wording of the release workflow about blocked acceptance cases changes to point to the matrix.
-- Reviewer: claude-opus-5-6 for apply reviews and the head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
-- The write monitor may name the machine registry hive once, to read a key's last write time; the guard test still forbids it everywhere else.
 
 ## Open Questions
 

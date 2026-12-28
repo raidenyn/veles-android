@@ -143,7 +143,7 @@ Tasks 1 to 5 are the base. Task 6 is independent. 7 needs 4, 5 and 6. 8 needs 7.
 
 **Interfaces, produces:** in the page `velesAcceptance.sendsThenShutdown(handle, sizes) -> {pending: [ids], reply}` and `startFeed(handle, size, open)`, `stopFeed() -> [{request_id, posted_ms, ended_ms, type, code, stage, synthesized}]`.
 
-- [ ] **Step 1: Failing tests.** Shutdown: both ids and the shutdown id are pending in the same step; both get `internal/shutdown` before `shutdown_complete` → proven; one finished with `sent` before → the other one counts; both finished → `Blocked`. Feed: a request posted 200 ms before the `ack` and ended 150 ms after it, with an uncertainty of 20 ms, is the armed one; margins inside the uncertainty → `Blocked`; `send_failed/link_lost` passes, another code fails; a synthesized end is no proof; the feed never sends a refused record again.
+- [ ] **Step 1: Failing tests.** Shutdown: both ids and the shutdown id are pending in the same step; both get `internal/shutdown` before `shutdown_complete` → proven; one finished with `sent` before → the other one counts; both finished → `Blocked`. Feed: the armed request is proven by the rule of design D6 (changed by the owner on 2026-12-28; the first rule used the `ack` time and no run could meet it); `send_failed/link_lost` passes, another code fails; a synthesized end is no proof; the feed never sends a refused record again.
 - [ ] **Step 2: Implement** by design D6; keep `_arm` for nothing: remove it when no caller is left. The page code is tested with Node's `vm` module if the present tests do so, else by the fake Chrome of `test_driver.py`.
 - [ ] **Step 3: Run** all script tests. Expected: PASS. **Commit** `test(native-host): prove that a request was pending at the trigger`.
 

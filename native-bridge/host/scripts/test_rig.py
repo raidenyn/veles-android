@@ -1260,6 +1260,9 @@ class PendingProofTests(RigBase):
         sent, lost = self.fed("sent", 900, 1300, "sent"), self.fed("lost", 1200, 2000)
         for name, records in (("posted after the last delivery", [sent, self.fed("lost", 1300, 2000)]),
                               ("nothing was delivered", [lost]),
+                              ("nothing was delivered after a feed from before the command", [self.fed("lost", 900, 2000)]),
+                              ("the host gave a send up, which ends the link itself",
+                               [sent, lost, self.fed("late", 900, 2000, code="timeout", stage="timeout")]),
                               ("another error", [sent, self.fed("lost", 1200, 2000, stage="write")]),
                               ("the connector's own error", [sent, self.fed("lost", 1200, 2000, synthesized=True)]),
                               ("failed before the command", [self.fed("sent", 500, 800, "sent"), self.fed("lost", 700, 999)])):
