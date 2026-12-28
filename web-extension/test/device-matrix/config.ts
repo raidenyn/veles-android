@@ -89,8 +89,17 @@ interface Want {
     platform?: Platform;
 }
 
+/** The parser's own message would quote the file, which holds serials and ids. */
+function read(text: string): Data {
+    try {
+        return JSON.parse(text) as Data;
+    } catch {
+        throw new Error('the configuration file is not valid JSON');
+    }
+}
+
 export function parseConfig(text: string, options: Want = { setup: false }): Config {
-    const data = JSON.parse(text) as Data;
+    const data = read(text);
     const problems = problemsOf(data, options);
     if (problems.length > 0) throw new Error(`configuration: ${problems.join(', ')}`);
     return data as unknown as Config;

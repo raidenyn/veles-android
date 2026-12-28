@@ -102,3 +102,10 @@ describe('workTreesOf', () => {
         expect(workTreesOf(list)).toEqual([here]);
     });
 });
+
+describe('parseConfig of a broken file', () => {
+    it('names the fault without quoting the file', () => {
+        const broken = '{ "serial": MADEUP }';
+        expect(() => parseConfig(broken)).toThrow(/^the configuration file is not valid JSON$/);
+    });
+});

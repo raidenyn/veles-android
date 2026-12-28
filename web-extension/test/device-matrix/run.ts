@@ -322,13 +322,13 @@ async function prepare(args: string[]): Promise<Session | null> {
     return { options, test, caseText, loaded, closing: [], notRestored: [] };
 }
 
-/** A broken file is named; the parser's message would quote from it. */
+/** A broken case file is named; the parser's message would quote from it. */
 async function prepared(args: string[]): Promise<Session | null> {
     try {
         return await prepare(args);
     } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
-        console.error('the case file or the configuration file is not valid JSON');
+        console.error('the case file is not valid JSON');
         return null;
     }
 }
