@@ -25,6 +25,7 @@ LIBRARY = ("Preferences", "Caches", "Application Support", "Containers", "HTTPSt
 LIMIT = 200_000
 CONTROL_NAME = "acceptance-control"
 ALWAYS_REGISTERED = "com.apple.finder"  # a dump without it has not listed the registrations
+AGE = re.compile(r", \U0001d6e5[^)\n]*(?=\))")  # "how long ago", printed beside a date: another on every dump
 
 
 class Place(NamedTuple):
@@ -143,7 +144,7 @@ def compare(before, after, own_labels, names, baseline_names):
 def registrations(text, names):
     """The records of an `lsregister -dump` that name one of `names`."""
     records = re.split(r"^-{20,}\s*$", text, flags=re.MULTILINE)
-    return {record.strip() for record in records if any(n in record for n in names)}
+    return {AGE.sub("", record).strip() for record in records if any(n in record for n in names)}
 
 
 def load_baseline(path, commit, platform):
