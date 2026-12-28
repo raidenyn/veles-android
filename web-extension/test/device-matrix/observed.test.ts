@@ -60,7 +60,7 @@ describe('quietLeft', () => {
 describe('openSession', () => {
     it('reads no session on a handle that has none yet', async () => {
         const refused = new Error('debug probe: session  is not an open full session');
-        await expect(openSession(Promise.reject(refused))).resolves.toBe('');
+        await expect(openSession(Promise.reject(refused))).resolves.toBeNull();
     });
 
     it('passes a session on and fails on any other error', async () => {

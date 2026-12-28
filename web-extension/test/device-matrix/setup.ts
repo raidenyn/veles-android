@@ -9,11 +9,12 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 import type { Platform, Step } from './case.ts';
-import { remoteInput, start } from './computer.ts';
-import { configPath, type Computer } from './config.ts';
+import { endStarted, remoteInput, start } from './computer.ts';
+import { configPath, configSecrets, type Computer } from './config.ts';
 import { exec } from './exec.ts';
 import { computerId, holdName } from './hold.ts';
-import { fileJournal } from './outside.ts';
+import { fileJournal, onSignals } from './outside.ts';
+import { withoutSecrets } from './store.ts';
 import {
     chosen,
     devices,
@@ -216,6 +217,11 @@ async function main(): Promise<void> {
     const { direction, platform } = parse(process.argv.slice(2));
     const context = await open(direction, platform);
     let step: SetupStep = 'hold';
+    // The tunnel and a remote build are out of the reach of Ctrl+C, so they are ended here.
+    onSignals(process, () => {
+        endStarted();
+        process.exit(130);
+    });
     try {
         for (step of setupPlan(direction, platform)) {
             console.log(step);
@@ -223,7 +229,8 @@ async function main(): Promise<void> {
         }
         console.log(`${direction}: done`);
     } catch (error) {
-        console.error(`${step}: ${(error as Error).message}`);
+        const secrets = context.loaded ? configSecrets(context.loaded.config) : [];
+        console.error(`${step}: ${withoutSecrets((error as Error).message, secrets)}`);
         process.exitCode = 1;
     } finally {
         for (const end of context.closing.splice(0)) await end();

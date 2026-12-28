@@ -245,6 +245,10 @@ function actionProblems(step: Step, platform: Platform | null): string[] {
 
 /** A step that would pass without looking at anything. */
 function emptyProblems(step: Step): string[] {
+    if (step.text === '') return ['"text" must not be empty'];
+    if (step.action === 'replacedHosts' && !/^[1-9]$/.test(String(step.value))) {
+        return ['"value" must be the number of hosts, 1 to 9'];
+    }
     if (step.do === 'toolbar' && !((step.count ?? 1) > 0)) return ['"count" must be above 0'];
     const checks = (step.same?.length ?? 0) + (step.other?.length ?? 0);
     return step.do === 'expectState' && checks === 0 ? ['needs "same" or "other"'] : [];

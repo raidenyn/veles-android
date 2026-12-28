@@ -66,3 +66,12 @@ describe('withoutSecrets', () => {
         expect(shown).toBe('goto chrome-extension://[redacted]/x: fill("[redacted]")');
     });
 });
+
+describe('withoutSecrets and ids', () => {
+    it('hides a long id that no list names, and the longer secret first', () => {
+        const id = 'a1'.repeat(16);
+        expect(withoutSecrets(`handle="${id}" abcdef`, ['abc', 'abcdef'])).toBe(
+            'handle="[redacted]" [redacted]',
+        );
+    });
+});

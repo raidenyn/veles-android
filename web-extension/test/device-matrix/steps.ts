@@ -11,7 +11,7 @@ import type { Browser } from './browser.ts';
 import type { Case, Step } from './case.ts';
 import { DeviceSteps, type Devices } from './device-steps.ts';
 import { MessageWaits } from './observed.ts';
-import { realClock, waitFor, type Clock } from './waits.ts';
+import { realClock, waitFor, type Clock, type Stoppable } from './waits.ts';
 import { replayIndexes, withHint } from './judge.ts';
 import { hideTexts, readShown, shownIsHidden } from './page.ts';
 import { namesToHide, takePicture, type PictureTarget } from './picture.ts';
@@ -302,8 +302,12 @@ export class Run {
 
     private async pause(step: Step): Promise<void> {
         const lines = createInterface({ input: process.stdin, output: process.stdout });
-        await lines.question(`${step.text ?? 'Act, then press Enter.'}\n`);
-        lines.close();
+        const { signal } = this.clock as Partial<Stoppable>;
+        try {
+            await lines.question(`${step.text ?? 'Act, then press Enter.'}\n`, { signal });
+        } finally {
+            lines.close();
+        }
     }
 
     /** The raw handle of the device of a phone row, or of the newest one found. */

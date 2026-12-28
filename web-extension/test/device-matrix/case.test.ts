@@ -40,6 +40,8 @@ describe('checkCase', () => {
         [{ do: 'computer', action: 'clickToolbar' }, /number of clicks/],
         [{ do: 'computer', action: 'clickToolbar', value: '0' }, /number of clicks/],
         [{ do: 'toolbar', count: 0 }, /count/],
+        [{ do: 'computer', action: 'replacedHosts' }, /number of hosts/],
+        [{ do: 'text', text: '' }, /"text" must not be empty/],
         [{ do: 'quiet', seconds: 1, reason: 'x', none: ['conect'] }, /"none" must be/],
         [{ do: 'phoneState', phone: 'a', name: 'x', same: ['bnk'] }, /unknown field "same"/],
         [{ do: 'codeShown' }, /no earlier step made "last"/],

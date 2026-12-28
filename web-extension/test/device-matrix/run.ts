@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { attach, launch, type Browser } from './browser.ts';
 import { checkCase, fixedSeconds, type Case, type Platform, type Step } from './case.ts';
 import { configSecrets } from './config.ts';
+import { endStarted } from './computer.ts';
 import { onSignals, settle, type Place } from './outside.ts';
 import { fileStore, mayRun } from './rehearsal.ts';
 import {
@@ -321,8 +322,19 @@ async function prepare(args: string[]): Promise<Session | null> {
     return { options, test, caseText, loaded, closing: [], notRestored: [] };
 }
 
+/** A broken file is named; the parser's message would quote from it. */
+async function prepared(args: string[]): Promise<Session | null> {
+    try {
+        return await prepare(args);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        console.error('the case file or the configuration file is not valid JSON');
+        return null;
+    }
+}
+
 async function main(): Promise<void> {
-    const session = await prepare(process.argv.slice(2));
+    const session = await prepared(process.argv.slice(2));
     if (!session) {
         process.exitCode = 1;
         return;
@@ -331,6 +343,11 @@ async function main(): Promise<void> {
     const off = onSignals(process, () => {
         stopped = true;
         clock.stop();
+        // A second signal does not wait for the restore; the next run does it.
+        process.once('SIGINT', () => {
+            endStarted();
+            process.exit(130);
+        });
         return Promise.resolve();
     });
     let clean = false;

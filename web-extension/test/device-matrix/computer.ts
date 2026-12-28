@@ -22,14 +22,27 @@ export type Start = (
     input: string,
 ) => { lines: AsyncIterable<string>; end(): void };
 
+const started = new Set<() => void>();
+
+/** Ends every program still running: they are out of the reach of Ctrl+C. */
+export function endStarted(): void {
+    for (const end of started) end();
+}
+
 export const start: Start = ([program, ...args], input) => {
     // Its own process group: Ctrl+C in the terminal must not end a tunnel that the restore needs.
     const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
     // A connection that fails ends the lines; it must not end the run before the devices are put back.
     child.stdin.on('error', () => undefined);
     child.stdin.end(input);
-    return { lines: createInterface({ input: child.stdout }), end: () => void child.kill() };
+    const end = () => void child.kill();
+    started.add(end);
+    child.on('close', () => started.delete(end));
+    return { lines: createInterface({ input: child.stdout }), end };
 };
+
+/** How long an asked observer may take to end. */
+const OBSERVER_LIMIT = 30_000;
 
 export function parseObserver(text: string): HostExit[] {
     const hosts = new Map<number, HostExit>();
@@ -277,7 +290,12 @@ class ShellComputer implements ComputerControl {
         if (observer.ended) throw new Error('the observer ended before it was asked to');
         const file = this.options.platform === 'windows' ? 'stop.ps1' : 'stop.sh';
         await this.send(file, 'stop');
-        await observer.done;
+        // The script deletes the stop file when it starts, so a stop sent too early is lost.
+        let ended = false;
+        void observer.done.then(() => (ended = true));
+        const { clock } = this.options;
+        const wait = { what: 'the end of the observer', clock, timeout: OBSERVER_LIMIT };
+        await waitFor(() => (ended ? true : null), wait).catch(() => undefined);
         observer.end();
         this.observer = null;
         return parseObserver(observer.lines.join('\n'));

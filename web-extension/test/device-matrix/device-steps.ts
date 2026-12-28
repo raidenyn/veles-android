@@ -305,15 +305,17 @@ export class DeviceSteps {
     /** The sessions of the codes that the phone's link holds; null without a link. */
     private async sessions(role: PhoneRole): Promise<string[] | null> {
         const row = await this.row(role);
+        // The page keeps the button and hides it; without a link its handle is empty.
         const button = row.locator('[data-action="disconnect"]');
-        if ((await button.count()) === 0) return null;
         const handle = await button.first().getAttribute('data-handle');
+        if (!handle) return null;
         const joined = await openSession(
             this.run.page.evaluate(async (connection) => {
                 const events = await globalThis.velesDebug?.pullAll(connection ?? undefined);
                 return (events ?? []).map((e) => Array.from(e.sessionIdPrefix).join('.')).join();
             }, handle),
         );
+        if (joined === null) return null;
         return joined === '' ? [] : joined.split(',').map(hash);
     }
 

@@ -57,3 +57,14 @@ describe('stoppable', () => {
         expect(clock.now()).toBe(5);
     });
 });
+
+describe('stoppable for what is not a sleep', () => {
+    it('tells an abort signal, and gives a new one after resume', () => {
+        const clock = stoppable(fakeClock());
+        const before = clock.signal;
+        clock.stop();
+        expect(before.aborted).toBe(true);
+        clock.resume();
+        expect(clock.signal.aborted).toBe(false);
+    });
+});

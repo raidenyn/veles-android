@@ -93,8 +93,9 @@ export async function storeRehearsal(
 
 /** What may be printed: ids and codes of this run are replaced. */
 export function withoutSecrets(text: string, secrets: Iterable<string>): string {
-    let shown = text;
-    for (const secret of secrets) {
+    // Long ids are hidden even when no list names them; the longest secret goes first.
+    let shown = text.replace(/\b[0-9a-f]{32,}\b/gi, '[redacted]');
+    for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
         if (secret !== '') shown = shown.replaceAll(secret, '[redacted]');
     }
     return shown;

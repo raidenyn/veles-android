@@ -31,6 +31,8 @@ export async function waitFor<T>(
 
 export interface Stoppable extends Clock {
     readonly stopped: boolean;
+    /** Aborted by `stop`, for what waits without a sleep. */
+    readonly signal: AbortSignal;
     /** Ends every sleep, so that whatever waits fails now. */
     stop(): void;
     /** Sleeps again: what puts the devices back waits too. */
@@ -39,6 +41,7 @@ export interface Stoppable extends Clock {
 
 export function stoppable(clock: Clock): Stoppable {
     let stopped = false;
+    let abort = new AbortController();
     const wake = new Set<(error: Error) => void>();
     const ended = () => new Error('the run was stopped');
     return {
@@ -55,13 +58,18 @@ export function stoppable(clock: Clock): Stoppable {
                     resolve();
                 });
             }),
+        get signal() {
+            return abort.signal;
+        },
         stop() {
             stopped = true;
+            abort.abort();
             for (const reject of wake) reject(ended());
             wake.clear();
         },
         resume() {
             stopped = false;
+            abort = new AbortController();
         },
     };
 }
