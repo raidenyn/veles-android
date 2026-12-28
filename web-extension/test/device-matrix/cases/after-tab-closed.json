@@ -1,6 +1,7 @@
 {
     "from": "docs/evidence/otp07-follow-up/cases/windows/f4-closetab.json",
     "checks": ["nothing is posted after the page closed"],
+    "fresh": "closes the page and watches what comes after",
     "steps": [
         {
             "do": "open"

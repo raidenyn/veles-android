@@ -1,6 +1,7 @@
 {
     "from": "regress.py: pull",
     "checks": ["codes posted while no phone is connected arrive by a pull after connecting"],
+    "fresh": "ends by connecting the phones again, with its own checks",
     "steps": [
         {
             "do": "open"

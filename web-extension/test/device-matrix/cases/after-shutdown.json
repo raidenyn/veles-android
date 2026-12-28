@@ -1,6 +1,7 @@
 {
     "from": "docs/evidence/otp07-follow-up/cases/windows/f4-shutdown.json",
     "checks": ["nothing connects after shutdown"],
+    "fresh": "ends with its own checks after the shutdown",
     "steps": [
         {
             "do": "open"

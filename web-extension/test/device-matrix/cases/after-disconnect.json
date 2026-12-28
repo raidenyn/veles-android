@@ -1,6 +1,7 @@
 {
     "from": "docs/evidence/otp07-follow-up/cases/windows/f4-disconnect.json",
     "checks": ["a link that the user ended is not made again by itself"],
+    "fresh": "ends with a window of 65 seconds of its own",
     "steps": [
         {
             "do": "open"

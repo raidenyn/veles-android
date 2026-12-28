@@ -2,6 +2,7 @@
     "from": "matrix_cases.py: ambiguous-address",
     "checks": ["two phones behind one remembered address are told apart"],
     "platforms": ["windows"],
+    "fresh": "changes the stored address before the page opens",
     "steps": [
         {
             "do": "shareHint"

@@ -1,6 +1,7 @@
 {
     "from": "docs/evidence/otp07-follow-up/cases/windows/nohost.json",
     "checks": ["the page names a missing host", "Retry connects once it is registered again"],
+    "fresh": "removes the host before the page opens",
     "steps": [
         {
             "do": "computer",

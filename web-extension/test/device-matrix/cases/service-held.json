@@ -5,6 +5,7 @@
         "after the release the phone connects"
     ],
     "platforms": ["windows"],
+    "fresh": "holds the sharing service before the page opens",
     "steps": [
         {
             "do": "computer",

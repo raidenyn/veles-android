@@ -5,6 +5,7 @@
     ],
     "checks": ["closing the page ends its host and both links", "a new page connects both phones"],
     "times": true,
+    "fresh": "records the times of its ending",
     "steps": [
         {
             "do": "setHint",

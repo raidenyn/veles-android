@@ -45,6 +45,8 @@ export interface Case {
     /** The case opens no port on purpose. */
     noPort?: boolean;
     platforms?: Platform[];
+    /** Why the case cannot take over the page of the case before it. */
+    fresh?: string;
     /** Record the times of the ending: clocks, traces and the host observer. */
     times?: boolean;
     from?: string | string[];
@@ -150,6 +152,7 @@ const CASE_FIELDS: Record<string, Kind> = {
     times: 'boolean',
     from: 'texts',
     checks: 'strings',
+    fresh: 'string',
 };
 
 const isRole = (value: unknown): boolean => value === 'a' || value === 'b';

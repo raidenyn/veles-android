@@ -7,6 +7,7 @@
         "the bridge refuses an address of the other platform",
         "the search then finds the phone"
     ],
+    "fresh": "changes the stored address before the page opens",
     "steps": [
         {
             "do": "setHint",

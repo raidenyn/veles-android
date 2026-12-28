@@ -5,6 +5,7 @@
     ],
     "checks": ["closing the browser ends the host and both links"],
     "times": true,
+    "fresh": "records the times of its ending",
     "steps": [
         {
             "do": "setHint",

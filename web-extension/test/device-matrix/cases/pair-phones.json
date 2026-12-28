@@ -1,6 +1,7 @@
 {
     "from": "pair.sh",
     "checks": ["both phones are paired and known by their roles"],
+    "fresh": "pairs the phones",
     "steps": [
         {
             "do": "open"

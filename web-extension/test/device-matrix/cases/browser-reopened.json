@@ -1,6 +1,7 @@
 {
     "from": "docs/evidence/otp07-follow-up/cases/windows/reopen.json",
     "checks": ["after a browser restart both phones connect", "a code posted meanwhile is shown"],
+    "fresh": "closes the browser before the page opens",
     "steps": [
         {
             "do": "computer",

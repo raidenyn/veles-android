@@ -9,6 +9,7 @@
         "the new port connects both phones"
     ],
     "times": true,
+    "fresh": "records the times of its ending",
     "steps": [
         {
             "do": "setHint",
