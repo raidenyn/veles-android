@@ -37,10 +37,10 @@
 
 ## 8. Real devices (Windows PC and both phones)
 
-- [ ] 8.1 The new debug app is on both phones, with the same signing certificate and the data kept
-- [ ] 8.2 At least three cases have the same verdict alone and in one session, and a session goes on after a case that fails on purpose
-- [ ] 8.3 `smoke` and the affected cases of one real earlier change ran in 5 minutes or less, from the start of the command to its end
-- [ ] 8.4 Both short cases and `pair-again` ran, and an edit between a rehearsal and a run was accepted or refused as specified
-- [ ] 8.5 The records are in `docs/evidence/device-runs/` without private data, `case-seconds.json` has the measured times, and the devices are as they were before
+- [x] 8.1 The new debug app is on both phones, with the same signing certificate and the data kept (evidence: docs/evidence/device-runs/affected-cases.md at 846ef7cd)
+- [x] 8.2 At least three cases have the same verdict alone and in one session, and a session goes on after a case that fails on purpose (evidence: docs/evidence/device-runs/affected-cases.md at 846ef7cd)
+- [x] 8.3 `smoke` and the affected cases of one real earlier change ran in 5 minutes or less, from the start of the command to its end (evidence: docs/evidence/device-runs/affected-cases.md at 846ef7cd)
+- [x] 8.4 Both short cases and `pair-again` ran, and an edit between a rehearsal and a run was accepted or refused as specified (evidence: docs/evidence/device-runs/affected-cases.md at 846ef7cd)
+- [x] 8.5 The records are in `docs/evidence/device-runs/` without private data, `case-seconds.json` has the measured times, and the devices are as they were before (evidence: docs/evidence/device-runs/affected-cases.md at 846ef7cd)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
