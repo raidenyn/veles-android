@@ -1263,6 +1263,8 @@ class PendingProofTests(RigBase):
                               ("nothing was delivered after a feed from before the command", [self.fed("lost", 900, 2000)]),
                               ("the host gave a send up, which ends the link itself",
                                [sent, lost, self.fed("late", 900, 2000, code="timeout", stage="timeout")]),
+                              ("the host gave a write up (macOS)", [sent, lost, self.fed("late", 900, 2000, stage="write_timeout")]),
+                              ("the host gave a write up (Windows)", [sent, lost, self.fed("late", 900, 2000, stage="setup_timeout")]),
                               ("another error", [sent, self.fed("lost", 1200, 2000, stage="write")]),
                               ("the connector's own error", [sent, self.fed("lost", 1200, 2000, synthesized=True)]),
                               ("failed before the command", [self.fed("sent", 500, 800, "sent"), self.fed("lost", 700, 999)])):

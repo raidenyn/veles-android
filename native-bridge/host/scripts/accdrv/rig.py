@@ -63,6 +63,8 @@ HANDLE_RE = re.compile(r"^[A-Za-z0-9._:~-]{1,128}$")
 RELEASE_BOUND_S = 30.0  # OTP-23 pre-declared link-release bound (package1_phone_bound.py); a parameter, not a new claim
 CLOCK_SAMPLES = 7
 PENDING_BYTES = 4096  # the largest record: the longest a send stays open
+# a send the host gave up after its own time limit (30 s request, 10 s write on either backend): it then ends the link itself
+HOST_GAVE_UP = ("timeout", "write_timeout", "setup_timeout")
 FEED_OPEN = 4  # as many of them as the host queues for one link: the last one stays open longest
 BIND_CHALLENGE_BYTES = 64
 PROOF_BYTES = 128
@@ -1010,7 +1012,7 @@ class PhoneRig(UnattachedRig):
         if ack_ms is None:
             return {"proven": False, "slot": slot, "reason": "the link failure gave no acknowledged time"}
         allowed = [tuple(x) for x in ctx.case["pending_request_handling"]["terminal_error"]]
-        if any(r.get("code") == "timeout" and r.get("synthesized") is not True for r in records):
+        if any(r.get("stage") in HOST_GAVE_UP and r.get("synthesized") is not True for r in records):
             return {"proven": False, "slot": slot, "reason": "the host gave a fed send up, so it may have ended the link itself"}
         delivered = max((r["ended_ms"] for r in records if r.get("type") == "sent"), default=float("-inf"))
         lost = [r for r in records if r.get("type") == "error" and r.get("synthesized") is not True
