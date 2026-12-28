@@ -6,7 +6,9 @@ import { join } from 'node:path';
 
 import { registration } from './host-browser/registration.mjs';
 import { replacement } from './host-browser/replacement.mjs';
+import { restarts } from './host-browser/restarts.mjs';
 import { Stage, prepare } from './host-browser/stage.mjs';
+import { toolbar } from './host-browser/toolbar.mjs';
 
 const temporary = await mkdtemp(join(tmpdir(), 'vhb-'));
 
@@ -21,7 +23,7 @@ async function run(built, part) {
 
 try {
     const built = await prepare(temporary);
-    const parts = [registration, replacement];
+    const parts = [registration, replacement, restarts, toolbar];
     const results = await Promise.allSettled(parts.map((part) => run(built, part)));
     const failed = results.filter((result) => result.status === 'rejected');
     for (const result of failed) console.error(result.reason);
