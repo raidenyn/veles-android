@@ -129,6 +129,6 @@ class LockedPhoneTest {
         phone(unlocked = true)
         incoming.onOtpMessageReceived(otpMessage())
         assertEquals("event", pull())
-        assertEquals("the code stays for the next computer", "event", pull())
+        assertEquals("a pull does not remove the code", "event", pull())
     }
 }

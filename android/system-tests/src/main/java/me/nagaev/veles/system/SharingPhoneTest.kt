@@ -19,7 +19,8 @@ private const val START_AGAIN = "Start again"
 /**
  * Each test starts with the installed debug app sharing and holding one code, beside a notification of
  * another app, and puts back the settings of the emulator that it changes. The tests run on emulators
- * only: they stop the app and change its permissions and the lock screen.
+ * only: they stop the app and change its permissions and the lock screen. The app is left sharing, with
+ * its permissions and its notification access granted.
  */
 @RunWith(AndroidJUnit4::class)
 abstract class SharingPhoneTest {

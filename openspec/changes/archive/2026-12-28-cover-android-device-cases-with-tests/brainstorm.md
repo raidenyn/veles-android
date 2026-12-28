@@ -103,6 +103,7 @@ Batched review: 3 rounds, clean
   - The count of skipped emulator tests in CI is read from the pull request's run.
 - The container has no Git identity. Each commit names the identity of the logged-in account's earlier commits through environment variables; no configuration changed.
 - `sh verify/check-android-layout.sh` fails at check 4 (`:rust:installCargoNdk` runs twice), also on the merge base. CI does not run the script. Not changed here.
+- Head review: 0 critical, 0 high, 4 low. Fixed: the module list in `docs/android.md`, the message of the second pull in `LockedPhoneTest`, and a note of what the emulator tests leave. Deferred: the 60 s bound does not end a shell command that hangs.
 
 ## Questions to the owner
 
