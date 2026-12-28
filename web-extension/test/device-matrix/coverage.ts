@@ -27,9 +27,7 @@ export interface CoverageInput {
 const FIELDS = new Set(['check', 'tests', 'device', 'fault']);
 
 const automated = (row: Row): boolean =>
-    (row.tests?.length ?? 0) > 0 &&
-    row.device === undefined &&
-    row.fault === undefined;
+    (row.tests?.length ?? 0) > 0 && row.device === undefined && row.fault === undefined;
 
 export function automatedCases(table: Coverage): string[] {
     return Object.keys(table)
