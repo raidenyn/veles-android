@@ -1,0 +1,151 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "windows.none.direct-eof-clean",
+  "declared_status": "BLOCKED",
+  "recorded_at": "2026-11-03T07:30:58.700055Z",
+  "operator": "<user>",
+  "source": {
+    "revision": "485c91942bbba3ecce5357bcda693312729bb38e",
+    "tree_sha256": "595e6a918fdfd95e60307266d0b7b50af98c38035081acfa90669890885cdf7d"
+  },
+  "evaluator": {
+    "revision": "485c91942bbba3ecce5357bcda693312729bb38e",
+    "files": {
+      "acceptance/cases.json": "198970a4b6b692d7fa534dbae2f57ee536caf36ee866075acd61648fd6d5fa7f",
+      "scripts/physical-matrix.py": "577f8eacaa4a56207daf04edf83730ccf758c7f375b1bf91824ab247c2e5cbd6",
+      "scripts/validate-evidence.py": "307f1eefd60ca58a0650d455e8195d65d2cd243c8fa11979e21846de81d8c3ec"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\Users\\<user>\\veles-otp24-evidence\\lf485c919-artifacts\\exe\\veles-native-host.exe",
+    "sha256": "4a411371ba575d9fa6f92da259237e0c6797c4d119c58a8683d536f5e7671cdc",
+    "size": 767488,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "485c91942bbba3ecce5357bcda693312729bb38e",
+    "built_from_tree_sha256": "595e6a918fdfd95e60307266d0b7b50af98c38035081acfa90669890885cdf7d",
+    "sha256_after_run": "4a411371ba575d9fa6f92da259237e0c6797c4d119c58a8683d536f5e7671cdc"
+  },
+  "os": {
+    "name": "windows",
+    "version": "11",
+    "build": "10.0.26300",
+    "arch": "AMD64"
+  },
+  "account": {
+    "id_sha256": "2d2e7c7b359bfb69a69263124d51344509ed107b9aebd7418022f8e8eb62a8bb"
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "authenticode": "Get-AuthenticodeSignature status: NotSigned"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
+    "id_sha256": "8ccf8475811c70fbd9dfb5bd13fca55ba639d128f2af35bf272cb3a4222aa5e3"
+  },
+  "process": {
+    "exit_code": 0
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "direct_launch",
+      "started_at": "2026-11-03T07:30:58.606590Z",
+      "ended_at": "2026-11-03T07:30:58.645292Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "negotiate_ready",
+      "started_at": "2026-11-03T07:30:58.645319Z",
+      "ended_at": "2026-11-03T07:30:58.696070Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "close_stdin_clean",
+      "started_at": "2026-11-03T07:30:58.696095Z",
+      "ended_at": "2026-11-03T07:30:58.696121Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "observe_last_json",
+      "started_at": "2026-11-03T07:30:58.696126Z",
+      "ended_at": "2026-11-03T07:30:58.697829Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "observe_stdout_close",
+      "started_at": "2026-11-03T07:30:58.697844Z",
+      "ended_at": "2026-11-03T07:30:58.698465Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "observe_process_exit",
+      "started_at": "2026-11-03T07:30:58.698479Z",
+      "ended_at": "2026-11-03T07:30:58.698854Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "direct-launch",
+      "kind": "process",
+      "path": "captures/direct-launch",
+      "sha256": "9375a922e084add16d0c76dd35e166057f4b7009eb7af152e4a6494e7736793a",
+      "size": 133
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "656d67d82d3fc762dde016985f48415370c23dffe06ef36edd7972b03db4165b",
+      "size": 213
+    },
+    {
+      "name": "last-json",
+      "kind": "host_events",
+      "path": "captures/last-json",
+      "sha256": "65cd4d0e3f60a9d52efe38aa96149ed6b18201a518d90e6e8bbbe683dbc4ef40",
+      "size": 310
+    },
+    {
+      "name": "stdout-close",
+      "kind": "host_events",
+      "path": "captures/stdout-close",
+      "sha256": "8bdc4c113f16f33810433d340e0d1b6972779f34c1cfcb572e3b98ac5ea070d4",
+      "size": 46
+    },
+    {
+      "name": "process-exit",
+      "kind": "process",
+      "path": "captures/process-exit",
+      "sha256": "030fc3878daaa0471dd27944f0a46e1b1dfa4fcdbdf97fd885c66ce2cf574619",
+      "size": 37
+    }
+  ],
+  "observations": [],
+  "controls": [
+    {
+      "name": "not_chrome_owned_lifecycle",
+      "result": "pass",
+      "evidence_ref": "direct-launch"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "6e735331b5509459a28dd48558c8dce7350a494ba68075483a703f4132baf719"
+  },
+  "blocker": "driver run complete; awaiting separate adjudication and validate-evidence.py (this driver never declares PASS)"
+}

@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-28T05:49:03Z",
+  "verdict": "PASS",
+  "run_manifest_sha256": "7462706183cd05dc9321f663ddd579011ad1450f8ee64fc75352064310f5fe97",
+  "adjudicator": "agent-independent-adjudicator",
+  "separate_from_operator": true,
+  "review_ref": "docs/evidence/native-bridge-acceptance/adjudication.md"
+}

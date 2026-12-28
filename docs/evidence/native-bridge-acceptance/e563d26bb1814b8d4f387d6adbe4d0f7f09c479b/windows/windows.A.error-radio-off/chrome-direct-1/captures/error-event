@@ -1,0 +1,6 @@
+{
+  "code": "scan_failed",
+  "recoverability": "retryable",
+  "stage": "radio_off",
+  "type": "error"
+}

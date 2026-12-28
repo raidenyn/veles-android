@@ -1,0 +1,157 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "macos.none.direct-eof-truncated",
+  "declared_status": "BLOCKED",
+  "recorded_at": "2026-11-03T06:37:18.080979Z",
+  "operator": "<user>",
+  "source": {
+    "revision": "2bfdd91a79380f8835eb62145688a5dc347db8d8",
+    "tree_sha256": "2a37b491060f2f30fbafaae8926ca7c761784fac452a5d148c4191750923fdfd"
+  },
+  "evaluator": {
+    "revision": "2bfdd91a79380f8835eb62145688a5dc347db8d8",
+    "files": {
+      "acceptance/cases.json": "198970a4b6b692d7fa534dbae2f57ee536caf36ee866075acd61648fd6d5fa7f",
+      "scripts/physical-matrix.py": "577f8eacaa4a56207daf04edf83730ccf758c7f375b1bf91824ab247c2e5cbd6",
+      "scripts/validate-evidence.py": "307f1eefd60ca58a0650d455e8195d65d2cd243c8fa11979e21846de81d8c3ec"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host",
+    "path": "/Users/<user>/homepc/evidence/otp24/macos-vehicle-2bfdd91-20261103T063536Z/bundle/VelesOtp23PoC.app/Contents/MacOS/veles-native-host",
+    "sha256": "ef0a58a171af8a2ce3cc51dc56cb4554c238c0c1b3f0edc3ae394e00730b2358",
+    "size": 1881264,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "2bfdd91a79380f8835eb62145688a5dc347db8d8",
+    "built_from_tree_sha256": "2a37b491060f2f30fbafaae8926ca7c761784fac452a5d148c4191750923fdfd",
+    "sha256_after_run": "ef0a58a171af8a2ce3cc51dc56cb4554c238c0c1b3f0edc3ae394e00730b2358"
+  },
+  "os": {
+    "name": "macos",
+    "version": "25.5.0",
+    "build": "Darwin Kernel Version 25.5.0: Tue Jun  9 22:18:58 PDT 2026; root:xnu-12377.121.10~1/RELEASE_ARM64_T6000",
+    "arch": "arm64"
+  },
+  "account": {
+    "id_sha256": "332b415a1734317d5964423f458441492ecd04445ecebaa7cfc9556e2e9fcb77"
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "identity": "Apple Development: <signer> (ZWYYS8X98S)",
+    "team_id": "7T39M26Z99",
+    "bundle_id": "me.nagaev.veles.otp23.poc",
+    "cert_sha256": "e2524ad6bc1fa26f22e11bd1dc092602d4abff33805fcf017916c0261f213bcb",
+    "required": true,
+    "bundle_kind": "test_vehicle",
+    "production_identity_claimed": false
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "BCM_4387 (PCIe)",
+    "id_sha256": "7d49df1d575b8cfd57db18a1a54ae9729c2d5ba40fd739fd9b42b169758fe8cb"
+  },
+  "process": {
+    "exit_code": 2
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "direct_launch",
+      "started_at": "2026-11-03T06:37:18.021947Z",
+      "ended_at": "2026-11-03T06:37:18.025785Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "negotiate_ready",
+      "started_at": "2026-11-03T06:37:18.025828Z",
+      "ended_at": "2026-11-03T06:37:18.077440Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "send_truncated_frame_then_eof",
+      "started_at": "2026-11-03T06:37:18.077479Z",
+      "ended_at": "2026-11-03T06:37:18.077503Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "observe_last_json",
+      "started_at": "2026-11-03T06:37:18.077510Z",
+      "ended_at": "2026-11-03T06:37:18.078906Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "observe_stdout_close",
+      "started_at": "2026-11-03T06:37:18.078928Z",
+      "ended_at": "2026-11-03T06:37:18.079055Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "observe_process_exit",
+      "started_at": "2026-11-03T06:37:18.079062Z",
+      "ended_at": "2026-11-03T06:37:18.079479Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "direct-launch",
+      "kind": "process",
+      "path": "captures/direct-launch",
+      "sha256": "9375a922e084add16d0c76dd35e166057f4b7009eb7af152e4a6494e7736793a",
+      "size": 133
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "06f9d15682304280e0bec0ee174ff49fb671d39f68c1ea20a56e7a03c41ff31f",
+      "size": 211
+    },
+    {
+      "name": "last-json",
+      "kind": "host_events",
+      "path": "captures/last-json",
+      "sha256": "95fbab1b43580a2f586a4fb8014e87b6566e1815f813e1152a5f97897b63045f",
+      "size": 308
+    },
+    {
+      "name": "stdout-close",
+      "kind": "host_events",
+      "path": "captures/stdout-close",
+      "sha256": "8bdc4c113f16f33810433d340e0d1b6972779f34c1cfcb572e3b98ac5ea070d4",
+      "size": 46
+    },
+    {
+      "name": "process-exit",
+      "kind": "process",
+      "path": "captures/process-exit",
+      "sha256": "115f9593219cce226a4a7950ce6a5999e5c61d80f542e4b78ec0d488966ad2f5",
+      "size": 37
+    }
+  ],
+  "observations": [],
+  "controls": [
+    {
+      "name": "not_chrome_owned_lifecycle",
+      "result": "pass",
+      "evidence_ref": "direct-launch"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "fb4f319c34a32812bb4aed0ab7dbf889a307e7004f439f71375adc6c05c519c8"
+  },
+  "blocker": "driver run complete; awaiting separate adjudication and validate-evidence.py (this driver never declares PASS)"
+}

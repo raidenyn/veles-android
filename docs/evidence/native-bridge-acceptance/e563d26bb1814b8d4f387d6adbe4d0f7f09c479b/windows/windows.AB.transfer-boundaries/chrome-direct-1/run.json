@@ -1,0 +1,653 @@
+{
+  "schema": "veles-otp24-physical-evidence/1",
+  "case_id": "windows.AB.transfer-boundaries",
+  "declared_status": "MEASURED",
+  "recorded_at": "2026-12-28T05:01:56.017059Z",
+  "operator": "agent-operator",
+  "source": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2"
+  },
+  "evaluator": {
+    "revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "files": {
+      "acceptance/cases.json": "89de2e283c2a90b7dda1f401eabd68f746e90b651c1bc8e950d13d7d29317687",
+      "scripts/physical-matrix.py": "4aa6ac577e74a9a9ad8a9486d52d61db0077df934a18a60fdfec5fc76e13384f",
+      "scripts/validate-evidence.py": "e2cfc757e9d6ab7b7c163749e45e0eb4007e2ace38c0dc5138782b4e346adcd9"
+    }
+  },
+  "binary": {
+    "kind": "production",
+    "name": "veles-native-host.exe",
+    "path": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "size": 867840,
+    "role": "production_source_acceptance_build",
+    "build_command": "VELES_ALLOWED_ORIGINS=<acceptance origin> ./gradlew bridgeHostBuild",
+    "built_from_source_revision": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+    "built_from_tree_sha256": "461ac06b42fabc746d1837b5f80320da919a02ec2f845cd790ef6696250c7de2",
+    "sha256_after_run": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb"
+  },
+  "os": {
+    "name": "windows",
+    "version": "11",
+    "build": "10.0.26300",
+    "arch": "AMD64"
+  },
+  "account": {
+    "id_sha256": "808f127894cfef4bae6a0fe939cb95cd787d8bf8717484c44cd62fb9799dc8e5"
+  },
+  "launch": {
+    "kind": "chrome_direct",
+    "relay_path": null,
+    "relay_sha256": null
+  },
+  "chrome_extension": {
+    "id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/"
+  },
+  "signing": {
+    "authenticode": "Get-AuthenticodeSignature status: NotSigned"
+  },
+  "adapter": {
+    "kind": "bluetooth",
+    "name": "Qualcomm FastConnect 7800 Dual Bluetooth Adapter",
+    "id_sha256": "67704ea7e6943068b7e799c5b0989e02c1ae484856cc5a5bcbd51f68c09f0cb6"
+  },
+  "test_manifest": {
+    "path": "captures/test-manifest",
+    "sha256": "24545b499f2cb6317edd9b14cbb4804d0f0e598c3f69f0738e2c3ba2d0e31008",
+    "host_sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "allowed_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "scope": "test_only_not_production_registration",
+    "host_name": "me.nagaev.veles.otp24.acceptance.b4530411d164"
+  },
+  "chrome": {
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "sha256": "15462c6d9bfd83f047f47944637c605a0493e0dd973007d936a36678d6c001d4",
+    "launch_args_sha256": "1cf221c78c271853dbc3799ebaa5b66824482770ca7f8b48078a2948ef92fc62",
+    "version": "Chrome/159.0.8154.113",
+    "profile": {
+      "path": "C:\\veles-acceptance\\runs\\veles-otp24-acc-60t79yjm\\chrome-profile",
+      "disposable": true,
+      "is_default_profile": false
+    },
+    "channel": "Chrome",
+    "extension_id": "pcmmnnccfbklbknknnckelgjfkkdbaoo",
+    "extension_origin": "chrome-extension://pcmmnnccfbklbknknnckelgjfkkdbaoo/",
+    "provenance": {
+      "source": "Browser.getVersion over DevTools",
+      "recorded_at": "2026-12-28T05:00:57.404146Z",
+      "capture_ref": "chrome-launch"
+    }
+  },
+  "phones": [
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "fixture_version": "unknown+1",
+      "clock_offset_ms": 46151.728,
+      "clock_uncertainty_ms": 35.335,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "apk_sha256": "b1be56b0478ad5a21165949016dcd4e86eea89689673abcc7a961d51b0c00d40",
+      "apk_cert_sha256": "9ef3104b934a37b111726ff91c7cb5ec5affc0e8b6a90742ed0bc55501969df9",
+      "fixture_version": "unknown+1",
+      "clock_offset_ms": -524.623,
+      "clock_uncertainty_ms": 22.669,
+      "clock_source": "adb shell date +%s%3N, 7 samples, minimum-RTT midpoint (offset = phone - host)"
+    }
+  ],
+  "links": [
+    {
+      "slot": "A",
+      "capture_ref": "bind-1",
+      "connected_at": "2026-12-28T05:01:15.518602Z",
+      "capacity": {
+        "kind": "att_mtu",
+        "value": 517
+      },
+      "payload_budget": 508
+    },
+    {
+      "slot": "B",
+      "capture_ref": "bind-2",
+      "connected_at": "2026-12-28T05:01:19.603523Z",
+      "capacity": {
+        "kind": "att_mtu",
+        "value": 517
+      },
+      "payload_budget": 508
+    }
+  ],
+  "transfers": [
+    {
+      "slot": "A",
+      "label": "1",
+      "size": 1,
+      "chunk": 508,
+      "expected_sha256": "6d90fbacc073ee0b4c43f3a3291cecda33764f6d66d14224ad60f471f2c8334b",
+      "received_sha256": "6d90fbacc073ee0b4c43f3a3291cecda33764f6d66d14224ad60f471f2c8334b",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "chunk-1",
+      "size": 507,
+      "chunk": 508,
+      "expected_sha256": "bd4d8e308a226301f5ab807afac7547e39bb868c52af8ca8c1078954c417a7e6",
+      "received_sha256": "bd4d8e308a226301f5ab807afac7547e39bb868c52af8ca8c1078954c417a7e6",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "chunk",
+      "size": 508,
+      "chunk": 508,
+      "expected_sha256": "63da85dc61109df1cb824e2861c01d6806b9b7110f7c8bd6fbb6cb4aceb3a428",
+      "received_sha256": "63da85dc61109df1cb824e2861c01d6806b9b7110f7c8bd6fbb6cb4aceb3a428",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "chunk+1",
+      "size": 509,
+      "chunk": 508,
+      "expected_sha256": "4c6012e3a1c2d28e7b0d8b4af37f64c26672193d38c4845c8796bba3c87b7317",
+      "received_sha256": "4c6012e3a1c2d28e7b0d8b4af37f64c26672193d38c4845c8796bba3c87b7317",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "multiple-of-chunk",
+      "size": 1016,
+      "chunk": 508,
+      "expected_sha256": "b70ac961cda265f053d8b81924f3cba87f6c38023e4a36a5ef236aa3c1d67ed4",
+      "received_sha256": "b70ac961cda265f053d8b81924f3cba87f6c38023e4a36a5ef236aa3c1d67ed4",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "4095",
+      "size": 4095,
+      "chunk": 508,
+      "expected_sha256": "9665042ec470950efeba391e3c036aea1c1597a9b608941b36e13ca35a730753",
+      "received_sha256": "9665042ec470950efeba391e3c036aea1c1597a9b608941b36e13ca35a730753",
+      "outcome": "ok"
+    },
+    {
+      "slot": "A",
+      "label": "4096",
+      "size": 4096,
+      "chunk": 508,
+      "expected_sha256": "aa43785eb9d517a5c9e8f85f2b4661c9b8ffd5b5a1d2f0b2026ba2b80d1ee7ed",
+      "received_sha256": "aa43785eb9d517a5c9e8f85f2b4661c9b8ffd5b5a1d2f0b2026ba2b80d1ee7ed",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "1",
+      "size": 1,
+      "chunk": 508,
+      "expected_sha256": "88aa3e3b1f22c616b1817981215e7d1e75fa32b22233ebb8477f64600a5ace1f",
+      "received_sha256": "88aa3e3b1f22c616b1817981215e7d1e75fa32b22233ebb8477f64600a5ace1f",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "chunk-1",
+      "size": 507,
+      "chunk": 508,
+      "expected_sha256": "1c029192256cf2fbbd6582445fad391cc1fbc904e9c47e5435c5d46cb74f4196",
+      "received_sha256": "1c029192256cf2fbbd6582445fad391cc1fbc904e9c47e5435c5d46cb74f4196",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "chunk",
+      "size": 508,
+      "chunk": 508,
+      "expected_sha256": "63f5a78b20a7984ce8524892d219e62ec9a5ba1562ee4493c783104eed7635a5",
+      "received_sha256": "63f5a78b20a7984ce8524892d219e62ec9a5ba1562ee4493c783104eed7635a5",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "chunk+1",
+      "size": 509,
+      "chunk": 508,
+      "expected_sha256": "d89090d91e77f8506cd55f231ec5e662dfb1c7f4ba2d714cd1fc4f2a388f42db",
+      "received_sha256": "d89090d91e77f8506cd55f231ec5e662dfb1c7f4ba2d714cd1fc4f2a388f42db",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "multiple-of-chunk",
+      "size": 1016,
+      "chunk": 508,
+      "expected_sha256": "79caaf39911b111a5af0b6ca10b1960a4bcc877680476d3c2312e30b1a9a3b3b",
+      "received_sha256": "79caaf39911b111a5af0b6ca10b1960a4bcc877680476d3c2312e30b1a9a3b3b",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "4095",
+      "size": 4095,
+      "chunk": 508,
+      "expected_sha256": "917bc0c8f5b48abd7ff4f63c2f08727fffee93d7191891177023dfc727f5d055",
+      "received_sha256": "917bc0c8f5b48abd7ff4f63c2f08727fffee93d7191891177023dfc727f5d055",
+      "outcome": "ok"
+    },
+    {
+      "slot": "B",
+      "label": "4096",
+      "size": 4096,
+      "chunk": 508,
+      "expected_sha256": "6edcc454c90bfed1b3cf81777cbecb7eb0f87e30925401d75103668fa82d506d",
+      "received_sha256": "6edcc454c90bfed1b3cf81777cbecb7eb0f87e30925401d75103668fa82d506d",
+      "outcome": "ok"
+    }
+  ],
+  "phone_receipts": [
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 1,
+      "sha256": "6d90fbacc073ee0b4c43f3a3291cecda33764f6d66d14224ad60f471f2c8334b",
+      "phone_time": "2026-12-28T05:02:06.269000Z",
+      "host_time": "2026-12-28T05:01:20.091699Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 507,
+      "sha256": "bd4d8e308a226301f5ab807afac7547e39bb868c52af8ca8c1078954c417a7e6",
+      "phone_time": "2026-12-28T05:02:07.093000Z",
+      "host_time": "2026-12-28T05:01:20.875624Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 508,
+      "sha256": "63da85dc61109df1cb824e2861c01d6806b9b7110f7c8bd6fbb6cb4aceb3a428",
+      "phone_time": "2026-12-28T05:02:08.221000Z",
+      "host_time": "2026-12-28T05:01:22.027485Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 509,
+      "sha256": "4c6012e3a1c2d28e7b0d8b4af37f64c26672193d38c4845c8796bba3c87b7317",
+      "phone_time": "2026-12-28T05:02:09.375000Z",
+      "host_time": "2026-12-28T05:01:23.154375Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 1016,
+      "sha256": "b70ac961cda265f053d8b81924f3cba87f6c38023e4a36a5ef236aa3c1d67ed4",
+      "phone_time": "2026-12-28T05:02:10.528000Z",
+      "host_time": "2026-12-28T05:01:24.315771Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 4095,
+      "sha256": "9665042ec470950efeba391e3c036aea1c1597a9b608941b36e13ca35a730753",
+      "phone_time": "2026-12-28T05:02:11.720000Z",
+      "host_time": "2026-12-28T05:01:25.465648Z"
+    },
+    {
+      "slot": "A",
+      "source_hash": "d6db0d7def10dde3a845e56946e2e2710d7624895f7b7ef5172bde9e896f8522",
+      "size": 4096,
+      "sha256": "aa43785eb9d517a5c9e8f85f2b4661c9b8ffd5b5a1d2f0b2026ba2b80d1ee7ed",
+      "phone_time": "2026-12-28T05:02:12.578000Z",
+      "host_time": "2026-12-28T05:01:26.313370Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 1,
+      "sha256": "88aa3e3b1f22c616b1817981215e7d1e75fa32b22233ebb8477f64600a5ace1f",
+      "phone_time": "2026-12-28T05:01:27.061000Z",
+      "host_time": "2026-12-28T05:01:27.514074Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 507,
+      "sha256": "1c029192256cf2fbbd6582445fad391cc1fbc904e9c47e5435c5d46cb74f4196",
+      "phone_time": "2026-12-28T05:01:27.878000Z",
+      "host_time": "2026-12-28T05:01:28.291853Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 508,
+      "sha256": "63f5a78b20a7984ce8524892d219e62ec9a5ba1562ee4493c783104eed7635a5",
+      "phone_time": "2026-12-28T05:01:28.981000Z",
+      "host_time": "2026-12-28T05:01:29.434990Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 509,
+      "sha256": "d89090d91e77f8506cd55f231ec5e662dfb1c7f4ba2d714cd1fc4f2a388f42db",
+      "phone_time": "2026-12-28T05:01:30.165000Z",
+      "host_time": "2026-12-28T05:01:30.571891Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 1016,
+      "sha256": "79caaf39911b111a5af0b6ca10b1960a4bcc877680476d3c2312e30b1a9a3b3b",
+      "phone_time": "2026-12-28T05:01:31.259000Z",
+      "host_time": "2026-12-28T05:01:31.714944Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 4095,
+      "sha256": "917bc0c8f5b48abd7ff4f63c2f08727fffee93d7191891177023dfc727f5d055",
+      "phone_time": "2026-12-28T05:01:32.096000Z",
+      "host_time": "2026-12-28T05:01:32.507924Z"
+    },
+    {
+      "slot": "B",
+      "source_hash": "dbe60816327f729391b40a9b1e5f9cfadc8c711dcbd99f3f7d8135423ab8e030",
+      "size": 4096,
+      "sha256": "6edcc454c90bfed1b3cf81777cbecb7eb0f87e30925401d75103668fa82d506d",
+      "phone_time": "2026-12-28T05:01:33.106000Z",
+      "host_time": "2026-12-28T05:01:33.411375Z"
+    }
+  ],
+  "rejections": [
+    {
+      "size": 0,
+      "error_code": "invalid_base64",
+      "gatt_writes": 0,
+      "phone_records_delta": 0
+    },
+    {
+      "size": 4097,
+      "error_code": "oversize_record",
+      "gatt_writes": 0,
+      "phone_records_delta": 0
+    },
+    {
+      "size": 5120,
+      "error_code": "oversize_record",
+      "gatt_writes": 0,
+      "phone_records_delta": 0
+    }
+  ],
+  "wrapper_exception": {
+    "scope": "windows_chrome_never_visible_wrapper_only",
+    "used": true,
+    "visible": false,
+    "capture_ref": "live-hygiene"
+  },
+  "actions": [
+    {
+      "seq": 0,
+      "name": "launch_chrome_disposable",
+      "started_at": "2026-12-28T05:00:56.756904Z",
+      "ended_at": "2026-12-28T05:00:57.404166Z",
+      "result": "ok"
+    },
+    {
+      "seq": 1,
+      "name": "load_extension",
+      "started_at": "2026-12-28T05:00:57.404178Z",
+      "ended_at": "2026-12-28T05:00:58.040013Z",
+      "result": "ok"
+    },
+    {
+      "seq": 2,
+      "name": "connect_native",
+      "started_at": "2026-12-28T05:00:58.040041Z",
+      "ended_at": "2026-12-28T05:00:58.179734Z",
+      "result": "ok"
+    },
+    {
+      "seq": 3,
+      "name": "negotiate_ready",
+      "started_at": "2026-12-28T05:00:58.179762Z",
+      "ended_at": "2026-12-28T05:00:58.628472Z",
+      "result": "ok"
+    },
+    {
+      "seq": 4,
+      "name": "connect_phone_A",
+      "started_at": "2026-12-28T05:00:58.628502Z",
+      "ended_at": "2026-12-28T05:01:15.614906Z",
+      "result": "ok"
+    },
+    {
+      "seq": 5,
+      "name": "connect_phone_B",
+      "started_at": "2026-12-28T05:01:15.614931Z",
+      "ended_at": "2026-12-28T05:01:19.753238Z",
+      "result": "ok"
+    },
+    {
+      "seq": 6,
+      "name": "send_boundary_sizes",
+      "started_at": "2026-12-28T05:01:19.753317Z",
+      "ended_at": "2026-12-28T05:01:34.476583Z",
+      "result": "ok"
+    },
+    {
+      "seq": 7,
+      "name": "send_rejected_sizes",
+      "started_at": "2026-12-28T05:01:34.476591Z",
+      "ended_at": "2026-12-28T05:01:44.673543Z",
+      "result": "ok"
+    },
+    {
+      "seq": 8,
+      "name": "observe_phone_receipts",
+      "started_at": "2026-12-28T05:01:44.673566Z",
+      "ended_at": "2026-12-28T05:01:44.850499Z",
+      "result": "ok"
+    },
+    {
+      "seq": 9,
+      "name": "observe_live_hygiene",
+      "started_at": "2026-12-28T05:01:44.850523Z",
+      "ended_at": "2026-12-28T05:01:51.089106Z",
+      "result": "ok"
+    },
+    {
+      "seq": 10,
+      "name": "observe_hygiene",
+      "started_at": "2026-12-28T05:01:51.089127Z",
+      "ended_at": "2026-12-28T05:01:55.535836Z",
+      "result": "ok"
+    }
+  ],
+  "captures": [
+    {
+      "name": "registration-setup",
+      "kind": "registration",
+      "path": "captures/registration-setup",
+      "sha256": "029ef1fcdace3eb009ef0b7b44a60687c0bca7ac3835e36832dbccd4c1a01140",
+      "size": 368
+    },
+    {
+      "name": "test-manifest",
+      "kind": "test_manifest",
+      "path": "captures/test-manifest",
+      "sha256": "24545b499f2cb6317edd9b14cbb4804d0f0e598c3f69f0738e2c3ba2d0e31008",
+      "size": 336
+    },
+    {
+      "name": "baseline-processes",
+      "kind": "process",
+      "path": "captures/baseline-processes",
+      "sha256": "20e9e3344e28b76208e982117022958e8b2063ef261f4df20237d32896f02072",
+      "size": 41
+    },
+    {
+      "name": "chrome-launch",
+      "kind": "chrome_cdp",
+      "path": "captures/chrome-launch",
+      "sha256": "67607c7279fd330d3332022ac2f04e2da83a47bfeeb217d4b49ea1bbd7372744",
+      "size": 960
+    },
+    {
+      "name": "extension-load",
+      "kind": "chrome_cdp",
+      "path": "captures/extension-load",
+      "sha256": "c3e3a94917c5fe795a8b4e6e695b9113ada35dd683558f4be6128b321d457e6a",
+      "size": 47
+    },
+    {
+      "name": "hello-reply",
+      "kind": "host_events",
+      "path": "captures/hello-reply",
+      "sha256": "49a77377b4da42a9f2d5a623d0a374547bceeb39ba054a68e239f9a9ec873b23",
+      "size": 215
+    },
+    {
+      "name": "host-process",
+      "kind": "process",
+      "path": "captures/host-process",
+      "sha256": "6f39d4d2348d10cbba351f8e0c4fa600d7e8fd8b5df01972155ec4dcc7b6f94a",
+      "size": 426
+    },
+    {
+      "name": "phone-binding",
+      "kind": "phone_telemetry",
+      "path": "captures/phone-binding",
+      "sha256": "2e8b082853f278cf9146921b153b186193221c55565bc55c3a819f128b73a6b8",
+      "size": 2337
+    },
+    {
+      "name": "bind-1",
+      "kind": "phone_telemetry",
+      "path": "captures/bind-1",
+      "sha256": "3dccbe0f00bbf2288d6bc34eff161c561ebbede1130b6e7207a8dd83a3c912a6",
+      "size": 190
+    },
+    {
+      "name": "bind-2",
+      "kind": "phone_telemetry",
+      "path": "captures/bind-2",
+      "sha256": "0e608ba6bc7897205fb0bc7411ca89350f5542e08fb3df94deb33b073ab10bb8",
+      "size": 190
+    },
+    {
+      "name": "phone-receipts",
+      "kind": "phone_telemetry",
+      "path": "captures/phone-receipts",
+      "sha256": "ed86df08c114d811829bf2f1dd06d772a5ce28b985c35c3dff288d16f28f3543",
+      "size": 8846
+    },
+    {
+      "name": "connector-messages",
+      "kind": "host_events",
+      "path": "captures/connector-messages",
+      "sha256": "8b823ada4b50f15c51df23a00e130e632c3bf700b0b699f278252333a7c35977",
+      "size": 1419
+    },
+    {
+      "name": "live-hygiene",
+      "kind": "hygiene",
+      "path": "captures/live-hygiene",
+      "sha256": "db5a1d0e1e42c6e63c553ae9d2976131622c7e60b551ae3cc1f23741d906fa62",
+      "size": 1144
+    },
+    {
+      "name": "hygiene-no_filesystem_write_outside_test_dirs",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_filesystem_write_outside_test_dirs",
+      "sha256": "fd0002fc93edaf503a5dc98c80507f69099d6ec6804700f132d7597a2412fb53",
+      "size": 282
+    },
+    {
+      "name": "hygiene-no_registry_write_outside_test_manifest",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_registry_write_outside_test_manifest",
+      "sha256": "90e7a839d1d3cf136b2419f974b84e7e70d37ceadbdb55709d21195c383594b3",
+      "size": 353
+    },
+    {
+      "name": "hygiene-no_top_level_window",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_top_level_window",
+      "sha256": "978df0ce1a76e71862fafc8ec4aa8fe256c69268507dbf642ba97536de46259a",
+      "size": 43
+    },
+    {
+      "name": "hygiene-no_network_endpoint",
+      "kind": "hygiene",
+      "path": "captures/hygiene-no_network_endpoint",
+      "sha256": "978df0ce1a76e71862fafc8ec4aa8fe256c69268507dbf642ba97536de46259a",
+      "size": 43
+    },
+    {
+      "name": "registration-restore",
+      "kind": "registration",
+      "path": "captures/registration-restore",
+      "sha256": "99ffa6289f65fbb45fcbc4e60e31d21a3a3e25c02245d4155a1b784d64f7c300",
+      "size": 296
+    }
+  ],
+  "observations": [
+    {
+      "name": "no_filesystem_write_outside_test_dirs",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_filesystem_write_outside_test_dirs"
+    },
+    {
+      "name": "no_registry_write_outside_test_manifest",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_registry_write_outside_test_manifest"
+    },
+    {
+      "name": "no_top_level_window",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_top_level_window"
+    },
+    {
+      "name": "no_network_endpoint",
+      "result": "none_observed",
+      "evidence_ref": "hygiene-no_network_endpoint"
+    }
+  ],
+  "controls": [
+    {
+      "name": "baseline_observation_before_launch",
+      "result": "pass",
+      "evidence_ref": "baseline-processes"
+    },
+    {
+      "name": "per_phone_expected_digest_differs",
+      "result": "pass",
+      "evidence_ref": "phone-receipts"
+    },
+    {
+      "name": "connector_sees_no_fragments",
+      "result": "pass",
+      "evidence_ref": "connector-messages"
+    },
+    {
+      "name": "rejected_sizes_produce_no_gatt_writes",
+      "result": "pass",
+      "evidence_ref": "phone-receipts"
+    }
+  ],
+  "callbacks": [],
+  "failed_setups": [],
+  "checksum_catalog": {
+    "path": "SHA256SUMS",
+    "sha256": "4dcc8a68984e58f2c54ebeed20940c2fc98389705e2f634d31d6400220881b57"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "for_error": {
+    "code": "scan_failed",
+    "stage": "radio_off"
+  },
+  "native_code": "off",
+  "source": {
+    "name": "RadioState",
+    "read_at": "2026-12-28T05:11:18.105294Z",
+    "read_beside_the_bridge": true,
+    "source": "radio.ps1",
+    "value": "off"
+  }
+}

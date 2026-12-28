@@ -1,0 +1,9 @@
+{
+  "key_removed": "Software\\Google\\Chrome\\NativeMessagingHosts\\me.nagaev.veles.otp24.acceptance.73a3cab65b0c",
+  "other_parent_changes_reported_not_touched": {
+    "added": [],
+    "removed": []
+  },
+  "restored": true,
+  "work_dir": "C:\\veles-acceptance\\runs\\veles-otp24-acc-xrzg_gqs"
+}

@@ -1,0 +1,25 @@
+{
+  "armed": {
+    "candidates": [
+      "rj-1mov44"
+    ],
+    "checked_at": "2026-12-28T05:32:24.270437Z",
+    "connection": "connection-1",
+    "proven": true,
+    "request_id": "rj-1mov44",
+    "slot": "A"
+  },
+  "host_log_for_armed": [
+    {
+      "at": "2026-12-28T05:32:24.072Z",
+      "code": "send_failed",
+      "connection_handle": "connection-1",
+      "request_id": "rj-1mov44",
+      "seq": 18,
+      "stage": "link_lost",
+      "type": "error"
+    }
+  ],
+  "pending_after": [],
+  "shutdown_complete": []
+}

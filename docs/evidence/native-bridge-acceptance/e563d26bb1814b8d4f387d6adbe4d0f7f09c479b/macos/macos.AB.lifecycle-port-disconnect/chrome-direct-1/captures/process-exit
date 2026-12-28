@@ -1,0 +1,6 @@
+{
+  "exit_code": "not observable (Chrome-owned)",
+  "gone_after_s": 0.075,
+  "host_pid": 34730,
+  "trigger": "literal_port_disconnect"
+}

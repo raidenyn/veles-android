@@ -154,3 +154,12 @@ An anchor lists each tracked file with its SHA-256, and the generic key rule of 
 contains a word such as `key`. All 62 values are the hashes of the files. Options: a narrow exception for such lines of the
 anchor files (recommended); leave the scan, so that the anchors cannot be committed and no row can be validated again.
 Answer (2026-12-28): "Add narrow exception (Recommended)".
+
+### 2026-12-28: names of installed software in the records
+
+The Windows records listed the other Chrome native-messaging hosts of the PC and the macOS records the folders that macOS
+protects, some of third-party apps; the repository is public. Three runs were not confirmed by the adjudication. Options:
+record counts and hashes and run all cases again (recommended); publish the lists and repeat only the three runs.
+Answer (2026-12-28): "No reruns. Hide the names in the existing files and continue with the." (the answer ends there).
+So the names were replaced in the stored files (`docs/evidence/native-bridge-acceptance/redaction.md`), the pushed history
+never held them, and the three rows stay open.

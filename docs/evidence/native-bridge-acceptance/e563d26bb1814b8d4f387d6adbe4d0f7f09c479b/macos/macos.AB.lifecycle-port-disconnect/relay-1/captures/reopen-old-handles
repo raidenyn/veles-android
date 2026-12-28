@@ -1,0 +1,20 @@
+{
+  "new_handles": true,
+  "refused": {
+    "connect": {
+      "code": "unknown_handle",
+      "stage": "device_handle",
+      "type": "error"
+    },
+    "disconnect": {
+      "code": "unknown_handle",
+      "stage": "connection_handle",
+      "type": "error"
+    },
+    "stop_scan": {
+      "code": "unknown_handle",
+      "stage": "scan_handle",
+      "type": "error"
+    }
+  }
+}

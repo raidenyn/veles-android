@@ -1,0 +1,25 @@
+{
+  "armed": {
+    "candidates": [
+      "rn-et66nt"
+    ],
+    "checked_at": "2026-12-28T05:10:19.969562Z",
+    "connection": "connection-1",
+    "proven": true,
+    "request_id": "rn-et66nt",
+    "slot": "A"
+  },
+  "host_log_for_armed": [
+    {
+      "at": "2026-12-28T05:10:19.869Z",
+      "code": "send_failed",
+      "connection_handle": "connection-1",
+      "request_id": "rn-et66nt",
+      "seq": 22,
+      "stage": "link_lost",
+      "type": "error"
+    }
+  ],
+  "pending_after": [],
+  "shutdown_complete": []
+}

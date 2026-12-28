@@ -1,0 +1,11 @@
+{
+  "frames": 14,
+  "last_frame": {
+    "api_version": 1,
+    "connection_handle": "connection-2",
+    "envelope_version": 1,
+    "record_length": 172,
+    "type": "message"
+  },
+  "rest_bytes": 0
+}

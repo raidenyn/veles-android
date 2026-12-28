@@ -1,0 +1,8 @@
+{
+  "api_version": 1,
+  "envelope_version": 1,
+  "request_id": "r2-aqngcg",
+  "scan_handle": "scan-1",
+  "status": "started",
+  "type": "scan_state"
+}

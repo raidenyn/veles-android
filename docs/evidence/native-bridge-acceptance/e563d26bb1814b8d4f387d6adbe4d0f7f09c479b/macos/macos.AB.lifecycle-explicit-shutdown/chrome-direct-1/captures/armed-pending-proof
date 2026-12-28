@@ -1,0 +1,15 @@
+{
+  "candidates": [
+    "r9-0pu6b5",
+    "ra-dtsbf2"
+  ],
+  "checked_at": "2026-12-28T05:30:50.153181Z",
+  "connection": "connection-1",
+  "pending_before_trigger": [
+    "r9-0pu6b5",
+    "ra-dtsbf2",
+    "rb-yn76q6"
+  ],
+  "proven": true,
+  "slot": "A"
+}

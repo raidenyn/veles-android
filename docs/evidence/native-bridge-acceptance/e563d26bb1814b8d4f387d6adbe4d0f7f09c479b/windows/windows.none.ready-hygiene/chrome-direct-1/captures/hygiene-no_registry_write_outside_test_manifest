@@ -1,0 +1,13 @@
+{
+  "detail": {
+    "image": "C:\\veles-acceptance\\bin\\veles-native-host.exe",
+    "image_sha256": "7a489487b670287f66b60ecc1fde9c8423877bfa948a9bbe16baa4f98fe643fb",
+    "not_seen": [
+      "the creation of an empty registry key"
+    ],
+    "requested_not_written": 0,
+    "written": [],
+    "written_allowed": 0
+  },
+  "observed": "none_observed"
+}

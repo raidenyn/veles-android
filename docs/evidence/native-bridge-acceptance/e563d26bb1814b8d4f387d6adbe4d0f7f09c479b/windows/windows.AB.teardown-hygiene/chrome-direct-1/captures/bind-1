@@ -1,0 +1,11 @@
+{
+  "bytes": 65,
+  "challenge_sha256": "5a296e7d2c7e8176a3bf6546f67f1050c6a032b64b6743626eaf465f0d08149b",
+  "hits": {
+    "A": 1,
+    "B": 0
+  },
+  "phones_that_logged_it": [
+    "A"
+  ]
+}

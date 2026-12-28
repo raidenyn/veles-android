@@ -5,7 +5,7 @@
   "default_status": "NOT RUN",
   "decision": "OPEN",
   "physical_acceptance_complete": false,
-  "statement": "No run of the production bridge is stored: every row that is not an owner exception is BLOCKED. No OTP-23 waiver or historical PASS is inherited.",
+  "statement": "Runs of the frozen commit on one Windows PC and one Mac, adjudicated by a party that ran no case. Three rows are owner exceptions and three are open (BLOCKED). The decision is open; no release approval or gate pass follows.",
   "identity_distinctions": {
     "production_binary": "veles-native-host[.exe] built by ./gradlew bridgeHostBuild (locked, release, no features); its sha256 is recorded per run",
     "test_manifest": "narrowly scoped native-messaging manifest pointing at that exact executable with one exact extension origin; test-only, not the OTP-25 production registration",
@@ -67,8 +67,21 @@
       "action": "ready-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.none.ready-hygiene/chrome-direct-1",
+          "run_sha256": "10e23ccb02109e6d7198ff01f81334f686534c2cf64c872449cdfddd1e365194",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.A.scanning-hygiene",
@@ -78,7 +91,7 @@
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
       "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "reason": "Not confirmed by the adjudication: the test tool had stopped the scan before the window and endpoint checks. No rerun (owner, 2026-12-28)."
     },
     {
       "id": "windows.AB.transfer-boundaries",
@@ -87,8 +100,27 @@
       "action": "transfer-boundaries",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.transfer-boundaries/chrome-direct-1",
+          "run_sha256": "33de173cbafd9ffd475658eee44c6b9d608bccf75f499020dff357b6f5c832e3",
+          "launch": "direct",
+          "verdict": "PASS"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.transfer-boundaries/chrome-direct-no-monitor",
+          "run_sha256": "56e15cd68bf5a1f04116d46f1923dffc131d2e64c2c5522eb9bfae7be06634aa",
+          "launch": "direct",
+          "verdict": "BLOCKED"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.AB.teardown-hygiene",
@@ -97,8 +129,21 @@
       "action": "teardown-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.teardown-hygiene/chrome-direct-1",
+          "run_sha256": "89dfaeb805f7809975c3c50e1c640496b035404ad6b28c96fc2810be4666763b",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.AB.lifecycle-port-disconnect",
@@ -107,8 +152,29 @@
       "action": "lifecycle-port-disconnect",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-port-disconnect/chrome-direct-1",
+          "run_sha256": "3710fc0ff5b438c4941345d722d2314278a46d1e6c37529048c95751c8469f68",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-port-disconnect/relay-1",
+          "run_sha256": "e35a7652620a9c07b97d95cf35f152bcf142ac58dce370e4d265853d019a4025",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "windows.AB.lifecycle-tab-close",
@@ -117,8 +183,29 @@
       "action": "lifecycle-tab-close",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-tab-close/chrome-direct-1",
+          "run_sha256": "efe3bf4bb4a0b762140b96b0be68327964271b99f1f1fdd4af4cadb38fb19171",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-tab-close/relay-1",
+          "run_sha256": "38a356471ab5785b588f913df05622c63d902d59f8bcb24aa50f9fc6000ca16d",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "windows.AB.lifecycle-pipe-closure",
@@ -127,8 +214,29 @@
       "action": "lifecycle-pipe-closure",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-pipe-closure/chrome-direct-1",
+          "run_sha256": "9b70cc0a2a3a5835a0983dee1b062357f08e35752ce788aeac9e58eedf2be1b6",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-pipe-closure/relay-1",
+          "run_sha256": "9ee38479b2c39740258a38daf2f0c60fd333b67ad6b268620216bc2c0721bae1",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "windows.AB.lifecycle-explicit-shutdown",
@@ -137,8 +245,27 @@
       "action": "lifecycle-explicit-shutdown",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-explicit-shutdown/chrome-direct-1",
+          "run_sha256": "ee0d24e1adb0103b3403c5c57a6d707b78eab3e569682a4d3f5dd75bbba5e39c",
+          "launch": "direct",
+          "verdict": "FAIL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.lifecycle-explicit-shutdown/chrome-direct-2",
+          "run_sha256": "f73e4e998a81a9e2250a1c6b11d1ac3ca4ef164f8a6e5339c836f09280dbd2e0",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.AB.per-phone-failure",
@@ -147,8 +274,21 @@
       "action": "per-phone-failure",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.AB.per-phone-failure/chrome-direct-1",
+          "run_sha256": "aa2e029f466a7c63b7d18d23534fe9131009572dde36570361da390c55ac8f68",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.none.direct-eof-clean",
@@ -157,8 +297,19 @@
       "action": "direct-eof-clean",
       "kind": "direct",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.none.direct-eof-clean/chrome-direct-1",
+          "run_sha256": "6aa62eb0796b3f9d6cb1c388c312aa6a9d678448911cc6f13d04f38d151942f8",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": []
     },
     {
       "id": "windows.none.direct-eof-truncated",
@@ -167,8 +318,19 @@
       "action": "direct-eof-truncated",
       "kind": "direct",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.none.direct-eof-truncated/chrome-direct-1",
+          "run_sha256": "7462706183cd05dc9321f663ddd579011ad1450f8ee64fc75352064310f5fe97",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": []
     },
     {
       "id": "windows.A.error-radio-off",
@@ -177,8 +339,21 @@
       "action": "error-radio-off",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/windows/windows.A.error-radio-off/chrome-direct-1",
+          "run_sha256": "9427221d6a67cec254e5de03012a6977c851bd2f256cd9ebd16388a89b68ce1b",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-windows.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "audit_log_without_key_creation: the creation of an empty registry key is not seen."
+      ]
     },
     {
       "id": "windows.A.error-no-adapter",
@@ -203,7 +378,7 @@
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
       "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "reason": "Not confirmed by the adjudication: access_denied was shown, but recovery was not, because no connect was tried after the service was released. No rerun (owner, 2026-12-28)."
     },
     {
       "id": "macos.none.ready-hygiene",
@@ -212,8 +387,21 @@
       "action": "ready-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.none.ready-hygiene/chrome-direct-1",
+          "run_sha256": "5ee36312821dcb31c2de088df8ab7863f167356bca4e47efa55dd4105935e733",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.A.scanning-hygiene",
@@ -223,7 +411,7 @@
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
       "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "reason": "Not confirmed by the adjudication: the test tool had stopped the scan before the window and endpoint checks. No rerun (owner, 2026-12-28)."
     },
     {
       "id": "macos.AB.transfer-boundaries",
@@ -232,8 +420,21 @@
       "action": "transfer-boundaries",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.transfer-boundaries/chrome-direct-1",
+          "run_sha256": "ecd4d72c3d90e8830fec149a4764eab7198ac8eb2d958412c0f05f6967a89b79",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.AB.teardown-hygiene",
@@ -242,8 +443,21 @@
       "action": "teardown-hygiene",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.teardown-hygiene/chrome-direct-1",
+          "run_sha256": "a9f2779dc1d2640978204202b8a3ee5539772a9a13fefcf9301ab797cb4986d2",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.AB.lifecycle-port-disconnect",
@@ -252,8 +466,29 @@
       "action": "lifecycle-port-disconnect",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-port-disconnect/chrome-direct-1",
+          "run_sha256": "4171357475a4935385a6ab02e45741931d10c1fecf39b80adff417087ac31f44",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-port-disconnect/relay-1",
+          "run_sha256": "f944eac2a09e9b529770fb011217040cf41ea3bf1281fbec11ac806df1f29380",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "macos.AB.lifecycle-tab-close",
@@ -262,8 +497,29 @@
       "action": "lifecycle-tab-close",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-tab-close/chrome-direct-1",
+          "run_sha256": "7ebf45c603a42f268f6ccc97308cc2d3badeb7c1cf9ee7106999184e968cb1f3",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-tab-close/relay-1",
+          "run_sha256": "973f4a96a3bdebd963cc3245f198d9324d478197d2690a02989c407e431e1302",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "macos.AB.lifecycle-pipe-closure",
@@ -272,8 +528,29 @@
       "action": "lifecycle-pipe-closure",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-pipe-closure/chrome-direct-1",
+          "run_sha256": "dc2b3b033aec7a8561ddb52ab3286340aaac175fe670485c188e4b1421f61a95",
+          "launch": "direct",
+          "verdict": "PARTIAL"
+        },
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-pipe-closure/relay-1",
+          "run_sha256": "d9c7986482857be9822d6245b1de4e68473e927a36281c2d3f29f091c0dd0308",
+          "launch": "relay",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped.",
+        "The outcome of each pending request after an abrupt end.",
+        "A direct run does not show the bridge's last output; the relay run does not show Chrome's own pipes."
+      ]
     },
     {
       "id": "macos.AB.lifecycle-explicit-shutdown",
@@ -282,8 +559,21 @@
       "action": "lifecycle-explicit-shutdown",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.lifecycle-explicit-shutdown/chrome-direct-1",
+          "run_sha256": "6f0d90cff28680eab507da946b0c1ffe1af3bf8cabbf1c5ea6703ad93adfbf44",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.AB.per-phone-failure",
@@ -292,8 +582,21 @@
       "action": "per-phone-failure",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.AB.per-phone-failure/chrome-direct-1",
+          "run_sha256": "0b568a81e8b2633277db921b2027adf1441aef76a78aae561675fc7cec822a9d",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.none.direct-eof-clean",
@@ -302,8 +605,19 @@
       "action": "direct-eof-clean",
       "kind": "direct",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.none.direct-eof-clean/chrome-direct-1",
+          "run_sha256": "30c62243af36a9b69987c29f2c66ef0d2c0964b118f6ed345fd75abef1a63cae",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": []
     },
     {
       "id": "macos.none.direct-eof-truncated",
@@ -312,8 +626,19 @@
       "action": "direct-eof-truncated",
       "kind": "direct",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.none.direct-eof-truncated/chrome-direct-1",
+          "run_sha256": "2ede3bfa6d8adf869193625384ca2123fc7128664255c6521bb3db6b0c011651",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": []
     },
     {
       "id": "macos.A.error-radio-off",
@@ -322,8 +647,21 @@
       "action": "error-radio-off",
       "kind": "chrome",
       "binary": "production veles-native-host (bridgeHostBuild); NOT scaffold otp23-host, NOT host-test-driver",
-      "status": "BLOCKED",
-      "reason": "No run of the production bridge on this platform is stored yet."
+      "status": "PASS",
+      "runs": [
+        {
+          "path": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/macos/macos.A.error-radio-off/chrome-direct-1",
+          "run_sha256": "f2dd7a2006bc782db0a4b00983510ef8e4898d11cff5a83f5d0c0ca667765e30",
+          "launch": "direct",
+          "verdict": "PASS"
+        }
+      ],
+      "anchor": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/anchor-macos.json",
+      "cases": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b/cases.json",
+      "adjudication": "adjudication.md",
+      "not_shown": [
+        "before_after_comparison: a write undone between the two comparisons is not seen; folders that macOS protects are skipped."
+      ]
     },
     {
       "id": "macos.A.error-no-adapter",
@@ -362,5 +700,6 @@
     "a separate authenticated review of the raw captures by a party independent of the operator, on a system the operator does not control (e.g. a signed review record) - NOT performed or verifiable by the tooling; adjudication.json fields are self-attested",
     "comparison of recorded phone identity and clock claims against the phones' own telemetry by that reviewer",
     "final production identity/TCC acceptance remains deferred to OTP-25"
-  ]
+  ],
+  "frozen_commit": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b"
 }

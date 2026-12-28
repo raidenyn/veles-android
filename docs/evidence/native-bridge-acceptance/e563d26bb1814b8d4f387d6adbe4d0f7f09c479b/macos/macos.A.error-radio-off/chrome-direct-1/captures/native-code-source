@@ -1,0 +1,14 @@
+{
+  "for_error": {
+    "code": "scan_failed",
+    "stage": "radio_off"
+  },
+  "native_code": "off",
+  "source": {
+    "name": "IOBluetoothPreferenceGetControllerPowerState",
+    "read_at": "2026-12-28T05:34:08.094818Z",
+    "read_beside_the_bridge": true,
+    "source": "radio.c in the approved test app",
+    "value": "off"
+  }
+}

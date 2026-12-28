@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "completionCount": 11,
+  "disconnect": {
+    "at": "2026-12-28T05:30:50.153Z",
+    "message": "Native host has exited."
+  },
+  "eventCount": 6,
+  "hostName": "me.nagaev.veles.otp24.acceptance.ca2507d4c46b",
+  "pending": [],
+  "portOpen": false
+}
