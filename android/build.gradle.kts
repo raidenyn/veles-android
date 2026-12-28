@@ -39,13 +39,16 @@ spotless {
 
 // ---- Inputs owned by the repository root ------------------------------------------------
 // The Android build accesses exactly these paths outside android/: the shared protocol fixtures,
-// the pinned NDK version (rust/ndk-version, also read by the Rust build) and the shared hook
-// script. `layout.settingsDirectory` is android/, so one helper keeps the `../` arithmetic in a
-// single place; the two fixture roots are published for app/build.gradle.kts.
+// the pinned NDK version (rust/ndk-version, also read by the Rust build), the recorded run of the
+// locked phone and the shared hook script. `layout.settingsDirectory` is android/, so one helper
+// keeps the `../` arithmetic in a single place; the fixture roots and the record are published
+// for app/build.gradle.kts.
 fun repositoryRootFile(path: String): File = layout.settingsDirectory.dir("../$path").asFile
 
 extra["protocolV1Dir"] = repositoryRootFile("protocol/v1")
 extra["protocolConformanceDir"] = repositoryRootFile("protocol/conformance")
+// The recorded run that LockedPhoneTest replays.
+extra["lockedPhoneRun"] = repositoryRootFile("docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/run.json")
 // Single source of truth: rust/ndk-version is read here and by the Rust build (design D5).
 extra["ndkVersion"] = repositoryRootFile("rust/ndk-version").readText().trim()
 
