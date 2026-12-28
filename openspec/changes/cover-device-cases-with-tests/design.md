@@ -111,7 +111,7 @@ R is a new replay test of the extension (D4), H a new test of the native host (D
 
 `web-extension/test/connector/recorded-host.ts` starts from `probes/recorded-host.ts`. `RecordedRun.start(record, options)` reads the log and starts the page with two remembered phones at the first two addresses that the page asks for in the record. A record with only one such address leaves the second phone without an address, unless the test gives one.
 
-- **Requests:** `hello`, `connect`, `start_scan`, `stop_scan`, `disconnect` and `shutdown` get the next recorded answer for the same port, type and target, after the recorded delay. A recorded request without an answer stays open. One without a record fails the test with the record, the request and the time.
+- **Requests:** `hello`, `connect`, `start_scan`, `stop_scan`, `disconnect` and `shutdown` get the next recorded answer for the same port, type and target, after the recorded delay. A recorded request without an answer fails the test, unless the test says that it stays open. One without a record fails the test with the record, the request and the time.
 - **Without a request:** link ends, scan errors and port ends come at their recorded time. Found devices come at the recorded delay after the start of their scan.
 - **Phones:** the harness's test phones answer the handshake and the pull at once. `phoneAt` says which phone answers at an address that a search found. A test sends codes itself; it must do so in a run longer than 180 s, as the page ends a session that is idle that long.
 - **User:** the logs do not say what was clicked. The test calls `handleAction` at the time of the recorded request that followed.
