@@ -39,12 +39,26 @@ describe('checkCase', () => {
         [{ do: 'click', action: 'x', needsTime: true }, /needsTime/],
         [{ do: 'computer', action: 'clickToolbar' }, /number of clicks/],
         [{ do: 'computer', action: 'clickToolbar', value: '0' }, /number of clicks/],
+        [{ do: 'toolbar', count: 0 }, /count/],
+        [{ do: 'quiet', seconds: 1, reason: 'x', none: ['conect'] }, /"none" must be/],
+        [{ do: 'phoneState', phone: 'a', name: 'x', same: ['bnk'] }, /unknown field "same"/],
         [{ do: 'codeShown' }, /no earlier step made "last"/],
-        [{ do: 'expectState', phone: 'a', name: 'before' }, /no earlier step made "before"/],
+        [
+            { do: 'expectState', phone: 'a', name: 'before', same: ['bank'] },
+            /no earlier step made "before"/,
+        ],
         [{ do: 'delay', seconds: 1, reason: 'x', since: 'start' }, /no earlier mark "start"/],
         [{ do: 'delay', seconds: 1, reason: 'x', since: 'ready' }, /ready/],
     ] as const)('reports %o', (step, message) => {
         expect(only([step as unknown as Step])).toMatch(message);
+    });
+
+    it.each([
+        [{ do: 'expectState', phone: 'a', name: 'x' }, /"same" or "other"/],
+        [{ do: 'expectState', phone: 'a', name: 'x', same: ['bnk'] }, /"same" must be/],
+    ] as const)('reports a state check that checks nothing: %o', (step, message) => {
+        const steps = [{ do: 'phoneState', phone: 'a', name: 'x' }, step] as unknown as Step[];
+        expect(only(steps)).toMatch(message);
     });
 
     it('reports an action that the platform does not have', () => {

@@ -42,7 +42,12 @@ describe('identity', () => {
 });
 
 describe('mayRun', () => {
-    const run = { fakeHost: false, known: false, command: 'npm run device-matrix -- c.json out' };
+    const run = {
+        fakeHost: false,
+        realDevices: true,
+        known: false,
+        command: 'npm run device-matrix -- c.json out',
+    };
 
     it('refuses a long run without a passed rehearsal and gives the command', () => {
         const refusal = mayRun({ ...run, seconds: 60 });
@@ -54,7 +59,15 @@ describe('mayRun', () => {
     it('allows a short, a rehearsed and a fake-host run', () => {
         expect(mayRun({ ...run, seconds: 59 })).toBeNull();
         expect(mayRun({ ...run, seconds: 600, known: true })).toBeNull();
-        expect(mayRun({ ...run, seconds: 600, fakeHost: true })).toBeNull();
+        const fake = { ...run, seconds: 600, fakeHost: true, realDevices: false };
+        expect(mayRun(fake)).toBeNull();
+    });
+});
+
+describe('mayRun with real devices', () => {
+    it('does not let the fake host take the place of a rehearsal', () => {
+        const run = { seconds: 600, known: false, command: 'c' };
+        expect(mayRun({ ...run, fakeHost: true, realDevices: true })).not.toBeNull();
     });
 });
 

@@ -76,10 +76,16 @@ export function hold(loaded: Loaded | null): Promise<{ release(): Promise<void> 
     return holdDevices(endpoint ? [{ role: 'computer', id: computerId(endpoint) }] : []);
 }
 
-/** Starts the tunnel of the computer and waits for the browser behind it. */
-export async function tunnel(loaded: Loaded, clock: Clock): Promise<() => void> {
+/** Starts the tunnel of the computer, when it has one. */
+export function startTunnel(loaded: Loaded): () => void {
     const config = chosen(loaded);
     const running = config.tunnel.length > 0 ? start(config.tunnel, '') : null;
+    return () => running?.end();
+}
+
+/** Waits for the browser behind the tunnel. */
+export async function browserUp(loaded: Loaded, clock: Clock): Promise<void> {
+    const config = chosen(loaded);
     await waitFor(
         () =>
             fetch(`${config.cdp}/json/version`).then(
@@ -88,7 +94,6 @@ export async function tunnel(loaded: Loaded, clock: Clock): Promise<() => void> 
             ),
         { what: 'the browser of the computer', clock },
     );
-    return () => running?.end();
 }
 
 export interface Attached {

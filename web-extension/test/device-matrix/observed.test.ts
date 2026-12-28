@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { forbidden, nextMessage, openSession, pairedPeer, quietLeft } from './observed.ts';
+import {
+    forbidden,
+    MessageWaits,
+    nextMessage,
+    openSession,
+    pairedPeer,
+    quietFrom,
+    quietLeft,
+    sessionChange,
+} from './observed.ts';
 import type { LogEntry } from './tap.ts';
 
 const entry = (at: number, dir: LogEntry['dir'], data: object, port = 1): LogEntry => ({
@@ -71,5 +80,52 @@ describe('pairedPeer', () => {
         const before = [peer('b', 'active'), peer('p', 'pending')];
         const after = [peer('b', 'active'), peer('p', 'active_activation_pending')];
         expect(pairedPeer(before, after)).toBe('p');
+    });
+});
+
+describe('MessageWaits', () => {
+    const wanted = { dir: 'out' as const, type: 'connect', port: 1 };
+
+    it('does not count a message that was there before the last step that does something', () => {
+        const waits = new MessageWaits();
+        waits.before({ do: 'click' }, 2);
+        waits.before({ do: 'event' }, 5);
+        expect(waits.take(log, wanted)).toBe(true);
+        expect(waits.take(log, wanted)).toBe(false);
+    });
+
+    it('keeps the floor through the steps that only read', () => {
+        const waits = new MessageWaits();
+        waits.before({ do: 'phone' }, 4);
+        for (const read of ['phones', 'mark', 'delay', 'quiet', 'text']) {
+            waits.before({ do: read }, 9);
+        }
+        expect(waits.take(log, wanted)).toBe(false);
+    });
+});
+
+describe('quietFrom', () => {
+    it('looks back to the named mark, or to the last ready', () => {
+        expect(quietFrom(log, 'ended')).toBe(2);
+        expect(quietFrom(log, 'ready')).toBe(1);
+        expect(() => quietFrom(log, 'never')).toThrow(/never/);
+    });
+});
+
+describe('sessionChange', () => {
+    it('is another session only when none of the earlier one is left', () => {
+        expect(sessionChange(['a'], ['a', 'b'])).toBe('same');
+        expect(sessionChange(['a', 'a'], ['a'])).toBe('same');
+        expect(sessionChange(['a'], ['b'])).toBe('other');
+    });
+
+    it('is another session when there is no link now', () => {
+        expect(sessionChange(['a'], null)).toBe('other');
+    });
+
+    it('cannot say when a link holds no code, now or before', () => {
+        expect(sessionChange(['a'], [])).toBe('unknown');
+        expect(sessionChange([], ['b'])).toBe('unknown');
+        expect(sessionChange(null, ['b'])).toBe('unknown');
     });
 });

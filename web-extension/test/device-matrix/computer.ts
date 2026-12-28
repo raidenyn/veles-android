@@ -23,7 +23,8 @@ export type Start = (
 ) => { lines: AsyncIterable<string>; end(): void };
 
 export const start: Start = ([program, ...args], input) => {
-    const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    // Its own process group: Ctrl+C in the terminal must not end a tunnel that the restore needs.
+    const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'], detached: true });
     // A connection that fails ends the lines; it must not end the run before the devices are put back.
     child.stdin.on('error', () => undefined);
     child.stdin.end(input);
@@ -33,6 +34,11 @@ export const start: Start = ([program, ...args], input) => {
 export function parseObserver(text: string): HostExit[] {
     const hosts = new Map<number, HostExit>();
     for (const line of text.split('\n')) {
+        const unwatched = /^no handle pid=(\d+)/.exec(line.trim());
+        if (unwatched) {
+            const pid = Number(unwatched[1]);
+            hosts.set(pid, { pid, seen: 0, exit: null, code: null });
+        }
         const found = /^(seen|exit) at=(\d+) pid=(\d+)(?: code=(\d+))?/.exec(line.trim());
         if (!found) continue;
         const [, kind, at, pid, code] = found;
@@ -132,6 +138,7 @@ const HOLD = { windows: 'hold.ps1' };
 const ACTIONS: Record<string, Action> = {
     killHost: { files: HOST, does: 'kill' },
     hosts: { files: HOST, does: 'hosts' },
+    replacedHosts: { files: HOST, does: 'replacedHosts' },
     removeHost: { files: HOST, does: 'remove', opposite: 'restoreHost' },
     replaceHost: { files: HOST, does: 'replace', opposite: 'restoreHost' },
     restoreHost: { files: HOST, does: 'restore', restores: 'restoreHost' },
@@ -231,7 +238,7 @@ class ShellComputer implements ComputerControl {
         }
         if (action.files === RADIO) await this.radioState(action.does);
         if (action.restores) await this.options.undo.done(this.step(action.restores));
-        return name === 'hosts' ? Number(result) : result;
+        return name === 'hosts' || name === 'replacedHosts' ? Number(result) : result;
     }
 
     run(name: string, value = ''): Promise<unknown> {

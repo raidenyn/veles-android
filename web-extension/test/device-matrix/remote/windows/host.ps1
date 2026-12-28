@@ -4,6 +4,7 @@ $original = Join-Path $Root 'host.orig.json'
 $keys = 'Google\Chrome', 'Google\Chrome for Testing' | ForEach-Object { "HKCU:\Software\$_\NativeMessagingHosts\me.nagaev.veles.bridge" }
 if ($Action -eq 'kill') { Get-TestHosts | Stop-Process -Force; "result $(Now)" }
 if ($Action -eq 'hosts') { "result $(@(Get-TestHosts).Count)" }
+if ($Action -eq 'replacedHosts') { "result $(@(Get-TestHosts | Where-Object { $_.Path -like "$Root\host2\*" }).Count)" }
 if ($Action -eq 'clock') { "result $(Now)" }
 if ($Action -eq 'hash') {
     $path = (Get-Content $manifest -Raw | ConvertFrom-Json).path

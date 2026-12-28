@@ -19,7 +19,8 @@ import {
     devices,
     hold,
     loadConfig,
-    tunnel,
+    browserUp,
+    startTunnel,
     type Attached,
     type Loaded,
 } from './setup-run.ts';
@@ -113,7 +114,8 @@ async function copyFiles(context: Context): Promise<void> {
 async function startBrowser(context: Context): Promise<void> {
     await remote(context, 'args', debugPort(context.config.tunnel));
     await context.attached.devices.computer.run('startBrowser');
-    context.closing.push(await tunnel(context.loaded, realClock));
+    context.closing.push(startTunnel(context.loaded));
+    await browserUp(context.loaded, realClock);
 }
 
 async function loadExtension(context: Context): Promise<void> {

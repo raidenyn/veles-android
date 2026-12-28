@@ -8,7 +8,14 @@ import type { PhoneRole, Platform, StateField, Step } from './case.ts';
 import { shows, type Codes } from './codes.ts';
 import type { ComputerControl } from './computer.ts';
 import type { Sample } from './locked.ts';
-import { forbidden, quietLeft, openSession, pairedPeer } from './observed.ts';
+import {
+    forbidden,
+    openSession,
+    pairedPeer,
+    quietFrom,
+    quietLeft,
+    sessionChange,
+} from './observed.ts';
 import type { Phone, Undo } from './phone.ts';
 import type { Run } from './steps.ts';
 import { waitFor } from './waits.ts';
@@ -49,10 +56,17 @@ interface Kept {
     event?: string;
 }
 
+type StateFields = Awaited<ReturnType<Phone['state']>>;
+
+interface PhoneState {
+    fields: StateFields;
+    sessions: string[] | null;
+}
+
 export class DeviceSteps {
     private readonly run: Run;
     private readonly kept = new Map<string, Kept>();
-    private readonly states = new Map<string, Record<string, string>>();
+    private readonly states = new Map<string, PhoneState>();
     private readonly addresses = new Map<string, string>();
 
     constructor(run: Run) {
@@ -260,6 +274,7 @@ export class DeviceSteps {
             connected: connected(rows[await this.rowIndex(step.phone ?? 'a')] ?? ''),
         };
         this.run.note({ sample });
+        if (this.run.rehearsal && step.needsTime) this.run.notJudged();
     }
 
     // Pairing and the state of a phone.
@@ -274,6 +289,7 @@ export class DeviceSteps {
         if ((await close.count()) > 0) await close.first().click();
         await page.locator('[data-action="open_pairing"]:visible').click();
         await page.locator('[data-action="connect"]:visible').first().click({ timeout: 60_000 });
+        this.run.secrets.add(code);
         await page.locator('input:visible').first().fill(code);
         await page.getByRole('button', { name: 'Pair', exact: true }).first().click();
         let added: string | undefined;
@@ -286,23 +302,24 @@ export class DeviceSteps {
         await this.devices.undo.done({ do: 'pair', phone: role });
     }
 
-    private async sessionId(role: PhoneRole): Promise<string> {
+    /** The sessions of the codes that the phone's link holds; null without a link. */
+    private async sessions(role: PhoneRole): Promise<string[] | null> {
         const row = await this.row(role);
         const button = row.locator('[data-action="disconnect"]');
-        if ((await button.count()) === 0) return '';
+        if ((await button.count()) === 0) return null;
         const handle = await button.first().getAttribute('data-handle');
-        return openSession(
+        const joined = await openSession(
             this.run.page.evaluate(async (connection) => {
                 const events = await globalThis.velesDebug?.pullAll(connection ?? undefined);
                 return (events ?? []).map((e) => Array.from(e.sessionIdPrefix).join('.')).join();
             }, handle),
         );
+        return joined === '' ? [] : joined.split(',').map(hash);
     }
 
-    private async stateOf(step: Step): Promise<Record<string, string>> {
-        const state = await this.phoneOf(step).state();
-        const session = hash(await this.sessionId(step.phone ?? 'a'));
-        return { ...state, session };
+    private async stateOf(step: Step): Promise<PhoneState> {
+        const fields = await this.phoneOf(step).state();
+        return { fields, sessions: await this.sessions(step.phone ?? 'a') };
     }
 
     private async phoneState(step: Step): Promise<void> {
@@ -310,13 +327,22 @@ export class DeviceSteps {
     }
 
     private async expectState(step: Step): Promise<void> {
-        const before = this.states.get(step.name ?? 'last') ?? {};
+        const before = this.states.get(step.name ?? 'last');
         const now = await this.stateOf(step);
-        const differs = (field: StateField) => now[field] !== before[field];
-        const wrong = [
-            ...(step.same ?? []).filter(differs).map((field) => `${field} differs`),
-            ...(step.other ?? []).filter((f) => !differs(f)).map((field) => `${field} is the same`),
-        ];
+        const change = sessionChange(before?.sessions ?? null, now.sessions);
+        const holds = (field: StateField, wanted: 'same' | 'other'): boolean => {
+            if (field === 'session') return change === wanted;
+            return (
+                (now.fields[field as keyof StateFields] ===
+                    before?.fields[field as keyof StateFields]) ===
+                (wanted === 'same')
+            );
+        };
+        const failed = (fields: StateField[] | undefined, wanted: 'same' | 'other') =>
+            (fields ?? [])
+                .filter((field) => !holds(field, wanted))
+                .map((field) => `${field} is not ${wanted}`);
+        const wrong = [...failed(step.same, 'same'), ...failed(step.other, 'other')];
         if (wrong.length > 0) throw new Error(wrong.join(', '));
         this.run.note({ state: step.name ?? 'last', as: 'expected' });
     }
@@ -327,7 +353,7 @@ export class DeviceSteps {
         const computer = this.devices.computer;
         let count = 0;
         await this.until(step, `${step.value} hosts`, async () => {
-            count = (await computer.run('hosts')) as number;
+            count = (await computer.run(step.action ?? 'hosts')) as number;
             return step.value === undefined || count === Number(step.value);
         });
         this.run.note({ hosts: count });
@@ -335,7 +361,7 @@ export class DeviceSteps {
 
     private async computer(step: Step): Promise<void> {
         const action = step.action ?? '';
-        if (action === 'hosts') return this.hosts(step);
+        if (action === 'hosts' || action === 'replacedHosts') return this.hosts(step);
         const value =
             action === 'holdService'
                 ? (await this.peerOf((step.value ?? 'a') as PhoneRole)).platformHint
@@ -365,7 +391,10 @@ export class DeviceSteps {
     }
 
     private async quiet(step: Step): Promise<void> {
-        const from = this.run.entries.length;
+        // A window from a mark or a `ready` covers what came since then, not only from now on.
+        const from = step.since
+            ? quietFrom(this.run.entries, step.since) + 1
+            : this.run.entries.length;
         const length = this.run.rehearsal ? 1000 : (step.seconds ?? 0) * 1000;
         const end =
             this.run.clock.now() + (step.since && !this.run.rehearsal ? this.left(step) : length);

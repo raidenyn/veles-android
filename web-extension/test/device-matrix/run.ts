@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { attach, launch, type Browser } from './browser.ts';
 import { checkCase, fixedSeconds, type Case, type Platform, type Step } from './case.ts';
 import { configSecrets } from './config.ts';
-import { onSignals, type Place } from './outside.ts';
+import { onSignals, settle, type Place } from './outside.ts';
 import { fileStore, mayRun } from './rehearsal.ts';
 import {
     endTiming,
@@ -25,13 +25,14 @@ import {
     hold,
     identityOf,
     loadConfig,
-    tunnel,
+    browserUp,
+    startTunnel,
     type Attached,
     type Loaded,
 } from './setup-run.ts';
 import { Run, type Options } from './steps.ts';
-import { storeRehearsal, storeRun } from './store.ts';
-import { realClock } from './waits.ts';
+import { storeRehearsal, storeRun, withoutSecrets } from './store.ts';
+import { realClock, stoppable } from './waits.ts';
 
 const USAGE =
     'usage: run.ts <case.json> <output folder> [--computer windows|macos] [--rehearse] ' +
@@ -59,6 +60,15 @@ function parse(args: string[]): Arguments {
         rehearsal: args.includes('--rehearse'),
         command: `npm run device-matrix -- ${args.filter((a) => a !== '--rehearse').join(' ')}`,
     };
+}
+
+/** Ctrl+C stops it, which ends every wait; the run then puts the devices back as after a failure. */
+const clock = stoppable(realClock);
+
+/** Prints a problem without the ids and codes of the run. */
+function say(session: Session, message: string): void {
+    const config = session.loaded ? configSecrets(session.loaded.config) : [];
+    console.error(withoutSecrets(message, [...(session.run?.secrets ?? []), ...config]));
 }
 
 /** Everything that a run holds and has to give back. */
@@ -103,10 +113,12 @@ async function open(session: Session): Promise<Run> {
     const { options, loaded } = session;
     session.closing.push((await hold(loaded)).release);
     if (loaded) {
-        session.closing.push(await tunnel(loaded, realClock));
+        session.closing.push(startTunnel(loaded));
         const secret = (text: string) => session.run?.secrets.add(text);
-        session.attached = devices(loaded, realClock, secret, (step) => act(session, step));
+        session.attached = devices(loaded, clock, secret, (step) => act(session, step));
+        // Before the browser is awaited: a killed run may have left it closed.
         await recover(session, 'phones and computer');
+        await browserUp(loaded, clock);
     }
     const pc = loaded?.config.computers[loaded.platform];
     const endpoint = pc?.cdp ?? process.env.VELES_BROWSER_CDP;
@@ -116,7 +128,7 @@ async function open(session: Session): Promise<Run> {
     session.browser = browser;
     const run = new Run(browser, options, {
         devices: session.attached?.devices,
-        clock: realClock,
+        clock,
         attach: async () => (session.browser = await connect()),
     });
     session.run = run;
@@ -142,6 +154,7 @@ async function gate(session: Session, run: Run): Promise<string | null> {
     const refusal = mayRun({
         seconds: fixedSeconds(test),
         fakeHost: options.fakeHost,
+        realDevices: loaded !== null || process.env.VELES_BROWSER_CDP !== undefined,
         known: id !== null && (await fileStore(process.env, homedir()).has(id)),
         command: options.command,
     });
@@ -211,9 +224,8 @@ async function endObservation(
 async function restore(session: Session): Promise<void> {
     const { attached } = session;
     if (!attached) return;
-    for (const role of ['a', 'b'] as const) {
-        await attached.phones[role].settled().catch(() => undefined);
-    }
+    clock.resume();
+    await settle(attached.phones);
     session.notRestored = await attached.opposites.restore();
     if (session.notRestored.length > 0) {
         console.error(`NOT put back: ${session.notRestored.join(', ')}`);
@@ -236,13 +248,15 @@ async function execute(session: Session, run: Run): Promise<boolean> {
     } catch (error) {
         failure = error;
     }
+    clock.resume();
     await run.cleanUp();
     const cleanedAt = realClock.now();
     const times = test.times === true ? timing : null;
     const problems = await endObservation(session, run, times, cleanedAt);
+    if (attached) problems.push(...(await settle(attached.phones)));
     if (timing && !test.times) await writeClocks(session, timing);
     await restore(session);
-    if (failure) console.error((failure as Error).message);
+    if (failure) say(session, (failure as Error).message);
     const clean = await store(session, run, problems, (cleanedAt - began) / 1000);
     if (options.rehearsal && clean && id !== null) {
         await fileStore(process.env, homedir()).add(id, { passed: true });
@@ -267,13 +281,13 @@ async function store(
     const { output, tap } = options;
     if (options.rehearsal) {
         const passed = run.completed && notRestored.length === 0 && found.length === 0;
-        for (const problem of found) console.error(problem);
+        for (const problem of found) say(session, problem);
         await storeRehearsal(run, output, passed, notRestored);
         return passed;
     }
     const locked = hasSamples(test) ? await storeLocked(output, run.entries) : [];
     const problems = [...found, ...locked];
-    for (const problem of problems) console.error(problem);
+    for (const problem of problems) say(session, problem);
     return storeRun(run, { output, tap, test, seconds, notRestored, problems });
 }
 
@@ -313,22 +327,23 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         return;
     }
-    const off = onSignals(process, async () => {
-        await session.attached?.devices.computer.endObserver().catch(() => undefined);
-        await restore(session);
-        await close(session);
-        process.exit(130);
+    let stopped = false;
+    const off = onSignals(process, () => {
+        stopped = true;
+        clock.stop();
+        return Promise.resolve();
     });
     let clean = false;
     try {
         clean = await execute(session, await open(session));
     } catch (error) {
-        console.error((error as Error).message);
+        say(session, (error as Error).message);
     } finally {
         await restore(session);
         await close(session);
         off();
     }
+    if (stopped) process.exit(130);
     const name = session.options.rehearsal ? 'rehearsal passed' : 'clean';
     console.log(clean ? name : 'NOT clean: see the output folder');
     if (!clean) process.exitCode = 1;

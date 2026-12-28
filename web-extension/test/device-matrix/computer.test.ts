@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Platform, Step } from './case.ts';
-import { computer, parseObserver, withArguments, type Start } from './computer.ts';
+import { computer, parseObserver, start, withArguments, type Start } from './computer.ts';
 import type { Computer } from './config.ts';
 import type { Exec } from './exec.ts';
 import type { Clock } from './waits.ts';
@@ -226,4 +226,24 @@ describe('observer', () => {
             expect(state.scripts.at(-1)).toContain('observe.stop');
         },
     );
+});
+
+describe('parseObserver of a host that cannot be watched', () => {
+    it('keeps it as a host without an exit, so that a timed run is not clean', () => {
+        expect(parseObserver('no handle pid=7')).toEqual([
+            { pid: 7, seen: 0, exit: null, code: null },
+        ]);
+    });
+});
+
+describe('start', () => {
+    it('keeps the program out of the reach of Ctrl+C in the terminal', async () => {
+        const own = '/proc/self/stat';
+        const running = start(['cat', own], '');
+        let line = '';
+        for await (const next of running.lines) line = next;
+        const [, , , , group] = line.split(' ');
+        const mine = (await import('node:fs')).readFileSync(own, 'utf8').split(' ')[4];
+        expect(group).not.toBe(mine);
+    });
 });

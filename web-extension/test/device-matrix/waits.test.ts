@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { waitFor, type Clock } from './waits.ts';
+import { stoppable, waitFor, type Clock } from './waits.ts';
 
 function fakeClock(): Clock {
     let at = 0;
@@ -34,5 +34,26 @@ describe('waitFor', () => {
         const read = async () => (clock.now() >= 1_000 ? true : null);
         const options = { what: 'x', clock, timeout: 1_000, every: 300 };
         await expect(waitFor(read, options)).resolves.toBe(true);
+    });
+});
+
+describe('stoppable', () => {
+    const never: Clock = { now: () => 0, sleep: () => new Promise(() => undefined) };
+
+    it('ends a sleep that is under way and refuses the next one', async () => {
+        const clock = stoppable(never);
+        const sleeping = clock.sleep(1_800_000);
+        clock.stop();
+        await expect(sleeping).rejects.toThrow(/stopped/);
+        await expect(clock.sleep(1)).rejects.toThrow(/stopped/);
+        expect(clock.stopped).toBe(true);
+    });
+
+    it('sleeps again after resume, for what puts the devices back', async () => {
+        const clock = stoppable(fakeClock());
+        clock.stop();
+        clock.resume();
+        await clock.sleep(5);
+        expect(clock.now()).toBe(5);
     });
 });

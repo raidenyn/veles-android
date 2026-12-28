@@ -87,6 +87,7 @@ export const COMPUTER_ACTIONS: Record<string, { reads: boolean; platforms: reado
                 'clearClipboard',
                 'restoreClipboard',
                 'hosts',
+                'replacedHosts',
             ]),
         ),
         holdService: { reads: false, platforms: ['windows'] },
@@ -102,6 +103,8 @@ type Kind =
     | 'role'
     | 'row'
     | 'strings'
+    | 'fields'
+    | 'messages'
     | 'shape'
     | 'events'
     | 'target';
@@ -128,15 +131,18 @@ const FIELDS: Record<string, Kind> = {
     fail: 'boolean',
     holds: 'boolean',
     pull: 'boolean',
-    same: 'strings',
-    other: 'strings',
+    same: 'fields',
+    other: 'fields',
     reason: 'string',
-    none: 'strings',
+    none: 'messages',
     since: 'string',
     needsTime: 'boolean',
 };
 
 const isRole = (value: unknown): boolean => value === 'a' || value === 'b';
+
+const isListOf = (value: unknown, known: string[]): boolean =>
+    Array.isArray(value) && value.length > 0 && value.every((item) => known.includes(item));
 
 const KINDS: Record<Kind, (value: unknown) => boolean> = {
     string: (value) => typeof value === 'string',
@@ -145,6 +151,10 @@ const KINDS: Record<Kind, (value: unknown) => boolean> = {
     role: isRole,
     row: (value) => isRole(value) || (Number.isInteger(value) && (value as number) >= 0),
     strings: (value) => Array.isArray(value) && value.every((item) => typeof item === 'string'),
+    fields: (value) => isListOf(value, ['process', 'bank', 'local', 'codes', 'session']),
+    messages: (value) =>
+        isListOf(value, ['hello', 'start_scan', 'stop_scan', 'connect', 'send', 'disconnect']) ||
+        isListOf(value, ['shutdown']),
     shape: (value) => value === 'windows' || value === 'macos' || value === 'other',
     events: (value) => value === 'all' || Array.isArray(value),
     target: (value) => value === 'old' || value === 'current',
@@ -233,8 +243,15 @@ function actionProblems(step: Step, platform: Platform | null): string[] {
     return problems;
 }
 
+/** A step that would pass without looking at anything. */
+function emptyProblems(step: Step): string[] {
+    if (step.do === 'toolbar' && !((step.count ?? 1) > 0)) return ['"count" must be above 0'];
+    const checks = (step.same?.length ?? 0) + (step.other?.length ?? 0);
+    return step.do === 'expectState' && checks === 0 ? ['needs "same" or "other"'] : [];
+}
+
 function limitProblems(step: Step): string[] {
-    const problems: string[] = [];
+    const problems = emptyProblems(step);
     if ((step.timeout ?? 0) > MAX_TIMEOUT) problems.push(`timeout above ${MAX_TIMEOUT} ms`);
     if (step.do !== 'delay' && step.do !== 'quiet') return problems;
     if (step.reason?.trim() === '') problems.push('a fixed wait needs a reason');

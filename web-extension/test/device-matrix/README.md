@@ -73,7 +73,9 @@ what it shows; [`cases/compare.test.ts`](cases/compare.test.ts) proves that no s
 case file was lost and that no wait after the first disturbance is shorter. Cases use the roles `a`
 and `b`, which `cases/pair-phones.json` sets by pairing. `locked-default-policy` runs for over half
 an hour on phone `a`, and `expired-code` as long. `locked-default-policy` locks phone `a`, so that
-phone needs a swipe lock: with its lock screen turned off the case cannot run.
+phone needs a swipe lock: with its lock screen turned off the case cannot run. A clean run of it says
+only that its steps passed. The verdict on what was shared comes from
+`python3 -I docs/checks/gate_c_timing.py <output folder>/locked.json`.
 
 ```json
 { "steps": [{ "do": "open" }, { "do": "text", "text": "Connector ready." }], "secrets": [] }
@@ -141,6 +143,7 @@ an earlier `mark`, or `ready` for a `quiet` right after the awaited `ready`.
 | `closeBrowser`, `startBrowser`             | both    | the test browser                             |
 | `removeHost`, `replaceHost`, `restoreHost` | both    | the host's registration in the test profile  |
 | `radioOff`, `radioOn`                      | both    | the computer's Bluetooth                     |
+| `replacedHosts`                            | both    | the running hosts of the replacing folder    |
 | `clickToolbar`                             | both    | `value` real clicks on the toolbar button    |
 | `clearClipboard`, `restoreClipboard`       | both    | the clipboard, kept in a file there          |
 | `holdService`, `releaseService`            | Windows | another program holds the phone's service    |

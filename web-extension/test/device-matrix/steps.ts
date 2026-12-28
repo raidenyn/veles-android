@@ -10,7 +10,7 @@ import type { CDPSession, Locator, Page } from 'playwright-core';
 import type { Browser } from './browser.ts';
 import type { Case, Step } from './case.ts';
 import { DeviceSteps, type Devices } from './device-steps.ts';
-import { nextMessage } from './observed.ts';
+import { MessageWaits } from './observed.ts';
 import { realClock, waitFor, type Clock } from './waits.ts';
 import { replayIndexes, withHint } from './judge.ts';
 import { hideTexts, readShown, shownIsHidden } from './page.ts';
@@ -49,8 +49,7 @@ export class Run {
     private readonly ports = new Map<Page, Map<number, number>>();
     private opened = 0;
     private lastText = '';
-    /** For each wait: the place in the log behind its last match. */
-    private readonly cursors = new Map<string, number>();
+    private readonly waits = new MessageWaits();
     completed = false;
     private browser: Browser;
     private readonly options: Options;
@@ -215,21 +214,12 @@ export class Run {
     private async waitMessage(dir: 'in' | 'out', step: Step): Promise<void> {
         const type = step.type ?? '';
         const port = step.port ?? 1;
-        const key = `${dir} ${type} ${port}`;
-        const at = await waitFor(
-            () => {
-                const from = this.cursors.get(key) ?? 0;
-                const found = nextMessage(this.entries, from, { dir, type, port });
-                return found < 0 ? null : found;
-            },
-            {
-                what: `${type} message (${dir})`,
-                clock: this.clock,
-                timeout: step.timeout,
-                every: 50,
-            },
-        );
-        this.cursors.set(key, at + 1);
+        await waitFor(() => (this.waits.take(this.entries, { dir, type, port }) ? true : null), {
+            what: `${type} message (${dir})`,
+            clock: this.clock,
+            timeout: step.timeout,
+            every: 50,
+        });
     }
 
     private async control(step: Step): Promise<void> {
@@ -435,6 +425,7 @@ export class Run {
         const command = this.commands[step.do] ?? this.device.commands()[step.do];
         if (command === undefined) throw new Error(`unknown command ${step.do}`);
         if (!this.options.tap && step.do === 'control') return;
+        this.waits.before(step, this.entries.length);
         await command(step);
     }
 
@@ -463,6 +454,8 @@ export class Run {
             this.current = index + 1;
             this.log('action', { step: index + 1, command: step.do });
             try {
+                // Fails here when the run was stopped.
+                await this.clock.sleep(0);
                 const began = this.clock.now();
                 await this.step(step);
                 const seconds = (this.clock.now() - began) / 1000;

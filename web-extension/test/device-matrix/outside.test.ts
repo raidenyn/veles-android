@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { Step } from './case.ts';
-import { fileJournal, onSignals, Opposites, placeOf, type Journal } from './outside.ts';
+import { fileJournal, onSignals, Opposites, placeOf, settle, type Journal } from './outside.ts';
 
 function memory(initial: Step[] = []): Journal & { steps: Step[] } {
     const journal = {
@@ -164,5 +164,15 @@ describe('onSignals', () => {
         expect(ended).toBe(1);
         off();
         expect(handlers.size).toBe(0);
+    });
+});
+
+describe('settle', () => {
+    it('names the phone whose posting of codes failed', async () => {
+        const phones = {
+            a: { settled: () => Promise.resolve() },
+            b: { settled: () => Promise.reject(new Error('no post')) },
+        };
+        expect(await settle(phones)).toEqual(['the codes of phone b: no post']);
     });
 });

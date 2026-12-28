@@ -28,3 +28,40 @@ export async function waitFor<T>(
         await clock.sleep(Math.min(every, left));
     }
 }
+
+export interface Stoppable extends Clock {
+    readonly stopped: boolean;
+    /** Ends every sleep, so that whatever waits fails now. */
+    stop(): void;
+    /** Sleeps again: what puts the devices back waits too. */
+    resume(): void;
+}
+
+export function stoppable(clock: Clock): Stoppable {
+    let stopped = false;
+    const wake = new Set<(error: Error) => void>();
+    const ended = () => new Error('the run was stopped');
+    return {
+        get stopped() {
+            return stopped;
+        },
+        now: () => clock.now(),
+        sleep: (ms) =>
+            new Promise((resolve, reject) => {
+                if (stopped) return reject(ended());
+                wake.add(reject);
+                void clock.sleep(ms).then(() => {
+                    wake.delete(reject);
+                    resolve();
+                });
+            }),
+        stop() {
+            stopped = true;
+            for (const reject of wake) reject(ended());
+            wake.clear();
+        },
+        resume() {
+            stopped = false;
+        },
+    };
+}

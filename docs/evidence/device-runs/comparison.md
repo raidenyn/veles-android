@@ -2,7 +2,7 @@
 
 Two runs of each on 2026-12-27, on the same computer, phones, extension, host and apps, with nothing rebuilt or
 reinstalled between them. Phones are phone `a` and phone `b`. The committed case ran with the tool at `bb4e4de0`.
-Later commits raised its wait for the phones after the new port to 150 s; no check changed.
+Later commits raised its first wait for the phones and the one after the sharing switch to 150 s; no check changed.
 
 | | earlier 1 | earlier 2 | case 1 | case 2 |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Later commits raised its wait for the phones after the new port to 150 s; no che
 | Ports | 2 | 2 | 2 | 2 |
 | Host exits with code 0 (at the ending and at the clean-up) | 2 | 2 | 2 | 2 |
 | Link end of phone `a`, ms after the ending | 3239 | 3179 | 3249 | 3248 |
-| Link end of phone `b`, ms after the ending | 3248 | 3248 | 3277 | 3281 |
+| Link end of phone `b`, ms after the ending | 3248 | 3248 | 3276 | 3281 |
 | Uncertainty, ms | ±178 | ±178 | ±225 | ±225 |
 | Phone `a` transport events | 119 | 119 | 119 | 119 |
 | Phone `b` transport events | 103 | 100 | 89 | 97 |

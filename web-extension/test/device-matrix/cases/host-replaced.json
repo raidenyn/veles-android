@@ -73,6 +73,11 @@
             "action": "hosts"
         },
         {
+            "do": "computer",
+            "action": "replacedHosts",
+            "value": "1"
+        },
+        {
             "do": "code",
             "phone": "a",
             "name": "third"

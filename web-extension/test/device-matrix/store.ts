@@ -90,3 +90,12 @@ export async function storeRehearsal(
     await writeFile(join(output, 'rehearsal-log.jsonl'), `${lines(run)}\n`);
     return record;
 }
+
+/** What may be printed: ids and codes of this run are replaced. */
+export function withoutSecrets(text: string, secrets: Iterable<string>): string {
+    let shown = text;
+    for (const secret of secrets) {
+        if (secret !== '') shown = shown.replaceAll(secret, '[redacted]');
+    }
+    return shown;
+}

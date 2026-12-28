@@ -7,6 +7,7 @@ now() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 case "$ACTION" in
     kill) pkill -9 -f "$pattern" || true; echo "result $(now)" ;;
     hosts) echo "result $(pgrep -f "$pattern" | wc -l | tr -d ' ')" ;;
+    replacedHosts) echo "result $(pgrep -f "^$ROOT/host2/" | wc -l | tr -d ' ')" ;;
     clock) echo "result $(now)" ;;
     hash)
         path=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["path"])' "$manifest")

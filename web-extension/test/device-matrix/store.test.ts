@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { Run } from './steps.ts';
-import { sources, storeRehearsal, storeRun } from './store.ts';
+import { sources, storeRehearsal, storeRun, withoutSecrets } from './store.ts';
 
 const run = {
     completed: true,
@@ -56,5 +56,13 @@ describe('sources', () => {
         expect(names).toContain('remote/windows/host.ps1');
         expect(names).toContain('run.ts');
         expect(names.some((name) => name.endsWith('.test.ts'))).toBe(false);
+    });
+});
+
+describe('withoutSecrets', () => {
+    it('hides every secret in what is printed', () => {
+        const message = 'goto chrome-extension://madeupid/x: fill("made up code")';
+        const shown = withoutSecrets(message, ['madeupid', 'made up code', '']);
+        expect(shown).toBe('goto chrome-extension://[redacted]/x: fill("[redacted]")');
     });
 });

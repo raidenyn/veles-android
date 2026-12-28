@@ -149,3 +149,16 @@ export function onSignals(
         process.off('SIGTERM', handler);
     };
 }
+
+/** Waits for the codes that are still being posted; names each phone where that failed. */
+export async function settle(
+    phones: Record<'a' | 'b', { settled(): Promise<void> }>,
+): Promise<string[]> {
+    const problems: string[] = [];
+    for (const role of ['a', 'b'] as const) {
+        await phones[role].settled().catch((error: Error) => {
+            problems.push(`the codes of phone ${role}: ${error.message}`);
+        });
+    }
+    return problems;
+}

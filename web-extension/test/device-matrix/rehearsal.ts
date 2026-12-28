@@ -55,10 +55,12 @@ export function fileStore(env: NodeJS.ProcessEnv, home: string): Store {
 export function mayRun(options: {
     seconds: number;
     fakeHost: boolean;
+    /** Real phones and a real Chrome take part, whatever host answers them. */
+    realDevices: boolean;
     known: boolean;
     command: string;
 }): string | null {
-    const { seconds, fakeHost, known, command } = options;
-    if (fakeHost || known || seconds < LONG_RUN_SECONDS) return null;
+    const { seconds, fakeHost, realDevices, known, command } = options;
+    if ((fakeHost && !realDevices) || known || seconds < LONG_RUN_SECONDS) return null;
     return `this run has long fixed waits and no passed rehearsal of this setup; run: ${command} --rehearse`;
 }
