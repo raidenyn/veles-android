@@ -140,8 +140,14 @@ excluded.
 Owner: "create rules to require real device tests only when we [code] changes touch logic related to the contract with the
 devices", then on the summary with the five proposals for 5-minute checks: "We need to do all."
 
-Effect: the rule changes here. Follow-up issues: affected cases only, one session, longer valid rehearsals and short expiry in
-debug builds; automated tests for the extension and host cases; automated tests for the Android cases. The remaining device
+The five proposals: (1) run only what a change affects, with one short check, on one computer, and the full set only before a
+release; (2) one session for several cases; (3) page and protocol cases on the simulated host; (4) shorter code expiry in debug
+builds only; (5) rehearsals that stay valid longer. The rule as the owner saw it before this answer: the four areas of the
+contract, only the affected cases, 5 minutes or less, the full set before a release or when a new version of an operating system
+needs checking, and a case without its automated test still runs on a device. The agent added a new version of Chrome.
+
+Effect: the rule changes here, with the part of (1) that needs no tool. Follow-up issues: the command that finds the affected
+cases, the short check, (2), (4) and (5); (3) for the extension and host cases; automated tests for the Android cases. The remaining device
 work of this change is one short check of what the review fixes touched.
 
 ### 2026-12-28: Mac in the last device check

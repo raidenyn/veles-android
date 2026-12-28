@@ -2,6 +2,7 @@
 
 - [x] 1.1 `docs/device-runs.md` holds the checklist, the standing answers with words and dates, the comment template, what planning does, later questions and the work during a run; every item of design D8 is there (evidence: check_agent_files and check_site at 645a678e)
 - [x] 1.2 `openspec/config.yaml` has the `brainstorm` rule, `openspec/decision-policy.md` the row for the owner's comment, and the body of `repo-real-device-testing.md` the pointer; `openspec instructions brainstorm` prints the page's path and the tests of the hooked rules and agent files pass (evidence: hooked-rules tests 17/17, openspec instructions brainstorm at 645a678e)
+- [ ] 1.3 The device rule, its line in the root `AGENTS.md`, the two changed specs, the release runbook, `docs/device-runs.md` and the documentation page say when real devices are needed, as the owner decided on 2026-12-28; the pointer check, the agent-file check and the hooked-rule tests pass
 
 ## 2. Case, waits and hold
 

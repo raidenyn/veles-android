@@ -46,7 +46,7 @@ Four recent runs with real devices took 33 hours of wall-clock time. About 11 ho
 ## Impact
 
 - `web-extension/test/device-matrix/`: the tool, its tests, committed cases and the scripts it runs on the computers; `web-extension/package.json` (test list).
-- `docs/device-runs.md` (new), `docs/otp-20-gate-c-runbook.md`, `openspec/config.yaml`, `openspec/decision-policy.md`, `.agents/hooked-rules/repo-real-device-testing.md`, the documentation site's pages for the new capabilities.
+- `docs/device-runs.md` (new), `docs/otp-20-gate-c-runbook.md`, `openspec/config.yaml`, `openspec/decision-policy.md`, `.agents/hooked-rules/repo-real-device-testing.md` with its line in the root `AGENTS.md`, `docs/releasing.md`, the documentation site's pages for the new capabilities.
 - New evidence of the comparison runs in a new folder under `docs/evidence/`.
 - No product code, no protocol, no dependency, and nothing under `.agents/harness/`.
 - Outside this repository: the conductor could check for the owner's comment before it starts a task. That is named in the pull request and not done here.

@@ -9,8 +9,9 @@ the owner, so that planning reads it before it asks. The body MUST still name no
 - **THEN** the delivered text names `docs/device-runs.md`
 
 ### Requirement: Extent of a real-device run
-A run on real devices for one change SHALL cover the affected cases only. The full set of device cases SHALL run before a
-release, or when a new version of an operating system or of Chrome must be checked.
+A run on real devices for one change SHALL cover the affected cases only, on each platform whose code changed; for code that
+the platforms share, one computer is enough. The full set of device cases SHALL run before a
+release, or when a new version of an operating system or of Chrome must be checked, and the release procedure SHALL name it.
 
 #### Scenario: One task
 - **WHEN** a change touches how links end on Windows
@@ -18,7 +19,7 @@ release, or when a new version of an operating system or of Chrome must be check
 
 #### Scenario: Release
 - **WHEN** a release is prepared
-- **THEN** the full set of device cases runs
+- **THEN** the full set of device cases runs, or the release record says what did not run and why
 
 ## MODIFIED Requirements
 
@@ -29,15 +30,16 @@ with them. The contract is: Bluetooth on the phone and in the native host's plat
 (notification access, lock state, permissions, companion association, background service); how Chrome starts the native host,
 installers included; and the message format between phone, host and extension, pairing and session setup included. A change
 that touches the behaviour of a device case which has no full automated test MUST also run that case.
+A case that `docs/device-runs.md` does not list as automated MUST count as not automated.
 
 A change whose effect on the contract is unclear MUST count as touching it. The rule's body MUST NOT name tools or
-commands; its frontmatter and pointer may name the gated command.
+commands and MUST say what to do when a device, an emulator or a browser is unavailable; its frontmatter and pointer may name the gated command.
 
 The rule MUST be delivered at the planning moments (the fast-forward, propose and continue skills, and
 `openspec instructions tasks|plan`), at the apply and verify skills, at `openspec instructions finalize`, and by a
 gate on `gh pr create`, so that work outside the openspec workflow meets it before its pull request. Its always-on
 pointer MUST state the rule itself: a behaviour change needs automated tests, and a change that touches the contract with
-real devices also needs a run on them, stated in the PR or report.
+real devices, or behaviour that only a device case checks, also needs a run on them, stated in the PR or report.
 
 #### Scenario: Android logic change
 - **WHEN** a change alters Android code behaviour outside the contract, such as a template or a settings screen
@@ -49,7 +51,7 @@ real devices also needs a run on them, stated in the PR or report.
 
 #### Scenario: Shared logic change
 - **WHEN** a change alters the message format or a platform backend of the native host
-- **THEN** the plan includes the affected device cases on each platform whose code changed, and they are executed before the work is called done
+- **THEN** the plan includes the affected device cases on each platform whose code changed, or on one computer when only shared code changed, and they are executed before the work is called done
 
 #### Scenario: Case without an automated test
 - **WHEN** a change alters behaviour that only a device case checks

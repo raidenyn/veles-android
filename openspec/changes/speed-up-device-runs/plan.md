@@ -8,7 +8,7 @@ Planning: detailed
 
 **Tech Stack:** TypeScript run by Node, Playwright-core, Vitest; PowerShell, Python 3 and AppleScript on the computers; Markdown and YAML for the instructions.
 
-**Spec:** `specs/owner-device-input/spec.md`, `specs/device-case-runs/spec.md`, `specs/real-device-testing/spec.md` and `design.md` (D1 to D11) in this folder. Read them first; this plan names decisions by their number.
+**Spec:** `specs/owner-device-input/spec.md`, `specs/device-case-runs/spec.md`, `specs/real-device-testing/spec.md`, `specs/hooked-rule-delivery/spec.md` and `design.md` (D1 to D11) in this folder. Read them first; this plan names decisions by their number.
 
 ## Global constraints
 

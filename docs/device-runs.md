@@ -4,6 +4,15 @@ What a task needs from the owner before it uses the phones and computers, and wh
 uses them. The device cases themselves are in
 [`web-extension/test/device-matrix/`](../web-extension/test/device-matrix/README.md).
 
+## Which cases run
+
+- **One task:** only the cases that the change affects, as the rule for real devices says. `checks` in a case file of
+  `web-extension/test/device-matrix/cases/` says what the case shows.
+- **Full set:** all cases on both computers, before a release and when a new version of an operating system or of Chrome
+  must be checked.
+- **Automated cases:** none is listed yet. A case is listed here when automated tests cover all of its checks. Until then a
+  change to the behaviour that it checks runs it on a device.
+
 ## Checklist
 
 1. **Phone lock screen.** Which lock do the phones have during the runs, and who enters it?
