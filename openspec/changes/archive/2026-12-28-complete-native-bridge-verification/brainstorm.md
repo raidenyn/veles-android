@@ -193,3 +193,10 @@ Question after the head review: earlier pushed commits of the branch still hold 
 the Mac's adapter address, and digests that help to guess them; a squash merge keeps them out of `master`, but they stay
 reachable through the pull request. Options: leave the history (recommended); rewrite and force-push; rewrite on a new
 branch with a new pull request. Answer (2026-12-28): "Leave history (Recommended)".
+
+### 2026-12-28: the failing emulator test on PR #270
+
+Question: the required `ci-ok` of #270 failed on `AppEndedTest.aCrashedAppSharesAgainInANewProcess`, a test that #272
+added, that also fails on `master` and that the change does not touch. Options: rerun the job and file a follow-up issue
+(recommended); fix the test in #270; wait for a fix elsewhere. Answer (2026-12-28): "Rerun + file issue (Recommended)".
+The follow-up is #274.
