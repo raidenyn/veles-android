@@ -1,7 +1,6 @@
 // Runs device cases: `run.ts <case.json>... <output folder> [options]`.
 
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { attach, launch } from './browser.ts';
 import {
