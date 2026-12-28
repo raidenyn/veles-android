@@ -14,7 +14,7 @@
 
 - [x] 3.1 The field `android` is gone from the format; a row that has it fails the check; every row of D4 is filled, and the check passes on the repository (evidence: `coverage.test.ts` 16/16 at 5d2c6de3)
 - [x] 3.2 The component map has the paths of D6, and a test fails when a file of the table does not select `web-extension` (evidence: `test_components.py` 91/91 and `components.py check` at 5d2c6de3)
-- [ ] 3.3 `docs/device-runs.md` lists the five new automated cases; `docs/android.md`, `docs/ci.md`, `android/AGENTS.md` and the README of the device tool describe the new tests and the format
+- [x] 3.3 `docs/device-runs.md` lists the five new automated cases; `docs/android.md`, `docs/ci.md`, `android/AGENTS.md` and the README of the device tool describe the new tests and the format (evidence: `check_site.py`, agent-file check and verify gate turn-end at e3a3bb9a)
 
 ## 4. Proof and close
 
