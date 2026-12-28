@@ -21,9 +21,9 @@
 
 ## 5. New cases
 
-- [ ] 5.1 `smoke` and `pair-again` exist, with rows in `coverage.json`, and `smoke` needs no rehearsal
-- [ ] 5.2 The phone action `lifetime` with its opposite, and the cases `expired-code-short` and `locked-default-policy-short`, with rows in `coverage.json`
-- [ ] 5.3 `gate_c_timing.py` can judge the short run and marks it as one; without options it refuses the record of a short run
+- [x] 5.1 `smoke` and `pair-again` exist, with rows in `coverage.json`, and `smoke` needs no rehearsal (evidence: session-plan.test.ts and coverage.test.ts at 960e7dae)
+- [x] 5.2 The phone action `lifetime` with its opposite, and the cases `expired-code-short` and `locked-default-policy-short`, with rows in `coverage.json` (evidence: phone.test.ts and coverage.test.ts at 960e7dae)
+- [x] 5.3 `gate_c_timing.py` can judge the short run and marks it as one; without options it refuses the record of a short run (evidence: test_gate_c_timing.py at 960e7dae)
 
 ## 6. The command for the affected cases
 
