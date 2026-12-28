@@ -190,6 +190,13 @@ describe('the committed table', () => {
         expect(stale(TABLE, tracked.split('\0'))).toEqual([]);
     });
 
+    it.each([
+        'android/app/src/release/java/me/nagaev/veles/session/BuildSessionExtensions.kt',
+        'android/app/src/release/java/me/nagaev/veles/delivery/EventLifetime.kt',
+    ])('leads the release source %s to a case', (file) => {
+        expect(named(file)).not.toEqual([]);
+    });
+
     it('takes the first row that matches', () => {
         expect(areaOf(TABLE, `${H}/src/winrt.rs`)?.platform).toBe('windows');
     });

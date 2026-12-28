@@ -191,7 +191,7 @@ async function keepAwake(session: Session, test: Case): Promise<void> {
 }
 
 /** Why the next case cannot take this page, or null. */
-async function notReady(session: Session, run: Run): Promise<string | null> {
+export async function notReady(session: Session, run: Run): Promise<string | null> {
     const open = session.attached?.opposites.open(keptAwake) ?? [];
     if (open.length > 0) return 'a change of the case is still open';
     const page = run.openPage();
@@ -243,7 +243,7 @@ async function writeClocks(session: Session, output: string, timing: Timing): Pr
 }
 
 /** A passed rehearsal is kept only when its identity counts every file that the case ran. */
-function countsAll(session: Session, test: Case, ran: string[]): boolean {
+export function countsAll(session: Session, test: Case, ran: string[]): boolean {
     const { loaded } = session;
     const extra = loaded ? uncounted(usedBy(test, loaded.platform), ran) : [];
     for (const file of extra)
@@ -295,16 +295,22 @@ async function recorded(session: Session, done: Done): Promise<boolean> {
     return own;
 }
 
-/** A rehearsal leaves older evidence alone. */
+const exists = (path: string): Promise<boolean> =>
+    access(path).then(
+        () => true,
+        () => false,
+    );
+
+/**
+ * A folder with the records of an earlier run is refused: a case that does not run this time would
+ * keep its old verdict, and a rehearsal leaves evidence alone.
+ */
 export async function makeFolder(options: Arguments, name: string): Promise<string> {
     const output = folderOf(options, name);
-    const taken =
-        options.rehearsal &&
-        (await access(join(output, 'judgement.json')).then(
-            () => true,
-            () => false,
-        ));
-    if (taken) throw new Error('the output folder holds a judgement.json: take another one');
+    const records = [join(output, 'judgement.json'), join(options.output, 'session.json')];
+    if ((await Promise.all(records.map(exists))).some(Boolean)) {
+        throw new Error('the output folder holds the records of an earlier run: take another one');
+    }
     await mkdir(output, { recursive: true });
     return output;
 }

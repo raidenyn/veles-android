@@ -177,7 +177,10 @@
             "topics": ["phone-link", "advertising"]
         },
         {
-            "paths": ["android/app/src/main/java/me/nagaev/veles/session/**"],
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/session/**",
+                "android/app/src/release/**/session/**"
+            ],
             "topics": ["transfer"]
         },
         {
@@ -204,7 +207,10 @@
             "topics": ["expiry", "lock"]
         },
         {
-            "paths": ["android/app/src/main/java/me/nagaev/veles/delivery/**"],
+            "paths": [
+                "android/app/src/main/java/me/nagaev/veles/delivery/**",
+                "android/app/src/release/**/delivery/**"
+            ],
             "topics": ["transfer", "lock", "expiry"]
         },
         {

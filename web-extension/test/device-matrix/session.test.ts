@@ -98,6 +98,15 @@ describe('runSession', () => {
         expect(results[0].why).toBe('its ending did not run');
     });
 
+    // A killed session leaves the last report behind.
+    it('never reports a case clean before its ending has run', async () => {
+        const { runner } = made();
+        const reports: string[][] = [];
+        await runSession(three, runner, async (results) => void reports.push(verdicts(results)));
+        expect(reports.slice(0, 2)).toEqual([['not clean'], ['not clean', 'not clean']]);
+        expect(reports.at(-1)).toEqual(['clean', 'clean', 'clean']);
+    });
+
     it('runs nothing more when something is not put back', async () => {
         const { runner } = made({ one: { handed: false, clean: false, notRestored: ['radioOn'] } });
         const results = await runSession(three, runner);

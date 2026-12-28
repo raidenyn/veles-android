@@ -122,6 +122,14 @@ export async function ownSteps<Given extends object>(
     return { given };
 }
 
+/** The results as they stand: a case whose ending is still to come is not clean yet. */
+const asYet = (state: State, results: CaseResult[]): CaseResult[] =>
+    results.map((result) =>
+        state.chain.includes(result)
+            ? { ...result, verdict: 'not clean', why: 'its ending has not run yet' }
+            : result,
+    );
+
 export async function runSession(
     entries: CaseEntry[],
     runner: Runner,
@@ -148,7 +156,7 @@ export async function runSession(
             results.push(result);
             if (state.handed) state.chain.push(result);
             else await settle(state, result, runner);
-            await report(results);
+            await report(asYet(state, results));
         }
     } finally {
         await runner.end();

@@ -34,7 +34,7 @@ minutes that a case can run. It is never evidence.
 - The first step that fails ends the rehearsal and is named with its number and command.
 - A case with `times` still waits for the hosts and the links to end, and a missing one fails it.
 - The folder gets `rehearsal.json` (`"evidence": false`) and `rehearsal-log.jsonl`, never a
-  judgement, a log or a picture. A folder that holds a `judgement.json` is refused.
+  judgement, a log or a picture. A folder that holds the records of a run is refused.
 
 A run with real devices whose fixed waits add up to 60 s or more, or that has a `pause` step, is
 refused unless a rehearsal of the same setup passed. The setup is the case, the computer, the tap,
