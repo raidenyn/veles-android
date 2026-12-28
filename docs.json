@@ -159,6 +159,7 @@
                   "docs/dev/specs/owner-device-input",
                   "docs/dev/specs/device-case-runs",
                   "docs/dev/specs/device-case-coverage",
+                  "docs/dev/specs/affected-device-cases",
                   "docs/dev/specs/hooked-rule-delivery",
                   "docs/dev/specs/watch-feasibility-harness",
                   "docs/dev/specs/virtual-ble-harness"
