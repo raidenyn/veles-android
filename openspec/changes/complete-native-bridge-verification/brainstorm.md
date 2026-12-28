@@ -169,3 +169,11 @@ never held them, and the three rows stay open.
 Question after the adjudication: accept the matrix (22 rows passed, 3 owner exceptions, 3 open: scanning hygiene on both
 platforms and recovery from the held service on Windows) and file a follow-up; keep issue #125 open; or fix the test tool
 and run the three rows again. Answer (2026-12-28): "Fix and rerun the 3 now".
+
+### 2026-12-28: acceptance of the matrix
+
+Question after the rerun: accept the matrix (25 rows passed, 3 owner exceptions, none open) with its limits: a direct run does
+not show the bridge's last output; macOS files and registrations are only compared before and after; one Windows run of the
+explicit shutdown failed to connect a phone, cause unexplained; the Windows binaries of the two commits differ by hash.
+Options: accept and file an issue for the connect failure (recommended); accept without an issue; do not accept.
+Answer (2026-12-28): "Accept, no issue".

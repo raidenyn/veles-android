@@ -102,7 +102,7 @@ The macOS permission log of the rerun holds 3 request records for the test app a
 | Independent adjudication and the validator with the external anchor | `PASS` | `adjudication.md`, `adjudication-rerun.md`, `adjudication.json` in the run folders |
 | Reconcile the matrix and the narrative | `PASS` | `native-bridge/host/acceptance/matrix.json` |
 | Revalidate on the installed signed candidate; distribution identity, install and packaging | `LINKED` | #89, #103. Not done here. #103 gets the short repeat on the signed, installed version |
-| Ledger and owner decision before #103 closes | open | this file; the owner's decision is in `matrix.json` |
+| Ledger and owner decision before #103 closes | accepted by the owner, 2026-12-28 | this file; `matrix.json` (`owner_decision`) |
 
 ## Old evidence, cited with its own scope
 

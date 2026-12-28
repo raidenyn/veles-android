@@ -3,9 +3,9 @@
   "schema": "veles.otp24.acceptance.matrix",
   "title": "OTP-24 production physical/lifecycle acceptance matrix",
   "default_status": "NOT RUN",
-  "decision": "OPEN",
-  "physical_acceptance_complete": false,
-  "statement": "Runs of the frozen commits on one Windows PC and one Mac, adjudicated by a party that ran no case. Three rows were run again at a later frozen commit, which each of them names. Three rows are owner exceptions. The decision is open; no release approval or gate pass follows.",
+  "decision": "ACCEPTED",
+  "physical_acceptance_complete": true,
+  "statement": "Runs of the frozen commits on one Windows PC and one Mac, adjudicated by a party that ran no case. Three rows were run again at a later frozen commit, which each of them names. Three rows are owner exceptions. The owner accepted the matrix with its exceptions and limits; no release approval or gate pass follows.",
   "identity_distinctions": {
     "production_binary": "veles-native-host[.exe] built by ./gradlew bridgeHostBuild (locked, release, no features); its sha256 is recorded per run",
     "test_manifest": "narrowly scoped native-messaging manifest pointing at that exact executable with one exact extension origin; test-only, not the OTP-25 production registration",
@@ -743,5 +743,9 @@
     "comparison of recorded phone identity and clock claims against the phones' own telemetry by that reviewer",
     "final production identity/TCC acceptance remains deferred to OTP-25"
   ],
-  "frozen_commit": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b"
+  "frozen_commit": "e563d26bb1814b8d4f387d6adbe4d0f7f09c479b",
+  "owner_decision": {
+    "words": "Accept, no issue",
+    "date": "2026-12-28"
+  }
 }
