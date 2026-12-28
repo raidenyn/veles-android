@@ -1,7 +1,7 @@
 ## 1. Shorter lifetime in debug builds
 
 - [x] 1.1 `OtpEventBuffer` keeps a lifetime per event, limited to 600 s, and finds the next expiry over all events; unit tests show the mixed lifetimes (evidence: OtpEventBufferTest at f3a70178)
-- [ ] 1.2 The debug source set has the short lifetime in memory and the receiver's command for it, the release source set has the constant; unit tests cover the accepted and refused values and the release file, and the forbidden strings of the release check name the switch
+- [x] 1.2 The debug source set has the short lifetime in memory and the receiver's command for it, the release source set has the constant; unit tests cover the accepted and refused values and the release file, and the forbidden strings of the release check name the switch (evidence: DeliveryCommandsTest, ReleaseGuardStringsTest and releaseHookGuard at f6ecd541)
 
 ## 2. The tool in smaller modules
 
