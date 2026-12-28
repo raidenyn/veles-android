@@ -28,7 +28,7 @@
 ## 6. The command for the affected cases
 
 - [x] 6.1 `areas.json` and `affected.ts` give the cases of a list of changed files; unit tests check the table, each contract area, and new files under each root (evidence: affected.test.ts at 14bd5b27)
-- [ ] 6.2 `npm run device-affected -- <base>` prints the affected, covered and failing cases, the notes, the expected times and the command to run
+- [x] 6.2 `npm run device-affected -- <base>` prints the affected, covered and failing cases, the notes, the expected times and the command to run (evidence: affected-cli.test.ts and the four past commits at 5859f91d)
 
 ## 7. Rule and documentation
 
