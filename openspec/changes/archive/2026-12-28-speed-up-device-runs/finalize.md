@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/263-speed-up-device-dependent-runs-owner-inp`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/269`
+- **Archive**: `openspec/changes/archive/2026-12-28-speed-up-device-runs/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-263-speed-up-devic-fc8ab5f125f08270`
