@@ -1,0 +1,24 @@
+## 1. Simulated phone
+
+- [ ] 1.1 `LockedPhoneTest` replays `locked/run.json` through the app's dependency graph and gets the recorded answers, shows the expiry over a deep sleep and the first pull of a waiting code; the record is a declared input of the unit tests (D5)
+- [ ] 1.2 `SharingServiceTest` shows that a service started again has a new session host, and that one started again without the permission does not share
+
+## 2. Emulator
+
+- [ ] 2.1 The module `android/system-tests` builds, is checked by detekt and Spotless, is not part of a release build, and runs after `:app` with `./gradlew connectedDebugAndroidTest`; `Phone` reads and changes the state of the emulator (D2)
+- [ ] 2.2 `AppEndedTest` passes for force-stop, crash and revoked permission as in D3
+- [ ] 2.3 `LockedScreenTest` passes as in D3; all four tests pass three times in a row and leave the settings as they were
+- [ ] 2.4 CI uploads the results of both modules, and the contract test pins both paths
+
+## 3. Table
+
+- [ ] 3.1 The field `android` is gone from the format; a row that has it fails the check; every row of D4 is filled, and the check passes on the repository
+- [ ] 3.2 The component map has the paths of D6, and a test fails when a file of the table does not select `web-extension`
+- [ ] 3.3 `docs/device-runs.md` lists the five new automated cases; `docs/android.md`, `docs/ci.md`, `android/AGENTS.md` and the README of the device tool describe the new tests and the format
+
+## 4. Proof and close
+
+- [ ] 4.1 A deliberate break of product code makes a Robolectric test fail and another one an emulator test; both are put back, and `evidence.md` has the break, the test and its message
+- [ ] 4.2 All unit and emulator tests, the extension's tests, the tooling tests, lint, format, complexity, `check_site.py` and the verify gate pass; `evidence.md` has the counts
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
