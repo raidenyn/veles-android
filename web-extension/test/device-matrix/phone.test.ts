@@ -190,6 +190,7 @@ describe('outside actions', () => {
         ],
     ])('%s keeps its opposite before it acts', async (action, _, opposite, value, command) => {
         const { phone: a, device, added } = setup('on');
+        device.answers.DELIVERY_TIMES = 'elapsed=1 policy=x unlocked=false events=';
         await a.run(action);
         // A revoked permission ends the process, so the app is started too, after the grant.
         const first = action === 'revokePermission' ? [step('startApp')] : [];
@@ -267,6 +268,14 @@ describe('codes and reads', () => {
     const TIMES =
         'Broadcast completed: result=0, data="times wall=9 elapsed=500 policy=unlocked ' +
         'interactive=true unlocked=false events=aa11:100:400,bb22:200:600"';
+
+    it('locks only when the phone says that it is locked', async () => {
+        const { phone: a, device } = setup('on');
+        device.answers.DELIVERY_TIMES = TIMES.replace('unlocked=false', 'unlocked=true');
+        await expect(a.run('lock')).rejects.toThrow('did not happen');
+        device.answers.DELIVERY_TIMES = TIMES;
+        await expect(a.run('lock')).resolves.toBeUndefined();
+    });
 
     it('unlocks only when the phone says that it is unlocked', async () => {
         const { phone: a, device } = setup('on');
