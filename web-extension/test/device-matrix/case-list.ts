@@ -35,7 +35,9 @@ export function parse(args: string[]): Arguments {
         fakeHost: args.includes('--fake-host'),
         rehearsal: args.includes('--rehearse'),
         command: `npm run device-matrix -- ${args.filter((a) => a !== '--rehearse').join(' ')}`,
-        flags: args.filter((a, i) => a !== '--rehearse' && (a.startsWith('--') || i === at + 1)),
+        flags: args.filter(
+            (a, i) => a !== '--rehearse' && (a.startsWith('--') || (at >= 0 && i === at + 1)),
+        ),
     };
 }
 

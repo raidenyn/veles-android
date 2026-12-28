@@ -315,7 +315,11 @@ class ShellComputer implements ComputerControl {
     async endObserver(): Promise<HostExit[]> {
         const observer = this.observer;
         if (!observer) return [];
-        if (observer.ended) throw new Error('the observer ended before it was asked to');
+        if (observer.ended) {
+            // Once is enough: the next case has no part in it.
+            this.observer = null;
+            throw new Error('the observer ended before it was asked to');
+        }
         const file = this.options.platform === 'windows' ? 'stop.ps1' : 'stop.sh';
         await this.send(file, 'stop');
         // The script deletes the stop file when it starts, so a stop sent too early is lost.

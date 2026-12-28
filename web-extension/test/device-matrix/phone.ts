@@ -251,7 +251,10 @@ class AdbPhone implements Phone {
     }
 
     async settled(): Promise<void> {
-        const failure = await this.work;
+        const work = this.work;
+        // A failure is of the case that started the work, not of the ones after it.
+        this.work = Promise.resolve(null);
+        const failure = await work;
         if (failure) throw failure;
     }
 

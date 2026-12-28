@@ -190,6 +190,16 @@ async function keepAwake(session: Session, test: Case): Promise<void> {
     await b.keepAwake();
 }
 
+/** What goes wrong beside a case's steps costs that case its verdict, not the session. */
+export async function noted<T>(problems: string[], work: Promise<T>): Promise<T | null> {
+    try {
+        return await work;
+    } catch (error) {
+        problems.push((error as Error).message);
+        return null;
+    }
+}
+
 /** Why the next case cannot take this page, or null. */
 export async function notReady(session: Session, run: Run): Promise<string | null> {
     const open = session.attached?.opposites.open(keptAwake) ?? [];
@@ -355,11 +365,12 @@ async function runCase(
     reachable(session);
     const handedPage = takeHanded(session, start === 'linked');
     const run = await newRun(session, { test: entry.test, handed: handedPage, output });
-    if (start === 'fresh') await keepAwake(session, entry.test);
+    const beside: string[] = [];
+    if (start === 'fresh') await noted(beside, keepAwake(session, entry.test));
     // A rehearsal times an ending too, to show a missing exit or link end.
     const samples = !session.options.rehearsal && hasSamples(entry.test);
     const timed = attached && (entry.test.times === true || samples);
-    const timing = timed ? await startTiming(attached, realClock) : null;
+    const timing = timed ? await noted(beside, startTiming(attached, realClock)) : null;
     const began = realClock.now();
     const done: { given?: Handed; notHanded?: string; failure?: string } = await steps(
         session,
@@ -373,9 +384,11 @@ async function runCase(
     const cleanedAt = realClock.now();
     const times = entry.test.times === true ? timing : null;
     const observed = { output, timing: times, cleanedAt };
-    const problems = await endObservation(session, run, observed);
+    const problems = [...beside, ...(await endObservation(session, run, observed))];
     if (attached) problems.push(...(await settle(attached.phones)));
-    if (timing && !entry.test.times) await writeClocks(session, output, timing);
+    if (timing && !entry.test.times) {
+        await noted(problems, writeClocks(session, output, timing));
+    }
     const handed = done.given !== undefined;
     const notRestored = handed ? [] : await restore(session);
     if (done.failure) say(session, done.failure);

@@ -11,6 +11,7 @@ import {
     makeFolder,
     sessionRecord,
     newRun,
+    noted,
     notReady,
     reachable,
     restore,
@@ -131,6 +132,15 @@ describe('reachable', () => {
 
     it.each([true, null])('goes on with a browser that answers (%s)', (connected) => {
         expect(() => reachable(made({ browser: browser(connected) }))).not.toThrow();
+    });
+});
+
+describe('noted', () => {
+    it('keeps what went wrong as a problem of the case and goes on', async () => {
+        const problems: string[] = [];
+        expect(await noted(problems, Promise.reject(new Error('adb failed')))).toBeNull();
+        expect(await noted(problems, Promise.resolve(3))).toBe(3);
+        expect(problems).toEqual(['adb failed']);
     });
 });
 

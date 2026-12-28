@@ -28,6 +28,10 @@ describe('parse', () => {
         expect(folderOf(got, 'a')).toBe(join('out', 'a'));
     });
 
+    it('takes no case for a flag of a call without a computer', () => {
+        expect(parse(['a.json', 'b.json', 'out']).flags).toEqual([]);
+    });
+
     it('writes one case into the folder itself', () => {
         expect(folderOf(parse(['a.json', 'out']), 'a')).toBe('out');
     });

@@ -17,10 +17,10 @@ uses them. The device cases themselves are in
   Changed files of the contract:
     android/app/src/main/java/me/nagaev/veles/sharing/SharingGattServer.kt: phone-link
   Covered by automated tests, not chosen: force-stop, one-phone-fails
-  Run on windows, about 200 s, and about 68 s more for rehearsals:
+  Run on windows, about 146 s, and about 21 s more for rehearsals:
     smoke 42 s
-    stop-app 139 s
-    delivery 19 s
+    stop-app 105 s
+    delivery 12 s
   npm run device-matrix -- test/device-matrix/cases/smoke.json ... <output folder> --computer windows
   ```
 

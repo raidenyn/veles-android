@@ -56,6 +56,7 @@ const TAPS: Record<string, string> = {
 };
 
 interface Fake {
+    failing?: string;
     screen: string;
     calls: string[];
     exec: Exec;
@@ -75,6 +76,7 @@ function fake(screen: string): Fake {
         exec: async (argv) => {
             const command = argv.slice(3).join(' ');
             state.calls.push(command);
+            if (state.failing && command.includes(state.failing)) throw new Error('adb failed');
             if (command.startsWith('exec-out cat')) return xml(SCREENS[state.screen]);
             const tap = /^shell input tap (\d+) (\d+)$/.exec(command);
             if (tap) state.screen = tapped(state.screen, Number(tap[1]), Number(tap[2]));
@@ -236,6 +238,17 @@ describe('outside actions', () => {
         );
         expect(secrets).toHaveLength(60);
         expect(clock.now()).toBe(29 * 1500);
+    });
+});
+
+describe('a burst that failed', () => {
+    it('is reported once, so that the next case is not blamed for it', async () => {
+        const { phone: a, device } = setup('on');
+        device.answers['enabled_notification_listeners'] = 'me.example.app/x.Listener';
+        device.failing = 'cmd notification post';
+        await a.run('burst');
+        await expect(a.settled()).rejects.toThrow();
+        await expect(a.settled()).resolves.toBeUndefined();
     });
 });
 

@@ -51,7 +51,7 @@
             "do": "phone",
             "phone": "a",
             "action": "lifetime",
-            "value": "90"
+            "value": "50"
         },
         {
             "do": "phone",
@@ -164,7 +164,7 @@
         },
         {
             "do": "delay",
-            "seconds": 110,
+            "seconds": 70,
             "reason": "the check of the locked phone",
             "since": "locked"
         },

@@ -207,4 +207,17 @@ describe('cases with a shortened lifetime', () => {
             ]);
         },
     );
+
+    // The specification gives the locked case under 3 minutes. Beside the time after the lock it
+    // needs about 100 s for the restarts and the two connects, as measured on the devices.
+    it('keeps the locked case under three minutes, and looks only after the code expired', () => {
+        const [, test] = short.find(([file]) => file.startsWith('locked-')) as (typeof short)[0];
+        const last = Math.max(
+            ...test.steps.map((step) => (step.since === 'locked' ? (step.seconds ?? 0) : 0)),
+        );
+        const posted = test.steps.find((step) => step.do === 'delay')?.seconds ?? 0;
+        const lifetime = Number(test.steps.find((step) => step.action === 'lifetime')?.value);
+        expect(last).toBeGreaterThan(posted + lifetime);
+        expect(last + 100).toBeLessThan(180);
+    });
 });

@@ -93,7 +93,8 @@ Re-check: holds (apply)
 - The documentation page of the new capability is added after the archive, when the specification it shows exists.
 - `openspec validate --strict` warns that one requirement is longer than 500 characters, as the main specification already is.
 - The device runs ran before the fixes of the review and of the first verification. Those change only the test tool (records, folder check, path table, an unreadable case file, a browser that is gone), not the device steps or the code on the phones.
-- Left open, minor: without `--computer` a printed rehearsal command of a local run of several cases is wrong; a refused gate ends with "run again:" and no names; the example in `docs/device-runs.md` shows older times; `restore()` has a parameter without a caller.
+- Left open, minor: a refused gate ends with "run again:" and no names; `restore()` has a parameter without a caller.
+- Head review, round 1 (0 critical, 2 high, 3 low), all fixed. The short locked case takes a lifetime of 50 s, not the 90 s of the design, to end in under 3 minutes.
 
 ## Questions to the owner
 
