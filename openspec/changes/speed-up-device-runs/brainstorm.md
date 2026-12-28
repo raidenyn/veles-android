@@ -128,3 +128,18 @@ The `toolbar` case on macOS fails because the script over SSH has no Accessibili
 run the case on Windows only and list the Mac variant as not run.
 
 Answer: "I'll grant it (Recommended)".
+
+### 2026-12-28: When real devices are needed
+
+The owner asked why the task runs all cases on real devices, and whether automated tests can cover them.
+
+Options: finish the full set as planned, or run only what the review fixes touched, change the rule and move the cases into
+automated tests in follow-up issues (recommended). The second narrows an evidence requirement, which the issue's acceptance
+excluded.
+
+Owner: "create rules to require real device tests only when we [code] changes touch logic related to the contract with the
+devices", then on the summary with the five proposals for 5-minute checks: "We need to do all."
+
+Effect: the rule changes here. Follow-up issues: affected cases only, one session, longer valid rehearsals and short expiry in
+debug builds; automated tests for the extension and host cases; automated tests for the Android cases. The remaining device
+work of this change is one short check of what the review fixes touched.

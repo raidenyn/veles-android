@@ -27,6 +27,12 @@ Four recent runs with real devices took 33 hours of wall-clock time. About 11 ho
 - Reason: about 160 of the 211 to 241 seconds of a connection-closing case pass before the ending.
 - Impact: non-breaking; no case, check or evidence requirement is removed.
 
+**When real devices are needed** (added by the owner on 2026-12-28)
+- From: every behaviour change needs a real device, an emulator or Chrome.
+- To: every behaviour change needs automated tests; real devices only for the contract with them, and then only the affected cases.
+- Reason: this change made 143 device runs of about 4.7 hours, most of them for behaviour that automated tests can show.
+- Impact: narrows an evidence requirement that the issue wanted unchanged; the owner decided it. Moving the cases into automated tests and 5-minute device checks are follow-up issues.
+
 ## Capabilities
 
 ### New Capabilities
@@ -34,7 +40,8 @@ Four recent runs with real devices took 33 hours of wall-clock time. About 11 ho
 - `device-case-runs`: the device matrix tool's cases with outside actions, state-based waits, rehearsal, device hold, private configuration and restore.
 
 ### Modified Capabilities
-- `real-device-testing`: the rule also points to the owner-input page, so that planning meets it (a new requirement).
+- `real-device-testing`: the rule also points to the owner-input page, so that planning meets it (a new requirement). By the owner's decision of 2026-12-28 it asks for a run on real devices only when a change touches the contract with them.
+- `hooked-rule-delivery`: the always-on pointer states the new form of that rule.
 
 ## Impact
 
