@@ -1,0 +1,31 @@
+{
+    "cases": [
+        {
+            "name": "delivery",
+            "verdict": "not clean",
+            "start": "fresh",
+            "seconds": 8.755,
+            "why": "the ending in fails was not clean",
+            "ending": "fails"
+        },
+        {
+            "name": "fails",
+            "verdict": "not clean",
+            "start": "linked",
+            "seconds": 6.166
+        },
+        {
+            "name": "delivery-again",
+            "verdict": "clean",
+            "start": "fresh",
+            "seconds": 49.958,
+            "why": "the case before did not hand its page on"
+        }
+    ],
+    "seconds": 79,
+    "started": [
+        "delivery",
+        "fails",
+        "delivery-again"
+    ]
+}
