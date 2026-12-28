@@ -12,6 +12,7 @@ import {
     sessionRecord,
     newRun,
     notReady,
+    reachable,
     restore,
     type Session,
 } from './case-run.ts';
@@ -114,6 +115,22 @@ describe('notReady', () => {
         ['a phone is not connected', page('Connector ready.', ['A Connected', 'B Not connected'])],
     ])('says that %s', async (why, open) => {
         expect(await notReady(made(), running(open))).toBe(why);
+    });
+});
+
+describe('reachable', () => {
+    const browser = (connected: boolean | null) => ({
+        context: {
+            browser: () => (connected === null ? null : { isConnected: () => connected }),
+        },
+    });
+
+    it('stops the session when the browser is gone', () => {
+        expect(() => reachable(made({ browser: browser(false) }))).toThrow('cannot be reached');
+    });
+
+    it.each([true, null])('goes on with a browser that answers (%s)', (connected) => {
+        expect(() => reachable(made({ browser: browser(connected) }))).not.toThrow();
     });
 });
 

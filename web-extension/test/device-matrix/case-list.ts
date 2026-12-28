@@ -48,7 +48,9 @@ export const folderOf = (options: Arguments, name: string): string =>
     options.casePaths.length === 1 ? options.output : join(options.output, name);
 
 async function readOne(path: string, options: Arguments): Promise<Listed | string[]> {
-    const text = await readFile(path, 'utf8');
+    // The reason would quote the path, which can hold a user's name.
+    const text = await readFile(path, 'utf8').catch(() => null);
+    if (text === null) return ['the case file cannot be read'];
     let test: Case;
     try {
         test = JSON.parse(text) as Case;

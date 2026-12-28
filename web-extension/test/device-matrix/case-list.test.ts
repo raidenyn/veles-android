@@ -49,6 +49,14 @@ describe('readCases', () => {
         ]);
     });
 
+    it('names a file that cannot be read with the problems of the others', async () => {
+        const { problems } = await read(join(folder, 'gone.json'), wrong);
+        expect(problems).toEqual([
+            'gone: the case file cannot be read',
+            'wrong: step 1 (fly): unknown step',
+        ]);
+    });
+
     it('returns the cases with their names', async () => {
         const { cases, problems } = await read(good);
         expect(problems).toEqual([]);

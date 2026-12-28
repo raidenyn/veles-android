@@ -336,6 +336,13 @@ async function steps(session: Session, run: Run, entry: CaseEntry, mayHand: bool
     }
 }
 
+/** Ends the session when the browser is gone: no later case could open its page. */
+export function reachable(session: Session): void {
+    if (session.browser?.context.browser()?.isConnected() === false) {
+        throw new Error('the browser cannot be reached');
+    }
+}
+
 async function runCase(
     session: Session,
     entry: Listed,
@@ -345,6 +352,7 @@ async function runCase(
     const output = folderOf(session.options, entry.name);
     // What a killed run or the case before needed is no use by this case.
     attached?.usage.begin();
+    reachable(session);
     const handedPage = takeHanded(session, start === 'linked');
     const run = await newRun(session, { test: entry.test, handed: handedPage, output });
     if (start === 'fresh') await keepAwake(session, entry.test);
