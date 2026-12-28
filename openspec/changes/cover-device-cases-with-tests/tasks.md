@@ -1,8 +1,8 @@
 ## 1. Replay in the extension
 
 - [x] 1.1 `recorded-host.ts` answers requests from a record, ends links and ports at the recorded times and plays the phones; `SessionClock` has `nextDue`; `recorded-host.test.ts` shows with a small made-up record that a late request gets its answer after the recorded delay, that an open request stays open, that an unexpected request fails with record and request, and that a second port has its own answers (evidence: `recorded-host.test.ts` 5/5 at b1aec55e)
-- [ ] 1.2 `recorded-addresses.test.ts` covers the rows of D3 for stale, made-up, unusable and ambiguous addresses, the held service and the absent phone, each naming its record
-- [ ] 1.3 `recorded-endings.test.ts` covers the rows of D3 for disconnect, shutdown, stopped app, the other failing phone, killed host (three cases), closed port, Retry and late events, with the quiet times at the end
+- [x] 1.2 `recorded-addresses.test.ts` covers the rows of D3 for stale, made-up, unusable and ambiguous addresses, the held service and the absent phone, each naming its record (evidence: `recorded-addresses.test.ts` 12/12 at f8de5ac0)
+- [x] 1.3 `recorded-endings.test.ts` covers the rows of D3 for disconnect, shutdown, stopped app, the other failing phone, killed host (three cases), closed port, Retry and late events, with the quiet times at the end (evidence: `recorded-endings.test.ts` 14/14 at f58f2502)
 - [ ] 1.4 `recorded-radio.test.ts` covers the rows of D3 for Bluetooth off and on with links, for a long time, during a search, with the pairing panel, and with codes in the pull
 
 ## 2. Replay in the native host
