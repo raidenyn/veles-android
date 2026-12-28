@@ -1,11 +1,12 @@
 import type { Page } from 'playwright-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Step } from './case.ts';
+import { STEPS, type Step } from './case.ts';
 import { Codes } from './codes.ts';
 import { DeviceSteps, type Devices } from './device-steps.ts';
+import { STEP_MODULES, Usage } from './load.ts';
 import type { Phone } from './phone.ts';
-import type { Run } from './steps.ts';
+import { Run } from './steps.ts';
 import type { Clock } from './waits.ts';
 
 const TRUST = 'veles.trust.v1';
@@ -63,6 +64,7 @@ function setup(items: Record<string, unknown>, phones: Partial<Record<'a' | 'b',
         newExtensionPage: async () => page,
         note: (data: unknown) => void notes.push(data),
         notJudged: () => undefined,
+        usage: new Usage(),
     } as unknown as Run;
     return { steps: new DeviceSteps(run), items, storage, hooks, done, notes };
 }
@@ -87,14 +89,17 @@ const fields = (codes: string | null): Fields => ({
 describe('copyOff', () => {
     it('stores the setting as off without looking at a page that may still load it', async () => {
         const { steps, items } = setup({ [SETTINGS]: ON });
-        await steps.copyOff();
+        await (
+            await steps.command('copyOff')
+        )({ do: 'browser', action: 'copyOff' });
         expect(items[SETTINGS]).toEqual({ version: 1, automaticCopy: false });
     });
 
     it('fails when the setting cannot be stored, so that the opposite stays open', async () => {
         const { steps, storage } = setup({ [SETTINGS]: ON });
         storage.set.mockRejectedValue(new Error('no storage'));
-        await expect(steps.copyOff()).rejects.toThrow('no storage');
+        const off = await steps.command('copyOff');
+        await expect(off({ do: 'browser', action: 'copyOff' })).rejects.toThrow('no storage');
     });
 });
 
@@ -129,10 +134,15 @@ describe('expectState', () => {
             b: { state: async () => fields('of b') },
         };
         const { steps } = setup({ ...roles }, phones);
-        const commands = steps.commands();
-        await commands.phoneState({ ...kept, phone: 'a' });
-        await commands.phoneState({ ...kept, phone: 'b' });
-        await commands.expectState({ ...expected, phone: 'a', same: ['codes'] });
+        await (
+            await steps.command('phoneState')
+        )({ ...kept, phone: 'a' });
+        await (
+            await steps.command('phoneState')
+        )({ ...kept, phone: 'b' });
+        await (
+            await steps.command('expectState')
+        )({ ...expected, phone: 'a', same: ['codes'] });
     });
 
     it.each(['same', 'other'] as const)(
@@ -141,9 +151,14 @@ describe('expectState', () => {
             const answers = [fields('some'), fields(null)];
             const phones = { a: { state: async () => answers.shift() } };
             const { steps } = setup({ ...roles }, phones);
-            const commands = steps.commands();
-            await commands.phoneState({ ...kept, phone: 'a' });
-            const check = commands.expectState({ ...expected, phone: 'a', [field]: ['codes'] });
+            await (
+                await steps.command('phoneState')
+            )({ ...kept, phone: 'a' });
+            const check = (await steps.command('expectState'))({
+                ...expected,
+                phone: 'a',
+                [field]: ['codes'],
+            });
             await expect(check).rejects.toThrow(`codes is not ${field}`);
         },
     );
@@ -160,10 +175,34 @@ describe('sample', () => {
         };
         const phones = { a: { events, post: async () => undefined } };
         const { steps, notes } = setup({ ...roles }, phones);
-        const commands = steps.commands();
-        await commands.code({ do: 'code', phone: 'a', name: 'locked', wait: false });
-        const sample = commands.sample({ do: 'sample', phone: 'a', name: 'locked', text: 'one' });
+        await (
+            await steps.command('code')
+        )({ do: 'code', phone: 'a', name: 'locked', wait: false });
+        const sample = (await steps.command('sample'))({
+            do: 'sample',
+            phone: 'a',
+            name: 'locked',
+            text: 'one',
+        });
         await expect(sample).rejects.toThrow('the codes before "locked" are not known');
         expect(notes).toEqual([{ code: 'locked' }]);
+    });
+});
+
+describe('command', () => {
+    it('has a command for every step of a case', async () => {
+        const run = new Run({} as never, { output: '', tap: false, fakeHost: false });
+        const own = (run as unknown as { commands: Record<string, unknown> }).commands;
+        for (const name of Object.keys(STEPS).filter((step) => !Object.hasOwn(own, step))) {
+            expect(typeof (await run.device.command(name)), name).toBe('function');
+        }
+    });
+
+    it('returns every name of the table from its module', async () => {
+        const run = new Run({} as never, { output: '', tap: false, fakeHost: false });
+        for (const [name, path] of Object.entries(STEP_MODULES)) {
+            expect(typeof (await run.device.command(name)), name).toBe('function');
+            expect(run.usage.files()).toContain(path);
+        }
     });
 });
