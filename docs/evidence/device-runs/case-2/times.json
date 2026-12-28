@@ -1,0 +1,9 @@
+{
+    "from": "ending",
+    "hostExitMs": 12,
+    "linkEndMs": {
+        "phone a": 3248,
+        "phone b": 3281
+    },
+    "uncertaintyMs": 222
+}
