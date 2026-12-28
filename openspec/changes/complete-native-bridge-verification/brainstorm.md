@@ -92,6 +92,12 @@ Batched review: 3 rounds, clean
 - The two failing script tests are fixed in this change, and all script tests of the host run in CI. Today CI runs only one of the five files.
 - The cases get stricter: window and endpoint checks in every Chrome case, radio off with a running scan and a link, and refused old handles after a reopened port.
 - The wording of the release workflow about blocked acceptance cases changes to point to the matrix.
+- Apply: the Windows audit monitor enlarges the Security log while it is armed and restores it (the owner was asked about the size later and kept it).
+- Apply: a matrix row that was run again names its own frozen commit; only the three rows the adjudication refused were run again.
+- Apply: the anchor files match the phones' serial numbers only through file names that the repository already publishes.
+- Apply: a relay run's private output bytes are not kept; records without `launch.kind` are refused.
+- Apply, deferred: the per-run scratch folder is not removed; the Windows capture holds only mixed counts of allowed and requested entries; the validator gives `PARTIAL` for a declared `FAIL` whose only defect is `pipe_not_observable`.
+- Apply, deferred (second adjudication): one capture note of the held-service case is wrong; its recovery capture has no phone identity and no bytes were sent over the recovered link.
 
 ## Open Questions
 
