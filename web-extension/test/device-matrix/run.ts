@@ -28,11 +28,13 @@ import {
     loadConfig,
     browserUp,
     startTunnel,
+    usedBy,
     type Attached,
     type Loaded,
 } from './setup-run.ts';
 import { Run, type Options } from './steps.ts';
 import { storeRehearsal, storeRun, withoutSecrets } from './store.ts';
+import { uncounted } from './uses.ts';
 import { realClock, stoppable } from './waits.ts';
 
 const USAGE =
@@ -148,7 +150,8 @@ async function gate(session: Session, run: Run): Promise<string | null> {
     if (loaded && attached) {
         const page = await run.newExtensionPage('options.html');
         const version = session.browser?.context.browser()?.version() ?? '';
-        const input = { caseText, tap: options.tap, loaded, attached, page, browser: version };
+        const setup = { test, caseText, tap: options.tap, loaded, attached };
+        const input = { ...setup, page, browser: version };
         id = await identityOf(input);
         await page.close();
     }
@@ -238,6 +241,8 @@ async function restore(session: Session): Promise<void> {
 async function execute(session: Session, run: Run): Promise<boolean> {
     const { options, test, attached } = session;
     const id = await gate(session, run);
+    // What a killed run needed is not a use by this case.
+    run.usage.begin();
     await keepAwake(session);
     // A rehearsal times an ending too, to show a missing exit or link end.
     const samples = !options.rehearsal && hasSamples(test);
@@ -260,10 +265,19 @@ async function execute(session: Session, run: Run): Promise<boolean> {
     await restore(session);
     if (failure) say(session, (failure as Error).message);
     const clean = await store(session, run, problems, (cleanedAt - began) / 1000);
-    if (options.rehearsal && clean && id !== null) {
-        await fileStore(process.env, homedir()).add(id, { passed: true });
-    }
+    if (options.rehearsal && clean && id !== null) return keepRehearsal(session, run, id);
     return clean;
+}
+
+/** A passed rehearsal is kept only when its identity counts every file that the case ran. */
+async function keepRehearsal(session: Session, run: Run, id: string): Promise<boolean> {
+    const { test, loaded } = session;
+    const extra = loaded ? uncounted(usedBy(test, loaded.platform), run.usage.files()) : [];
+    for (const file of extra)
+        say(session, `the rehearsal used a file that is not counted: ${file}`);
+    if (extra.length > 0) return false;
+    await fileStore(process.env, homedir()).add(id, { passed: true });
+    return true;
 }
 
 async function writeClocks(session: Session, timing: Timing): Promise<void> {
