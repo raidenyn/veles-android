@@ -58,3 +58,11 @@ describe('device-matrix picture', () => {
         }
     });
 });
+
+describe('namesToHide', () => {
+    it('never learns what the hiding itself wrote', () => {
+        expect(namesToHide(['', 'Desk phone', '[redacted]', '[redacted]s'])).toEqual([
+            'Desk phone',
+        ]);
+    });
+});

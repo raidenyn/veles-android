@@ -14,7 +14,7 @@ import { nextMessage } from './observed.ts';
 import { realClock, waitFor, type Clock } from './waits.ts';
 import { replayIndexes, withHint } from './judge.ts';
 import { hideTexts, readShown, shownIsHidden } from './page.ts';
-import { takePicture, type PictureTarget } from './picture.ts';
+import { namesToHide, takePicture, type PictureTarget } from './picture.ts';
 import { installTap, type LogEntry, type TapControls } from './tap.ts';
 
 const TRUST_KEY = 'veles.trust.v1';
@@ -187,7 +187,7 @@ export class Run {
         if (page === undefined || page.isClosed()) return;
         const seen = await page.evaluate(readShown).catch(() => null);
         if (seen === null) return;
-        for (const name of seen.names) if (name !== '') this.secrets.add(name);
+        for (const name of namesToHide(seen.names)) this.secrets.add(name);
         if (seen.text === this.lastText) return;
         this.lastText = seen.text;
         this.log(
