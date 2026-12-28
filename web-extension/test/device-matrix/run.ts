@@ -129,6 +129,7 @@ async function open(session: Session): Promise<Run> {
     session.browser = browser;
     const run = new Run(browser, options, {
         devices: session.attached?.devices,
+        usage: session.attached?.usage,
         clock,
         attach: async () => (session.browser = await connect()),
     });

@@ -26,6 +26,8 @@ export interface Surroundings {
     clock?: Clock;
     /** Attaches to the browser again after it was started. */
     attach?: () => Promise<Browser>;
+    /** The record of use that the phones and the computer write too. */
+    usage?: Usage;
 }
 
 export type { Case, Step };
@@ -46,8 +48,8 @@ export class Run {
     private readonly options: Options;
     private readonly surroundings: Surroundings;
     /** What the case used; a rehearsal depends on it. */
-    readonly usage = new Usage();
-    readonly device = new DeviceSteps(this);
+    readonly usage: Usage;
+    readonly device: DeviceSteps;
     /** When the driver got each entry, on its own clock. */
     private readonly arrivals = new WeakMap<LogEntry, number>();
     /** The steps of a rehearsal that read a state without judging it. */
@@ -58,6 +60,8 @@ export class Run {
         this.browser = browser;
         this.options = options;
         this.surroundings = surroundings;
+        this.usage = surroundings.usage ?? new Usage();
+        this.device = new DeviceSteps(this);
     }
 
     get clock(): Clock {

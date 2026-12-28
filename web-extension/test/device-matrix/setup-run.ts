@@ -21,6 +21,7 @@ import {
 import type { Devices } from './device-steps.ts';
 import { exec } from './exec.ts';
 import { computerId, holdDevices, holdName } from './hold.ts';
+import { Loader, Usage } from './load.ts';
 import { fileJournal, Opposites } from './outside.ts';
 import { phone, type Phone } from './phone.ts';
 import { identity } from './rehearsal.ts';
@@ -100,6 +101,8 @@ export interface Attached {
     devices: Devices;
     phones: Record<PhoneRole, Phone>;
     opposites: Opposites;
+    /** What the case used of the modules and scripts, for its rehearsal. */
+    usage: Usage;
 }
 
 export function devices(
@@ -119,6 +122,8 @@ export function devices(
         },
         act,
     );
+    const usage = new Usage();
+    const loader = new Loader(usage);
     const make = (role: PhoneRole) =>
         phone({
             role,
@@ -128,12 +133,14 @@ export function devices(
             clock,
             secret,
             undo: opposites,
+            loader,
         });
     const phones = { a: make('a'), b: make('b') };
     const made = computer({ platform, config: pc, exec, start, clock, undo: opposites });
     return {
         phones,
         opposites,
+        usage,
         devices: {
             platform,
             phone: (role) => phones[role],

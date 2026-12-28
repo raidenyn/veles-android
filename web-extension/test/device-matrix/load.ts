@@ -39,6 +39,15 @@ export class Loader {
 const from = (path: ModulePath, ...names: string[]): [string, ModulePath][] =>
     names.map((name) => [name, path]);
 
+/** Which module has a phone action. */
+export const PHONE_MODULES: Record<string, ModulePath> = Object.fromEntries([
+    ...from('phone-actions/sharing.ts', 'shareOn', 'shareOff'),
+    ...from('phone-actions/app.ts', 'stopApp', 'startApp', 'killProcess'),
+    ...from('phone-actions/lock.ts', 'lock', 'unlock'),
+    ...from('phone-actions/permission.ts', 'revokePermission', 'grantPermission'),
+    ...from('phone-actions/burst.ts', 'burst'),
+]);
+
 /** Which module has a step, an opposite in the browser, or `keepCopy` before a click. */
 export const STEP_MODULES: Record<string, ModulePath> = Object.fromEntries([
     ...from(

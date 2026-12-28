@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Step } from './case.ts';
 import { exec, type Exec } from './exec.ts';
+import { PHONE_ACTIONS } from './case.ts';
+import { Loader, PHONE_MODULES, Usage } from './load.ts';
 import { labels, phone } from './phone.ts';
 import type { Clock } from './waits.ts';
 
@@ -380,5 +382,17 @@ describe('exec', () => {
     it('reports the exit code of a program that ends without reading its input', async () => {
         const input = 'x'.repeat(8 * 1024 * 1024);
         await expect(exec(['sh', '-c', 'exit 3'], { input })).rejects.toThrow('sh exited with 3');
+    });
+});
+
+describe('the modules of the actions', () => {
+    it('has every phone action of a case in its module', async () => {
+        const loader = new Loader(new Usage());
+        for (const action of Object.keys(PHONE_ACTIONS)) {
+            const module = await loader.module<{ create(tools: unknown): object }>(
+                PHONE_MODULES[action],
+            );
+            expect(Object.keys(module.create({ options: {} })), action).toContain(action);
+        }
     });
 });
