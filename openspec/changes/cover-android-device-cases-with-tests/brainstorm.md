@@ -101,6 +101,8 @@ Batched review: 3 rounds, clean
   - `SharingPhoneTest` leaves the app's permissions, its listener access and sharing on; it puts back the two global settings.
   - `Phone`: the 60 s bound does not end a shell command that hangs.
   - The count of skipped emulator tests in CI is read from the pull request's run.
+- The container has no Git identity. Each commit names the identity of the logged-in account's earlier commits through environment variables; no configuration changed.
+- `sh verify/check-android-layout.sh` fails at check 4 (`:rust:installCargoNdk` runs twice), also on the merge base. CI does not run the script. Not changed here.
 
 ## Questions to the owner
 
