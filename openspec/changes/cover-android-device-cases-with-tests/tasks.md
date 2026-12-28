@@ -1,12 +1,12 @@
 ## 1. Simulated phone
 
-- [ ] 1.1 `LockedPhoneTest` replays `locked/run.json` through the app's dependency graph and gets the recorded answers, shows the expiry over a deep sleep and the first pull of a waiting code; the record is a declared input of the unit tests (D5)
-- [ ] 1.2 `SharingServiceTest` shows that a service started again has a new session host, and that one started again without the permission does not share
+- [x] 1.1 `LockedPhoneTest` replays `locked/run.json` through the app's dependency graph and gets the recorded answers, shows the expiry over a deep sleep and the first pull of a waiting code; the record is a declared input of the unit tests (D5) (evidence: `LockedPhoneTest` 3/3 and `SharingServiceTest` 34/34, spotless and detekt at 272a8ba3)
+- [x] 1.2 `SharingServiceTest` shows that a service started again has a new session host, and that one started again without the permission does not share (evidence: `LockedPhoneTest` 3/3 and `SharingServiceTest` 34/34, spotless and detekt at 272a8ba3)
 
 ## 2. Emulator
 
-- [ ] 2.1 The module `android/system-tests` builds, is checked by detekt and Spotless, is not part of a release build, and runs after `:app` with `./gradlew connectedDebugAndroidTest`; `Phone` reads and changes the state of the emulator (D2)
-- [ ] 2.2 `AppEndedTest` passes for force-stop, crash and revoked permission as in D3
+- [x] 2.1 The module `android/system-tests` builds, is checked by detekt and Spotless, is not part of a release build, and runs after `:app` with `./gradlew connectedDebugAndroidTest`; `Phone` reads and changes the state of the emulator (D2) (evidence: `:system-tests:connectedDebugAndroidTest` 3 tests 18 runs in a row, dry runs, spotless and detekt at 112ef585)
+- [x] 2.2 `AppEndedTest` passes for force-stop, crash and revoked permission as in D3 (evidence: `:system-tests:connectedDebugAndroidTest` 3 tests 18 runs in a row, dry runs, spotless and detekt at 112ef585)
 - [ ] 2.3 `LockedScreenTest` passes as in D3; all four tests pass three times in a row and leave the settings as they were
 - [ ] 2.4 CI uploads the results of both modules, and the contract test pins both paths
 
