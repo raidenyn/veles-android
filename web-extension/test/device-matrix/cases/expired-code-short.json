@@ -6,6 +6,34 @@
     "fresh": "closes the browser and ends with its own checks",
     "steps": [
         {
+            "do": "phone",
+            "phone": "a",
+            "action": "stopApp"
+        },
+        {
+            "do": "phone",
+            "phone": "a",
+            "action": "startApp"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "stopApp"
+        },
+        {
+            "do": "phone",
+            "phone": "b",
+            "action": "startApp"
+        },
+        {
+            "do": "computer",
+            "action": "closeBrowser"
+        },
+        {
+            "do": "computer",
+            "action": "startBrowser"
+        },
+        {
             "do": "open"
         },
         {
