@@ -1955,6 +1955,15 @@ class ReviewFixTests(RigBase):
         with self.assertRaises(ProductFailure):
             rig.observe_phone_receipts(ctx, st)
 
+    def test_I6_the_write_counter_control_never_repeats_a_one_byte_record_of_the_case(self):
+        rig, ctx, st = self.linked(gatt_write_probe=self.writes())
+        one = [e for e in ctx.case["sizes"]["accept"] if e == 1]
+        self.assertEqual(one, [1], "the case sends a 1 byte record")
+        st["rig"]["nonce"] = next(n for n in map(str, range(100000)) if R.seed_for(n, "xfer", 1, 1, slot="A") == 1)
+        rig.send_boundary_sizes(ctx, st)
+        rig.send_rejected_sizes(ctx, st)
+        rig.observe_phone_receipts(ctx, st)
+
     # I7 -------------------------------------------------------------------------------------------------------------------------
     def test_I7_source_hash_is_a_keyed_hmac_not_a_public_salt_hash(self):
         import hmac as _hmac

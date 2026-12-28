@@ -890,11 +890,16 @@ class PhoneRig(UnattachedRig):
     def _check_write_counter(self, ctx, st, slot, link):
         """"No writes" is only worth something when an accepted record of 1 byte raises the same counter."""
         before = self.gatt_write_probe(slot, None)
-        reply = self._send(ctx, st, link["connection"], b"\x01")
+        reply = self._send(ctx, st, link["connection"], self._control_byte(ctx, st))
         if reply.get("type") != "sent":
             raise ProductFailure(f"write counter control: {reply.get('type')!r} code={reply.get('code')!r}")
         if self.gatt_write_probe(slot, self.wall_ms()) - before < 1:
             raise Blocked("the phone's write counter did not rise for an accepted record, so it cannot show \"no writes\"")
+
+    def _control_byte(self, ctx, st):
+        """A 1 byte record that equals none of the case's own, so that a receipt stays backed by exactly one record."""
+        used = {t["expected_sha256"] for t in self._rs(ctx, st)["transfers"]}
+        return next(data for data in (bytes((i,)) for i in range(1, 256)) if hashlib.sha256(data).hexdigest() not in used)
 
     def _rejected_size(self, ctx, st, slot, link, size):
         rs = self._rs(ctx, st)
