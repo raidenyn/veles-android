@@ -13,6 +13,7 @@ import sys
 sys.dont_write_bytecode = True  # before any sibling is imported: the folder of the copy must stay as it is
 
 import argparse  # noqa: E402
+import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -151,12 +152,23 @@ def _write_json(path, doc):
     os.replace(temporary, path)
 
 
+def sha256_of(path):
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError as e:
+        raise Refused(f"the program to watch cannot be read: {path} ({type(e).__name__})")
+
+
+SESSION_FILES = ("armed.json", "restored.json", "stop", "request-*.json", "answer-*.json")
+
+
 class Monitor:
     def __init__(self, exchange, image, allow, run=_run, control_image=sys.executable, wall_ms=lambda: time.time() * 1000,
-                 resolve=resolve_object):
+                 resolve=resolve_object, digest=sha256_of):
         self.exchange, self.image, self.allow = Path(exchange), image, allow
         self.run, self.control_image, self.wall_ms, self.resolve = run, control_image, wall_ms, resolve
         self.store, self.last, self.loss, self.controls_start = [], 0, None, {}
+        self.digest, self.watched = digest, {}
 
     # commands -------------------------------------------------------------------------------------------------------
     def _do(self, argv):
@@ -188,6 +200,11 @@ class Monitor:
     def arm(self):
         if (self.exchange / STATE_FILE).exists():
             raise Refused(f"a saved audit state of an unfinished run exists; restore it first: winaudit.py restore --exchange {self.exchange}")
+        for pattern in SESSION_FILES:  # an old answer or "armed" must not be taken for this session's
+            for old in self.exchange.glob(pattern):
+                old.unlink()
+        self.watched = {"session": os.urandom(8).hex(), "image": self.image, "image_sha256": self.digest(self.image),
+                        "allow": str(self.allow)}
         for kind in WRITE_RIGHTS:
             if not self._no_rule(kind):
                 raise Blocked(f"a global audit rule for {kind} exists already; nothing foreign is replaced")
@@ -219,7 +236,8 @@ class Monitor:
         missing = [kind for kind, seen in self.controls_start.items() if not seen]
         if missing:
             raise Blocked(f"the audit log does not show the control writes: {missing}")
-        _write_json(self.exchange / "armed.json", {"controls": self.controls_start})
+        _write_json(self.exchange / "armed.json",
+                    {**self.watched, "controls": self.controls_start, "armed_ms": self.wall_ms()})
 
     def restore(self):
         state = self.exchange / STATE_FILE
@@ -236,6 +254,7 @@ class Monitor:
         if problems:
             raise Blocked(f"audit settings not restored (the saved state is kept): {problems}")
         state.unlink()
+        (self.exchange / "armed.json").unlink(missing_ok=True)
         _write_json(self.exchange / "restored.json", {"restored": True})
 
     def _attempt(self, problems, argv):
@@ -292,7 +311,7 @@ class Monitor:
         window = (from_ms, to_ms)
         chosen = select(self.store, self.image, from_ms, to_ms)
         result = judge(chosen, self.allow, lambda kind, name: self.resolve(kind, name, window))
-        return {**result, "loss": self.loss, "controls": {"start": self.controls_start, "end": end}}
+        return {**result, **self.watched, "loss": self.loss, "controls": {"start": self.controls_start, "end": end}}
 
     # serve ----------------------------------------------------------------------------------------------------------
     def serve(self, sleep=time.sleep):
@@ -362,13 +381,23 @@ class AuditMonitor:
 
     covers = ("no_filesystem_write_outside_test_dirs", "no_registry_write_outside_test_manifest")
 
-    def __init__(self, client, work, wall_ms=lambda: time.time() * 1000):
-        self.client, self.work, self.wall_ms = client, str(work), wall_ms
-        self.from_ms = None
+    def __init__(self, client, work, host, wall_ms=lambda: time.time() * 1000):
+        self.client, self.work, self.host, self.wall_ms = client, str(work), str(host), wall_ms
+        self.from_ms = self.armed = None
 
     def start(self):
-        self.client.wait_armed()
+        self.armed = self.client.wait_armed()
+        self._check_watched()
         self.from_ms = self.wall_ms()
+        if self.from_ms < self.armed["armed_ms"]:
+            raise Blocked("the audit monitor was not armed yet when the run began")
+
+    def _check_watched(self):
+        """The monitor is started by hand: it must watch this run's bridge and excuse only this run's work root."""
+        wanted = {"image": self.host, "image_sha256": sha256_of(self.host), "allow": str(Path(self.work).parent)}
+        other = [key for key, value in wanted.items() if str(self.armed.get(key, "")).casefold() != value.casefold()]
+        if other:
+            raise Blocked(f"the audit monitor watches something else than this run: {', '.join(other)} differ")
 
     def _published(self, entries):
         return [{**e, "object": e["object"].replace(self.work, "<work>")} for e in entries]
@@ -378,6 +407,8 @@ class AuditMonitor:
             raise Blocked("the audit window was not opened")
         answer = self.client.observe(self.from_ms, self.wall_ms())
         controls = answer["controls"]
+        if answer.get("session") != self.armed["session"]:
+            raise Blocked("the audit answer is of another session of the monitor")
         if answer["loss"] or answer["unresolved"] or not all(controls["start"].values()) or not all(controls["end"].values()):
             raise Blocked(f"the audit answer cannot be judged: loss={answer['loss']!r}, "
                           f"unresolved={len(answer['unresolved'])}, controls={controls}")
@@ -386,6 +417,7 @@ class AuditMonitor:
             written = self._published([e for e in answer["written"] if e["type"] == kind])
             detail = {"written": written, "written_allowed": len(answer["written_allowed"]),
                       "requested_not_written": len(answer["requested_not_written"])}
+            detail["image"], detail["image_sha256"] = self.armed["image"], self.armed["image_sha256"]
             if kind in NOT_SEEN:
                 detail["not_seen"] = NOT_SEEN[kind]
             results[name] = ("observed" if written else "none_observed", detail)

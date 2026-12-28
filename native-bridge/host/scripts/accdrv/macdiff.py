@@ -24,6 +24,7 @@ LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/Laun
 LIBRARY = ("Preferences", "Caches", "Application Support", "Containers", "HTTPStorages", "Logs", "Saved Application State", "WebKit")
 LIMIT = 200_000
 CONTROL_NAME = "acceptance-control"
+ALWAYS_REGISTERED = "com.apple.finder"  # a dump without it has not listed the registrations
 
 
 class Place(NamedTuple):
@@ -190,6 +191,8 @@ class MacWriteMonitor:
         code, out, _ = self.run([LSREGISTER, "-dump"])
         if code != 0:
             raise Blocked(f"lsregister failed (rc {code})")
+        if ALWAYS_REGISTERED not in out:
+            raise Blocked(f"lsregister did not list {ALWAYS_REGISTERED}: the dump fails its control")
         return registrations(out, self.registered_names)
 
     def _check_controls(self):

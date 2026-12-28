@@ -13,6 +13,14 @@ CASE = {"id": "c", "required_actions": [], "observations": [], "required_control
 
 
 class RedactorTests(unittest.TestCase):
+    def test_an_account_identifier_is_replaced_by_a_keyed_hash(self):
+        r = redact.Redactor(KEY)
+        for sid in ("S-1-5-21-1111111111-222222222-3333333333-1001", "S-1-12-1-1111111111-2222222222-333333333-444444444"):
+            with self.subTest(sid=sid):
+                text = r.structure({"object": rf"\REGISTRY\USER\{sid}_Classes\x"})["object"]
+                self.assertNotIn(sid, text)
+                self.assertRegex(text, r"\\sid-hmac:[0-9a-f]{16}_Classes\\x$")
+
     def setUp(self):
         self.r = redact.Redactor(KEY)
 

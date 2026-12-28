@@ -27,7 +27,8 @@ class Machine(unittest.TestCase):
             folder.mkdir(parents=True)
         self.host.write_text("bridge")
         self.records = [RECORD.format(bundle=BUNDLE, path=self.host.parents[2], version=1),
-                        RECORD.format(bundle="com.example.other", path="/Applications/Other.app", version=1)]
+                        RECORD.format(bundle="com.example.other", path="/Applications/Other.app", version=1),
+                        RECORD.format(bundle="com.apple.finder", path="/System/Library/CoreServices/Finder.app", version=1)]
 
     def lsregister(self, argv):
         return 0, ("\n" + LINE + "\n").join(self.records), ""
@@ -188,6 +189,13 @@ class Refusals(Machine):
         self.monitor().start()
         self.assertEqual(list((self.work / "tmp").iterdir()), [])
         self.assertEqual(list((self.home / "Library" / "Preferences").iterdir()), [])
+
+    def test_a_dump_without_the_records_of_the_system_blocks(self):
+        for answer in ("", "nothing of use"):
+            monitor = self.monitor()
+            monitor.run = lambda argv: (0, answer, "")
+            with self.subTest(answer=answer), self.assertRaisesRegex(Blocked, "control"):
+                monitor.start()
 
     def test_a_failed_registration_dump_blocks(self):
         monitor = self.monitor()

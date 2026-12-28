@@ -86,6 +86,13 @@ class Radio(Base):
         self.assertGreater(len(folders), 1)
         self.assertEqual(self.power, "on")
 
+    def test_a_native_code_that_does_not_fit_the_condition_blocks(self):
+        radio = self.make("macos")
+        radio.apply("radio_off")
+        self.power = "on"
+        with self.assertRaisesRegex(Blocked, "does not fit"):
+            radio.native_code("radio_off")
+
     def test_an_apply_without_effect_is_restored_and_blocked(self):
         self.stuck = True
         with self.assertRaisesRegex(Blocked, "did not take effect"):

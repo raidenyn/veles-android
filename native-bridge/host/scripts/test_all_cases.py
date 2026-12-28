@@ -87,6 +87,8 @@ class CaseChrome(T.WorldChrome):
         if "shutdown()" in expr:
             self.observer.gone = True
             return {"type": "shutdown_complete"}
+        if "snapshot()" in expr:
+            return {"portOpen": False, "disconnect": {"at": "t", "message": None}}
         return {"type": "error", "code": "unknown_handle", "stage": "admission"}
 
 

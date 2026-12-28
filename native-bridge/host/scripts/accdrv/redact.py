@@ -10,6 +10,7 @@ from .errors import Refused
 HANDLE_KEYS = {"connection_handle": "connection", "device_handle": "device", "scan_handle": "scan"}
 HINT_KEYS = ("platform_hint", "hint")  # addresses: replaced wherever they appear
 LABEL_KEYS = ("label",)  # device names: ordinary words, so replaced only as the value of their key
+ACCOUNT_SID = re.compile(r"S-1-(?:5-21|12-1)(?:-\d+){3,4}")  # a Windows account, as registry paths name it
 MIN_SECRET = 4  # shorter strings occur by chance inside other values
 
 
@@ -59,7 +60,7 @@ class Redactor:
     def _text(self, text):
         for raw in sorted(self._aliases, key=len, reverse=True):
             text = text.replace(raw, self._aliases[raw])
-        return self.path(text)
+        return self.path(ACCOUNT_SID.sub(lambda found: "sid-hmac:" + self.identity("sid", found[0])[:16], text))
 
     def _replace(self, value):
         if isinstance(value, dict):

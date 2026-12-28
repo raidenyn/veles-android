@@ -303,8 +303,20 @@ def reopen_and_refuse_old_handles(ctx, st):
         raise ProductFailure(f"hello after the reopen did not yield ready: {reply.get('type')!r} code={reply.get('code')!r}")
     refused = _refuse_old(ctx, st, old)
     _new_handles(ctx, st, old)
-    ctx.js(st, "velesAcceptance.shutdown()")
+    _shut_down_reopened(ctx, st)
     ctx.rec.capture("reopen-old-handles", "host_events", {"refused": refused, "new_handles": True})
+
+
+def _shut_down_reopened(ctx, st):
+    """The second bridge has to end inside the observed window: its answer and then the end of its port."""
+    reply = ctx.js(st, "velesAcceptance.shutdown()")
+    if reply.get("type") != "shutdown_complete":
+        raise ProductFailure(f"shutdown after the reopen answered {reply.get('type')!r}, not shutdown_complete")
+    deadline = ctx.clock() + EXIT_WAIT_S
+    while not ctx.js(st, "velesAcceptance.snapshot()").get("disconnect"):
+        if ctx.clock() >= deadline:
+            raise ProductFailure("the reopened bridge did not close its port after shutdown_complete")
+        ctx.sleep(0.1)
 
 
 def _trigger(ctx, st, how, fn):

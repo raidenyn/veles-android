@@ -52,6 +52,15 @@ def read_frame(stream):
     return json.loads(stream.read(size))
 
 
+class UnitTests(unittest.TestCase):
+    def test_the_relays_own_tests_pass(self):
+        binary = BUILT["dir"] / f"relay-tests{EXE}"
+        subprocess.run(["rustc", "--edition", "2024", "-D", "warnings", "--test", "-o", str(binary),
+                        str(HOST / "acceptance" / "pipe-relay" / "relay.rs")], cwd=HOST, check=True)
+        run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout)
+
+
 class RelayTests(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()

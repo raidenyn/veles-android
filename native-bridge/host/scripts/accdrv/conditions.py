@@ -17,6 +17,8 @@ ACCEPTANCE = Path(__file__).resolve().parents[2] / "acceptance"
 RADIO_APP = "VelesOtpDebug.app"
 RESULT_WAIT_S = 15.0
 HOLDER_WAIT_S = 30.0
+# what reading beside the bridge must show while the condition holds
+FITTING_CODES = {"radio": ("off",), "service": ("SharingViolation", "AccessDenied")}
 RADIO, SERVICE = "radio_off", "synthetic_service_denial"
 EXCEPTIONS = {("windows", "adapter_absent"), ("macos", "adapter_absent"), ("macos", SERVICE)}
 
@@ -83,6 +85,8 @@ class Conditions:
                 ("IOBluetoothPreferenceGetControllerPowerState", "radio.c in the approved test app")
         else:
             value, code = self._probe(), ("GattOpenStatus", "a separate process, service-holder.ps1")
+        if value not in FITTING_CODES["radio" if name == RADIO else "service"]:
+            raise Blocked(f"the native code {value!r} does not fit the condition {name}")
         return {"value": value, "name": code[0], "source": code[1], "read_at": _iso(self.clock())}
 
     # -- radio ------------------------------------------------------------------------------------------------------

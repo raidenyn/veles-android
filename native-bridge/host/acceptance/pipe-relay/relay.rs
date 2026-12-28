@@ -268,23 +268,29 @@ fn forward_input(mut to: Box<dyn Write + Send>, log: Arc<Log>) {
     std::thread::spawn(move || {
         let mut buffer = [0u8; 65536];
         let mut from = io::stdin().lock();
-        loop {
-            match from.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if to
-                        .write_all(&buffer[..n])
-                        .and_then(|()| to.flush())
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        }
-        log.event("in_eof", "");
+        log.event(pass_input(&mut from, &mut to, &mut buffer), "");
         drop(to);
     });
+}
+
+/// Passes the input on until it ends; the word says whether it ended or failed.
+fn pass_input(from: &mut impl Read, to: &mut impl Write, buffer: &mut [u8]) -> &'static str {
+    loop {
+        match next_chunk(from, buffer) {
+            Ok(0) => return "in_eof",
+            Ok(n) if to.write_all(&buffer[..n]).and_then(|()| to.flush()).is_ok() => {}
+            _ => return "in_error",
+        }
+    }
+}
+
+fn next_chunk(from: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match from.read(buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
 }
 
 /// Bridge to Chrome. When Chrome no longer reads, the bridge's output is still read to its end.
@@ -292,10 +298,12 @@ fn forward_output(mut from: Box<dyn Read>, mut copy: File, log: &Log) {
     let mut buffer = [0u8; 65536];
     let (mut total, mut chrome_reads) = (0u64, true);
     let mut to = io::stdout().lock();
-    while let Ok(n) = from.read(&mut buffer) {
-        if n == 0 {
-            break;
-        }
+    let end = loop {
+        let n = match next_chunk(&mut from, &mut buffer) {
+            Ok(0) => break "out_eof",
+            Ok(n) => n,
+            Err(_) => break "out_error",
+        };
         total += n as u64;
         let _ = copy.write_all(&buffer[..n]);
         log.event("out", &format!(",\"bytes\":{n},\"total\":{total}"));
@@ -308,8 +316,8 @@ fn forward_output(mut from: Box<dyn Read>, mut copy: File, log: &Log) {
             chrome_reads = false;
             log.event("chrome_gone", "");
         }
-    }
-    log.event("out_eof", "");
+    };
+    log.event(end, "");
 }
 
 fn run() -> io::Result<i32> {
@@ -345,5 +353,37 @@ fn main() {
             eprintln!("pipe relay: {error}");
             exit(EXIT_NO_BRIDGE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("broken"))
+        }
+    }
+
+    #[test]
+    fn a_read_error_is_not_logged_as_the_end_of_the_output() {
+        let folder = std::env::temp_dir().join(format!("relay-test-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let log = Log {
+            file: Mutex::new(new_file(folder.join("events")).unwrap()),
+            started: Instant::now(),
+        };
+        forward_output(
+            Box::new(Broken),
+            new_file(folder.join("copy")).unwrap(),
+            &log,
+        );
+        let events = fs::read_to_string(folder.join("events")).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(events.contains("out_error"), "{events}");
+        assert!(!events.contains("out_eof"), "{events}");
     }
 }

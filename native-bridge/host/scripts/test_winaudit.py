@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -163,7 +164,7 @@ class MonitorTests(unittest.TestCase):
 
     def monitor(self):
         return W.Monitor(self.exchange, IMAGE, ALLOW, run=self.machine, control_image=CONTROL,
-                         wall_ms=lambda: self.tick(), resolve=lambda kind, name, window: None)
+                         wall_ms=lambda: self.tick(), resolve=lambda kind, name, window: None, digest=lambda path: "d" * 64)
 
     def tick(self):
         self.now += 1000
@@ -253,6 +254,30 @@ class MonitorTests(unittest.TestCase):
             monitor.restore()
         self.assertTrue((self.exchange / W.STATE_FILE).exists())
 
+    def test_arming_says_what_is_watched_and_every_answer_belongs_to_it(self):
+        monitor = self.monitor()
+        monitor.arm()
+        armed = json.loads((self.exchange / "armed.json").read_text())
+        self.assertEqual((armed["image"], armed["image_sha256"], armed["allow"]), (IMAGE, "d" * 64, ALLOW))
+        self.assertGreater(armed["armed_ms"], 0)
+        answer = monitor.answer(0, 8000)
+        for key in ("session", "image", "image_sha256", "allow"):
+            self.assertEqual(answer[key], armed[key])
+
+    def test_nothing_of_an_earlier_session_is_left_when_it_arms_or_restores(self):
+        for name in ("armed.json", "restored.json", "stop", "request-1.json", "answer-1.json"):
+            (self.exchange / name).write_text("{}")
+        self.machine.fail = "gl Security"
+        with self.assertRaises(Blocked):
+            self.monitor().arm()
+        self.assertEqual([p.name for p in self.exchange.glob("*.json") if not p.name.startswith("policy")], [])
+        self.assertFalse((self.exchange / "stop").exists())
+        self.machine.fail = None
+        monitor = self.monitor()
+        monitor.arm()
+        monitor.restore()
+        self.assertFalse((self.exchange / "armed.json").exists())
+
     def test_a_missing_control_kind_blocks_and_restores(self):
         self.machine.missing_kind = "value_set"
         with self.assertRaisesRegex(Blocked, "value_set"):
@@ -294,13 +319,15 @@ class MonitorTests(unittest.TestCase):
     def test_serve_answers_requests_until_stopped(self):
         monitor = self.monitor()
         client = W.AuditClient(self.exchange, sleep=lambda s: None, clock=self.tick)
-        (self.exchange / "request-1.json").write_text(json.dumps({"from_ms": 0, "to_ms": 1}))
+        request = self.exchange / "request-1.json"
 
         def pause(seconds):
+            if not request.exists():  # like the driver, it asks only once the monitor is armed
+                client.wait_armed()
+                request.write_text(json.dumps({"from_ms": 0, "to_ms": 1}))
             if (self.exchange / "answer-1.json").exists():
                 (self.exchange / "stop").write_text("")
         monitor.serve(sleep=pause)
-        client.wait_armed()
         self.assertIsNone(json.loads((self.exchange / "answer-1.json").read_text())["loss"])
         self.assertTrue((self.exchange / "restored.json").exists())
 
@@ -329,29 +356,53 @@ class CommandLineTests(unittest.TestCase):
 
 class AuditMonitorTests(unittest.TestCase):
     ANSWER = {"written": [], "written_allowed": [], "requested_not_written": [], "unresolved": [], "loss": None,
-              "controls": {"start": {"file_write": True}, "end": {"file_write": True}}}
+              "controls": {"start": {"file_write": True}, "end": {"file_write": True}}, "session": "s1"}
 
-    def observe(self, **changes):
-        answer = {**self.ANSWER, **changes}
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.work = str(Path(td.name) / "runs" / "x")
+        self.host = Path(td.name) / "veles-native-host.exe"
+        self.host.write_bytes(b"bridge")
+        self.armed = {"image": str(self.host), "image_sha256": hashlib.sha256(b"bridge").hexdigest(),
+                      "allow": str(Path(self.work).parent), "armed_ms": 5.0, "session": "s1"}
+
+    def observe(self, armed=None, **changes):
+        answer, watched = {**self.ANSWER, **changes}, {**self.armed, **(armed or {})}
         asked = []
 
         class Client:
             def wait_armed(self):
                 asked.append("armed")
+                return watched
 
             def observe(self, from_ms, to_ms):
                 asked.append((from_ms, to_ms))
                 return answer
 
         times = iter([10.0, 20.0])
-        monitor = W.AuditMonitor(Client(), "C:\\work\\x", wall_ms=lambda: next(times))
+        monitor = W.AuditMonitor(Client(), self.work, self.host, wall_ms=lambda: next(times))
         monitor.start()
         result = monitor.observe()
         self.assertEqual(asked, ["armed", (10.0, 20.0)])
         return result
 
+    def test_a_monitor_that_watches_something_else_blocks(self):
+        for armed in ({"image": str(self.host) + ".old"}, {"image_sha256": "0" * 64}, {"allow": str(self.host.parent)},
+                      {"armed_ms": 11.0}):
+            with self.subTest(armed=armed), self.assertRaises(W.Blocked):
+                self.observe(armed=armed)
+
+    def test_an_answer_of_another_session_blocks(self):
+        with self.assertRaisesRegex(W.Blocked, "session"):
+            self.observe(session="s2")
+
+    def test_the_capture_names_the_watched_program(self):
+        detail = self.observe()["no_filesystem_write_outside_test_dirs"][1]
+        self.assertEqual(detail["image_sha256"], self.armed["image_sha256"])
+
     def test_files_and_registry_are_answered_apart_without_the_work_folder(self):
-        result = self.observe(written=[{"type": "File", "object": "C:\\work\\x\\beside.log"}])
+        result = self.observe(written=[{"type": "File", "object": self.work + "\\beside.log"}])
         word, detail = result["no_filesystem_write_outside_test_dirs"]
         self.assertEqual(word, "observed")
         self.assertEqual(detail["written"][0]["object"], "<work>\\beside.log")

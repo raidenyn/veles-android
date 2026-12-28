@@ -59,7 +59,7 @@ def _write_monitor_factory(doc, commit, run, switches):
     exchange folder is configured), a comparison on macOS, whose control run is required."""
     def make(family, case, work, host):
         if family == "windows" and case["kind"] == "chrome" and doc.get("audit_exchange"):
-            return winaudit.AuditMonitor(winaudit.AuditClient(doc["audit_exchange"]), work)
+            return winaudit.AuditMonitor(winaudit.AuditClient(doc["audit_exchange"]), work, host)
         if family != "macos" or case["kind"] != "chrome":
             return None
         path = doc.get("baseline_result")

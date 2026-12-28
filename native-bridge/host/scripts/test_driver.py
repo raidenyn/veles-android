@@ -1500,9 +1500,10 @@ class ReopenTests(LiveContext):
     """A new session of the same connector refuses every handle of the old one (design D12)."""
 
     class Chrome(FakeChrome):
-        def __init__(self, old_works=False, same_handle=False):
+        def __init__(self, old_works=False, same_handle=False, shutdown_answer="shutdown_complete"):
             super().__init__()
             self.old_works, self.same_handle, self.sent = old_works, same_handle, []
+            self.shutdown_answer = shutdown_answer
 
         def js(self, session, expr, timeout=60):
             self.sent.append(expr)
@@ -1518,7 +1519,9 @@ class ReopenTests(LiveContext):
                 return {"type": "disconnected"} if self.old_works else {"type": "error", "code": "unknown_handle", "stage": "admission"}
             if "connectDevice" in expr:
                 return {"type": "connected", "connection_handle": "conn-new"}
-            return {"type": "shutdown_complete"}
+            if "snapshot()" in expr:
+                return {"portOpen": False, "disconnect": {"at": "t", "message": None}}
+            return {"type": self.shutdown_answer}
 
     def reopen(self, **options):
         ctx, st = self.context("macos.AB.lifecycle-port-disconnect")
@@ -1533,6 +1536,10 @@ class ReopenTests(LiveContext):
         for old in ("scan-old", "conn-old", "dev-old"):
             self.assertTrue(any(old in s for s in sent), old)
         self.assertTrue(any("shutdown()" in s for s in sent))
+
+    def test_the_reopened_bridge_has_to_shut_down(self):
+        with self.assertRaisesRegex(lifecycle.ProductFailure, "shutdown"):
+            self.reopen(shutdown_answer="error")
 
     def test_an_old_handle_that_works_is_a_failure(self):
         with self.assertRaisesRegex(lifecycle.ProductFailure, "old"):

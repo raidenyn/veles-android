@@ -150,7 +150,7 @@ class SetupTests(unittest.TestCase):
                 done.append("dispose")
 
         out = folder / "control.json"
-        wiring.baseline(host, "/chrome", out, "c" * 40, lambda argv: (0, "", ""), temp_root=str(folder), home=folder / "home",
+        wiring.baseline(host, "/chrome", out, "c" * 40, lambda argv: (0, "com.apple.finder", ""), temp_root=str(folder), home=folder / "home",
                         user_tmp=folder / "none", session_factory=Session)
         self.assertEqual(done, ["start", "extension", "connector.html", "dispose"])
         self.assertEqual(json.loads(out.read_text())["names"], [["tmp", "org.chromium.*"]])

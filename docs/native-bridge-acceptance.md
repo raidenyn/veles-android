@@ -37,6 +37,8 @@ root (`C:\veles-acceptance` or `/Users/Shared/veles-acceptance`) each computer h
 4. **Windows:** the write monitor runs in a second, elevated console, from a copy outside every clone:
    `python -I -B winaudit.py serve --exchange <folder> --image <bridge> --allow <runs folder>`. It saves the audit policy and
    the size of the Security log before it changes them. After a crash, `python -I -B winaudit.py restore --exchange <folder>` puts it back.
+   `<bridge>` and `<runs folder>` must be written exactly as the driver gets them (`--host`, `--work-root`), or the run is
+   refused. The Security log file keeps its enlarged size until someone clears the log.
 5. Build the fixture app and its test app in `build/android` and install both on each phone with `adb install -r -g`.
 6. Write the anchors from an original Git worktree at the frozen commit, outside every checkout:
    `lifecycle-driver.py --emit-anchor <new file> --repo <worktree> --binary-path <bridge> --binary-sha256 <hash>
