@@ -56,6 +56,8 @@ interface Asked {
 interface Due {
     at: number;
     run: () => Promise<void>;
+    /** The search that finds this device, so that its end drops the answer. */
+    scan?: string;
 }
 
 const HANDLES = ['connection_handle', 'device_handle', 'scan_handle'] as const;
@@ -413,13 +415,21 @@ export class RecordedRun {
     private async reply(page: PagePort, request: Message, event: Message): Promise<void> {
         if (event.type === 'connected') this.link(page, event);
         if (event.status === 'started') this.scan(page, event.scan_handle as string);
+        if (event.status === 'stopped') this.drop(event.scan_handle as string);
         await this.emit(page, { ...live(event), request_id: request.request_id });
     }
 
     private scan(page: PagePort, scan: string): void {
         for (const { delay, event } of page.recorded.found.get(scan) ?? []) {
-            this.due.push({ at: this.now + delay, run: () => this.emit(page, live(event)) });
+            const run = (): Promise<void> => this.emit(page, live(event));
+            this.due.push({ at: this.now + delay, run, scan });
         }
+    }
+
+    /** A host finds nothing for a search that is stopped, whenever the record found it. */
+    private drop(scan: string): void {
+        const rest = this.due.filter((entry) => entry.scan !== scan);
+        this.due.splice(0, this.due.length, ...rest);
     }
 
     private link(page: PagePort, event: Message): void {

@@ -148,6 +148,39 @@ describe('recorded host', () => {
         expect(run.posts('connect')).toHaveLength(5);
     });
 
+    it('finds nothing more once the search is stopped, as a host does', async () => {
+        const scan = (at: number, id: string, status: string): Line =>
+            line(at, 'in', {
+                envelope_version: 1,
+                api_version: 1,
+                type: 'scan_state',
+                request_id: id,
+                scan_handle: 'scan-1',
+                status,
+            });
+        const run = await RecordedRun.play('made-up', [
+            ...opening(1, 0),
+            line(6000, 'out', { type: 'start_scan', request_id: 'c2' }),
+            scan(6100, 'c2', 'started'),
+            line(8000, 'out', { type: 'stop_scan', request_id: 'c3', scan_handle: 'scan-1' }),
+            scan(8100, 'c3', 'stopped'),
+            line(9000, 'in', {
+                envelope_version: 1,
+                api_version: 1,
+                type: 'device_found',
+                scan_handle: 'scan-1',
+                device_handle: 'device-1',
+                platform_hint: HINT_A,
+                label: 'Phone',
+            }),
+        ]);
+        await run.until(T0 + 1000);
+        void run.fixture.app.handleAction({ type: 'stop_scan', handle: handleOf('scan-1') });
+        await run.until(T0 + 30_000);
+        expect(run.delivered.map(({ message }) => message.type)).not.toContain('device_found');
+        expect(run.fixture.view.last.error).toBeNull();
+    });
+
     it('leaves the quiet end without a post', async () => {
         const run = await RecordedRun.play('made-up', [
             ...opening(1, 0),
