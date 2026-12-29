@@ -124,10 +124,12 @@ pub enum PeripheralEvent {
 }
 
 // VELES PATCH (see VELES-PATCH.md): `on_state` is told of each state callback, `true` for powered-on; `on_end` of each
-// disconnect and failed-connect callback. Both run on the CoreBluetooth queue and must not call `bluest`.
+// disconnect and failed-connect callback; `on_connect` of each connected callback. All run on the CoreBluetooth queue
+// and must not call `bluest`.
 pub(crate) struct Observers {
     pub on_state: Option<Box<dyn Fn(bool) + Send + Sync>>,
     pub on_end: Option<Box<dyn Fn(DeviceId) + Send + Sync>>,
+    pub on_connect: Option<Box<dyn Fn(DeviceId) + Send + Sync>>,
 }
 
 impl std::fmt::Debug for Observers {
@@ -135,6 +137,7 @@ impl std::fmt::Debug for Observers {
         f.debug_struct("Observers")
             .field("on_state", &self.on_state.is_some())
             .field("on_end", &self.on_end.is_some())
+            .field("on_connect", &self.on_connect.is_some())
             .finish()
     }
 }
@@ -142,9 +145,17 @@ impl std::fmt::Debug for Observers {
 impl Observers {
     // VELES PATCH (see VELES-PATCH.md): the identifier as `DeviceImpl::id` builds it, read on the queue.
     fn end(&self, peripheral: &CBPeripheral) {
-        if let Some(on_end) = &self.on_end {
+        Self::tell(&self.on_end, peripheral);
+    }
+
+    fn connect(&self, peripheral: &CBPeripheral) {
+        Self::tell(&self.on_connect, peripheral);
+    }
+
+    fn tell(observer: &Option<Box<dyn Fn(DeviceId) + Send + Sync>>, peripheral: &CBPeripheral) {
+        if let Some(observer) = observer {
             let identifier = unsafe { peripheral.identifier() };
-            on_end(DeviceId(Uuid::from_bluetooth_bytes(&identifier.as_bytes()[..])));
+            observer(DeviceId(Uuid::from_bluetooth_bytes(&identifier.as_bytes()[..])));
         }
     }
 }
@@ -178,6 +189,8 @@ define_class!(
 
         #[unsafe(method(centralManager:didConnectPeripheral:))]
         fn did_connect_peripheral(&self, _central: &CBCentralManager, peripheral: &CBPeripheral) {
+            // VELES PATCH (see VELES-PATCH.md): ahead of every broadcast.
+            self.ivars().observers.connect(peripheral);
             let sender = &self.ivars().sender;
             unsafe {
                 if let Some(delegate) = peripheral

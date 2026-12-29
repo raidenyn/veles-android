@@ -20,6 +20,30 @@ use crate::{
     AdapterEvent, AdvertisingDevice, BluetoothUuidExt, ConnectionEvent, Device, DeviceId, Error, Result, Uuid,
 };
 
+// VELES PATCH (see VELES-PATCH.md)
+/// An issued connect whose outcome is not yet known. Dropping it cancels the connection on the CoreBluetooth queue.
+#[must_use = "dropping it cancels the connection"]
+pub struct ConnectGuard<'a> {
+    pending: Option<(&'a Dispatched<CBCentralManager>, &'a Device)>,
+}
+
+impl ConnectGuard<'_> {
+    /// The system reported what became of the connect: leave the connection as it is.
+    pub fn defuse(mut self) {
+        self.pending = None;
+    }
+}
+
+impl Drop for ConnectGuard<'_> {
+    fn drop(&mut self) {
+        if let Some((central, device)) = self.pending.take() {
+            central.dispatch(|central| unsafe {
+                central.cancelPeripheralConnection(device.0.peripheral.get());
+            });
+        }
+    }
+}
+
 /// The system's Bluetooth adapter interface.
 ///
 /// The default adapter for the system may be accessed with the [`Adapter::default()`] method.
@@ -59,6 +83,7 @@ impl AdapterImpl {
         Self::create(Observers {
             on_state: None,
             on_end: None,
+            on_connect: None,
         })
         .await
     }
@@ -67,10 +92,12 @@ impl AdapterImpl {
     pub async fn with_observers(
         on_state: impl Fn(bool) + Send + Sync + 'static,
         on_end: impl Fn(DeviceId) + Send + Sync + 'static,
+        on_connect: impl Fn(DeviceId) + Send + Sync + 'static,
     ) -> Option<Self> {
         Self::create(Observers {
             on_state: Some(Box::new(on_state)),
             on_end: Some(Box::new(on_end)),
+            on_connect: Some(Box::new(on_connect)),
         })
         .await
     }
@@ -279,32 +306,14 @@ impl AdapterImpl {
     /// exist) and the application can then interact with the device. This connection will be maintained until either
     /// [`disconnect_device`][Self::disconnect_device] is called or the `Adapter` is dropped.
     pub async fn connect_device(&self, device: &Device) -> Result<()> {
-        // VELES PATCH (see VELES-PATCH.md)
-        self.connect_device_with(device, || {}).await
-    }
-
-    // VELES PATCH (see VELES-PATCH.md): `connect_device` with a hook that runs on the CoreBluetooth
-    // queue, directly before the connect is issued. It must not call `bluest`.
-    pub async fn connect_device_with(&self, device: &Device, on_issue: impl FnOnce() + Send) -> Result<()> {
         if self.state() != CBManagerState::PoweredOn {
             return Err(ErrorKind::AdapterUnavailable.into());
         }
 
         let mut events = self.delegate.sender().new_receiver();
         debug!("Connecting to {:?}", device);
-        // VELES PATCH (see VELES-PATCH.md): read the state in the block that issues, so that no state
-        // callback can come between the check, the hook and the connect.
-        let issued = self.central.dispatch(move |central| unsafe {
-            if central.state() != CBManagerState::PoweredOn {
-                return false;
-            }
-            on_issue();
-            central.connectPeripheral_options(device.0.peripheral.get(), None);
-            true
-        });
-        if !issued {
-            return Err(ErrorKind::AdapterUnavailable.into());
-        }
+        self.central
+            .dispatch(|central| unsafe { central.connectPeripheral_options(device.0.peripheral.get(), None) });
 
         let drop = defer(|| {
             self.central.dispatch(|central| unsafe {
@@ -331,6 +340,32 @@ impl AdapterImpl {
         }
 
         unreachable!()
+    }
+
+    // VELES PATCH (see VELES-PATCH.md): issues a connect without waiting for its events. `on_issue` runs on the
+    // CoreBluetooth queue, directly before the connect is issued. It must not call `bluest`.
+    pub fn issue_connect_with<'a>(
+        &'a self,
+        device: &'a Device,
+        on_issue: impl FnOnce() + Send,
+    ) -> Result<ConnectGuard<'a>> {
+        debug!("Connecting to {:?}", device);
+        // The state is read in the block that issues, so that no state callback can come between the check, the hook
+        // and the connect.
+        let issued = self.central.dispatch(move |central| unsafe {
+            if central.state() != CBManagerState::PoweredOn {
+                return false;
+            }
+            on_issue();
+            central.connectPeripheral_options(device.0.peripheral.get(), None);
+            true
+        });
+        if !issued {
+            return Err(ErrorKind::AdapterUnavailable.into());
+        }
+        Ok(ConnectGuard {
+            pending: Some((&self.central, device)),
+        })
     }
 
     /// Disconnects from the [`Device`]

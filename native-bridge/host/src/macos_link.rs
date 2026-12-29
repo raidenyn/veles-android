@@ -128,8 +128,8 @@ pub fn drain_preopen(
 
 // ---- link ends and power losses ---------------------------------------------------------------------
 
-/// Counts the state callbacks below powered-on and the link ends the OS reported for each phone,
-/// and wakes whoever waits for the next one. One per process, like the central manager.
+/// Counts the state callbacks below powered-on, and the connects and link ends the OS reported for
+/// each phone, and wakes whoever waits for the next one. One per process, like the central manager.
 #[derive(Debug, Default)]
 pub struct LinkLedger {
     state: Mutex<LedgerState>,
@@ -138,13 +138,19 @@ pub struct LinkLedger {
 #[derive(Debug, Default)]
 struct LedgerState {
     losses: u64,
-    /// Ends per link. A link is known from its first issued connect.
-    ends: HashMap<String, u64>,
+    /// Counts per link. A link is known from its first issued connect.
+    links: HashMap<String, LinkCounts>,
     next_waiter: u64,
     waiting: Vec<(u64, Waker)>,
 }
 
-/// One connect as it was when it was issued: its phone and the two counts.
+#[derive(Clone, Copy, Debug, Default)]
+struct LinkCounts {
+    connects: u64,
+    ends: u64,
+}
+
+/// One connect as it was when it was issued: its phone and the counts.
 #[derive(Debug, Default)]
 pub struct ConnectMark(OnceLock<Issued>);
 
@@ -152,7 +158,7 @@ pub struct ConnectMark(OnceLock<Issued>);
 struct Issued {
     link: String,
     losses: u64,
-    ends: u64,
+    counts: LinkCounts,
 }
 
 impl ConnectMark {
@@ -162,15 +168,55 @@ impl ConnectMark {
 }
 
 impl LedgerState {
-    fn ends(&self, link: &str) -> u64 {
-        self.ends.get(link).copied().unwrap_or(0)
+    fn counts(&self, link: &str) -> LinkCounts {
+        self.links.get(link).copied().unwrap_or_default()
     }
 
     /// Whether the OS reported a loss, or an end of its phone, after `mark` was set.
     fn ended(&self, mark: &ConnectMark) -> bool {
-        mark.0
-            .get()
-            .is_some_and(|at| self.losses > at.losses || self.ends(&at.link) > at.ends)
+        mark.0.get().is_some_and(|at| {
+            self.losses > at.losses || self.counts(&at.link).ends > at.counts.ends
+        })
+    }
+
+    /// What became of the connect of `mark`, when anything was recorded after it was set. A loss
+    /// outranks an end, and an end outranks the connect it follows.
+    fn connect_result(&self, mark: &ConnectMark) -> Option<ConnectResult> {
+        let at = mark.0.get()?;
+        let now = self.counts(&at.link);
+        if self.losses > at.losses {
+            Some(ConnectResult::RadioOff)
+        } else if now.ends > at.counts.ends {
+            Some(ConnectResult::Ended)
+        } else {
+            (now.connects > at.counts.connects).then_some(ConnectResult::Connected)
+        }
+    }
+
+    /// Ready with what `found` sees; else keeps one waiter under `id` for the next record.
+    fn wait_for<T>(
+        &mut self,
+        id: &mut Option<u64>,
+        cx: &Context<'_>,
+        found: impl FnOnce(&Self) -> Option<T>,
+    ) -> Poll<T> {
+        if let Some(value) = found(self) {
+            return Poll::Ready(value);
+        }
+        let id = *id.get_or_insert_with(|| {
+            self.next_waiter += 1;
+            self.next_waiter
+        });
+        match self.waiting.iter_mut().find(|(other, _)| *other == id) {
+            Some((_, waker)) => waker.clone_from(cx.waker()),
+            None => self.waiting.push((id, cx.waker().clone())),
+        }
+        Poll::Pending
+    }
+
+    /// Records one more callback of a known link; `false` for a link without an issued connect.
+    fn count(&mut self, link: &str, add: impl FnOnce(&mut LinkCounts)) -> bool {
+        self.links.get_mut(link).map(add).is_some()
     }
 }
 
@@ -207,14 +253,13 @@ impl LinkLedger {
     /// call this: it is the native completion that releases every connect to `link` marked before
     /// it. A link that never had a connect issued is ignored.
     pub fn record_end(&self, link: &str) {
-        self.record(|state| {
-            let ends = state.ends.get_mut(link);
-            let known = ends.is_some();
-            if let Some(ends) = ends {
-                *ends += 1;
-            }
-            known
-        });
+        self.record(|state| state.count(link, |counts| counts.ends += 1));
+    }
+
+    /// Only the CoreBluetooth connected callback may call this. A link that never had a connect
+    /// issued is ignored.
+    pub fn record_connect(&self, link: &str) {
+        self.record(|state| state.count(link, |counts| counts.connects += 1));
     }
 
     /// Only the CoreBluetooth queue block that issues the connect may call this, so that each
@@ -222,11 +267,11 @@ impl LinkLedger {
     /// counts.
     pub fn mark_issued(&self, link: &str, mark: &ConnectMark) {
         let mut state = self.state();
-        let ends = *state.ends.entry(link.to_owned()).or_default();
+        let counts = *state.links.entry(link.to_owned()).or_default();
         let _ = mark.0.set(Issued {
             link: link.to_owned(),
             losses: state.losses,
-            ends,
+            counts,
         });
     }
 
@@ -237,6 +282,22 @@ impl LinkLedger {
             ledger: self,
             mark,
             id: None,
+        }
+    }
+
+    /// Ready with the first of a loss, an end of its phone, or its connect, recorded after `mark`
+    /// was set; never for an unset mark.
+    pub fn connected_since<'a>(&'a self, mark: &'a ConnectMark) -> ConnectedSince<'a> {
+        ConnectedSince {
+            ledger: self,
+            mark,
+            id: None,
+        }
+    }
+
+    fn forget_waiter(&self, id: Option<u64>) {
+        if let Some(id) = id {
+            self.state().waiting.retain(|(other, _)| *other != id);
         }
     }
 
@@ -259,31 +320,51 @@ impl Future for EndedSince<'_> {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let ledger = self.ledger;
-        let mut state = ledger.state();
-        if state.ended(self.mark) {
-            return Poll::Ready(());
-        }
-        let id = *self.id.get_or_insert_with(|| {
-            state.next_waiter += 1;
-            state.next_waiter
-        });
-        match state.waiting.iter_mut().find(|(other, _)| *other == id) {
-            Some((_, waker)) => waker.clone_from(cx.waker()),
-            None => state.waiting.push((id, cx.waker().clone())),
-        }
-        Poll::Pending
+        let (ledger, mark) = (self.ledger, self.mark);
+        ledger
+            .state()
+            .wait_for(&mut self.id, cx, |state| state.ended(mark).then_some(()))
     }
 }
 
 impl Drop for EndedSince<'_> {
     fn drop(&mut self) {
-        if let Some(id) = self.id {
-            self.ledger
-                .state()
-                .waiting
-                .retain(|(other, _)| *other != id);
-        }
+        self.ledger.forget_waiter(self.id);
+    }
+}
+
+/// What became of one connect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectResult {
+    Connected,
+    /// The connect failed or the link already ended.
+    Ended,
+    RadioOff,
+}
+
+/// The future of [`LinkLedger::connected_since`]. Dropping it removes its waiter.
+#[derive(Debug)]
+#[must_use = "does nothing unless polled"]
+pub struct ConnectedSince<'a> {
+    ledger: &'a LinkLedger,
+    mark: &'a ConnectMark,
+    id: Option<u64>,
+}
+
+impl Future for ConnectedSince<'_> {
+    type Output = ConnectResult;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<ConnectResult> {
+        let (ledger, mark) = (self.ledger, self.mark);
+        ledger
+            .state()
+            .wait_for(&mut self.id, cx, |state| state.connect_result(mark))
+    }
+}
+
+impl Drop for ConnectedSince<'_> {
+    fn drop(&mut self) {
+        self.ledger.forget_waiter(self.id);
     }
 }
 

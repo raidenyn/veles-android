@@ -19,8 +19,9 @@ use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, ConnectMark, EndedSince, Flow, Held, LinkLedger, Notification, OsLink, Preopen,
-    ReleaseBudgets, drain_preopen, held_kind, on_update, release, spawn_isolated,
+    Clock, ConnectMark, ConnectResult, ConnectedSince, EndedSince, Flow, Held, LinkLedger,
+    Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, held_kind, on_update, release,
+    spawn_isolated,
 };
 
 const CONN: u64 = 5;
@@ -807,4 +808,106 @@ async fn two_links_of_one_central_are_both_announced() {
         let _ = gate.finish_with(released);
         assert!(gate.request());
     }
+}
+
+// ---- connect results ----------------------------------------------------------------------------------------
+
+fn poll_connect(future: &mut ConnectedSince<'_>) -> Poll<ConnectResult> {
+    let (_wakes, waker) = counting();
+    std::pin::Pin::new(future).poll(&mut Context::from_waker(&waker))
+}
+
+fn result_of(ledger: &LinkLedger, mark: &ConnectMark) -> Poll<ConnectResult> {
+    poll_connect(&mut ledger.connected_since(mark))
+}
+
+#[test]
+fn a_connect_after_the_issue_is_the_result() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let (wakes, waker) = counting();
+    let mut wait = ledger.connected_since(&mark);
+    let mut context = Context::from_waker(&waker);
+    assert_eq!(
+        std::pin::Pin::new(&mut wait).poll(&mut context),
+        Poll::Pending
+    );
+    ledger.record_connect(PHONE);
+    assert_eq!(woken(&wakes), 1);
+    assert_eq!(
+        poll_connect(&mut wait),
+        Poll::Ready(ConnectResult::Connected)
+    );
+}
+
+#[test]
+fn a_connect_before_the_issue_never_counts() {
+    let ledger = LinkLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &first);
+    ledger.record_connect(PHONE);
+    ledger.mark_issued(PHONE, &second);
+    assert_eq!(result_of(&ledger, &second), Poll::Pending);
+}
+
+#[test]
+fn an_end_wins_over_an_earlier_connect() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    assert_eq!(result_of(&ledger, &mark), Poll::Ready(ConnectResult::Ended));
+}
+
+#[test]
+fn a_loss_wins_over_an_end_and_a_connect() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    ledger.record_loss();
+    assert_eq!(
+        result_of(&ledger, &mark),
+        Poll::Ready(ConnectResult::RadioOff)
+    );
+}
+
+#[test]
+fn a_thousand_other_links_change_nothing() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let mut wait = ledger.connected_since(&mark);
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    for n in 0..1000 {
+        let (link, other) = (format!("other-{n}"), ConnectMark::default());
+        ledger.mark_issued(&link, &other);
+        ledger.record_connect(&link);
+        ledger.record_end(&link);
+    }
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    ledger.record_connect(PHONE);
+    assert_eq!(
+        poll_connect(&mut wait),
+        Poll::Ready(ConnectResult::Connected)
+    );
+}
+
+#[test]
+fn a_dropped_connect_wait_leaves_no_waiter() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let mut wait = ledger.connected_since(&mark);
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    assert_eq!(ledger.waiting(), 1);
+    drop(wait);
+    assert_eq!(ledger.waiting(), 0);
+}
+
+#[test]
+fn an_unissued_mark_stays_pending() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    ledger.record_loss();
+    assert_eq!(result_of(&ledger, &mark), Poll::Pending);
 }
