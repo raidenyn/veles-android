@@ -5,6 +5,9 @@ that matrix is `NOT RUN`: this document describes how a run is performed and rec
 not contain a run. The matrix stays `decision: OPEN` and `gate_b_accepted: false` until a
 separate adjudication records a verdict, which is outside this tooling.
 
+The Gate D matrix (`docs/gate-d/matrix.json`) holds one row for each row of this matrix, maps it to later evidence and holds the
+owner's Gate B decision for the release candidate.
+
 ## Prerequisites and conventions
 
 - **OTP-24 physical acceptance is not complete.** No Gate B row can be filled in until the
