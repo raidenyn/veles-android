@@ -843,6 +843,8 @@ fn published(tag: &str) -> (TempRoot, InstallPaths, WindowsPlatform, Registratio
     let temp = TempRoot::new(tag);
     let paths = windows_paths(&temp);
     let platform = test_platform();
+    // Taking the lock creates the root that holds the version folder.
+    let _lock = platform.lock(&paths).expect("lock");
     let directory = ValidatedPath::new_directory(&paths, Path::new("versions/1.0.0-aaaa"))
         .expect("version dir");
     platform.create_directory(&directory).expect("version dir");
