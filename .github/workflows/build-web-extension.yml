@@ -54,7 +54,7 @@ jobs:
       - run: ./gradlew rustWasm
       - run: npm ci --ignore-scripts
         working-directory: web-extension
-      - run: npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package
+      - run: npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package:release
         working-directory: web-extension
         env:
           VELES_EXTENSION_VERSION: ${{ inputs.version }}
