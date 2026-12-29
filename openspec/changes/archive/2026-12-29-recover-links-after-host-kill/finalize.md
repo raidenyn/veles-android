@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/268-windows-after-the-host-is-killed-during`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/277`
+- **Archive**: `openspec/changes/archive/2026-12-29-recover-links-after-host-kill/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-268-windows-after--ede3d159896bfeb7`
