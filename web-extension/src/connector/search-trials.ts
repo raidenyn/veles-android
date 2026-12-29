@@ -7,8 +7,8 @@ import type { SearchDevice } from './search-devices';
 export type TrialState = 'trying' | 'next' | 'failed';
 
 export interface TrialPorts {
-    /** The phone that may be tried now, else null. */
-    wanted(): string | null;
+    /** The phones that a device may be tried for now, the searched one first. */
+    wanted(): readonly string[];
     /** The devices of the search, newest first. */
     devices(): readonly SearchDevice[];
     /** The addresses that belong to other phones. */
@@ -19,20 +19,36 @@ export interface TrialPorts {
 
 interface Choice {
     handle: string;
+    peerId: string;
     stillWanted: () => boolean;
     run: () => Promise<ConnectOutcome | null>;
     done: () => void;
 }
 
+/** The run that holds the host: an automatic try, or a choice of the user. */
+interface Active {
+    handle: string;
+    peerId: string;
+    chosen: boolean;
+    search: number;
+}
+
+/** For each phone, the devices that carry a mark. */
+type Marks = Map<string, Set<string>>;
+
+function mark(marks: Marks, peerId: string, handle: string): void {
+    marks.set(peerId, (marks.get(peerId) ?? new Set()).add(handle));
+}
+
 export class SearchTrials {
-    /** Devices tried, chosen or passed over in this search. */
-    private readonly used = new Set<string>();
-    private readonly failed = new Set<string>();
+    /** Devices tried, chosen or passed over in this search, for each phone. */
+    private readonly used: Marks = new Map();
+    private readonly failed: Marks = new Map();
     /** A connection limit, Bluetooth or the bridge ended the tries of this search. */
     private halted = false;
     /** Increased by each reset: a run of an earlier search marks nothing. */
     private search = 0;
-    private active: { handle: string; peerId: string | null; search: number } | null = null;
+    private active: Active | null = null;
     private reading = false;
     private waiting: Choice | null = null;
     private idleWaiters: (() => void)[] = [];
@@ -41,26 +57,27 @@ export class SearchTrials {
 
     /** The phone of the running try, else null. */
     get peerId(): string | null {
-        return this.active?.peerId ?? null;
+        return this.active?.chosen === false ? this.active.peerId : null;
     }
 
     /** True while a choice waits or runs. */
     get choosing(): boolean {
-        return this.waiting !== null || (this.active !== null && this.active.peerId === null);
+        return this.waiting !== null || this.active?.chosen === true;
     }
 
-    states(): ReadonlyMap<string, TrialState> {
+    /** What the list of the search for this phone says about each device. */
+    states(peerId: string): ReadonlyMap<string, TrialState> {
         const states = new Map<string, TrialState>();
-        for (const handle of this.failed) states.set(handle, 'failed');
-        if (this.waiting !== null) states.set(this.waiting.handle, 'next');
-        if (this.active !== null) states.set(this.active.handle, 'trying');
+        for (const handle of this.failed.get(peerId) ?? []) states.set(handle, 'failed');
+        if (this.waiting?.peerId === peerId) states.set(this.waiting.handle, 'next');
+        if (this.active?.peerId === peerId) states.set(this.active.handle, 'trying');
         return states;
     }
 
     poke(): void {
         if (this.busy() || this.halted) return;
-        const peerId = this.ports.wanted();
-        if (peerId === null || this.nextDevice() === undefined) return;
+        const peerId = this.ports.wanted().find((each) => this.nextDevice(each) !== undefined);
+        if (peerId === undefined) return;
         this.reading = true;
         void this.tryNext(peerId);
     }
@@ -76,14 +93,14 @@ export class SearchTrials {
     /** Runs `run` after the running try, unless a newer choice came or it is no longer wanted. */
     choose(
         handle: string,
+        peerId: string,
         stillWanted: () => boolean,
         run: () => Promise<ConnectOutcome | null>,
     ): Promise<void> {
-        const active = this.active;
-        if (active?.handle === handle && active.search === this.search) return Promise.resolve();
+        if (this.isTrying(handle, peerId)) return Promise.resolve();
         this.waiting?.done();
         return new Promise((done) => {
-            this.waiting = { handle, stillWanted, run, done };
+            this.waiting = { handle, peerId, stillWanted, run, done };
             if (this.active === null && !this.reading) void this.runChoice();
             else this.ports.onChange();
         });
@@ -108,33 +125,48 @@ export class SearchTrials {
         return this.active !== null || this.reading || this.waiting !== null;
     }
 
-    private nextDevice(): SearchDevice | undefined {
-        return this.ports.devices().find((device) => !this.used.has(device.handle));
+    private isTrying(handle: string, peerId: string): boolean {
+        const { active } = this;
+        if (active?.search !== this.search) return false;
+        return active.handle === handle && active.peerId === peerId;
     }
 
-    /** The newest unused device that belongs to no other phone; those are passed over. */
-    private freeDevice(taken: ReadonlySet<string>): SearchDevice | undefined {
-        for (let device = this.nextDevice(); device !== undefined; device = this.nextDevice()) {
+    private nextDevice(peerId: string): SearchDevice | undefined {
+        const used = this.used.get(peerId);
+        return this.ports.devices().find((device) => used?.has(device.handle) !== true);
+    }
+
+    /** The newest device unused for this phone and of no other one; those are passed over. */
+    private freeDevice(peerId: string, taken: ReadonlySet<string>): SearchDevice | undefined {
+        for (;;) {
+            const device = this.nextDevice(peerId);
+            if (device === undefined) return undefined;
             if (device.platformHint === undefined || !taken.has(device.platformHint)) return device;
-            this.used.add(device.handle);
+            mark(this.used, peerId, device.handle);
         }
-        return undefined;
     }
 
     private async tryNext(peerId: string): Promise<void> {
         const taken = await this.ports.taken(peerId).catch(() => null);
         this.reading = false;
         if (this.waiting !== null) return this.runChoice();
-        const wanted = taken !== null && this.ports.wanted() === peerId;
-        const device = wanted ? this.freeDevice(taken) : undefined;
-        if (device === undefined) return this.settle();
-        const search = this.search;
-        this.active = { handle: device.handle, peerId, search };
+        // Another poke would read the same unreadable addresses again.
+        if (taken === null) return this.settle();
+        const wanted = this.ports.wanted().includes(peerId);
+        const device = wanted ? this.freeDevice(peerId, taken) : undefined;
+        if (device === undefined) {
+            // Another phone may still have a device to try.
+            this.poke();
+            this.settle();
+            return;
+        }
+        const active = { handle: device.handle, peerId, chosen: false, search: this.search };
+        this.active = active;
         this.ports.onChange();
         const outcome = await this.ports
             .connect(peerId, device.handle)
             .catch((): ConnectOutcome => ({ kind: 'stale' }));
-        this.finish(device.handle, search, outcome);
+        this.finish(active, outcome);
     }
 
     private async runChoice(): Promise<void> {
@@ -147,17 +179,18 @@ export class SearchTrials {
             this.poke();
             return;
         }
-        const search = this.search;
-        this.active = { handle: choice.handle, peerId: null, search };
+        const { handle, peerId } = choice;
+        const active = { handle, peerId, chosen: true, search: this.search };
+        this.active = active;
         this.ports.onChange();
         const outcome = await choice.run().catch(() => null);
         choice.done();
-        this.finish(choice.handle, search, outcome);
+        this.finish(active, outcome);
     }
 
-    private finish(handle: string, search: number, outcome: ConnectOutcome | null): void {
+    private finish(ended: Active, outcome: ConnectOutcome | null): void {
         this.active = null;
-        if (search === this.search) this.note(handle, outcome);
+        if (ended.search === this.search) this.note(ended, outcome);
         if (this.waiting !== null) {
             void this.runChoice();
             return;
@@ -167,11 +200,12 @@ export class SearchTrials {
         this.settle();
     }
 
-    private note(handle: string, outcome: ConnectOutcome | null): void {
+    private note({ handle, peerId }: Active, outcome: ConnectOutcome | null): void {
         if (outcome === null) return;
-        this.used.add(handle);
+        mark(this.used, peerId, handle);
         if (outcome.kind !== 'failed') return;
-        if (outcome.scope === 'address' || outcome.scope === 'phone') this.failed.add(handle);
+        if (outcome.scope === 'address' || outcome.scope === 'phone')
+            mark(this.failed, peerId, handle);
         else this.halted = true;
     }
 

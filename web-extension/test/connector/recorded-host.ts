@@ -34,6 +34,11 @@ export interface ReplayOptions extends AppFixtureOptions {
     phoneAt?: Record<string, number>;
     /** Requests that the record does not answer and that may stay open, as `connect address-1`. */
     staysOpen?: string[];
+    /**
+     * Requests that the record answers too few times, each with the recorded request whose next
+     * answer it gets, both as `connect address-1`.
+     */
+    answeredAs?: Record<string, string>;
     /** The body of the answer to the pull of a phone, by its number and its how-manieth link. */
     pull?: (phone: number, link: number) => Uint8Array;
 }
@@ -400,7 +405,7 @@ export class RecordedRun {
             return;
         }
         const key = keyOf(message);
-        const answer = page.recorded.answers.get(key)?.shift();
+        const answer = this.nextAnswer(page, key);
         if (answer === undefined) this.fail(`no recorded answer to ${key}`, page);
         const { event } = answer;
         if (event === undefined) {
@@ -411,6 +416,14 @@ export class RecordedRun {
             at: this.now + answer.delay,
             run: () => this.reply(page, message, event),
         });
+    }
+
+    private nextAnswer(page: PagePort, key: string): Answer | undefined {
+        const { answers } = page.recorded;
+        const own = answers.get(key)?.shift();
+        const lender = this.options.answeredAs?.[key];
+        if (own !== undefined || lender === undefined) return own;
+        return answers.get(lender)?.shift();
     }
 
     private fail(what: string, page: PagePort): never {

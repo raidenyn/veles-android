@@ -52,6 +52,7 @@ uses them. The device cases themselves are in
 - `locked-default-policy-short`
 - `made-up-address`
 - `one-phone-fails`
+- `other-fails`
 - `page-reopened`
 - `permission-revoked`
 - `process-ended`

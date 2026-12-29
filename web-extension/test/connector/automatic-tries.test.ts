@@ -11,13 +11,15 @@ import {
     deviceFoundEvent,
     scanStoppedEvent,
 } from './fixtures';
-import { flush, type AppFixture } from './session-harness';
+import { TestPhone } from '../session/client-harness';
+import { ackDisconnect, createTestTrust, flush, type AppFixture } from './session-harness';
 import {
     HINT_B,
     NEW_HINT,
     type Posted,
     accept,
     automatic,
+    bothExhausted,
     connectPhone,
     connected,
     facts,
@@ -383,5 +385,260 @@ describe('automatic tries', () => {
         await refuse(fixture, last(fixture, 'connect'), 'unreachable');
 
         expect(fixture.view.last.error).toEqual(before);
+    });
+});
+
+const HANDLE_CONNECTION_3 = 'c000000000000003';
+const NEW_B = 'winrt:phone-b-new';
+
+/** Both phones are lost: the first is searched for and the scan runs. */
+async function bothLost(): Promise<AppFixture> {
+    const fixture = await bothExhausted();
+    await scanStarted(fixture);
+    return fixture;
+}
+
+/** Both are lost, one device is found and it is not the first phone: the second one is tried. */
+async function tryingSecond(): Promise<AppFixture> {
+    const fixture = await bothLost();
+    await found(fixture, HANDLE_DEVICE, NEW_B);
+    await impostor(fixture, last(fixture, 'connect'), NEW_B);
+    await tick(fixture, RELEASE_DELAY_MS);
+    return fixture;
+}
+
+const other = (fixture: AppFixture) => fixture.extra[0];
+
+async function acceptSecond(fixture: AppFixture): Promise<void> {
+    const request = last(fixture, 'connect');
+    await accept(fixture, request, other(fixture).phone, HANDLE_CONNECTION_2, NEW_B);
+    await flush();
+}
+
+describe('tries for a phone that waits', () => {
+    it('connects the other lost phone when the device failed as the first one', async () => {
+        const fixture = await bothLost();
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await impostor(fixture, last(fixture, 'connect'), NEW_B);
+        const count = connects(fixture).length;
+        await tick(fixture, RELEASE_DELAY_MS);
+        expect(connects(fixture)).toHaveLength(count + 1);
+        expect(tried(fixture)).toBe(HANDLE_DEVICE);
+        // During the try, the first phone's panel and row stay.
+        expect(entry(fixture, HANDLE_DEVICE)?.trial).toBe('failed');
+        expect(fixture.view.last.search.text).toContain('was not among these phones');
+        expect(facts(fixture)).toMatchObject({ searching: true, connecting: false });
+        expect(facts(fixture, other(fixture).peerId)).toMatchObject({ connecting: true });
+
+        await acceptSecond(fixture);
+
+        const second = other(fixture).peerId;
+        expect(facts(fixture, second).connectionHandle).toBe(HANDLE_CONNECTION_2);
+        expect(await savedHint(fixture, second)).toBe(NEW_B);
+        expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
+        expect(facts(fixture).searching).toBe(true);
+        expect(posted(fixture, 'stop_scan')).toEqual([]);
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
+    it('goes on to find the first phone', async () => {
+        const fixture = await tryingSecond();
+        await acceptSecond(fixture);
+        await found(fixture, HANDLE_DEVICE_2, NEW_HINT);
+        const request = last(fixture, 'connect');
+        await accept(fixture, request, fixture.phone, HANDLE_CONNECTION_3, NEW_HINT);
+        await flush();
+
+        expect(facts(fixture).connectionHandle).toBe(HANDLE_CONNECTION_3);
+        expect(facts(fixture, other(fixture).peerId).connectionHandle).toBe(HANDLE_CONNECTION_2);
+        expect(posted(fixture, 'stop_scan')).toHaveLength(1);
+    });
+
+    it('tries a device that was found before the phone began to wait', async () => {
+        const fixture = await automatic({ extraPhones: 1, extraHints: [HINT_B] });
+        await tick(fixture);
+        const [first, second] = connects(fixture);
+        await refuse(fixture, first, 'unreachable');
+        for (const delay of [2_000, 4_000]) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        }
+        await scanStarted(fixture);
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await impostor(fixture, last(fixture, 'connect'), NEW_B);
+        const deviceTries = () =>
+            connects(fixture).filter((each) => each.device_handle === HANDLE_DEVICE).length;
+        // The second phone's first attempt is still open.
+        await tick(fixture, RELEASE_DELAY_MS);
+        expect(deviceTries()).toBe(1);
+        await refuse(fixture, second, 'unreachable');
+        // Its next attempt is planned and not sent yet.
+        expect(deviceTries()).toBe(1);
+        for (const delay of [2_000, 4_000]) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        }
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        expect(deviceTries()).toBe(2);
+    });
+
+    it('leaves no trace of a failed try on the waiting row', async () => {
+        const fixture = await bothLost();
+        const second = other(fixture).peerId;
+        const before = facts(fixture, second).failure;
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await impostor(fixture, last(fixture, 'connect'), NEW_B);
+        await tick(fixture, RELEASE_DELAY_MS);
+        await impostor(fixture, last(fixture, 'connect'), NEW_B, HANDLE_CONNECTION_2);
+        const count = connects(fixture).length;
+
+        expect(facts(fixture, second).failure).toEqual(before);
+        expect(facts(fixture, second).chooseConnect).toBe(true);
+        await tick(fixture, 60_000);
+        expect(connects(fixture)).toHaveLength(count);
+    });
+
+    it('does not try for a phone that the user disconnected', async () => {
+        const fixture = await started({ extraPhones: 1, extraHints: [HINT_B] });
+        await connectPhone(fixture, other(fixture).peerId);
+        const request = last(fixture, 'connect');
+        await accept(fixture, request, other(fixture).phone, HANDLE_CONNECTION_2);
+        void fixture.app.handleAction({
+            type: 'disconnect',
+            connectionHandle: HANDLE_CONNECTION_2,
+        });
+        await flush();
+        await ackDisconnect(fixture.currentPort(), HANDLE_CONNECTION_2);
+        await connectPhone(fixture);
+        await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        await scanStarted(fixture);
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await impostor(fixture, last(fixture, 'connect'), NEW_B);
+        const count = connects(fixture).length;
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        expect(connects(fixture)).toHaveLength(count);
+    });
+
+    it('tries nothing after the user closed the search', async () => {
+        const fixture = await tryingSecond();
+        const request = last(fixture, 'connect');
+        await found(fixture, HANDLE_DEVICE_2, NEW_HINT);
+        await closeSearch(fixture);
+        const count = connects(fixture).length;
+        await refuse(fixture, request, 'unreachable');
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        expect(connects(fixture)).toHaveLength(count);
+    });
+
+    it('ends the tries of all phones when the limit is full', async () => {
+        const fixture = await tryingSecond();
+        await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+        const count = connects(fixture).length;
+        expect(facts(fixture, other(fixture).peerId).failure).toMatchObject({
+            scope: 'capacity',
+        });
+        await found(fixture, HANDLE_DEVICE_2, NEW_HINT);
+
+        expect(connects(fixture)).toHaveLength(count);
+    });
+
+    it('starts no search for a phone that the limit refused after the search closed', async () => {
+        const fixture = await tryingSecond();
+        const request = last(fixture, 'connect');
+        await closeSearch(fixture);
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await refuse(fixture, request, 'connections', 'cap_exceeded');
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        expect(searchTarget(fixture)).toBeNull();
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
+    it('goes back to the search of a refused phone after a pairing closed', async () => {
+        const fixture = await bothLost();
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+        void fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await flush();
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await flush();
+
+        expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
+    });
+
+    it('searches for a refused phone after the searched one connected', async () => {
+        const fixture = await tryingSecond();
+        await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+        await found(fixture, HANDLE_DEVICE_2, NEW_HINT);
+        await choose(fixture, HANDLE_DEVICE_2);
+        const request = last(fixture, 'connect');
+        await accept(fixture, request, fixture.phone, HANDLE_CONNECTION_2, NEW_HINT);
+        await flush();
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await flush();
+
+        expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: other(fixture).peerId });
+    });
+
+    it('drops a choice for a device that became the waiting phone', async () => {
+        const fixture = await tryingSecond();
+        await choose(fixture, HANDLE_DEVICE);
+        expect(entry(fixture, HANDLE_DEVICE)?.trial).toBe('next');
+        const count = connects(fixture).length;
+        await acceptSecond(fixture);
+
+        expect(connects(fixture)).toHaveLength(count);
+        expect(userFailure(fixture)).not.toMatchObject({ chosen: true });
+        expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
+    });
+
+    it('connects a chosen device after the try for the waiting phone failed', async () => {
+        const fixture = await tryingSecond();
+        await choose(fixture, HANDLE_DEVICE);
+        const count = connects(fixture).length;
+        await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        await tick(fixture, RELEASE_DELAY_MS);
+        expect(connects(fixture)).toHaveLength(count + 1);
+        expect(tried(fixture)).toBe(HANDLE_DEVICE);
+        await accept(fixture, last(fixture, 'connect'), fixture.phone, HANDLE_CONNECTION_2);
+        await flush();
+
+        expect(facts(fixture).connectionHandle).toBe(HANDLE_CONNECTION_2);
+    });
+
+    it('tries nothing during a search for an unfinished phone', async () => {
+        const trust = await createTestTrust();
+        const unfinished = await TestPhone.create();
+        const lost = await TestPhone.create();
+        const first = await trust.addPeer(unfinished, { state: 'pending' });
+        const second = await trust.addPeer(lost, { state: 'active', hint: HINT_B });
+        const fixture = await automatic({ trust, phone: unfinished });
+        for (const delay of [0, 2_000]) {
+            await tick(fixture, delay);
+            await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        }
+        await connectPhone(fixture, first);
+        await scanStarted(fixture);
+        await tick(fixture, 4_000);
+        await refuse(fixture, last(fixture, 'connect'), 'unreachable');
+        expect(facts(fixture, second).chooseConnect).toBe(true);
+        const count = connects(fixture).length;
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+
+        expect(connects(fixture)).toHaveLength(count);
     });
 });

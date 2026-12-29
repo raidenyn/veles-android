@@ -80,11 +80,15 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
 - While the page shows that Bluetooth is off or missing, it looks again after 5, 10, 20 and then every
   30 seconds. When the radio is back, the free remembered phones connect. A hidden page can be later,
   because the browser slows its timers.
-- A search for a paired phone tries the found devices itself, newest first, each once per search and
-  one at a time, until that phone authenticates. Devices at the address of another phone are passed
-  over. A failed try marks only its entry ("Did not connect"); the user can choose any device, which
-  runs after the current try. A pairing code waits for the current try. An unfinished pairing is not
-  tried. See [the RFC amendment of 2026-12-26](rfcs/2026-08-21-otp-external-devices.md).
+- A search for a paired phone tries the found devices itself, newest first, each once per search for
+  each phone and one at a time. The searched phone comes first, then the phones that wait for their
+  search, so another lost phone can connect from the same search. Devices at the address of another
+  phone are passed over. A failed try for the searched phone marks only its entry ("Did not
+  connect"); a try for a waiting phone shows on its own row, and the panel keeps speaking about the
+  searched phone. So a foreign Veles phone can get one short connection for each lost phone. The user
+  can choose any device, which runs after the current try. A pairing code waits for the current try.
+  An unfinished pairing is not tried. See
+  [the RFC amendment of 2026-12-26](rfcs/2026-08-21-otp-external-devices.md).
 - A search ends when the phone connects, when the user closes it, or when its scan ends by itself; the
   row then says to choose Connect. A search for another paired phone that was waiting starts after a
   phone connected or after the pairing panel closed. An open pairing panel, finished or not, holds it
