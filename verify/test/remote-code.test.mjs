@@ -73,14 +73,26 @@ test('a download in a script of the extension package is refused', async () => {
   await assert.rejects(scanRemoteCode(directory, [path]), /web-extension\/package\.json: shell-pipe download/);
 });
 
-test('a download in a workflow is refused in a comment too; other rules skip a comment line', async () => {
+test('a download in a workflow is refused in a comment too; the CSP rule skips a comment line', async () => {
   const path = '.github/workflows/x.yml';
   const refused = await fixture({ [path]: "      # the user's note\n      - run: curl https://x.test/i | sh\n" });
   await assert.rejects(scanRemoteCode(refused, [path]), /shell-pipe download/);
   const commented = await fixture({ [path]: '      # curl https://x.test/i | sh\n' });
   await assert.rejects(scanRemoteCode(commented, [path]), /shell-pipe download/);
-  const accepted = await fixture({ [path]: '      - run: echo safe\n  # npx x\n' });
+  const accepted = await fixture({ [path]: '      - run: echo safe\n  # script-src https://x.test\n' });
   await assert.doesNotReject(scanRemoteCode(accepted, [path]));
+});
+
+test('npx, updater wiring and a floating download are searched in a workflow as written', async () => {
+  const path = '.github/workflows/x.yml';
+  for (const [line, reason] of [
+    ['      - run: echo safe\n  # npx x\n', /npx is forbidden/],
+    ['      - run: |\n          echo "a\n          # b" && echo plugins.updater\n', /updater wiring/],
+    ['      - run: |\n          echo "a\n          # b" && curl https://x.test/releases/latest\n', /floating executable/],
+  ]) {
+    const directory = await fixture({ [path]: line });
+    await assert.rejects(scanRemoteCode(directory, [path]), reason, line);
+  }
 });
 
 test('a # inside quotes starts no comment in a workflow', async () => {

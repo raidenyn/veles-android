@@ -76,15 +76,16 @@ function executedCommands(text) {
 // Why the policy rejects the file, or null. The first matching rule names the reason.
 function forbiddenReason(path, text) {
   const executable = executableText(path, text);
-  if (/\bnpx\b/.test(executable)) return 'npx is forbidden';
-  // A workflow is searched as written too: in a string that spans lines a `#` starts no comment.
-  const codes = [executable, ...(path.endsWith('.yml') ? [text] : []), ...executedCommands(text)];
+  // A workflow is searched as written: in a string that spans lines a `#` starts no comment.
+  const written = path.endsWith('.yml') ? text : executable;
+  if (/\bnpx\b/.test(written)) return 'npx is forbidden';
+  const codes = [written, ...executedCommands(text)];
   if (codes.some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
   if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
     return 'remote CSP script source is forbidden';
   }
-  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) return 'Tauri updater wiring is forbidden';
-  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
+  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(written)) return 'Tauri updater wiring is forbidden';
+  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(written)) {
     return 'floating executable download is forbidden';
   }
   return null;
