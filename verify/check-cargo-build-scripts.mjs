@@ -107,11 +107,19 @@ export function buildScriptByCargo({ name, manifest_path: manifest, targets }) {
 
 // The script found here must be the one cargo builds: this reader of archives and manifests is not
 // cargo's, and wherever the two differ, the checked bytes are not the ones that run.
-function checkedScript({ identity, script, buildScript, policy }) {
+function checkedScript({ identity, script, checksum, buildScript, unpacked, policy }) {
   if (buildScript === undefined) throw failure(policy, `Cargo package ${identity} that cargo metadata does not list`);
   const found = script?.file ?? null;
   if (found !== buildScript) throw failure(policy, `Cargo build script of ${identity}: cargo names ${buildScript}, the check read ${found}`);
+  if (script && checksum) checkUnpacked({ identity, script, unpacked, policy });
   return script;
+}
+
+// Cargo compiles the file that it unpacked, so that one must hold the bytes that were read.
+function checkUnpacked({ identity, script, unpacked, policy }) {
+  if (!unpacked || !folderFiles(unpacked).get(script.file)?.equals(script.bytes)) {
+    throw failure(policy, `Cargo build script of ${identity}: the unpacked ${script.file} is not the one in the archive`);
+  }
 }
 
 // The reviewed exception for a script that names a download; undefined for a harmless script.
@@ -128,7 +136,7 @@ function scriptsToCheck({ archives, trees, policy }) {
   const locked = archives.map((archive) => {
     const root = `${archive.name}-${archive.version}`;
     const script = scriptIn(archiveFiles(archive, policy), root, policy);
-    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script, buildScript: archive.buildScript };
+    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script, buildScript: archive.buildScript, unpacked: archive.unpacked };
   });
   const own = trees.map(({ name, folder, buildScript }) => ({ identity: name, script: scriptIn(folderFiles(folder), '.', policy), buildScript }));
   return [...locked, ...own].filter((entry) => checkedScript({ ...entry, policy }));
@@ -193,9 +201,10 @@ function pathCrates(packages, policy) {
   return [...trees.values()];
 }
 
-// `<name>@<version>` -> the build script that cargo names, for every package from a registry.
-const registryScripts = (packages) => new Map(packages.filter((pkg) => pkg.source !== null)
-  .map((pkg) => [`${pkg.name}@${pkg.version}`, buildScriptByCargo(pkg)]));
+// `<name>@<version>` -> the build script that cargo names and the folder that it unpacked, for every
+// package from a registry.
+const registryViews = (packages) => new Map(packages.filter((pkg) => pkg.source !== null)
+  .map((pkg) => [`${pkg.name}@${pkg.version}`, { buildScript: buildScriptByCargo(pkg), unpacked: dirname(pkg.manifest_path) }]));
 
 async function main() {
   const repository = process.cwd();
@@ -207,8 +216,8 @@ async function main() {
   const metadata = runCargo(repository, manifests, ['metadata', '--locked', '--offline', '--all-features', '--format-version', '1'], 'Offline Cargo analysis');
   const packages = metadata.flatMap((text) => JSON.parse(text).packages);
   const trees = pathCrates(packages, policy);
-  const scripts = registryScripts(packages);
-  const seen = archives.map((archive) => ({ ...archive, buildScript: scripts.get(`${archive.name}@${archive.version}`) }));
+  const views = registryViews(packages);
+  const seen = archives.map((archive) => ({ ...archive, ...views.get(`${archive.name}@${archive.version}`) }));
   const findings = await verifyCargoBuildScripts({ archives: seen, trees, policy });
   await writeFile(join(repository, 'build', 'verification', 'supply-chain', 'cargo-build-scripts.txt'), `${findings.join('\n')}\n`);
 }

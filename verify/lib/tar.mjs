@@ -17,10 +17,13 @@ function paxRecords(bytes) {
   const records = new Map();
   for (let offset = 0; offset < bytes.length;) {
     const space = bytes.indexOf(' ', offset);
-    const length = Number.parseInt(bytes.subarray(offset, space).toString('utf8'), 10);
-    const end = offset + length;
-    if (space < 0 || !(end > space + 1) || bytes[end - 1] !== 10) throw refused('malformed pax header');
-    const [key, ...value] = bytes.subarray(space + 1, end - 1).toString('utf8').split('=');
+    const digits = bytes.subarray(offset, space).toString('latin1');
+    const end = offset + Number(digits);
+    if (space < 0 || !/^\d+$/.test(digits) || !(end > space + 1) || end > bytes.length || bytes[end - 1] !== 10) throw refused('malformed pax header');
+    const record = bytes.subarray(space + 1, end - 1).toString('utf8');
+    // The tar crate splits the records at line breaks, not at their lengths.
+    if (record.includes('\n')) throw refused('line break inside a pax record');
+    const [key, ...value] = record.split('=');
     if (records.has(key)) throw refused(`pax record ${key} twice`);
     records.set(key, value.join('='));
     offset = end;
@@ -42,10 +45,16 @@ function checkGlobal(bytes) {
   if (records.has('path') || records.has('linkpath')) throw refused('global pax name');
 }
 
+// The magic and version fields of a header: POSIX, GNU, or the old format without them.
+const POSIX = 'ustar\x0000';
+const MAGIC = new Set([POSIX, 'ustar  \0', '\0'.repeat(8)]);
+
 // The name in the header itself; only the POSIX format keeps a prefix of it in a second field.
 function headerName(header) {
+  const magic = header.subarray(257, 265).toString('latin1');
+  if (!MAGIC.has(magic)) throw refused(`header magic ${JSON.stringify(magic)}`);
   const name = text(header.subarray(0, 100));
-  const prefix = header.subarray(257, 263).toString('latin1') === 'ustar\0' ? text(header.subarray(345, 500)) : '';
+  const prefix = magic === POSIX ? text(header.subarray(345, 500)) : '';
   return prefix ? `${prefix}/${name}` : name;
 }
 
@@ -78,11 +87,18 @@ const FOLDER = '5';
 // Folders, and hard and symbolic links: they are part of real packages.
 const PASSED_OVER = new Set([FOLDER, '1', '2']);
 
+// Printable ASCII without `\` and `:`, which Windows reads as more than a letter of a name.
+const PLAIN = /^(?:(?![\\:])[ -~])+$/;
+// An empty part, or one ending in a dot or a space, which Windows drops; `.` and `..` end in a dot.
+const unclear = (part) => part === '' || part.endsWith('.') || part.endsWith(' ');
+
+// Windows and macOS do not tell names apart by case.
 function checkName(name, type, seen) {
   const path = type === FOLDER ? name.replace(/\/$/, '') : name;
-  if (path.split('/').some((part) => part === '' || part === '.' || part === '..')) throw refused(`name ${JSON.stringify(name)}`);
-  if (seen.has(path)) throw refused(`${JSON.stringify(name)} twice`);
-  seen.add(path);
+  if (!PLAIN.test(path) || path.split('/').some(unclear)) throw refused(`name ${JSON.stringify(name)}`);
+  const folded = path.toLowerCase();
+  if (seen.has(folded)) throw refused(`${JSON.stringify(name)} twice`);
+  seen.add(folded);
 }
 
 // Take one entry into the reading: a long name waits in `state` for the entry it belongs to.

@@ -56,15 +56,12 @@ function codeWithoutComments(text) {
 
 const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
 
-// A quoted string, which a `#` does not leave, or a comment.
-const YAML_TOKEN = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|(?<!\S)#[^\n]*/g;
-
 function executableText(path, text) {
   if (path.endsWith('.json')) return text;
   if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
-  // A workflow is read with its comments removed only: as JavaScript, the `//` of an address would hide
-  // the rest of its line, and an apostrophe everything after it.
-  if (path.endsWith('.yml')) return text.replace(YAML_TOKEN, (token) => (token.startsWith('#') ? '' : token));
+  // A workflow loses its comment lines only. Telling a trailing `#` from one in a string needs the YAML
+  // and the shell read in full; and as JavaScript, the `//` of an address would hide the rest of its line.
+  if (path.endsWith('.yml')) return text.replace(/^[ \t]*#.*$/gm, '');
   return codeWithoutStringsAndComments(text);
 }
 
@@ -80,7 +77,9 @@ function executedCommands(text) {
 function forbiddenReason(path, text) {
   const executable = executableText(path, text);
   if (/\bnpx\b/.test(executable)) return 'npx is forbidden';
-  if ([executable, ...executedCommands(text)].some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
+  // A workflow is searched as written too: in a string that spans lines a `#` starts no comment.
+  const codes = [executable, ...(path.endsWith('.yml') ? [text] : []), ...executedCommands(text)];
+  if (codes.some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
   if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
     return 'remote CSP script source is forbidden';
   }

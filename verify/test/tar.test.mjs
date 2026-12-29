@@ -73,3 +73,47 @@ test('opens one gzip member of a bounded size with its own checks', () => {
   }
   assert.throws(() => gunzipOne(gzipSync(Buffer.alloc(100)), 99), RangeError);
 });
+
+// An entry whose header holds `magic` at its magic and version fields and `prefix` at its prefix field.
+function prefixed(magic) {
+  const block = Buffer.from(tarEntry('b', 'b'));
+  block.write(magic, 257, 'latin1');
+  block.write('a', 345);
+  block.fill(' ', 148, 156);
+  block.write(`${block.subarray(0, 512).reduce((total, byte) => total + byte, 0).toString(8).padStart(6, '0')}\0 `, 148);
+  return tar(block);
+}
+
+test('takes the name prefix from a POSIX header only', () => {
+  assert.deepEqual(contents(tarFiles(prefixed('ustar\x0000'))), { 'a/b': 'b' });
+  assert.deepEqual(contents(tarFiles(prefixed('ustar  \0'))), { b: 'b' });
+  assert.deepEqual(contents(tarFiles(prefixed('\0'.repeat(8)))), { b: 'b' });
+  for (const magic of ['ustar\x00  ', 'ustar\x0001', 'ustar 00', 'other\x0000']) {
+    assert.throws(() => tarFiles(prefixed(magic)), /tar.*magic/i, JSON.stringify(magic));
+  }
+});
+
+test('refuses a pax record with a line break, which another reader splits', () => {
+  for (const [key, value] of [['comment', 'x\n18 path=package/b'], ['com\nment', 'x'], ['path', 'package/a\n']]) {
+    assert.throws(() => tarFiles(tar(paxRecords('x', key, value), tarEntry('package/a', 'a'))), /tar.*line break/i, JSON.stringify(value));
+  }
+});
+
+test('refuses a pax record length that is not digits only', () => {
+  for (const record of ['+19 path=package/c\n', '19x path=package/c\n', ' 19 path=package/c\n', '0x13 path=package/c\n']) {
+    assert.throws(() => tarFiles(tar(tarEntry('pax', record, 'x'), tarEntry('package/a', 'a'))), /tar.*pax/i, JSON.stringify(record));
+  }
+});
+
+test('refuses names that differ by case only', () => {
+  assert.throws(() => tarFiles(tar(tarEntry('package/build.rs', 'a'), tarEntry('package/BUILD.rs', 'b'))), /tar.*twice/i);
+});
+
+for (const [label, name] of [
+  ['a backslash', 'package\\a'], ['a colon', 'package/a:b'], ['a control character', 'package/a\x01'], ['a delete character', 'package/a\x7f'],
+  ['a letter outside ASCII', 'package/\u00e9'], ['a part ending in a dot', 'package/a./b'], ['a part ending in a space', 'package/a '],
+]) {
+  test(`refuses a name with ${label}`, () => {
+    assert.throws(() => tarFiles(tar(paxEntry(name, 'a'))), /tar.*name/i);
+  });
+}

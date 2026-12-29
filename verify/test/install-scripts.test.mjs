@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { buildScriptByCargo, buildScriptOf, verifyCargoBuildScripts, withoutComments } from '../check-cargo-build-scripts.mjs';
@@ -90,7 +90,20 @@ function locked(files, { manifest = '', name = 'fixture' } = {}) {
 
 // What `cargo metadata` names as the build script of a crate, as these tests set it up: the reader's own
 // answer unless a test says otherwise.
-const withCargoView = (entry) => ({ ...entry, buildScript: entry.buildScript === undefined ? ownView(entry) : entry.buildScript });
+const withCargoView = (entry) => {
+  const buildScript = entry.buildScript === undefined ? ownView(entry) : entry.buildScript;
+  return { ...entry, buildScript, unpacked: entry.unpacked ?? (entry.folder ? undefined : unpacked(entry, buildScript)) };
+};
+// The folder that cargo unpacked the archive into, as far as the check reads it: the build script.
+function unpacked({ name, version, bytes }, script, contents) {
+  const folder = mkdtempSync(join(tmpdir(), 'unpacked-'));
+  if (!script) return folder;
+  mkdirSync(dirname(join(folder, script)), { recursive: true });
+  let written = contents;
+  try { written ??= tarFiles(gunzipSync(bytes)).get(`${name}-${version}/${script}`); } catch { /* the check refuses it */ }
+  writeFileSync(join(folder, script), written ?? '');
+  return folder;
+}
 function ownView({ name, version, bytes, folder }) {
   try {
     const files = folder ? folderView(folder) : tarFiles(gunzipSync(bytes));
@@ -195,6 +208,12 @@ test('a script that cargo names otherwise, or a package that cargo does not list
     await assert.rejects(check({ ...archive, buildScript: seen }), /cargo names/, String(seen));
   }
   await assert.rejects(verifyCargoBuildScripts({ archives: [archive], trees: [], policy: cargoPolicy() }), /cargo metadata does not list/);
+});
+
+test('the script that cargo unpacked must hold the bytes that were read', async () => {
+  const archive = locked({ 'build.rs': 'fn main() {}' });
+  await assert.rejects(check({ ...archive, unpacked: unpacked(archive, 'build.rs', DOWNLOAD) }), /unpacked[\s\S]*cargo-policy\.json/);
+  await assert.rejects(check({ ...archive, unpacked: unpacked(archive, null) }), /unpacked[\s\S]*cargo-policy\.json/);
 });
 
 test('the build script that cargo names is its custom-build target', () => {
