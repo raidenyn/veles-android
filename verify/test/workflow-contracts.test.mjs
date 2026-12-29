@@ -3148,6 +3148,99 @@ test('every workflow script invoked directly is committed executable in git', as
   }
 });
 
+// compare-installer-builds.yml: the label `compare-installer-builds` builds the unsigned release inputs of
+// both installers twice on separate runners, behind the debug approval, and compares them as the release
+// does. It builds the pull request's head, so it holds no secret, signs nothing and publishes nothing.
+const COMPARE_FILE = 'compare-installer-builds.yml';
+const COMPARE_BUILDS = ['windows', 'macos'].flatMap((os) => ['first', 'second'].map((order) => ({ job: `${os}-${order}`, os, order })));
+const COMPARE_ARTIFACT = (os, order) => `compare-${os}-${order}-` + '${{ github.run_id }}-${{ github.run_attempt }}';
+
+function assertCompareApproval(source) {
+  const approve = releaseJobBlock(source, 'approve');
+  assert.match(approve, /^    environment: native-installer-debug$/m, 'approve must enter the debug approval environment');
+  assert.equal(jobCondition(approve, 'approve'), "github.event.label.name == 'compare-installer-builds'", 'only the added label starts it, on drafts too');
+  assert.doesNotMatch(approve, /actions\/checkout|^    (?:uses|needs):/m, 'approve runs nothing of the pull request');
+}
+
+function assertCompareBuild(source, { job, os, order }) {
+  const block = releaseJobBlock(source, job);
+  assert.match(block, /^    needs: approve$/m, `${job} must wait for the approval`);
+  assert.doesNotMatch(block, /^    (?:if|environment):/m, `${job} must be skipped with the approval`);
+  const lines = block.split('\n');
+  for (const line of [
+    `    uses: ./.github/workflows/build-native-${os}.yml`, '      build-kind: release',
+    '      commit-sha: ${{ github.event.pull_request.head.sha }}', `      artifact-name: ${COMPARE_ARTIFACT(os, order)}`,
+    '      retention-days: 1',
+  ]) {
+    assert.ok(lines.includes(line), `${job} must declare "${line.trim()}"`);
+  }
+  assert.equal(lines.includes('      isolated: true'), order === 'second', `only the second build of ${os} is isolated`);
+  assert.doesNotMatch(block, /^      version:/m, `${job} must build the two inputs alike`);
+}
+
+function assertCompareJob(source) {
+  const compare = releaseJobBlock(source, 'compare');
+  assert.match(compare, /^    needs: \[windows-first, windows-second, macos-first, macos-second\]$/m, 'compare needs every build');
+  assert.doesNotMatch(compare, /^    (?:if|environment):|continue-on-error|\|\| /m, 'a difference must fail the run');
+  assert.match(compare, /^        os: \[windows, macos\]$/m, 'compare runs for both platforms');
+  for (const order of ['first', 'second']) {
+    assert.ok(compare.includes(`name: compare-\${{ matrix.os }}-${order}-\${{ github.run_id }}-\${{ github.run_attempt }}\n          path: \${{ runner.temp }}/${order}-producer\n`), `compare downloads the ${order} build of this run`);
+    assert.ok(compare.includes(`(cd "$RUNNER_TEMP/${order}-producer" && sha256sum -c SHA256SUMS)`), `compare checks the ${order} digests`);
+    assert.ok(compare.includes(`tar -xpf "$RUNNER_TEMP/${order}-producer/tree.tar" -C "$RUNNER_TEMP/${order}"`), `compare unpacks the ${order} build`);
+  }
+  assert.match(compare, /release_gate\.py compare-builds --platform "\$PLATFORM" \\\n\s+--first "\$RUNNER_TEMP\/first" --second "\$RUNNER_TEMP\/second" --output "\$RUNNER_TEMP\/compare-report\.json"/, 'compare uses the release comparison');
+  assert.match(compare, /^      PLATFORM: \$\{\{ matrix\.os \}\}$/m, 'the platform of the comparison is the matrix leg');
+  assert.match(compare, /retention-days: 14\b/, 'the reports are kept');
+}
+
+function assertCompareBuildsCaller(source) {
+  const executable = executableYaml(source);
+  assert.equal(prWorkflowOnBlock(executable).trim(), 'pull_request:\n    types: [labeled]', `${COMPARE_FILE} runs only when a label is added`);
+  assert.deepEqual(Object.keys(callerJobKeys(executable)).sort(), ['approve', 'compare', ...COMPARE_BUILDS.map((build) => build.job)].sort());
+  assert.match(executable, /^permissions:\n  contents: read\n/m, 'read-only by default');
+  assert.doesNotMatch(executable, /:\s*write\b|secrets|run-id:|github-token:|^\s+repository:/m, 'no write token, secret or foreign artifact');
+  assert.doesNotMatch(executable, /release_gate\.py"?\s+(?:sign|assemble|bundle)\b|sign-(?:windows|macos)|signtool|codesign|attest|\bgh |git (?:push|tag)/, 'nothing is signed or published');
+  assertCompareApproval(executable);
+  for (const build of COMPARE_BUILDS) assertCompareBuild(executable, build);
+  assertCompareJob(executable);
+}
+
+test('the comparison label builds both installers twice and compares them as the release does', async () => {
+  assertCompareBuildsCaller(await workflow(COMPARE_FILE));
+  assertActionsPinned(await workflow(COMPARE_FILE), COMPARE_FILE);
+});
+
+test('the comparison contract rejects trigger, approval, permission, source and comparison regressions', async () => {
+  const source = await workflow(COMPARE_FILE);
+  const mutations = {
+    'also on push to the branch': (text) => text.replace('types: [labeled]', 'types: [labeled, synchronize]'),
+    'another label': (text) => text.replace("== 'compare-installer-builds'", "== 'build-windows-installer'"),
+    'drafts excluded': (text) => text.replace("== 'compare-installer-builds'", "== 'compare-installer-builds' && github.event.pull_request.draft == false"),
+    'no approval environment': (text) => text.replace('    environment: native-installer-debug\n', ''),
+    'approve checks out': (text) => text.replace('    steps:\n', '    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n'),
+    'build without approval': (text) => text.replace('    needs: approve\n', ''),
+    'build despite a skipped approval': (text) => text.replace('    needs: approve\n', '    needs: approve\n    if: ${{ always() }}\n'),
+    'second build cached': (text) => text.replace('      isolated: true\n', ''),
+    'debug build': (text) => text.replace('build-kind: release', 'build-kind: debug'),
+    'another commit': (text) => text.replace('commit-sha: ${{ github.event.pull_request.head.sha }}', 'commit-sha: ${{ github.sha }}'),
+    'long retention': (text) => text.replace('retention-days: 1\n', 'retention-days: 14\n'),
+    'one name for both builds': (text) => text.replace('artifact-name: compare-windows-second-', 'artifact-name: compare-windows-first-'),
+    'write token': (text) => text.replace('contents: read', 'contents: write'),
+    'a secret': (text) => text.replace('      PLATFORM:', '      TOKEN: ${{ secrets.TOKEN }}\n      PLATFORM:'),
+    'another run': (text) => text.replace('          path: ${{ runner.temp }}/first-producer\n', '          path: ${{ runner.temp }}/first-producer\n          run-id: 1\n'),
+    'signs': (text) => text.replace('release_gate.py compare-builds', 'release_gate.py sign'),
+    'second compared with first': (text) => text.replace('--second "$RUNNER_TEMP/second"', '--second "$RUNNER_TEMP/first"'),
+    'difference ignored': (text) => text.replace('--output "$RUNNER_TEMP/compare-report.json"', '--output "$RUNNER_TEMP/compare-report.json" || true'),
+    'one platform': (text) => text.replace('os: [windows, macos]', 'os: [windows]'),
+    'digests unchecked': (text) => text.replace('(cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)', 'true'),
+  };
+  for (const [label, mutate] of Object.entries(mutations)) {
+    const mutated = mutate(source);
+    assert.notEqual(mutated, source, `mutation "${label}" must change the workflow`);
+    assert.throws(() => assertCompareBuildsCaller(mutated), `the contract must reject "${label}"`);
+  }
+});
+
 // OTP-25 Task 2: a labeled pull request may build the finished DEBUG installer
 // for Windows and/or macOS, but only after a secret-free `native-installer-debug`
 // approval. The approval job is a workflow-local convenience gate, not a
