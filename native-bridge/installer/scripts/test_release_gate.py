@@ -3033,7 +3033,7 @@ def run_blocks(job: str) -> str:
 
 SIGN_JOBS = ("sign-windows", "sign-macos")
 ANDROID_SIGN_JOB = "sign-android"
-INSTALLER_JOBS = ("build-windows", "build-macos", "verify-windows", "verify-macos", *SIGN_JOBS, "gate-installer")
+INSTALLER_JOBS = ("build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", *SIGN_JOBS, "gate-installer")
 PUBLISH_JOBS = {
     "guard", "plan", "supply-chain", "build-android", ANDROID_SIGN_JOB, "build-web-extension",
     *INSTALLER_JOBS, "carry", "ready", "draft", "publish",
@@ -3184,11 +3184,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(self._needs("plan"), {"guard"})
         for platform in ("windows", "macos"):
             self.assertEqual(self._needs(f"build-{platform}"), {"guard", "plan"})
-            self.assertEqual(self._needs(f"verify-{platform}"), {"guard", "plan", f"build-{platform}"})
+            self.assertEqual(self._needs(f"rebuild-{platform}"), {"guard", "plan"})
+            self.assertEqual(self._needs(f"verify-{platform}"), {"guard", "plan", f"build-{platform}", f"rebuild-{platform}"})
             self.assertEqual(self._needs(f"sign-{platform}"), {"guard", "plan", f"verify-{platform}"})
         self.assertEqual(
             self._needs("gate-installer"),
-            {"guard", "plan", "build-windows", "build-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"},
+            {"guard", "plan", "build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"},
         )
         self.assertEqual(set(self.jobs), PUBLISH_JOBS)
         self.assertNotIn("environment:", self.jobs["gate-installer"])

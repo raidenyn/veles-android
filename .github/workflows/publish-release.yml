@@ -31,7 +31,10 @@ name: publish-release
 #   `release-publish`, which re-verifies the draft's assets, pushes the RELEASE components' tags
 #   atomically at github.sha, and publishes the draft with its date tag. Re-running `publish` is safe.
 # - Job graph: guard -> plan -> {supply-chain, build-android -> sign-android, build-web-extension,
-#   build-<os> -> verify-<os> -> sign-<os> -> gate-installer, carry} -> ready -> draft -> publish.
+#   {build-<os>, rebuild-<os>} -> verify-<os> -> sign-<os> -> gate-installer, carry} -> ready -> draft ->
+#   publish.
+# - The installer inputs of each platform are built twice, on separate runners, the second time without the
+#   Gradle cache. `verify-<os>` compares both trees itself before anything can be signed.
 #
 # Owner settings (docs/releasing.md): environments `android-release` (KEYSTORE_BASE64,
 # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD and the variable VELES_ANDROID_CERT_SHA256),
@@ -283,6 +286,17 @@ jobs:
       artifact-name: native-release-windows-${{ github.run_id }}-${{ github.run_attempt }}
       version: ${{ needs.plan.outputs.installer-version }}
 
+  rebuild-windows:
+    needs: [guard, plan]
+    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' }}
+    uses: ./.github/workflows/build-native-windows.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.sha }}
+      artifact-name: native-rebuild-windows-${{ github.run_id }}-${{ github.run_attempt }}
+      version: ${{ needs.plan.outputs.installer-version }}
+      isolated: true
+
   build-macos:
     needs: [guard, plan]
     if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' }}
@@ -293,9 +307,20 @@ jobs:
       artifact-name: native-release-macos-${{ github.run_id }}-${{ github.run_attempt }}
       version: ${{ needs.plan.outputs.installer-version }}
 
+  rebuild-macos:
+    needs: [guard, plan]
+    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' }}
+    uses: ./.github/workflows/build-native-macos.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.sha }}
+      artifact-name: native-rebuild-macos-${{ github.run_id }}-${{ github.run_attempt }}
+      version: ${{ needs.plan.outputs.installer-version }}
+      isolated: true
+
   verify-windows:
-    needs: [guard, plan, build-windows]
-    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' && needs.build-windows.result == 'success' }}
+    needs: [guard, plan, build-windows, rebuild-windows]
+    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' && needs.build-windows.result == 'success' && needs.rebuild-windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -314,6 +339,10 @@ jobs:
         with:
           name: native-release-windows-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/producer
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: native-rebuild-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/second-producer
       - name: Verify the same-run A/B provenance, report, payload and descriptor (no credential)
         id: verify
         run: |
@@ -321,8 +350,10 @@ jobs:
           gate=native-bridge/installer/scripts/release_gate.py
           work="$RUNNER_TEMP/verify"
           (cd "$RUNNER_TEMP/producer" && sha256sum -c SHA256SUMS)
-          mkdir -p "$work/tree" "$work/chosen" "$work/verified"
+          (cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)
+          mkdir -p "$work/tree" "$work/second-tree" "$work/chosen" "$work/verified"
           tar -xpf "$RUNNER_TEMP/producer/tree.tar" -C "$work/tree"
+          tar -xpf "$RUNNER_TEMP/second-producer/tree.tar" -C "$work/second-tree"
           descriptor="$work/tree/package/descriptor.json"
           digest="$(sha256sum "$descriptor" | awk '{print $1}')"
           echo "descriptor-sha256=$digest" >> "$GITHUB_OUTPUT"
@@ -330,6 +361,7 @@ jobs:
           VELES_DESCRIPTOR_SHA256="$digest" python3 -I "$gate" verify-inputs --platform windows \
             --tree "$work/tree" --provenance "$RUNNER_TEMP/producer/provenance.json" \
             --ab-report "$RUNNER_TEMP/producer/report-ab.json" --descriptor "$descriptor" \
+            --second-tree "$work/second-tree" --second-provenance "$RUNNER_TEMP/second-producer/provenance.json" \
             --output "$work/chosen/tree" --reports "$work/verified/reports" \
             --commit "$COMMIT" --recipe-digest "$recipe"
           tar -cpf "$work/verified/tree.tar" -C "$work/chosen/tree" .
@@ -348,8 +380,8 @@ jobs:
           retention-days: 7
 
   verify-macos:
-    needs: [guard, plan, build-macos]
-    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' && needs.build-macos.result == 'success' }}
+    needs: [guard, plan, build-macos, rebuild-macos]
+    if: ${{ needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' && needs.build-macos.result == 'success' && needs.rebuild-macos.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -368,6 +400,10 @@ jobs:
         with:
           name: native-release-macos-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/producer
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: native-rebuild-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/second-producer
       - name: Verify the same-run A/B provenance, report, payload and descriptor (no credential)
         id: verify
         run: |
@@ -375,8 +411,10 @@ jobs:
           gate=native-bridge/installer/scripts/release_gate.py
           work="$RUNNER_TEMP/verify"
           (cd "$RUNNER_TEMP/producer" && sha256sum -c SHA256SUMS)
-          mkdir -p "$work/tree" "$work/chosen" "$work/verified"
+          (cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)
+          mkdir -p "$work/tree" "$work/second-tree" "$work/chosen" "$work/verified"
           tar -xpf "$RUNNER_TEMP/producer/tree.tar" -C "$work/tree"
+          tar -xpf "$RUNNER_TEMP/second-producer/tree.tar" -C "$work/second-tree"
           descriptor="$work/tree/Veles Bridge Installer.app/Contents/Resources/package/descriptor.json"
           digest="$(sha256sum "$descriptor" | awk '{print $1}')"
           echo "descriptor-sha256=$digest" >> "$GITHUB_OUTPUT"
@@ -384,6 +422,7 @@ jobs:
           VELES_DESCRIPTOR_SHA256="$digest" python3 -I "$gate" verify-inputs --platform macos \
             --tree "$work/tree" --provenance "$RUNNER_TEMP/producer/provenance.json" \
             --ab-report "$RUNNER_TEMP/producer/report-ab.json" --descriptor "$descriptor" \
+            --second-tree "$work/second-tree" --second-provenance "$RUNNER_TEMP/second-producer/provenance.json" \
             --output "$work/chosen/tree" --reports "$work/verified/reports" \
             --commit "$COMMIT" --recipe-digest "$recipe"
           tar -cpf "$work/verified/tree.tar" -C "$work/chosen/tree" .
@@ -672,7 +711,7 @@ jobs:
           retention-days: 7
 
   gate-installer:
-    needs: [guard, plan, build-windows, build-macos, verify-windows, verify-macos, sign-windows, sign-macos]
+    needs: [guard, plan, build-windows, build-macos, rebuild-windows, rebuild-macos, verify-windows, verify-macos, sign-windows, sign-macos]
     # Run even when a job failed or was skipped (but only for an installer RELEASE), so the verdict is a
     # recorded failure of THIS job rather than a skipped one. Both platforms are always required.
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' && needs.plan.outputs.installer == 'RELEASE' }}
@@ -685,6 +724,8 @@ jobs:
       RESULT_GUARD: ${{ needs.guard.result }}
       RESULT_BUILD_WINDOWS: ${{ needs.build-windows.result }}
       RESULT_BUILD_MACOS: ${{ needs.build-macos.result }}
+      RESULT_REBUILD_WINDOWS: ${{ needs.rebuild-windows.result }}
+      RESULT_REBUILD_MACOS: ${{ needs.rebuild-macos.result }}
       RESULT_VERIFY_WINDOWS: ${{ needs.verify-windows.result }}
       RESULT_VERIFY_MACOS: ${{ needs.verify-macos.result }}
       RESULT_SIGN_WINDOWS: ${{ needs.sign-windows.result }}
@@ -712,9 +753,9 @@ jobs:
           failed=""
           for os in $selected; do
             if [ "$os" = windows ]; then
-              results="$RESULT_BUILD_WINDOWS $RESULT_VERIFY_WINDOWS $RESULT_SIGN_WINDOWS"
+              results="$RESULT_BUILD_WINDOWS $RESULT_REBUILD_WINDOWS $RESULT_VERIFY_WINDOWS $RESULT_SIGN_WINDOWS"
             else
-              results="$RESULT_BUILD_MACOS $RESULT_VERIFY_MACOS $RESULT_SIGN_MACOS"
+              results="$RESULT_BUILD_MACOS $RESULT_REBUILD_MACOS $RESULT_VERIFY_MACOS $RESULT_SIGN_MACOS"
             fi
             ok=true
             for result in $results; do
@@ -830,7 +871,7 @@ jobs:
           retention-days: 14
 
   ready:
-    needs: [guard, plan, supply-chain, build-android, sign-android, build-web-extension, build-windows, verify-windows, sign-windows, build-macos, verify-macos, sign-macos, gate-installer, carry]
+    needs: [guard, plan, supply-chain, build-android, sign-android, build-web-extension, build-windows, rebuild-windows, verify-windows, sign-windows, build-macos, rebuild-macos, verify-macos, sign-macos, gate-installer, carry]
     # Always runs (unless the guard facts fail), so readiness is decided by release_ready.py over the
     # recorded results of every job instead of by long expressions.
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'raidenyn' && github.triggering_actor == 'raidenyn' }}
