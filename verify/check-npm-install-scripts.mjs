@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
@@ -41,10 +42,22 @@ function failure(policy, message) {
   return error;
 }
 
-function lifecycleCommand(pkg) {
+const HOOKS = ['preinstall', 'install', 'postinstall'];
+
+// The hooks that npm runs when it installs the package. A package with native sources and neither of the
+// first two gets a build that npm adds itself.
+export function lifecycleHooks(pkg, hasBindingGyp = false) {
   const scripts = pkg.scripts ?? {};
-  return scripts.preinstall ?? scripts.install ?? scripts.postinstall ?? (pkg.gypfile ? 'node-gyp rebuild' : null);
+  const hooks = Object.fromEntries(HOOKS.filter((hook) => scripts[hook] !== undefined).map((hook) => [hook, scripts[hook]]));
+  const native = pkg.gypfile !== false && (pkg.gypfile || hasBindingGyp);
+  if (native && !hooks.install && !hooks.preinstall) hooks.install = 'node-gyp rebuild';
+  return hooks;
 }
+
+// The hooks whose command is not the reviewed one, on either side.
+const changedHooks = (hooks, reviewed) => HOOKS.filter((hook) => hooks[hook] !== reviewed[hook]);
+
+const describe = (hooks, names) => names.map((hook) => `${hook}: ${hooks[hook] ?? '(gone)'}`).join(', ');
 
 // The manifest of a locked package and a reader for its files: the installed copy, or for an optional
 // package that is not installed here, its locked tarball.
@@ -52,13 +65,26 @@ async function readLifecyclePackage({ root, path, entry, policy }) {
   const packagePath = join(root, path);
   try {
     const pkg = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf8'));
-    return { pkg, fileBytes: async (file) => readFile(join(packagePath, file)) };
+    return { pkg, fileBytes: async (file) => readFile(join(packagePath, file)), bindingGyp: existsSync(join(packagePath, 'binding.gyp')) };
   } catch {
     if (!entry.optional) throw failure(policy, `Cannot inspect lifecycle package ${path}@${entry.version}`);
     const files = await optionalTarball(path.replace(/^node_modules\//, ''), entry.version, entry.integrity);
     const pkg = JSON.parse((files.get('package/package.json') ?? files.get('package.json'))?.toString('utf8') ?? '');
-    return { pkg, fileBytes: async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0) };
+    const fileBytes = async (file) => files.get(`package/${file}`) ?? files.get(file) ?? Buffer.alloc(0);
+    return { pkg, fileBytes, bindingGyp: files.has('package/binding.gyp') || files.has('binding.gyp') };
   }
+}
+
+// The reviewed entry of a marked package, which has to name its integrity and every hook it has.
+function reviewedEntry({ reviewed, pkg, entry, hooks, policy }) {
+  const identity = `${pkg.name}@${entry.version}`;
+  const exception = reviewed.find((item) => item.package === pkg.name && item.version === entry.version);
+  if (!exception || exception.integrity !== entry.integrity) {
+    throw failure(policy, `Unreviewed or changed package with an install mark ${identity}: ${describe(hooks, Object.keys(hooks))}`);
+  }
+  const changed = changedHooks(hooks, exception.hooks);
+  if (changed.length > 0) throw failure(policy, `Unreviewed or changed lifecycle hooks of ${identity}: ${describe(hooks, changed)}`);
+  return exception;
 }
 
 export async function verifyNpmInstallScripts({ root, project, policy }) {
@@ -68,19 +94,15 @@ export async function verifyNpmInstallScripts({ root, project, policy }) {
   const findings = [];
   for (const [path, entry] of Object.entries(lock.packages ?? {})) {
     if (!entry.hasInstallScript) continue;
-    const { pkg, fileBytes } = await readLifecyclePackage({ root, path, entry, policy });
-    // npm records `hasInstallScript` for native optional packages even when the
-    // tarball relies on npm's implicit node-gyp lifecycle command.
-    const command = lifecycleCommand(pkg) ?? 'node-gyp rebuild';
-    const exception = reviewed.find((item) => item.package === pkg.name && item.version === entry.version);
-    if (!exception || exception.integrity !== entry.integrity || exception.command !== command) {
-      throw failure(policy, `Unreviewed or changed lifecycle script ${pkg.name}@${entry.version}: ${command}`);
-    }
+    const { pkg, fileBytes, bindingGyp } = await readLifecyclePackage({ root, path, entry, policy });
+    // npm also marks a package that has no hook, so every marked package needs a reviewed entry.
+    const hooks = lifecycleHooks(pkg, bindingGyp);
+    const exception = reviewedEntry({ reviewed, pkg, entry, hooks, policy });
     const bytes = await fileBytes(exception.referencedFile);
     if (sha256(bytes) !== exception.referencedFileSha256) {
       throw failure(policy, `Changed lifecycle file ${pkg.name}@${entry.version}:${exception.referencedFile}`);
     }
-    findings.push(`${pkg.name}@${entry.version} ${command} ${exception.referencedFile}`);
+    findings.push(`${pkg.name}@${entry.version} ${JSON.stringify(hooks)} ${exception.referencedFile}`);
     reviewedKeys.delete(`${pkg.name}@${entry.version}`);
   }
   if (reviewedKeys.size > 0) throw failure(policy, `Reviewed lifecycle package missing from lockfile: ${[...reviewedKeys].join(', ')}`);

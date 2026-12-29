@@ -6,7 +6,7 @@
       "package": "esbuild",
       "version": "0.25.12",
       "integrity": "sha512-bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg==",
-      "command": "node install.js",
+      "hooks": { "postinstall": "node install.js" },
       "referencedFile": "install.js",
       "referencedFileSha256": "10f6fa3644d8d23d066ff67b0ae449074e75884503546a9fedb667f1dcb9ade2"
     },
@@ -15,7 +15,8 @@
       "package": "fsevents",
       "version": "2.3.3",
       "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
-      "command": "node-gyp rebuild",
+      "hooks": {},
+      "reason": "The lock file marks it with an install script, but its package.json has none of the three hooks and it holds no binding.gyp: it ships a built file.",
       "referencedFile": "package.json",
       "referencedFileSha256": "500839fcc76f6c5efcb454e6614b23c26775e75e1140619fff9ca64c291aec2b"
     }

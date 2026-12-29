@@ -59,6 +59,9 @@ const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
 function executableText(path, text) {
   if (path.endsWith('.json')) return text;
   if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
+  // A workflow is read with its comments removed only: as JavaScript, the `//` of an address would hide
+  // the rest of its line, and an apostrophe everything after it.
+  if (path.endsWith('.yml')) return text.replace(/(^|\s)#[^\n]*/g, '$1');
   return codeWithoutStringsAndComments(text);
 }
 
@@ -118,6 +121,9 @@ export const REMOTE_CODE_SCOPES = [
   'native-bridge/installer/macos/Package.swift', 'native-bridge/installer/macos/Sources', 'native-bridge/installer/Cargo.toml',
   '.github/workflows/build-native-windows.yml', '.github/workflows/build-native-macos.yml',
   '.github/workflows/publish-release.yml',
+  // The other workflows that the publisher calls, what they run, and the comparison of installer builds.
+  '.github/workflows/build-supply-chain.yml', '.github/workflows/build-android.yml', '.github/workflows/build-web-extension.yml',
+  '.github/workflows/compare-installer-builds.yml', 'web-extension/package.json',
   // Component-tree CI, the PR title check, the release/commit tooling and the commit hook.
   '.github/workflows/ci.yml', '.github/workflows/pr-title.yml',
   '.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml',

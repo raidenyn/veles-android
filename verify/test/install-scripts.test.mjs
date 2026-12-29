@@ -6,37 +6,74 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { verifyCargoBuildScripts, withoutComments } from '../check-cargo-build-scripts.mjs';
-import { verifyNpmInstallScripts } from '../check-npm-install-scripts.mjs';
+import { lifecycleHooks, verifyNpmInstallScripts } from '../check-npm-install-scripts.mjs';
 import { crate } from './tar-fixture.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 
-async function npmFixture({ command = 'node install.js', source = 'console.log("verified")', listed = true } = {}) {
+// One locked package with the install mark. `scripts` and `files` are what it holds, `reviewed` the hooks
+// of its policy entry (none when it is null).
+async function npmFixture({
+  scripts = { install: 'node install.js' }, files = {}, manifest = {}, source = 'console.log("verified")',
+  reviewed = { install: 'node install.js' },
+} = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'veles-install-script-'));
   const packageDirectory = join(directory, 'node_modules', 'fixture');
   await mkdir(packageDirectory, { recursive: true });
-  await writeFile(join(packageDirectory, 'install.js'), source);
-  await writeFile(join(packageDirectory, 'package.json'), JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: { install: command } }));
+  const contents = { 'install.js': source, 'package.json': JSON.stringify({ name: 'fixture', version: '1.0.0', scripts, ...manifest }), ...files };
+  for (const [name, text] of Object.entries(contents)) await writeFile(join(packageDirectory, name), text);
   await writeFile(join(directory, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: {
     'node_modules/fixture': { version: '1.0.0', integrity: 'sha512-fixture', hasInstallScript: true },
   } }));
-  const policy = { policyPath: 'test-policy.json', exceptions: listed ? [{
-    project: 'fixture-project', package: 'fixture', version: '1.0.0', integrity: 'sha512-fixture', command: 'node install.js',
+  const policy = { policyPath: 'test-policy.json', exceptions: reviewed ? [{
+    project: 'fixture-project', package: 'fixture', version: '1.0.0', integrity: 'sha512-fixture', hooks: reviewed,
     referencedFile: 'install.js', referencedFileSha256: hash('console.log("verified")'),
   }] : [] };
   return { directory, policy };
 }
 
-test('accepts only the exact reviewed lifecycle command and referenced bytes', async () => {
-  const { directory, policy } = await npmFixture();
-  await assert.doesNotReject(verifyNpmInstallScripts({ root: directory, project: 'fixture-project', policy }));
+const inspect = async (options) => {
+  const { directory, policy } = await npmFixture(options);
+  return verifyNpmInstallScripts({ root: directory, project: 'fixture-project', policy });
+};
+
+test('accepts only the exact reviewed lifecycle hooks and referenced bytes', async () => {
+  await assert.doesNotReject(inspect());
 });
 
 test('rejects a changed command, changed script bytes, or an unlisted package', async () => {
-  for (const options of [{ command: 'node changed.js' }, { source: 'console.log("changed")' }, { listed: false }]) {
-    const { directory, policy } = await npmFixture(options);
-    await assert.rejects(verifyNpmInstallScripts({ root: directory, project: 'fixture-project', policy }), /test-policy\.json/);
+  for (const options of [{ scripts: { install: 'node changed.js' } }, { source: 'console.log("changed")' }, { reviewed: null }]) {
+    await assert.rejects(inspect(options), /test-policy\.json/);
   }
+});
+
+test('a hook that nobody reviewed fails beside a reviewed one', async () => {
+  await assert.rejects(inspect({ scripts: { install: 'node install.js', postinstall: 'node more.js' } }), /fixture@1\.0\.0[\s\S]*postinstall/);
+  await assert.rejects(inspect({ scripts: { preinstall: 'node first.js', install: 'node install.js' } }), /preinstall/);
+});
+
+test('a reviewed hook that is gone fails', async () => {
+  await assert.rejects(inspect({ reviewed: { install: 'node install.js', postinstall: 'node more.js' } }), /postinstall/);
+});
+
+test('a marked package without a hook needs an entry all the same', async () => {
+  await assert.doesNotReject(inspect({ scripts: { test: 'node test.js' }, reviewed: {} }));
+  await assert.rejects(inspect({ scripts: {}, reviewed: null }), /fixture@1\.0\.0/);
+});
+
+test('the implicit native build of npm is a hook', () => {
+  const gyp = { install: 'node-gyp rebuild' };
+  assert.deepEqual(lifecycleHooks({ gypfile: true }), gyp);
+  assert.deepEqual(lifecycleHooks({}, true), gyp);
+  assert.deepEqual(lifecycleHooks({ scripts: { postinstall: 'x' } }, true), { ...gyp, postinstall: 'x' });
+  assert.deepEqual(lifecycleHooks({ scripts: { preinstall: 'x' } }, true), { preinstall: 'x' });
+  assert.deepEqual(lifecycleHooks({ scripts: { install: 'x', test: 'y' } }, true), { install: 'x' });
+  assert.deepEqual(lifecycleHooks({ gypfile: false }, true), {});
+  assert.deepEqual(lifecycleHooks({}), {});
+});
+
+test('a binding.gyp in the package is the implicit hook', async () => {
+  await assert.rejects(inspect({ scripts: {}, files: { 'binding.gyp': '{}' }, reviewed: {} }), /node-gyp rebuild/);
 });
 
 const cargoPolicy = (...exceptions) => ({ policyPath: 'cargo-policy.json', exceptions });
