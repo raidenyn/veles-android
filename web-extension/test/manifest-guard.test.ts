@@ -35,6 +35,10 @@ describe('manifest baseline guard (exact match)', () => {
         expect(m.permissions).not.toContain('activeTab');
     });
 
+    it('registers no content script', () => {
+        expect(buildExtensionManifest()).not.toHaveProperty('content_scripts');
+    });
+
     it('has no web_accessible_resources', () => {
         expect(buildExtensionManifest()).not.toHaveProperty('web_accessible_resources');
     });

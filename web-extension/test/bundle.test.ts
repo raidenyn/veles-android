@@ -52,6 +52,8 @@ describe('dist/ contents (post-build artifact)', () => {
             'probe',
             'repository',
             'storage',
+            // The clipboard test of the diagnostics, a development-only dynamic import.
+            'synthetic-copy',
         ];
         for (const base of chunkBases) {
             const matches = files.filter((file) =>
@@ -72,7 +74,6 @@ describe('dist/ contents (post-build artifact)', () => {
         ).toEqual([
             'background.js',
             'connector.html',
-            'content.js',
             'manifest.json',
             'offscreen.html',
             'offscreen.js',

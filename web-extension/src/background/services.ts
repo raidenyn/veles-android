@@ -25,6 +25,7 @@ function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryB
 export function setupBackgroundServices(
     api: typeof chrome,
     locks: StealableLocks = navigator.locks as unknown as StealableLocks,
+    channel: 'production' | 'development' = __VELES_CHANNEL__,
 ): void {
     const badge = createHistoryBadge(api, locks);
     const lifecycle = new LifecycleCoordinator({
@@ -120,16 +121,21 @@ export function setupBackgroundServices(
             'veles.lifecycle.check': 'token,type',
             'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
-            'veles.clipboard.copy': 'code,token,type',
             'veles.clipboard.auto-copy': 'code,token,type',
             'veles.clipboard.commit': 'operationId,type',
         };
+        // The clipboard test of the development build. The constant lets the bundler remove it.
+        if (__VELES_CHANNEL__ === 'development' && channel === 'development') {
+            fields['veles.clipboard.copy'] = 'code,token,type';
+        }
         if (typeof value.type !== 'string' || !Object.hasOwn(fields, value.type)) return false;
         if (Object.keys(value).sort().join(',') !== fields[value.type]) {
             respond({ ok: false });
             return false;
         }
         const handle = async (): Promise<unknown> => {
+            if (__VELES_CHANNEL__ === 'development' && value.type === 'veles.clipboard.copy')
+                return clipboard.copy(value.code, generation(value.token, sender));
             switch (value.type) {
                 case 'veles.clipboard.commit': {
                     if (
@@ -152,8 +158,6 @@ export function setupBackgroundServices(
                 case 'veles.lifecycle.end': {
                     return { ok: await lifecycle.end(value.token, sender) };
                 }
-                case 'veles.clipboard.copy':
-                    return clipboard.copy(value.code, generation(value.token, sender));
                 case 'veles.clipboard.auto-copy':
                     return clipboard.copy(value.code, automatic(value.token, sender));
             }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { setupBackgroundServices } from '../src/background/services';
 
-function rig() {
+function rig(channel?: 'production' | 'development') {
     const data: Record<string, unknown> = {};
     const local: Record<string, unknown> = {};
     const commits: unknown[] = [];
@@ -113,7 +113,7 @@ function rig() {
     const locks = {
         request: (_name: string, _options: unknown, callback: () => Promise<unknown>) => callback(),
     };
-    setupBackgroundServices(api as unknown as typeof chrome, locks);
+    setupBackgroundServices(api as unknown as typeof chrome, locks, channel);
     const sender = {
         id: 'extension',
         url: 'chrome-extension://extension/connector.html',
@@ -365,5 +365,18 @@ describe('automatic copy in the worker', () => {
         expect(
             await r.send({ type: 'veles.clipboard.copy', token: r.token, code: '012345' }),
         ).toEqual({ ok: true });
+    });
+});
+
+describe('the clipboard test message', () => {
+    it.each(['production', 'development'] as const)('in a %s worker', async (channel) => {
+        const r = rig(channel);
+        const { token } = await r.send({ type: 'veles.lifecycle.activate' });
+
+        const answer = await r.send({ type: 'veles.clipboard.copy', token, code: '012345' });
+
+        // Production does not know the message: nothing answers it and nothing is written.
+        expect(answer).toEqual(channel === 'production' ? {} : { ok: true });
+        expect(r.writes).toHaveLength(channel === 'production' ? 0 : 1);
     });
 });

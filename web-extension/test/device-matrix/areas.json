@@ -253,7 +253,7 @@
                 "web-extension/src/connector/copy-panel.ts",
                 "web-extension/src/connector/code-cards.ts",
                 "web-extension/src/connector/automatic-copy.ts",
-                "web-extension/src/connector/synthetic-copy.ts",
+                "web-extension/src/debug/synthetic-copy.ts",
                 "web-extension/src/background/clipboard.ts",
                 "web-extension/src/background/history-badge.ts",
                 "web-extension/src/delivery/copy-setting.ts"

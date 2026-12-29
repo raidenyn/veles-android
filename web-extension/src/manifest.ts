@@ -114,13 +114,6 @@ export function buildExtensionManifest(): chrome.runtime.ManifestV3 {
         action: { default_title: 'Veles OTP' },
         options_ui: { page: 'options.html' },
         background: { service_worker: 'background.js', type: 'module' },
-        content_scripts: [
-            {
-                matches: ['https://*/*'],
-                js: ['content.js'],
-                run_at: 'document_idle',
-            },
-        ],
         content_security_policy: {
             extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
         },

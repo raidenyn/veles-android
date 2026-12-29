@@ -19,7 +19,6 @@ import { searchDevices, usedBy } from './connector/search-devices';
 import { SearchTrials } from './connector/search-trials';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
-import { wireSyntheticCopy } from './connector/synthetic-copy';
 import {
     synthesizeAuthenticationFailed,
     synthesizeMissingHost,
@@ -3398,12 +3397,16 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
             onChange: (listener: () => void) => controller.onChange(() => listener()),
         });
     }
-    const stopRecords = wireSyntheticCopy({
-        document,
-        token,
-        onRecord: (listener) => controller.onRecord(listener),
-        ended: () => ended,
-    });
+    let stopRecords: () => void = () => undefined;
+    if (__VELES_CHANNEL__ === 'development') {
+        const { installSyntheticCopy } = await import('./debug/synthetic-copy');
+        stopRecords = installSyntheticCopy({
+            document,
+            token,
+            onRecord: (listener) => controller.onRecord(listener),
+            ended: () => ended,
+        });
+    }
     const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;

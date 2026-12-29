@@ -25,7 +25,7 @@ describe('extension manifest', () => {
         expect(m).not.toHaveProperty('host_permissions');
         expect(m).not.toHaveProperty('web_accessible_resources');
         expect(m.background?.service_worker).toBe('background.js');
-        expect(m.content_scripts?.[0]?.js).toEqual(['content.js']);
+        expect(m).not.toHaveProperty('content_scripts');
         expect(m.action).toEqual({ default_title: 'Veles OTP' });
         expect(m.options_ui?.page).toBe('options.html');
     });
@@ -39,9 +39,8 @@ describe('extension manifest', () => {
 });
 
 describe('entry-point modules', () => {
-    it('background.ts, content.ts, options.ts, popup.ts and connector.ts compile and export', async () => {
+    it('background.ts, options.ts, popup.ts and connector.ts compile and export', async () => {
         await expect(import('../src/background')).resolves.toBeDefined();
-        await expect(import('../src/content')).resolves.toBeDefined();
         await expect(import('../src/options')).resolves.toBeDefined();
         await expect(import('../src/popup')).resolves.toBeDefined();
         await expect(import('../src/connector')).resolves.toBeDefined();
