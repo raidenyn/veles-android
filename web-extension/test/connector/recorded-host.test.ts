@@ -74,6 +74,34 @@ const errors = (run: RecordedRun) =>
     run.delivered.filter(({ message }) => message.type === 'error');
 
 describe('recorded host', () => {
+    it('answers a request that the record does not have as the one that the test names', async () => {
+        const record = [
+            ...opening(1, 0),
+            connect(100, 'c2', HINT_A),
+            connect(100, 'c3', HINT_B),
+            refused(3100, 'c2'),
+            connect(3200, 'c4', HINT_B),
+            refused(3700, 'c4'),
+            // The first request for the second phone is open for long.
+            refused(60_100, 'c3'),
+        ];
+
+        const run = await RecordedRun.play('made-up', record, {
+            answeredAs: { [`connect ${HINT_A}`]: `connect ${HINT_B}` },
+        });
+        // Both first connects go out at 5040 ms; the refusal takes 3000, the next try 2000 more.
+        await run.until(T0 + 10_500);
+        expect(run.posts('connect').filter((each) => each.platform_hint === HINT_A)).toHaveLength(
+            2,
+        );
+        expect(errors(run)).toHaveLength(1);
+        // The lent answer keeps its own delay of 500 ms.
+        await run.until(T0 + 10_600);
+        expect(errors(run)).toHaveLength(2);
+        const without = await RecordedRun.play('made-up', record);
+        await expect(without.until(T0 + 10_600)).rejects.toThrow('no recorded answer to connect');
+    });
+
     it('answers a request after the recorded delay, also when it comes later', async () => {
         const run = await RecordedRun.play(
             'made-up',

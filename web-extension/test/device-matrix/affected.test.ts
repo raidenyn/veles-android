@@ -82,9 +82,19 @@ describe('affected', () => {
     });
 
     it('names a failing case with its issue and does not run it', () => {
-        const got = run([`${W}/connector/phones.ts`]);
-        expect(got.failing).toContainEqual({ name: 'other-fails', issues: [267] });
+        const changed = [`${W}/connector/phones.ts`];
+        const table = structuredClone(COVERAGE);
+        for (const row of table['other-fails']) row.fault = 1;
+        const got = affected({
+            changed,
+            table: TABLE,
+            coverage: table,
+            cases: CASES,
+            computer: null,
+        });
+        expect(got.failing).toContainEqual({ name: 'other-fails', issues: [1] });
         expect(got.runs[0].cases).not.toContain('other-fails');
+        expect(run(changed).covered).toContain('other-fails');
     });
 
     it('runs a case on the platform where its fault does not hold', () => {

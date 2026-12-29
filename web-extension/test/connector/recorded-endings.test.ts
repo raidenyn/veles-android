@@ -115,9 +115,12 @@ describe('one phone ends', () => {
         },
     );
 
-    it('other-fails: keeps the session of the other phone while the first one fails', async () => {
+    it('other-fails: connects the phone that came back while the other one is searched for', async () => {
+        const again = `connect ${handleOf('device-1')}`;
         const run = await RecordedRun.start(`${WINDOWS}/f4/other-fails`, {
             phoneAt: { 'address-3': 1, 'address-4': 0 },
+            // The recorded page asked for this phone again only in a second search.
+            answeredAs: { [again]: `connect ${handleOf('device-3')}` },
         });
         await run.until(run.time({ type: 'connect', platform_hint: 'address-1' }, 3));
         expect(row(run, 0).state).not.toBe('connected');
@@ -125,8 +128,16 @@ describe('one phone ends', () => {
             state: 'connected',
             connectionHandle: handleOf('connection-2'),
         });
+        // Before the first phone shares again.
+        await run.until(
+            run.time({ type: 'device_found', device_handle: 'device-2' }, 1, 'in') - 1000,
+        );
+        expect(states(run)).toEqual(['searching', 'connected']);
+        expect(await savedHint(run, 1)).toBe('address-3');
+        // The second disconnect is the first one that the user made.
         await run.until(run.time({ type: 'disconnect' }, 2) - 1);
         expect(states(run)).toEqual(BOTH);
+        expect(run.posts('start_scan')).toHaveLength(1);
     });
 });
 

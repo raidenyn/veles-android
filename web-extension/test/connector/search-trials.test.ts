@@ -29,7 +29,7 @@ function setup() {
         taken: new Set<string>(),
     };
     const connects: Connect[] = [];
-    const takenReads = vi.fn(async (_peerId?: string) => world.taken);
+    const takenReads = vi.fn<(peerId?: string) => Promise<Set<string>>>(async () => world.taken);
     const onChange = vi.fn();
     const trials = new SearchTrials({
         wanted: () => world.phones,

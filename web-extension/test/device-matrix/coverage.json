@@ -725,10 +725,9 @@
             "tests": [
                 {
                     "file": "web-extension/test/connector/recorded-endings.test.ts",
-                    "name": "other-fails: keeps the session of the other phone while the first one fails"
+                    "name": "other-fails: connects the phone that came back while the other one is searched for"
                 }
-            ],
-            "fault": 267
+            ]
         }
     ],
     "page-reopened": [
