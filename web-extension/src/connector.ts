@@ -71,7 +71,12 @@ import {
     type RevocationCoordinator,
     type TrustStatus,
 } from './connector/revocation';
-import { SessionManager, type RemovalResult, type SessionController } from './connector/sessions';
+import {
+    SessionManager,
+    type RemovalResult,
+    type SessionController,
+    type SessionOpenResult,
+} from './connector/sessions';
 import type { ConnectorSnapshot, ConnectTarget } from './connector/state';
 import {
     buildViewModel,
@@ -1828,10 +1833,27 @@ export class ConnectorApp {
      */
     private async recoverPhone(
         target: Extract<ReconnectTarget, { kind: 'hint' }>,
-    ): Promise<boolean> {
-        const outcome = await this.connectAt(target.peerId, { platformHint: target.hint });
-        if (outcome.kind === 'failed') this.phoneStates.attempted(target.peerId, outcome.scope);
+    ): Promise<ReconnectOutcome> {
+        const { peerId } = target;
+        let oldLink = false;
+        const outcome = await this.connectAt(
+            peerId,
+            { platformHint: target.hint },
+            { handled: (result) => (oldLink = this.isOldLink(peerId, result)) },
+        );
+        if (oldLink) return 'renewed';
+        if (outcome.kind === 'failed') this.phoneStates.attempted(peerId, outcome.scope);
         return outcome.kind === 'connected';
+    }
+
+    /**
+     * An automatic attempt met a link that the system kept from an earlier host or page: the phone
+     * rejected the new session on it and closed it. Once for each phone and port.
+     */
+    private isOldLink(peerId: string, outcome: ConnectOutcome): boolean {
+        if (outcome.kind !== 'failed' || outcome.refused !== true) return false;
+        // A Connect of the user ended the cycle: the rejection then answers the click.
+        return this.reconnect.hasCycle(`peer:${peerId}`) && this.phoneStates.renewOnce(peerId);
     }
 
     /** A phone did not answer three times: its row says so and the search for it starts. */
@@ -2304,7 +2326,12 @@ export class ConnectorApp {
     private async connectAt(
         peerId: string,
         target: ConnectTarget,
-        options: { afterMs?: number; trial?: boolean } = {},
+        options: {
+            afterMs?: number;
+            trial?: boolean;
+            /** True when the caller dealt with the outcome, so that nothing is noted. */
+            handled?: (outcome: ConnectOutcome) => boolean;
+        } = {},
     ): Promise<ConnectOutcome> {
         const joined = this.connects.inFlight(peerId);
         // Only the first attempt waits for `afterMs`: an occupied link has its own retries.
@@ -2320,14 +2347,19 @@ export class ConnectorApp {
         const result = this.connects.run(peerId, attempt);
         this.render();
         const outcome = await result;
-        if (!joined) this.noteRun(peerId, outcome, options.trial === true);
+        if (!joined) this.noteRun(peerId, outcome, options);
         return outcome;
     }
 
     /** A try that did not reach the phone says nothing about the phone or its saved address. */
-    private noteRun(peerId: string, outcome: ConnectOutcome, trial: boolean): void {
+    private noteRun(
+        peerId: string,
+        outcome: ConnectOutcome,
+        options: { trial?: boolean; handled?: (outcome: ConnectOutcome) => boolean },
+    ): void {
         this.connectingTo.delete(peerId);
-        if (trial && isPhoneOrAddressFailure(outcome)) return;
+        if (options.trial === true && isPhoneOrAddressFailure(outcome)) return;
+        if (options.handled?.(outcome) === true) return;
         this.noteOutcome(peerId, outcome);
     }
 
@@ -2386,9 +2418,8 @@ export class ConnectorApp {
             const hint = 'platformHint' in target ? target.platformHint : undefined;
             const opened = await this.authenticateConnection(result.event, peerId, token, hint);
             if (stale()) return { kind: 'stale' };
-            if (opened) return { kind: 'connected' };
-            const failure = synthesizeAuthenticationFailed();
-            return { kind: 'failed', scope: 'phone', failure };
+            if (opened === 'authenticated') return { kind: 'connected' };
+            return handshakeFailed(opened);
         } finally {
             this.openingHandles.delete(handle);
         }
@@ -2624,7 +2655,7 @@ export class ConnectorApp {
         peerId: string,
         token: number,
         fallbackHint?: string,
-    ): Promise<boolean> {
+    ): Promise<SessionOpenResult['result']> {
         const handle = event.connection_handle;
         const sessions = this.sessions;
         // A new open is gated on every reset in flight and on an identity refresh: a reset must
@@ -2632,7 +2663,7 @@ export class ConnectorApp {
         // never be bypassed with the identity the store still holds (finding A).
         if (this.identities !== null) {
             const admitted = await this.identities.settled();
-            if (token !== this.session || this.disposed) return false;
+            if (token !== this.session || this.disposed) return 'failed';
             if (!admitted) {
                 // No session owns this transport, so nothing else can ever close it: a session
                 // deadline and a later `closeAll()` only see the session registry. Close the
@@ -2640,25 +2671,25 @@ export class ConnectorApp {
                 // authentication-failure recovery for a peer this connector may not serve.
                 this.sessionFailedHandles.add(handle);
                 await this.controller.disconnect(handle).catch(() => undefined);
-                if (token !== this.session || this.disposed) return false;
+                if (token !== this.session || this.disposed) return 'failed';
                 // The caller reports the refusal as the generic authentication failure; the
                 // reset's own failure already reported the single "re-pair required" status.
-                return false;
+                return 'failed';
             }
         }
         const opened =
             sessions === null ? { result: 'failed' as const } : await sessions.open(handle, peerId);
-        if (token !== this.session || this.disposed) return false;
+        if (token !== this.session || this.disposed) return 'failed';
         if (opened.result !== 'authenticated') {
             this.sessionFailedHandles.add(handle);
-            return false;
+            return opened.result;
         }
         this.connectionPeerTargets.set(handle, {
             peerId: opened.peerId,
             hint: event.platform_hint ?? fallbackHint ?? '',
         });
         this.sessionFailedHandles.delete(handle);
-        return true;
+        return opened.result;
     }
 
     private async runDisconnect(connectionHandle: string): Promise<void> {
@@ -3025,6 +3056,13 @@ type FailedOutcome = Extract<ConnectOutcome, { kind: 'failed' }>;
 
 function isPhoneOrAddressFailure(outcome: ConnectOutcome): outcome is FailedOutcome {
     return outcome.kind === 'failed' && (outcome.scope === 'address' || outcome.scope === 'phone');
+}
+
+/** A handshake that failed: the page shows the same failure whether the phone rejected it or not. */
+function handshakeFailed(result: 'refused' | 'failed'): ConnectOutcome {
+    const failure = synthesizeAuthenticationFailed();
+    if (result === 'refused') return { kind: 'failed', scope: 'phone', failure, refused: true };
+    return { kind: 'failed', scope: 'phone', failure };
 }
 
 function connectFailed(

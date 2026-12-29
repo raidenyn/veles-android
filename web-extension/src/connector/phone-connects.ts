@@ -7,7 +7,13 @@ import type { FailureLike } from './view-model';
 
 export type ConnectOutcome =
     | { kind: 'connected' }
-    | { kind: 'failed'; scope: Exclude<FailureScope, 'occupied'>; failure: FailureLike }
+    | {
+          kind: 'failed';
+          scope: Exclude<FailureScope, 'occupied'>;
+          failure: FailureLike;
+          /** The phone rejected the session in the handshake. */
+          refused?: true;
+      }
     | { kind: 'stale' };
 
 export type ConnectAttempt = () => Promise<

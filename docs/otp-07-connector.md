@@ -69,14 +69,19 @@ Worktree during implementation: `.worktrees/otp07-chrome-connector`
   authentication. The connector drops one only when the phone did not answer at
   it. It never fabricates proof or persists an address on connect.
 - When the host becomes ready, the connector connects each of these phones by its
-  saved address. Reconnect is bounded at three attempts (1 s, 2 s, 4 s), is per
-  peer/host, and never runs after user disconnect, intentional close, shutdown,
+  saved address. Reconnect is bounded at three attempts (1 s, 2 s, 4 s), renewed
+  once after an old link refused the session (below), is per peer/host, and never runs after user disconnect, intentional close, shutdown,
   tab close, incompatible API, or missing host. When a phone does not answer, a
   search for it starts. Loss recovery is gated on negotiated
   transport readiness, not the global UI error phase, so a retryable failure on
   one operation cannot suppress another phone's loss recovery.
 - After the page closed a link itself, a connect to the same address waits for the rest of 5 seconds,
   because Windows refuses it earlier. Other connects do not wait.
+- After a killed host, Windows can keep its links up for longer. A connect of the new host then gets
+  the old link, and the phone answers the new hello in its old session with `preauth_reject` and
+  closes the link. So the first such rejection of a phone in an automatic reconnect on one port shows
+  no failure: the phone gets three new attempts, the first after 5 seconds. A second rejection on the
+  same port shows the advice to remove the phone and to pair it again.
 - While the page shows that Bluetooth is off or missing, it looks again after 5, 10, 20 and then every
   30 seconds. When the radio is back, the free remembered phones connect. A hidden page can be later,
   because the browser slows its timers.
