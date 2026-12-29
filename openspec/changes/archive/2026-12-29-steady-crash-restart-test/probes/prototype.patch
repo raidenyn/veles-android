@@ -1,0 +1,208 @@
+diff --git a/android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt b/android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt
+index 8d586262..4e5c9dac 100644
+--- a/android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt
++++ b/android/system-tests/src/main/java/me/nagaev/veles/system/AppEndedTest.kt
+@@ -23,6 +23,7 @@ class AppEndedTest : SharingPhoneTest() {
+     @Test fun aCrashedAppSharesAgainInANewProcess() {
+         val own = phone.ownNotifications()
+ 
++        phone.exemptFromIdleLimits()
+         phone.shell("am crash ${phone.app}")
+ 
+         phone.awaitTrue("sharing runs in a new process") {
+diff --git a/android/system-tests/src/main/java/me/nagaev/veles/system/Phone.kt b/android/system-tests/src/main/java/me/nagaev/veles/system/Phone.kt
+index d6605f69..456aae15 100644
+--- a/android/system-tests/src/main/java/me/nagaev/veles/system/Phone.kt
++++ b/android/system-tests/src/main/java/me/nagaev/veles/system/Phone.kt
+@@ -2,18 +2,13 @@ package me.nagaev.veles.system
+ 
+ import android.app.Instrumentation
+ import android.os.ParcelFileDescriptor
+-import android.view.accessibility.AccessibilityNodeInfo
+ import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withTimeout
+ import kotlinx.coroutines.yield
+ 
+ // Android waits up to 11 s before it restarts a crashed service; a slow CI emulator adds to it.
+-private const val BOUND_MILLIS = 60_000L
+-
+-// The screen counts as idle after this quiet time, waited for at most this long.
+-private const val IDLE_MILLIS = 300L
+-private const val IDLE_BOUND_MILLIS = 5_000L
++internal const val BOUND_MILLIS = 60_000L
+ 
+ // The groups of `dumpsys notification` in NOTIFICATION.
+ private const val PACKAGE = 1
+@@ -30,6 +25,8 @@ private val NOTIFICATION = Regex("""NotificationRecord\(\S+ pkg=(\S+) .*? id=(-?
+ internal class Phone(instrumentation: Instrumentation, val app: String) {
+     private val ui = instrumentation.uiAutomation
+ 
++    val screen = Screen(ui)
++
+     /** `executeShellCommand` knows no quotes, so the command is written into `sh`. */
+     fun shell(command: String): String {
+         val (output, input) = ui.executeShellCommandRw("sh")
+@@ -49,7 +46,7 @@ internal class Phone(instrumentation: Instrumentation, val app: String) {
+                 value
+             }
+         } catch (_: TimeoutCancellationException) {
+-            throw AssertionError("Not within $BOUND_MILLIS ms: $state")
++            throw AssertionError("Not within $BOUND_MILLIS ms: $state\n${processRecord()}")
+         }
+     }
+ 
+@@ -84,22 +81,6 @@ internal class Phone(instrumentation: Instrumentation, val app: String) {
+     fun ownNotifications(): Set<String> = notifications(app)
+ 
+     fun hasStatement(tag: String): Boolean = notifications(SHELL_PACKAGE).any { it.endsWith("/$tag") }
+-
+-    /** Compose answers no search by text, so the tree is walked. */
+-    private fun nodes(text: String): List<AccessibilityNodeInfo> = generateSequence(listOfNotNull(ui.rootInActiveWindow)) { level ->
+-        level.flatMap { node -> (0 until node.childCount).mapNotNull(node::getChild) }.ifEmpty { null }
+-    }.flatten().filter { it.text?.contains(text) == true }.toList()
+-
+-    fun shows(text: String): Boolean = nodes(text).isNotEmpty()
+-
+-    fun tap(text: String): Boolean {
+-        var node = nodes(text).firstOrNull()
+-        while (node != null && !node.isClickable) node = node.parent
+-        val tapped = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+-        // Until the screen shows what the tap did: a second tap would take it back.
+-        if (tapped) runCatching { ui.waitForIdle(IDLE_MILLIS, IDLE_BOUND_MILLIS) }
+-        return tapped
+-    }
+ }
+ 
+ private fun Phone.post(tag: String, text: String) {
+diff --git a/android/system-tests/src/main/java/me/nagaev/veles/system/RestartConditions.kt b/android/system-tests/src/main/java/me/nagaev/veles/system/RestartConditions.kt
+new file mode 100644
+index 00000000..840e1133
+--- /dev/null
++++ b/android/system-tests/src/main/java/me/nagaev/veles/system/RestartConditions.kt
+@@ -0,0 +1,30 @@
++package me.nagaev.veles.system
++
++// Longer than the longest wait, and it ends by itself when a test dies.
++private const val EXEMPTION_MILLIS = 2 * BOUND_MILLIS
++
++private const val RECORD_LINES = 20
++
++/**
++ * Under memory pressure Android puts off the restart of a service, by up to 70 s, and how much memory the
++ * emulator has left is chance.
++ */
++internal fun Phone.fixMemoryLevel() {
++    shell("cmd activity memory-factor set NORMAL")
++}
++
++/**
++ * Android 13 counts an app without a process as idle, and it may drop the restart of the app's service
++ * before the new process has reported. An exempt app keeps the restart.
++ */
++internal fun Phone.exemptFromIdleLimits() {
++    shell("cmd deviceidle tempwhitelist -d $EXEMPTION_MILLIS $app")
++}
++
++internal fun Phone.putBackRestartConditions() {
++    shell("cmd activity memory-factor reset")
++    shell("cmd deviceidle tempwhitelist -r $app")
++}
++
++/** The last things Android did with the app's processes and services. These lines hold no notification. */
++internal fun Phone.processRecord(): String = shell("logcat -b events -d | grep -E ' am_[a-z_]+ *: .*$app' | tail -n $RECORD_LINES")
+diff --git a/android/system-tests/src/main/java/me/nagaev/veles/system/Screen.kt b/android/system-tests/src/main/java/me/nagaev/veles/system/Screen.kt
+new file mode 100644
+index 00000000..12653748
+--- /dev/null
++++ b/android/system-tests/src/main/java/me/nagaev/veles/system/Screen.kt
+@@ -0,0 +1,39 @@
++package me.nagaev.veles.system
++
++import android.app.UiAutomation
++import android.view.accessibility.AccessibilityNodeInfo
++
++// The screen counts as idle after this quiet time, waited for at most this long.
++private const val IDLE_MILLIS = 300L
++private const val IDLE_BOUND_MILLIS = 5_000L
++
++/** What the phone shows, and the taps of a person. */
++internal class Screen(private val ui: UiAutomation) {
++    /** Compose answers no search by text, so the tree is walked. */
++    private fun nodes(text: String): List<AccessibilityNodeInfo> = generateSequence(listOfNotNull(ui.rootInActiveWindow)) { level ->
++        level.flatMap { node -> (0 until node.childCount).mapNotNull(node::getChild) }.ifEmpty { null }
++    }.flatten().filter { it.text?.contains(text) == true }.toList()
++
++    fun shows(text: String): Boolean = nodes(text).isNotEmpty()
++
++    /** The text itself, or what holds it, that takes a tap. */
++    private fun control(text: String): AccessibilityNodeInfo? {
++        val node = nodes(text).firstOrNull()
++        return generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
++    }
++
++    fun tap(text: String): Boolean = control(text)?.let(::tap) == true
++
++    /** Taps a switch only while it is off. The tree may be an old copy, so the state is read again. */
++    fun turnOn(text: String): Boolean {
++        val switch = control(text) ?: return false
++        return switch.refresh() && !switch.isChecked && tap(switch)
++    }
++
++    private fun tap(control: AccessibilityNodeInfo): Boolean {
++        val tapped = control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
++        // Until the screen shows what the tap did: a second tap would take it back.
++        if (tapped) runCatching { ui.waitForIdle(IDLE_MILLIS, IDLE_BOUND_MILLIS) }
++        return tapped
++    }
++}
+diff --git a/android/system-tests/src/main/java/me/nagaev/veles/system/SharingPhoneTest.kt b/android/system-tests/src/main/java/me/nagaev/veles/system/SharingPhoneTest.kt
+index 33d7fb02..4767943d 100644
+--- a/android/system-tests/src/main/java/me/nagaev/veles/system/SharingPhoneTest.kt
++++ b/android/system-tests/src/main/java/me/nagaev/veles/system/SharingPhoneTest.kt
+@@ -57,6 +57,7 @@ abstract class SharingPhoneTest {
+         val app = phone.app
+         // A crash dialog would hold the process until somebody answers it.
+         phone.shell("settings put global hide_error_dialogs 1")
++        phone.fixMemoryLevel()
+         phone.shell("am force-stop $app")
+         listOf("POST_NOTIFICATIONS", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE")
+             .forEach { phone.shell("pm grant $app android.permission.$it") }
+@@ -74,13 +75,14 @@ abstract class SharingPhoneTest {
+     }
+ 
+     /**
+-     * The screen offers "Start again" after an earlier test, else the switch. It is tapped once: a
+-     * second tap before the screen changed would turn sharing off again.
++     * The screen offers "Start again" after an earlier test, else the switch is off. "Start again" can
++     * appear between two reads, and then the switch is on: a tap on it would turn sharing off. One tap is
++     * enough, and a second one before the screen changed would take it back.
+      */
+     private fun turnSharingOn() {
+         openConnections()
+         phone.awaitTrue("sharing is turned on") {
+-            phone.tap(START_AGAIN) || (phone.shows("Turn on sharing first") && phone.tap(SHARE_SWITCH))
++            phone.screen.tap(START_AGAIN) || phone.screen.turnOn(SHARE_SWITCH)
+         }
+         phone.awaitTrue("sharing runs") { phone.sharingRuns() }
+     }
+@@ -97,6 +99,7 @@ abstract class SharingPhoneTest {
+         if (!changed) return
+         val restore = if (errorDialogs == "null") "delete global hide_error_dialogs" else "put global hide_error_dialogs $errorDialogs"
+         phone.shell("settings $restore")
++        phone.putBackRestartConditions()
+         phone.shell("locksettings set-disabled $lockDisabled")
+         phone.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+         phone.shell("pm grant ${phone.app} android.permission.BLUETOOTH_CONNECT")
+@@ -111,9 +114,9 @@ abstract class SharingPhoneTest {
+     protected fun startsOnlyWithATap() {
+         phone.awaitTrue("the service is gone") { !phone.hasSharingService() }
+         openConnections()
+-        phone.awaitTrue("\"$START_AGAIN\" is offered") { phone.shows(START_AGAIN) }
++        phone.awaitTrue("\"$START_AGAIN\" is offered") { phone.screen.shows(START_AGAIN) }
+         assertFalse("sharing does not come back by itself", phone.sharingRuns())
+-        assertTrue("the tap is taken", phone.tap(START_AGAIN))
++        assertTrue("the tap is taken", phone.screen.tap(START_AGAIN))
+         phone.awaitTrue("sharing runs") { phone.sharingRuns() }
+         assertTrue(phone.delivery(), "buffered=0" in phone.delivery())
+     }

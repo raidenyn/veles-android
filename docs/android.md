@@ -218,6 +218,11 @@ connect it." See [Several phones and computers](otp-19-multi-peer.md).
   `-Pandroid.testInstrumentationRunnerArguments.app=<id>`. `./gradlew connectedDebugAndroidTest` from
   `android/` runs both modules, the root alias only `:app`. A class filter needs the task of its module,
   such as `:app:connectedDebugAndroidTest`: the other module does not have the class and fails.
+  Whether and when Android restarts the app's service also depends on its memory level and on whether it
+  counts the app as idle. So these tests fix the memory level to normal, and the crash test exempts the app
+  from the idle limits for two minutes: Android 13 may otherwise put off or drop the restart. The test
+  therefore does not show that Android always restarts the app. An exempt app may also start a foreground
+  service from the background, so it does not show that an app without the exemption may.
 
 ### Adding a New Bank Handler
 
