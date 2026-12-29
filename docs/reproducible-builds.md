@@ -205,9 +205,6 @@ Upgrading `bluest` means redoing that review and updating `VELES-PATCH.md` and t
 Cargo SBOMs are normalized by `verify/normalize-sbom-paths.mjs` (checkout path → `/repo-root`) so path-package
 refs such as the vendored `bluest` carry no local path; `verify-sboms.mjs` rejects an SBOM containing the checkout.
 
-The Play "dependency metadata" block (`dependenciesInfo`) is disabled — it is
-encrypted with a Google key and inherently non-reproducible.
-
 ## Pinned toolchain
 
 | Tool | Pinned in |

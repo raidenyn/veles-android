@@ -345,9 +345,10 @@ IDs, never line numbers. Anchors are stable section IDs
   - At most 5 attempts per `pairing_id`.
   - At most 5 attempts in any rolling 300-second (five-minute) interval across
     all pairing IDs (phone-side).
-  - These two budgets hold when sharing, Bluetooth or the app is stopped and
-    started again. Only a restart of the phone clears them. (The pairing window
-    and its `pairing_id` live in memory and end with the process.)
+  - The rolling budget holds when sharing, Bluetooth or the app is stopped and
+    started again; an attempt leaves it after 300 seconds, or with a restart of
+    the phone. A new window has a new `pairing_id` and its own per-ID budget:
+    the window and its `pairing_id` live in memory and end with the process.
   - Exactly one SPAKE2 operation in flight phone-side; a second concurrent
     pairing execution is rejected generically without consuming an attempt.
   - The phone emits at most 1 fresh `pA` per connection and at most 5 fresh

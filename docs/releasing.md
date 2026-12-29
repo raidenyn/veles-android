@@ -139,7 +139,7 @@ publication left behind, then dispatch again:
 
 **A job before `publish` failed** (build, signing, gate, carry, ready or draft). Nothing was tagged or
 published. Fix the cause on `master` and dispatch again, or use *Re-run all jobs*. *Re-run failed
-jobs* cannot recover an installer job: the artifacts of `build-*` and `rebuild-*` are named with
+jobs* cannot recover a `build-*`, `rebuild-*` or `verify-*` job: the artifacts of `build-*` and `rebuild-*` are named with
 `run_attempt`, so a later attempt does not find those of the earlier one. Running everything again is
 safe, because nothing is pushed before `publish`. A stale draft for the same date tag is replaced by
 the next `draft` job.

@@ -32,11 +32,11 @@ The extension asks for no access to websites and has no content script.
 | Data | Where it is kept | How long |
 |---|---|---|
 | Code, merchant, amount, currency and the phone that sent it | Browser session storage of the extension | Until the code expires (at most ten minutes), you remove the phone, the connection to the installed program ends or the browser closes |
-| Identities, names and settings of the paired phones, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
+| Identities, names, settings, Bluetooth address hint and last-seen time of the paired phones, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
 | The key of this computer, which cannot be exported | IndexedDB of the extension | Until the extension is removed or you reset the pairing |
 
-Nothing leaves your computer: the extension makes no network request and has no analytics. The codes come from your phone
-over Bluetooth.
+Nothing goes over the internet: the extension makes no network request and has no analytics. The codes come from your
+phone over Bluetooth, and this computer's installation id goes to the phone the same way.
 
 A code that you copy, or that is copied automatically, follows the clipboard rules of your operating system. It can stay
 in a clipboard history and can be synchronised to your other devices. Veles cannot remove it from there.
