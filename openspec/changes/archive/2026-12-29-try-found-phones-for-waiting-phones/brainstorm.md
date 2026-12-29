@@ -82,7 +82,7 @@ Batched review: 1 rounds, clean
 The issue has no comment headed `Owner input`. The standing answers cover the lock screen (swipe), the changes and the reboots (never). The missing items were asked in one batch.
 
 - When may the runs use both phones, the PC and the Mac? Answer: "Any time (Recommended)"
-- What holds for the Mac, which must be awake and unlocked? Answer: "Stays unlocked (Recommended)" (today and tomorrow; if it is found locked, the owner is asked to unlock it).
+- May the runs use the Mac? Answer: yes; if it cannot be used, the owner is asked.
 - Who answers a system permission prompt? Answer: "Agent on phones" (prompts of the Veles debug app on the phones by adb; prompts on the computers are the owner's).
 - What happens when a device case cannot run? Answer: "Ship without it" (the pull request says which case did not run, and that acceptance item stays open).
 
