@@ -17,10 +17,11 @@ no `VelesProbe` log, no `velesDebug` command and no synthetic copy button.
 - **Signed candidate:** `background-delivery`, `bluetooth-interruption`, `connector-restart`, `forced-discard`,
   `forced-freeze`, `host-incompatible-recovery`, `host-restart`, `offscreen-copy` and `two-phone-lifecycle`, and any
   repeat of `connector-closure`, `extension-search`, `host-closure`, `host-missing-recovery`, `protected-pull`
-  without its seeded records, `revocation` and `spake2-pairing`. A code comes from a test message with a made-up code,
+  without its seeded records, `push` without the scheduled push and the eviction check, `revocation` and `spake2-pairing`. A code comes from a test message with a made-up code,
   never from a real account. The pull is the one Chrome makes by itself after each connection. Peers are removed on the
   phone's Connections screen or the connector page. A field that only the debug tools show (session class, key
-  freshness, session or identity prefix) is recorded as not observed.
+  freshness, session or identity prefix) is recorded as not observed in the row's `not_shown`, and a step that asks
+  to confirm such a field is skipped.
 - **Debug app and development extension built from the candidate's commit:** `fixture-retention-expiry`,
   `locked-phone-20min` and `hint-reconnect-fresh-keys`, whose claims need the fixture, the scheduled push or the key
   readout. The row records the identities of both artifacts and says that they are not the signed candidate.
@@ -498,7 +499,7 @@ timestamps, and the raw captures with the checksum catalog.
 
 - This runbook describes runs; it contains none. The committed matrix stays `OPEN` with
   `gate_b_accepted: false` and every row `NOT RUN`.
-- The commands below are those of the debug app and the development extension, except where a section
+- The commands above are those of the debug app and the development extension, except where a section
   says otherwise; "What each case runs on" says which cases run on the signed candidate.
 - A validation pass by `docs/checks/check_gate_b_matrix.py` is necessary and not sufficient; the
   provenance anchor and the separate adjudication are recorded outside this repository tooling,

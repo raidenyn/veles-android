@@ -104,6 +104,10 @@ Answer: "Reuse later evidence (Recommended)"
 
 This work maps the cases; what has no evidence is run in the follow-up, where the owner decides Gate B and Gate D together.
 
+Reading made during this work, not an answer of the owner: four of those cases need debug-only controls, so they run on the
+debug app and development extension built from the candidate's commit, not on the signed candidate. The cases are listed in
+the Gate B runbook. The owner sees this before the decision on Gate B.
+
 ## Early versions while Gate B is open
 
 Date: 2026-12-29. The specification of the protected pull forbids publishing a production extension before Gate B is accepted.
