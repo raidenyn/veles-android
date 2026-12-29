@@ -5,6 +5,7 @@ import { hintsFromPeers, repositoryHintSource, type PeerHint } from '../../src/c
 import {
     RECONNECT_DELAYS_MS,
     RECONNECT_MAX_ATTEMPTS,
+    RELEASE_DELAY_MS,
     ReconnectPolicy,
     type ReconnectAttempt,
     type ReconnectAttemptHandler,
@@ -384,7 +385,7 @@ describe('reconnect cycle that waits for proof', () => {
         await flush();
     }
 
-    function setup(outcomes: (boolean | 'unproven')[] = []) {
+    function setup(outcomes: (boolean | 'unproven' | 'renewed')[] = []) {
         const clock = new FakeClock();
         const attempts: number[] = [];
         const exhausted: [string, unknown][] = [];
@@ -434,6 +435,33 @@ describe('reconnect cycle that waits for proof', () => {
         expect(r.exhausted).toEqual([['host', TARGET]]);
         expect(r.policy.schedule('host', TARGET)).toBe(false);
         expect(r.exhausted).toHaveLength(1);
+    });
+
+    it('starts the three attempts anew after a renewed one, the first after 5 s', async () => {
+        const r = setup([false, false, 'renewed']);
+        r.policy.schedule('peer:a', TARGET);
+        for (const ms of [1_000, 2_000, 4_000]) await fire(r.clock, ms);
+        expect(r.exhausted).toEqual([]);
+        expect(r.policy.isScheduled('peer:a')).toBe(true);
+
+        await fire(r.clock, RELEASE_DELAY_MS - 1);
+        expect(r.attempts).toEqual([1, 2, 3]);
+        await fire(r.clock, 1);
+        for (const ms of [2_000, 4_000]) await fire(r.clock, ms);
+
+        expect(r.attempts).toEqual([1, 2, 3, 1, 2, 3]);
+        expect(r.exhausted).toEqual([['peer:a', TARGET]]);
+    });
+
+    it('ends a renewed cycle on cancel', async () => {
+        const r = setup(['renewed']);
+        r.policy.schedule('peer:a', TARGET);
+        await fire(r.clock, 1_000);
+        r.policy.cancel('peer:a');
+        await fire(r.clock, 60_000);
+
+        expect(r.attempts).toEqual([1]);
+        expect(r.clock.pendingTimers).toBe(0);
     });
 
     it('treats a loss during an attempt as a failure of it', async () => {
