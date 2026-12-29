@@ -49,7 +49,7 @@ Remove at any time except during a removal. An action that is not possible now M
 
 ### Requirement: Remembered phones reconnect without a user action
 When the Native Bridge becomes ready, and when Bluetooth works again after the page showed that it did not, the page MUST try to connect every remembered phone that has a
-saved address, at most three times per phone, and MUST run at most one connect per phone at a time. It MUST NOT do so for a phone
+saved address, at most three times per phone and up to three times more after the refusal of an old link, and MUST run at most one connect per phone at a time. It MUST NOT do so for a phone
 that the user disconnected on this page, or whose last pull failed, until the user connects or pairs it again. A
 Native Bridge that keeps ending MUST NOT be restarted more than three times in a row without a success in between:
 an authenticated phone, a search that the user started, or 60 seconds of an open port.
@@ -285,7 +285,8 @@ MUST move to the heading of its section.
 
 ### Requirement: An error about one phone stays with that phone
 A connect or a disconnect that gets no answer or fails, and a connect that a connection limit refuses, MUST show on the
-row of that phone with the next step. A phone whose connection the bridge ends because a send got no answer MUST be
+row of that phone with the next step, except the refusal of an old
+link in an automatic reconnect. A phone whose connection the bridge ends because a send got no answer MUST be
 reconnected like after any lost connection, and its row MUST show that; an unanswered pull keeps the rule of the
 `otp-protected-pull` capability. None of these MUST disable an action of another phone, the
 search or the pairing, or show as a failure of the bridge. When a phone does not answer or cannot be
@@ -428,3 +429,26 @@ accept one late error for the request without an effect, and MUST treat a late s
 #### Scenario: The bridge does not answer
 - **WHEN** no answer arrived 35 seconds after the page asked
 - **THEN** the request ends with a timeout
+
+### Requirement: The first refusal in an automatic reconnect means an old link
+The system can keep a link of an earlier page or bridge open, and a phone refuses a new session on it and closes it.
+So when a phone rejects the session of an automatic attempt, for the first time since the bridge became ready, the
+page MUST show no failure for it, MUST keep the row reconnecting, and MUST start the three
+attempts anew, the first after 5 seconds. A later rejection, and a link that fails authentication in another way, MUST
+count and show as any failed attempt.
+
+#### Scenario: Bridge is killed while a phone is being connected
+- **WHEN** the bridge is killed during a connect, the system keeps the links to two phones up, and each phone refuses the first session that reaches it
+- **THEN** both rows stay reconnecting without advice to remove the phone, and both phones connect without a click
+
+#### Scenario: Phone refuses again
+- **WHEN** a phone rejects the session of an automatic attempt for the second time since the bridge became ready
+- **THEN** the row says that the phone could not be verified, and the attempt counts as one of the three
+
+#### Scenario: Refusal answers a click
+- **WHEN** the user chooses Connect while an automatic connect is in flight, and the phone refuses it
+- **THEN** the row says that the phone could not be verified, as after any Connect
+
+#### Scenario: Another phone answers at the address
+- **WHEN** an automatic attempt reaches a phone that proves another identity
+- **THEN** the attempt counts as one of the three, and none is added
