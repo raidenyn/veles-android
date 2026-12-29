@@ -59,7 +59,8 @@
               "docs/dev/index",
               "docs/dev/architecture",
               "docs/dev/build",
-              "docs/dev/contributing"
+              "docs/dev/contributing",
+              "docs/dev/chrome-web-store"
             ]
           },
           {

@@ -1,0 +1,47 @@
+---
+title: "Chrome Web Store texts"
+description: "What the store listing of the extension says about its purpose, permissions, data and code."
+---
+
+These are the texts for the Chrome Web Store listing and its privacy form. The extension is not published yet and has no
+store item ID: the builds in this repository use a placeholder ID. A test compares the permission table with the extension
+manifest.
+
+## Purpose
+
+Veles OTP shows the one-time codes that your own Android phone, running the Veles app, sends to this computer, and copies
+a code to the clipboard when you ask for it or turn automatic copy on.
+
+A separate program that you install on the computer does the Bluetooth work. The extension talks to it through Chrome
+Native Messaging. That program is not part of the store item.
+
+## Permissions
+
+| Permission | Why the extension needs it |
+|---|---|
+| `storage` | Keeps the paired phones and your settings, and the received codes until they expire. |
+| `nativeMessaging` | Talks to the installed program that does the Bluetooth connection to your phone. |
+| `offscreen` | Opens a hidden page that writes a code to the clipboard while the connector page is in the background. |
+| `clipboardWrite` | Writes a code to the clipboard. |
+| `alarms` | Removes codes when their time is over, also while no page of the extension is open. |
+
+The extension asks for no access to websites and has no content script.
+
+## Data
+
+| Data | Where it is kept | How long |
+|---|---|---|
+| Code, merchant, amount, currency and the phone that sent it | Browser session storage of the extension | Until the code expires (at most ten minutes), you remove the phone, the connection to the installed program ends or the browser closes |
+| Identities, names and settings of the paired phones, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
+| The key of this computer, which cannot be exported | IndexedDB of the extension | Until the extension is removed or you reset the pairing |
+
+Nothing leaves your computer: the extension makes no network request and has no analytics. The codes come from your phone
+over Bluetooth.
+
+A code that you copy, or that is copied automatically, follows the clipboard rules of your operating system. It can stay
+in a clipboard history and can be synchronised to your other devices. Veles cannot remove it from there.
+
+## Remote code
+
+The extension runs no remote code. All scripts and the WebAssembly module are in the package, and the content security
+policy allows nothing else.
