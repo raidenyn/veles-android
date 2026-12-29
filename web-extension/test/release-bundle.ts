@@ -86,7 +86,10 @@ const NETWORK: [string, RegExp][] = [
     ['import(', /\bimport\s*\(\s*['"`](?:[a-z][a-z0-9+.-]*:)?\/\//i],
     ['static import', /\b(?:from|import)\s*['"](?:[a-z][a-z0-9+.-]*:)?\/\//i],
     ['<link href=', /<link\b[^>]*\bhref\s*=\s*['"]?(?:[a-z][a-z0-9+.-]*:)?\/\//i],
-    ['Worker(', /\b(?:Shared)?Worker\s*\(\s*['"`](?:[a-z][a-z0-9+.-]*:)?\/\//i],
+    [
+        'Worker(',
+        /\b(?:Shared)?Worker\s*\(\s*(?:new\s+URL\s*\(\s*)?['"`](?:[a-z][a-z0-9+.-]*:)?\/\//i,
+    ],
     ['src=', /\bsrc\s*=\s*['"`]?(?:[a-z][a-z0-9+.-]*:)?\/\//i],
 ];
 
@@ -127,13 +130,14 @@ function manifestProblems(folder: string): string[] {
 
 function packaged(folder: string, address: string): boolean {
     if (!/^\/(?!\/)/.test(address) || address.includes('..')) return false;
-    return statSync(join(folder, address), { throwIfNoEntry: false })?.isFile() === true;
+    const file = address.split('?')[0];
+    return statSync(join(folder, file), { throwIfNoEntry: false })?.isFile() === true;
 }
 
 /** The loader may only get the address of a WebAssembly file of the package. */
 function wasmProblems(folder: string, file: string, code: string): string[] {
     const loader = [...code.matchAll(/\bbundledWasmUrl\s*=\s*(["'`])(.*?)\1/g)];
-    const named = [...code.matchAll(/(["'`])([^"'`\n]*\.wasm)\1/g)];
+    const named = [...code.matchAll(/(["'`])([^"'`\n]*\.wasm(?:\?[^"'`\n]*)?)\1/g)];
     const addresses = new Set([...loader, ...named].map((match) => match[2]));
     const outside = [...addresses]
         .filter((address) => !packaged(folder, address))

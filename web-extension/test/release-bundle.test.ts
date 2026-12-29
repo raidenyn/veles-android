@@ -77,9 +77,26 @@ describe('release bundle', () => {
         ['background.js', 'import x from "https://example.com/a.js";', 'static import'],
         ['popup.html', '<link rel="stylesheet" href="https://example.com/a.css">', '<link href='],
         ['background.js', "new Worker('https://example.com/a.js')", 'Worker('],
+        ['background.js', "new Worker(new URL('https://example.com/a.js'))", 'Worker('],
+        [
+            'background.js',
+            'new SharedWorker(new URL("//example.com/a.js", import.meta.url))',
+            'Worker(',
+        ],
     ])('%s with %s uses the network', (file, text, name) => {
         expect(releaseProblems(copyWithAppended(file, text))).toEqual([
             `${file} uses the network: ${name}`,
+        ]);
+    });
+
+    it('refuses a WebAssembly address with a query', () => {
+        const folder = copyWithAppended(
+            'background.js',
+            'const u = "https://example.com/a.wasm?v=1";',
+        );
+
+        expect(releaseProblems(folder)).toEqual([
+            'background.js loads WebAssembly from outside the package: https://example.com/a.wasm?v=1',
         ]);
     });
 

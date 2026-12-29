@@ -526,6 +526,19 @@ describe('a newer copy that is dropped', () => {
         expect(r.automatic.result).toEqual({ peerId: 'bb', outcome: 'copied', attempt: 1 });
     });
 
+    it('shows no older failure that the user answered with a copy by hand', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+
+        r.automatic.copiedByHand();
+        r.leave(OTHER);
+        r.copies[1].resolve(false);
+        await flush();
+
+        expect(r.automatic.result).toBeNull();
+    });
+
     it('shows no older failure whose own event is gone too', async () => {
         const r = await twoWaiting();
         r.copies[0].resolve(false);

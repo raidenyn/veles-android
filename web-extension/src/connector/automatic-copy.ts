@@ -134,6 +134,8 @@ export class AutomaticCopy {
 
     /** The user copied a code, so a failure is no longer worth showing. */
     copiedByHand(): void {
+        // A failure that waits for a newer copy to be dropped is answered too.
+        this.open = this.open.filter((copy) => copy.ok !== false);
         if (this.last?.outcome !== 'failed') return;
         this.last = null;
         this.deps.onChange();
