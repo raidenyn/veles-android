@@ -551,7 +551,7 @@
           "docs/gate-c/matrix.json"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Gate C was accepted at its frozen commit; later changes fix faults and carry their own tests"
+        "unchanged": "Gate C was accepted at its frozen commit. Later changes (#262 after that commit, #270, #275, #276, #277 and this change's fixes) fix faults and carry their own tests; they were not judged under Gate C. Not run again after these changes"
       }
     },
     {
@@ -561,14 +561,14 @@
       "case": "Several phones and computers",
       "claim": "Faults and revocation of one peer leave the others",
       "status": "REUSED",
-      "not_shown": "Recovery without a user action where the adjudication says PARTIAL; macOS with two Chrome profiles",
+      "not_shown": "Recovery without a user action where the adjudication says PARTIAL; macOS with two Chrome profiles; a real ninth client; that a removed computer which keeps its keys is refused; behaviour of the queues under load",
       "evidence": {
         "paths": [
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md",
           "docs/evidence/otp19-multi-peer/88e8cca/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since d777bc8: #245, #246 and #247 (restructuring), #254, #256, #258, #260, #261 (recovery), #262 (limits and hardening), #270, #275, #276, #277 and this change's fixes. Separate links, keys and records per peer are kept by automated tests. Not run again after these changes"
       }
     },
     {
@@ -612,17 +612,16 @@
       "area": "Gate B",
       "platform": "macos",
       "case": "macos.A.bluetooth-interruption",
-      "claim": "The phone's Bluetooth off and on: the page shows the lost link and connects again",
+      "claim": "The phone's Bluetooth off and on: the pull is interrupted and a new session follows",
       "status": "REUSED",
-      "not_shown": "A reconnect without a user action: the phone had to be chosen in the list. A record of fresh keys",
+      "not_shown": "A reconnect without a user action: Start again had to be pressed on the phone. The status text of the page and whether the page connected by itself are not recorded; fresh keys are inferred from the new session",
       "evidence": {
         "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/b4-failed/run-4/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
         ],
-        "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run: #262 after its frozen commit (Bluetooth start and close), #270 and fd289c12 and 78d6c9da in the sharing service, #276 and #277 in the connector's reconnect, 35836e7d and 70afe882 in the macOS connect handling. They keep the path of this case: the link ends and a new session is opened. Not run again after these changes"
       }
     },
     {
@@ -638,7 +637,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
       }
     },
     {
@@ -648,14 +647,14 @@
       "case": "macos.A.connector-restart",
       "claim": "A new connector page connects to the paired phones again",
       "status": "REUSED",
-      "not_shown": "The document ids, a record of fresh handles and keys, and that nothing is replayed",
+      "not_shown": "The document ids, a record of fresh handles and keys, and that nothing is replayed. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
       "evidence": {
         "paths": [
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since these runs: #276 and #277 changed the reconnect of lost phones and after a killed bridge, 35836e7d and 70afe882 the macOS connect handling, b460fcc6 the Windows failure queue, and 6750f95e and 5d874c36 the copy paths. None changes how a new page connects the stored phones. Not run again after these changes"
       }
     },
     {
@@ -674,7 +673,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "The second search is the pairing search of d777bc8. Since these runs #276 changed which found device a reconnect search tries, and 35836e7d and 70afe882 the macOS connect handling; the scan and its results in the page and the bridge are as before. Not run again after these changes"
       }
     },
     {
@@ -726,7 +725,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
       }
     },
     {
@@ -736,7 +735,7 @@
       "case": "macos.A.host-restart",
       "claim": "After the bridge process ends, a new one serves the paired phones",
       "status": "REUSED",
-      "not_shown": "A record of fresh handles and keys, and that nothing is replayed",
+      "not_shown": "A record of fresh handles and keys, and that nothing is replayed. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
       "evidence": {
         "paths": [
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
@@ -744,7 +743,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since these runs: #260 and #261 (macOS radio and setup recovery), #262, #277 (a Windows-only failure of the reconnect after a killed bridge), 35836e7d and 70afe882 (macOS connect handling). None changes that a new bridge serves the paired phones when no connect was in flight. Not run again after these changes"
       }
     },
     {
@@ -753,15 +752,10 @@
       "platform": "macos",
       "case": "macos.A.offscreen-copy",
       "claim": "A copy made through the offscreen helper reaches the operating system clipboard",
-      "status": "REUSED",
-      "not_shown": "That the helper is gone afterwards and holds no port; a failing offscreen copy",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -771,14 +765,14 @@
       "case": "macos.A.protected-pull",
       "claim": "A pull over the protected session brings the codes",
       "status": "REUSED",
-      "not_shown": "Five seeded records, the acknowledgements and the same ids in the next pull, and the rejection of a damaged record on a device",
+      "not_shown": "Five seeded records, the acknowledgements and the same ids in the next pull, and the rejection of a damaged record on a device. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
       "evidence": {
         "paths": [
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -788,14 +782,14 @@
       "case": "macos.A.push",
       "claim": "A new code is pushed to the page over the protected session",
       "status": "REUSED",
-      "not_shown": "The acknowledgement codes, a scheduled push and the eviction after five records",
+      "not_shown": "The acknowledgement codes, a scheduled push and the eviction after five records. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
       "evidence": {
         "paths": [
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -808,12 +802,12 @@
       "not_shown": "The retained record of the computer after the removal",
       "evidence": {
         "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md",
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
         ],
-        "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "The second run is d777bc8. Since the Gate C run: #262 after its frozen commit (a removal that is still being answered), #270, fd289c12 and 78d6c9da in the sharing service and 82326ed7 in the page's trust store. None lets a removed computer open a session. Not run again after these changes"
       }
     },
     {
@@ -821,15 +815,16 @@
       "area": "Gate B",
       "platform": "macos",
       "case": "macos.A.spake2-pairing",
-      "claim": "Pairing with the code of the phone ends with the same fingerprint on both sides",
+      "claim": "Pairing with the code of the phone ends with a matching fingerprint and a computer that gets codes",
       "status": "REUSED",
-      "not_shown": "The transcript prefixes, both record states and the session classes",
+      "not_shown": "The transcript prefixes, both record states and the session classes. Which values were compared on both sides is not logged: the log has only \"fingerprint matches\"",
       "evidence": {
         "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes harden limits and error handling around pairing; the protocol version is the same. The case was not run again"
+        "unchanged": "Since d777bc8 the pairing code changed: #245, #262 (limits, erasure, error handling, the SPAKE2 transcript buffer), and this change's 42ec85f1 and 23a26096 (erased buffers), fd289c12 (guess limit), 78d6c9da (window expiry) and 82326ed7 (full trust store). The exchanged messages and the transcript bytes are the same, and the second file records a pairing at the Gate C commit 7707b4f1. Not run again after these changes"
       }
     },
     {
@@ -838,17 +833,10 @@
       "platform": "macos",
       "case": "macos.AB.two-phone-lifecycle",
       "claim": "Two phones keep their own links and codes through the radio loss, the app's end and the removal of one of them",
-      "status": "REUSED",
-      "not_shown": "A reconnect without a user action after the radio or the app returned; Windows showed a lost phone as connected for about 3 minutes",
+      "status": "NOT RUN",
+      "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
       "evidence": {
-        "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/b4-failed/run-4/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/b6-abrupt/run-3/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/b7-revoked/run-3/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
-        ],
-        "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -873,12 +861,12 @@
       "not_shown": "A Chrome restart: the recovery used Retry. A signed or installed bridge; other system, adapter and Chrome versions",
       "evidence": {
         "paths": [
-          "docs/evidence/otp07-follow-up/273add6/macos.md",
-          "docs/evidence/otp07-follow-up/273add6/macos/no-host/log.jsonl",
-          "docs/evidence/otp07-follow-up/273add6/macos/no-host/judgement.json"
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/judgement.json"
         ],
-        "commit": "273add6",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run: #277, #276, 6750f95e, 5d874c36 and f3644e9e changed reconnects, copies and late errors in the page. None changes how it reports a missing bridge or retries. Not run again after these changes"
       }
     },
     {
@@ -918,7 +906,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
       }
     },
     {
@@ -936,7 +924,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since these runs: #276 and #277 changed the reconnect of lost phones and after a killed bridge, 35836e7d and 70afe882 the macOS connect handling, b460fcc6 the Windows failure queue, and 6750f95e and 5d874c36 the copy paths. None changes how a new page connects the stored phones. Not run again after these changes"
       }
     },
     {
@@ -955,7 +943,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "The second search is the pairing search of d777bc8. Since these runs #276 changed which found device a reconnect search tries, and 35836e7d and 70afe882 the macOS connect handling; the scan and its results in the page and the bridge are as before. Not run again after these changes"
       }
     },
     {
@@ -1007,7 +995,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
       }
     },
     {
@@ -1016,16 +1004,10 @@
       "platform": "windows",
       "case": "windows.A.host-restart",
       "claim": "After the bridge process ends, a new one serves the paired phones",
-      "status": "REUSED",
-      "not_shown": "A record of fresh handles and keys, and that nothing is replayed",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs restarted the bridge with no connect in flight. #277 later fixed a failure of the reconnect after a killed bridge; the run that shows the fix (docs/evidence/device-runs/host-killed-during-connect.md) has no checksum file",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt",
-          "docs/evidence/otp07-follow-up/273add6/windows.md"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -1034,15 +1016,10 @@
       "platform": "windows",
       "case": "windows.A.offscreen-copy",
       "claim": "A copy made through the offscreen helper reaches the operating system clipboard",
-      "status": "REUSED",
-      "not_shown": "That the helper is gone afterwards and holds no port; a failing offscreen copy",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -1059,7 +1036,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -1076,7 +1053,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -1086,14 +1063,14 @@
       "case": "windows.A.revocation",
       "claim": "A computer that the phone removed gets no more codes, and the other computer goes on",
       "status": "REUSED",
-      "not_shown": "A computer that keeps its own record and is refused on reconnect",
+      "not_shown": "A computer that keeps its own record and is refused on reconnect. A removal from the computer's page is another case",
       "evidence": {
         "paths": [
           "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log",
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "unchanged": "Since d777bc8: #254 (the phone ends the link when sharing stops), #256, #258 and #262 (the phone now answers a removal before it closes the link; trust store checks), and this change's 82326ed7. The removal on the phone still ends the session and the codes to that computer. Not run again after these changes"
       }
     },
     {
@@ -1101,15 +1078,16 @@
       "area": "Gate B",
       "platform": "windows",
       "case": "windows.A.spake2-pairing",
-      "claim": "Pairing with the code of the phone ends with the same fingerprint on both sides",
+      "claim": "Pairing with the code of the phone ends with a matching fingerprint and a computer that gets codes",
       "status": "REUSED",
-      "not_shown": "The transcript prefixes, both record states and the session classes",
+      "not_shown": "The transcript prefixes, both record states and the session classes. Which values were compared on both sides is not logged: the log has only \"fingerprint matches\"",
       "evidence": {
         "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log"
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes harden limits and error handling around pairing; the protocol version is the same. The case was not run again"
+        "unchanged": "Since d777bc8 the pairing code changed: #245, #262 (limits, erasure, error handling, the SPAKE2 transcript buffer), and this change's 42ec85f1 and 23a26096 (erased buffers), fd289c12 (guess limit), 78d6c9da (window expiry) and 82326ed7 (full trust store). The exchanged messages and the transcript bytes are the same, and the second file records a pairing at the Gate C commit 7707b4f1. Not run again after these changes"
       }
     },
     {
@@ -1118,17 +1096,10 @@
       "platform": "windows",
       "case": "windows.AB.two-phone-lifecycle",
       "claim": "Two phones keep their own links and codes through the radio loss, the app's end and the removal of one of them",
-      "status": "REUSED",
-      "not_shown": "A reconnect without a user action after the radio or the app returned; Windows showed a lost phone as connected for about 3 minutes",
+      "status": "NOT RUN",
+      "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
       "evidence": {
-        "paths": [
-          "docs/evidence/otp19-multi-peer/d777bc8/b4-failed/run-1/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/b6-abrupt/run-1/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/b7-revoked/run-1/actions.log",
-          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
-        ],
-        "commit": "d777bc8",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -1153,12 +1124,12 @@
       "not_shown": "A Chrome restart: the recovery used Retry. A signed or installed bridge; other system, adapter and Chrome versions",
       "evidence": {
         "paths": [
-          "docs/evidence/otp07-follow-up/273add6/windows.md",
-          "docs/evidence/otp07-follow-up/83d35ae/windows/no-host/log.jsonl",
-          "docs/evidence/otp07-follow-up/83d35ae/windows/no-host/judgement.json"
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/judgement.json"
         ],
-        "commit": "83d35ae",
-        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run: #277, #276, 6750f95e, 5d874c36 and f3644e9e changed reconnects, copies and late errors in the page. None changes how it reports a missing bridge or retries. Not run again after these changes"
       }
     }
   ]
