@@ -48,7 +48,7 @@ def config(platform="windows", channel="production", **overrides):
         "version": "1.2.3",
         "target": "windows-x86_64" if platform == "windows" else "macos-arm64",
         "minimum_os": "10" if platform == "windows" else "26.0",
-        "extension_id": EXTENSION_ALIAS,
+        "extension_id": "fixture" if channel == "fixture" else EXTENSION_ALIAS,
         "host_name": identity,
         "bundle_id": identity,
         "api_min": 1,
@@ -136,6 +136,31 @@ class ConfigChecks(Workspace):
     def test_extension_id_must_be_real_and_bare(self):
         for bad in ("unknown-alias", "short", EXTENSION_ID.upper(), "z" * 32, EXTENSION_ID + "a"):
             self.assertTrue(self.problems(config(extension_id=bad)), bad)
+
+    def test_a_channel_names_only_its_own_extension(self):
+        for channel, others in (
+            ("production", ("fixture", "development", EXTENSION_ID, "unknown-alias")),
+            ("fixture", ("production", "development", "f" * 32)),
+        ):
+            expected = f"extension_id must be the alias '{channel}' for the {channel} channel"
+            for other in others:
+                value = config(channel=channel, extension_id=other)
+                self.assertEqual([expected], self.problems(value, channel=channel), other)
+
+    def test_the_production_alias_is_accepted_while_it_names_the_development_id(self):
+        ids = {"production": EXTENSION_ID, "development": EXTENSION_ID, "fixture": "f" * 32}
+        with mock.patch.object(au, "load_extension_ids", return_value=ids):
+            self.assertEqual([], self.problems(config()))
+
+    def test_the_tracked_configs_pass(self):
+        for name, channel, platform in (
+            ("release-windows", "production", "windows"),
+            ("release-macos", "production", "macos"),
+            ("fixture-windows", "fixture", "windows"),
+            ("fixture-macos", "fixture", "macos"),
+        ):
+            value = au.load_config(HERE.parent / "config" / f"{name}.json")
+            self.assertEqual([], self.problems(value, channel=channel, platform=platform), name)
 
     def test_unknown_missing_and_computed_fields_are_refused(self):
         self.assertTrue(self.problems(config(extra=1)))
