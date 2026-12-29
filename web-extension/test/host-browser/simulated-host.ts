@@ -27,7 +27,10 @@ interface Phone {
     waiting: Code[];
 }
 
-const [, , socket = '', name = ''] = process.argv;
+const [, , socket = '', name = '', api = 'api=1'] = process.argv;
+/** The API versions this host speaks, from the argument `api=<list>`. */
+const SUPPORTED = api.slice('api='.length).split(',').map(Number);
+let version = 1;
 const control = connect(socket);
 const links = new Map<string, Link>();
 let phones: Phone[] = [];
@@ -35,11 +38,41 @@ let handles = 0;
 
 const report = (event: Message): void => void control.write(`${JSON.stringify(event)}\n`);
 
-function send(event: Message): void {
-    const body = Buffer.from(JSON.stringify({ envelope_version: 1, api_version: 1, ...event }));
+function write(event: Message, done?: () => void): void {
+    const body = Buffer.from(JSON.stringify({ envelope_version: 1, ...event }));
     const length = Buffer.alloc(4);
     length.writeUInt32LE(body.length);
-    process.stdout.write(Buffer.concat([length, body]));
+    process.stdout.write(Buffer.concat([length, body]), done);
+}
+
+const send = (event: Message): void => write({ api_version: version, ...event });
+
+/** The highest version both speak; without one, the host's error and its end, as the real one. */
+function negotiate({ request_id, api_versions }: Message): void {
+    const offered = api_versions as number[];
+    const common = SUPPORTED.filter((each) => offered.includes(each));
+    if (common.length === 0) {
+        // Before `ready` the extension takes an error only without an API version.
+        write(
+            {
+                type: 'error',
+                request_id,
+                code: 'incompatible_api',
+                recoverability: 'fatal',
+                stage: 'negotiation',
+            },
+            () => process.exit(2),
+        );
+        return;
+    }
+    version = Math.max(...common);
+    send({
+        type: 'ready',
+        request_id,
+        bridge_version: `veles-bridge-${name}`,
+        platform: 'windows',
+        capabilities: ['veles_record_v1'],
+    });
 }
 
 const bytes = (base64: unknown): Uint8Array =>
@@ -151,14 +184,7 @@ function open(requestId: unknown, hint: unknown): void {
 }
 
 const ANSWERS: Record<string, (message: Message) => void> = {
-    hello: ({ request_id }) =>
-        send({
-            type: 'ready',
-            request_id,
-            bridge_version: `veles-bridge-${name}`,
-            platform: 'windows',
-            capabilities: ['veles_record_v1'],
-        }),
+    hello: negotiate,
     start_scan: ({ request_id }) =>
         send({ type: 'scan_state', request_id, scan_handle: 'a'.repeat(16), status: 'started' }),
     stop_scan: ({ request_id, scan_handle }) =>
