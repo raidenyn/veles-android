@@ -18,6 +18,10 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use veles_bridge_installer::{
+    CarrierEntry, HostAssessment, InstallLock, InstallResult, OwnedEntry, PackageSource,
+    Registration, ValidatedPath,
+};
+use veles_bridge_installer::{
     Channel, Digest, FailureCode, FakePlatform, Faults, HostFault, HostState, InstallPaths,
     InventoryEntry, JOURNAL_SCHEMA_VERSION, Journal, JournalClaim, JournalState, ManifestSnapshot,
     NativeManifest, Operation, PRODUCTION_HOST_NAME, Phase, Platform, PlatformCall,
@@ -25,7 +29,8 @@ use veles_bridge_installer::{
     ReleaseDescriptor, ReleasePolicy, STATE_CLEAN, STATE_INSTALLED, STATE_RECOVERED_ACTIVE,
     STATE_RECOVERED_PREVIOUS, StateDocument, TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE, Target,
     TrustProof, Version, WindowsPreimage, authenticate_package, canonical_json, extension_origin,
-    install, parse_manifest, path_is_within, recover, write_carrier, write_inventory,
+    install, parse_manifest, path_is_within, recover, run_operation, write_carrier,
+    write_inventory,
 };
 
 const EXTENSION_ID: &str = "mnopabcdefghijklmnopabcdefghijkl";
@@ -2226,4 +2231,285 @@ fn an_unverified_previous_release_never_clears_recovery_intent() {
             "{damage}: recovery intent is kept"
         );
     }
+}
+
+// ---- the staged files are verified before a program is taken from them ------------------------------------
+
+/// What the OS reports when it is asked about the files that were just copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StagedVerdict {
+    /// The signer and the bytes that are really installed, as a real OS reads them.
+    Installed,
+    OtherSigner,
+    Unavailable,
+}
+
+/// A [`FakePlatform`] that can swap the package's carrier after the first signature check, and that
+/// verifies the staged version from its real bytes.
+struct StagedPlatform {
+    inner: FakePlatform,
+    /// Bytes written over `<package>/carrier.exe` once `verify_trust` answered.
+    swap: Option<Vec<u8>>,
+    verdict: StagedVerdict,
+    /// The version directory whose verification `verdict` applies to.
+    version_dir: PathBuf,
+    maintenance_dir: PathBuf,
+    /// Per verification of `version_dir`: whether the staged files were there and no maintenance
+    /// file yet.
+    seen: std::cell::RefCell<Vec<bool>>,
+}
+
+impl StagedPlatform {
+    fn new(fixture: &Fixture) -> Self {
+        Self {
+            inner: fixture.platform(),
+            swap: None,
+            verdict: StagedVerdict::Installed,
+            version_dir: fixture.new_version_dir.clone(),
+            maintenance_dir: fixture.paths.root().join("maintenance"),
+            seen: std::cell::RefCell::default(),
+        }
+    }
+
+    fn staged_completely(&self) -> bool {
+        [
+            "host.exe",
+            "licenses/NOTICE",
+            "inventory.json",
+            "carrier.exe",
+        ]
+        .iter()
+        .all(|file| self.version_dir.join(file).is_file())
+            && !fs::read_dir(&self.maintenance_dir).is_ok_and(|entries| entries.count() > 0)
+    }
+
+    /// Installs the fixture's v2 package through this platform.
+    fn install_v2(&self, fixture: &Fixture) -> Result<(), FailureCode> {
+        let root = fixture.temp.path().join("packages/v2");
+        let package = authenticate_package(self, &root, fixture.package.descriptor())
+            .expect("the package authenticates before it changes");
+        install(self, &fixture.paths, package)
+            .map(|_| ())
+            .map_err(|failure| failure.code)
+    }
+}
+
+impl Platform for StagedPlatform {
+    fn verify_trust(
+        &self,
+        source: &PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        let proof = self.inner.verify_trust(source, expected)?;
+        if let Some(bytes) = &self.swap {
+            fs::write(source.path().join("carrier.exe"), bytes).expect("swapped carrier");
+        }
+        Ok(proof)
+    }
+
+    fn verify_retained(
+        &self,
+        source: &PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        let proof = self.inner.verify_retained(source, expected)?;
+        let staged = source.path().file_name() == self.version_dir.file_name();
+        if staged {
+            self.seen.borrow_mut().push(self.staged_completely());
+        }
+        let installed = fs::read(source.path().join("carrier.exe")).expect("installed carrier");
+        let signer = match self.verdict {
+            StagedVerdict::OtherSigner if staged => "Publisher Two",
+            StagedVerdict::Unavailable if staged => {
+                return Err(veles_bridge_installer::InstallFailure::new(
+                    FailureCode::TrustUnavailable,
+                ));
+            }
+            _ => proof.signer(),
+        };
+        TrustProof::new(signer, TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE, installed)
+    }
+
+    fn lock(&self, paths: &InstallPaths) -> InstallResult<InstallLock> {
+        self.inner.lock(paths)
+    }
+    fn write_durable(&self, path: &ValidatedPath, bytes: &[u8]) -> InstallResult<()> {
+        self.inner.write_durable(path, bytes)
+    }
+    fn replace_durable(&self, path: &ValidatedPath, bytes: &[u8]) -> InstallResult<()> {
+        self.inner.replace_durable(path, bytes)
+    }
+    fn write_state(
+        &self,
+        paths: &InstallPaths,
+        document: StateDocument,
+        bytes: &[u8],
+    ) -> InstallResult<()> {
+        self.inner.write_state(paths, document, bytes)
+    }
+    fn read_state(
+        &self,
+        paths: &InstallPaths,
+        document: StateDocument,
+    ) -> InstallResult<Option<Vec<u8>>> {
+        self.inner.read_state(paths, document)
+    }
+    fn quarantine_state(&self, paths: &InstallPaths, document: StateDocument) -> InstallResult<()> {
+        self.inner.quarantine_state(paths, document)
+    }
+    fn create_directory(&self, path: &ValidatedPath) -> InstallResult<()> {
+        self.inner.create_directory(path)
+    }
+    fn replace_manifest(&self, staged: &ValidatedPath, live: &ValidatedPath) -> InstallResult<()> {
+        self.inner.replace_manifest(staged, live)
+    }
+    fn read_registration(&self, paths: &InstallPaths) -> InstallResult<Option<Registration>> {
+        self.inner.read_registration(paths)
+    }
+    fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
+        self.inner.publish_manifest(paths, value)
+    }
+    fn publish_registration(
+        &self,
+        paths: &InstallPaths,
+        value: &Registration,
+    ) -> InstallResult<()> {
+        self.inner.publish_registration(paths, value)
+    }
+    fn remove_registration(
+        &self,
+        paths: &InstallPaths,
+        expected: &Registration,
+    ) -> InstallResult<()> {
+        self.inner.remove_registration(paths, expected)
+    }
+    fn inspect_hosts(&self, paths: &InstallPaths) -> InstallResult<HostState> {
+        self.inner.inspect_hosts(paths)
+    }
+    fn apply_launch_permissions(
+        &self,
+        path: &ValidatedPath,
+        executable: bool,
+    ) -> InstallResult<()> {
+        self.inner.apply_launch_permissions(path, executable)
+    }
+    fn check_launch_permissions(
+        &self,
+        path: &ValidatedPath,
+        executable: bool,
+    ) -> InstallResult<()> {
+        self.inner.check_launch_permissions(path, executable)
+    }
+    fn verify_host(
+        &self,
+        root: &Path,
+        executable: &str,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<HostAssessment> {
+        self.inner.verify_host(root, executable, expected)
+    }
+    fn carrier_entries(&self, source: &PackageSource) -> InstallResult<Vec<CarrierEntry>> {
+        self.inner.carrier_entries(source)
+    }
+    fn install_carrier(
+        &self,
+        source: &PackageSource,
+        destination: &ValidatedPath,
+    ) -> InstallResult<()> {
+        self.inner.install_carrier(source, destination)
+    }
+    fn remove_owned(&self, entry: &OwnedEntry) -> InstallResult<()> {
+        self.inner.remove_owned(entry)
+    }
+    fn flush_parent(&self, path: &ValidatedPath) -> InstallResult<()> {
+        self.inner.flush_parent(path)
+    }
+}
+
+fn swapped_carrier() -> Option<Vec<u8>> {
+    Some(write_carrier(b"{\"other\":\"content\"}").expect("carrier"))
+}
+
+fn maintenance_files(paths: &InstallPaths) -> BTreeMap<String, Vec<u8>> {
+    let directory = paths.root().join("maintenance");
+    if directory.is_dir() {
+        snapshot(&directory)
+    } else {
+        BTreeMap::new()
+    }
+}
+
+#[test]
+fn a_package_changed_after_the_first_check_is_refused() {
+    let fixture = Fixture::new(Scenario::Fresh);
+    let platform = StagedPlatform {
+        swap: swapped_carrier(),
+        ..StagedPlatform::new(&fixture)
+    };
+    assert_eq!(platform.install_v2(&fixture), Err(FailureCode::TrustDenied));
+    assert!(maintenance_files(&fixture.paths).is_empty());
+    assert!(fixture.registration().is_none());
+    assert!(!fixture.new_version_dir.exists());
+    assert!(fixture.receipt().is_none());
+    fixture.assert_journal_closed("refused install");
+}
+
+#[test]
+fn a_refused_upgrade_keeps_the_earlier_version() {
+    let fixture = Fixture::new(Scenario::Upgrade);
+    let before = (
+        fixture.receipt(),
+        fixture.registration(),
+        maintenance_files(&fixture.paths),
+    );
+    let platform = StagedPlatform {
+        swap: swapped_carrier(),
+        ..StagedPlatform::new(&fixture)
+    };
+    assert_eq!(platform.install_v2(&fixture), Err(FailureCode::TrustDenied));
+    assert_eq!(
+        (
+            fixture.receipt(),
+            fixture.registration(),
+            maintenance_files(&fixture.paths),
+        ),
+        before
+    );
+    assert!(!fixture.new_version_dir.exists());
+    fixture.assert_previous_complete("refused upgrade");
+    fixture.assert_journal_closed("refused upgrade");
+    let inspected = run_operation(&platform.inner, &fixture.paths, Operation::Inspect, None)
+        .expect("inspect reads");
+    assert_eq!(inspected.state, STATE_INSTALLED);
+}
+
+fn refused_with(verdict: StagedVerdict, code: FailureCode) {
+    let fixture = Fixture::new(Scenario::Fresh);
+    let platform = StagedPlatform {
+        verdict,
+        ..StagedPlatform::new(&fixture)
+    };
+    assert_eq!(platform.install_v2(&fixture), Err(code));
+    assert!(maintenance_files(&fixture.paths).is_empty());
+    assert!(fixture.registration().is_none());
+    assert!(!fixture.new_version_dir.exists());
+    fixture.assert_journal_closed("refused install");
+}
+
+#[test]
+fn another_signer_of_the_staged_files_is_refused() {
+    refused_with(StagedVerdict::OtherSigner, FailureCode::TrustDenied);
+}
+
+#[test]
+fn an_unavailable_assessment_of_the_staged_files_is_reported() {
+    refused_with(StagedVerdict::Unavailable, FailureCode::TrustUnavailable);
+}
+
+#[test]
+fn an_unchanged_package_verifies_the_staged_version_once() {
+    let fixture = Fixture::new(Scenario::Fresh);
+    let platform = StagedPlatform::new(&fixture);
+    assert_eq!(platform.install_v2(&fixture), Ok(()));
+    assert_eq!(*platform.seen.borrow(), [true]);
 }

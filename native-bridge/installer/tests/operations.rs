@@ -771,6 +771,14 @@ impl Platform for RelaunchingPlatform {
         self.inner.verify_host(root, executable, expected)
     }
 
+    fn verify_retained(
+        &self,
+        source: &veles_bridge_installer::PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        self.inner.verify_retained(source, expected)
+    }
+
     fn verify_trust(
         &self,
         source: &veles_bridge_installer::PackageSource,
@@ -931,6 +939,14 @@ impl Platform for InterveningPlatform {
         expected: &ReleaseDescriptor,
     ) -> InstallResult<veles_bridge_installer::HostAssessment> {
         self.inner.verify_host(root, executable, expected)
+    }
+
+    fn verify_retained(
+        &self,
+        source: &veles_bridge_installer::PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        self.inner.verify_retained(source, expected)
     }
 
     fn verify_trust(
@@ -3440,6 +3456,7 @@ fn repair_rejects_an_intervening_registration() {
     // there, so repair refuses and preserves the replacement.
     let second = Fixture::windows();
     let second_paths = &second.paths;
+    second.proofs.borrow_mut().push(v1.proof.clone());
     second.install(&v1);
     let different_executable = second_paths.versions().join("planted/host.exe");
     fs::create_dir_all(different_executable.parent().expect("planted parent"))

@@ -354,6 +354,14 @@ impl Platform for ScriptedPlatform {
         self.inner.verify_host(root, executable, expected)
     }
 
+    fn verify_retained(
+        &self,
+        source: &veles_bridge_installer::PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        self.inner.verify_retained(source, expected)
+    }
+
     fn verify_trust(
         &self,
         source: &PackageSource,

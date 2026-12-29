@@ -437,6 +437,15 @@ impl Platform for DebugFixturePlatform {
         self.inner.flush_parent(path)
     }
 
+    /// As the native adapters: the installed carrier takes the path of a package carrier.
+    fn verify_retained(
+        &self,
+        source: &PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        self.verify_trust(source, expected)
+    }
+
     fn verify_trust(
         &self,
         source: &PackageSource,

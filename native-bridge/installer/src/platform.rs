@@ -3850,7 +3850,12 @@ impl Platform for FakePlatform {
         if self.faults.trust_denied {
             return Err(InstallFailure::new(FailureCode::TrustDenied));
         }
-        if let Ok(installed) = fs::read(&carrier)
+        // A real OS reads the signed carrier out of the macOS bundle.
+        let signed = match expected.target {
+            Target::WindowsX64 => carrier,
+            Target::MacosArm64 => carrier.join("Contents/Resources/veles-policy-carrier"),
+        };
+        if let Ok(installed) = fs::read(signed)
             && let Some(proof) = self
                 .faults
                 .trust_by_carrier

@@ -2399,6 +2399,7 @@ fn run(
     package: &AuthenticatedPackage,
 ) -> InstallResult<()> {
     stage_payload(platform, paths, plan, package)?;
+    verify_staged(platform, paths, plan, package)?;
     // The persistent maintenance engine and uninstaller are published from the
     // staged (authenticated) artifacts. They are written while the journal is
     // still `Prepared`, so a crash leaves claims that are removable or restorable.
@@ -2569,6 +2570,34 @@ fn stage_payload(
     let target = ValidatedPath::new(paths, Path::new(&plan.carrier_relative), carrier_kind)?;
     platform.install_carrier(&carrier_source, &target)?;
     Ok(())
+}
+
+/// Ask the OS about the staged signed carrier before any program is taken from the version
+/// directory.
+///
+/// The package directory is user-writable, so the carrier copied by [`stage_payload`] may differ
+/// from the one [`Platform::verify_trust`] accepted. The signer and the carrier bytes of the staged
+/// copy must be those of that first proof; the claims the staged files are checked against then
+/// cover what was signed.
+fn verify_staged(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    plan: &Plan,
+    package: &AuthenticatedPackage,
+) -> InstallResult<()> {
+    let denied = || InstallFailure::new(FailureCode::TrustDenied);
+    let staged =
+        PackageSource::open(&paths.root().join(&plan.version_relative)).map_err(|_| denied())?;
+    let proof = platform
+        .verify_retained(&staged, package.descriptor())
+        .map_err(|failure| match failure.code {
+            FailureCode::TrustDenied | FailureCode::TrustUnavailable => failure,
+            _ => denied(),
+        })?;
+    let unchanged = proof.signer() == package.signer()
+        && is_accepted_assessment(proof.assessment(), paths.target())
+        && Digest::of(proof.carrier()) == Digest::of(package.proof().carrier());
+    if unchanged { Ok(()) } else { Err(denied()) }
 }
 
 /// Publish the persistent maintenance files the frontends invoke.
