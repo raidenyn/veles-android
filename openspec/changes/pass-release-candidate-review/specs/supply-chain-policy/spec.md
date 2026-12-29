@@ -10,7 +10,7 @@ or a named script that is missing MUST fail the check. A script that names a web
 
 #### Scenario: Unpacked copy was changed
 - **WHEN** the unpacked copy of a crate differs from its archive
-- **THEN** the check judges the archive's file, not the copy
+- **THEN** the check fails and names the crate, so that the copy cargo builds is never taken for the checked one
 
 #### Scenario: Comment sign inside a string
 - **WHEN** a script holds a string with `/*` and a download after it
