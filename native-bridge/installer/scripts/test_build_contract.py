@@ -204,6 +204,22 @@ def _cargo_check_errors(code):
     return errors
 
 
+def _fixture_trust_test_errors(code):
+    """2. The Windows tests behind the fixture trust run too: on Windows only, as part of bridgeInstallerTest."""
+    task = object_block(code, 'tasks.register<Exec>("bridgeInstallerFixtureTrustTest")')
+    suite = object_block(code, 'tasks.register<Exec>("bridgeInstallerTest")')
+    if task is None:
+        return ["no task runs the Windows installer tests with the fixture trust"]
+    errors = missing(task, (
+        ('enabled = installerPlatform == "windows"', "the fixture trust tests must run on Windows only"),
+        ('listOf("cargo", "test", "--locked") + installerDebugKind.cargoFeatures + listOf("--test", "native_windows")',
+         "the fixture trust tests must run locked, with the debug kind's one feature, over tests/native_windows.rs"),
+    ))
+    if suite is None or "bridgeInstallerFixtureTrustTest" not in suite:
+        errors.append("bridgeInstallerTest must depend on the fixture trust tests")
+    return errors
+
+
 def _output_root_errors(code):
     """3. All output under build/: every cargo target, swift scratch and output root derives from it."""
     errors = []
@@ -638,6 +654,7 @@ def check_gradle(gradle, clean_script):
         *_cargo_build_errors(code),
         *_cargo_flag_errors(code, debug_kind),
         *_cargo_check_errors(code),
+        *_fixture_trust_test_errors(code),
         *_output_root_errors(code),
         *_slot_errors(code),
         *_reproducible_link_errors(code),
@@ -1267,6 +1284,17 @@ class GradleGraph(unittest.TestCase):
             block = producer_block(self.gradle)
             mutated = self.gradle.replace(block, block + "\n" + injected + "\n")
             self.assertNotEqual(self.violations(mutated), [], injected)
+
+    def test_the_fixture_trust_tests_of_windows_stay_in_the_installer_suite(self):
+        for name, old, new in (
+            ("not part of the suite", "dependsOn(bridgeInstallerToolchainCheck, bridgeInstallerFixtureTrustTest)", "dependsOn(bridgeInstallerToolchainCheck)"),
+            ("every platform", 'enabled = installerPlatform == "windows"', "enabled = true"),
+            ("without the feature", '+ installerDebugKind.cargoFeatures + listOf("--test"', '+ listOf("--test"'),
+            ("another suite", 'listOf("--test", "native_windows")', 'listOf("--test", "cleanup")'),
+        ):
+            with self.subTest(name):
+                found = self.violations(self.mutate(old, new))
+                self.assertTrue(any("fixture trust" in e for e in found), found)
 
     def test_an_unlocked_cargo_build_is_rejected(self):
         block = producer_block(self.gradle)
