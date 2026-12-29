@@ -37,11 +37,11 @@ import me.nagaev.veles.pairing.ActivationEngine
 import me.nagaev.veles.pairing.PairingAdmission
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.PairingCore
-import me.nagaev.veles.pairing.PairingLimits
 import me.nagaev.veles.pairing.PairingWindow
 import me.nagaev.veles.pairing.PhonePairingMachine
 import me.nagaev.veles.pairing.ProofRegistry
 import me.nagaev.veles.pairing.VelesPairingCore
+import me.nagaev.veles.pairing.di.PairingAdmissionEntryPoint
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.session.BuildSessionExtensions
 import me.nagaev.veles.session.DeliveryRecords
@@ -211,11 +211,13 @@ internal class SharingService : Service() {
             activation,
             BuildSessionExtensions.applicationHandler(this, delivery.handler),
         )
-        // One window and one admission for the service; the native core is resolved only
+        // One window for the service and one admission for the process; the native core is resolved only
         // when a pairing_request actually starts an execution.
         val pairing = PairingEndpoint(
             trust = trust,
             proofs = proofs,
+            admission = EntryPointAccessors.fromApplication(applicationContext, PairingAdmissionEntryPoint::class.java)
+                .pairingAdmission(),
             onPairFingerprint = BuildSessionExtensions::publishPairFingerprint,
         )
         val host = SessionHost(
@@ -612,8 +614,8 @@ private class LateRemovalOperations : RemovalOperations {
 }
 
 /**
- * The production pairing endpoint: one window and one admission for the whole service,
- * and one core resolved lazily on the first `pairing_request` that survives admission.
+ * The production pairing endpoint: one window for the whole service, the process-wide
+ * admission, and one core resolved lazily on the first `pairing_request` that survives admission.
  *
  * Constructing this object never touches `VelesCrypto`: the window and the admission are
  * pure state, and the core is only reached when a machine calls `start`. That keeps a
@@ -624,13 +626,11 @@ internal class PairingEndpoint(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val trust: InstallationTrustRepository,
     private val proofs: ProofRegistry,
+    private val admission: PairingAdmission,
     coreFactory: () -> PairingCore = { VelesPairingCore() },
     private val onPairFingerprint: (String) -> Unit = {},
 ) {
-    private val limits = PairingLimits()
     private val core: PairingCore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { coreFactory() }
-    private val admission = PairingAdmission(limits, clock)
-
     internal val window = PairingWindow(clock)
 
     /** The phases the UI shows for [window]. */
@@ -644,7 +644,7 @@ internal class PairingEndpoint(
         trust = trust,
         coreProvider = { core },
         clock = clock,
-        limits = limits,
+        limits = admission.limits,
         proofs = proofs,
         onPairFingerprint = { fingerprint ->
             control.onFingerprint(fingerprint)
@@ -654,5 +654,8 @@ internal class PairingEndpoint(
     )
 
     /** Erases the pairing code and the pairing id; live executions are closed by the host. */
-    fun shutdown() = window.cancel()
+    fun shutdown() {
+        window.cancel()
+        admission.onWindowClosed()
+    }
 }

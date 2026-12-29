@@ -18,7 +18,7 @@ import java.util.concurrent.CountDownLatch
 class PairingAdmissionTest {
     private var now = 1_000L
     private val limits = PairingLimits()
-    private val admission = PairingAdmission(limits) { now }
+    private val admission = PairingAdmission(limits, { now })
     private val pairingId = ByteArray(16) { (it + 1).toByte() }
 
     @Test
@@ -39,7 +39,7 @@ class PairingAdmissionTest {
     @Test
     fun pa_only_connection_consumes_no_attempt() {
         val single = PairingLimits(attemptsPerPairingId = 1)
-        val tight = PairingAdmission(single) { now }
+        val tight = PairingAdmission(single, { now })
 
         // A connection that elicits a fresh pA and disconnects without a valid pB.
         assertEquals(Decision.Allow, tight.requestAllowed(CONN_ONE))
@@ -53,7 +53,7 @@ class PairingAdmissionTest {
     @Test
     fun charge_atomic_versus_cancel_and_deadline() {
         val single = PairingLimits(attemptsPerPairingId = 1)
-        val tight = PairingAdmission(single) { now }
+        val tight = PairingAdmission(single, { now })
 
         assertEquals(Decision.Allow, tight.chargeAttempt(pairingId))
         // The window is cancelled and the deadline passes; nothing refunds the charge.
@@ -66,7 +66,7 @@ class PairingAdmissionTest {
     @Test
     fun two_concurrent_charges_one_attempt_left() {
         val single = PairingLimits(attemptsPerPairingId = 1)
-        val tight = PairingAdmission(single) { now }
+        val tight = PairingAdmission(single, { now })
         val start = CountDownLatch(1)
         val results = mutableListOf<Decision>()
         val workers = 2
@@ -91,7 +91,7 @@ class PairingAdmissionTest {
     @Test
     fun cancel_then_new_window_fresh_budget_rolling_still_applies() {
         val two = PairingLimits(attemptsPerPairingId = 2, rollingAttemptsMax = 2)
-        val tight = PairingAdmission(two) { now }
+        val tight = PairingAdmission(two, { now })
         repeat(2) { assertEquals(Decision.Allow, tight.chargeAttempt(pairingId)) }
 
         // A new window draws a fresh pairing_id: its per-id budget is fresh...
@@ -149,7 +149,7 @@ class PairingAdmissionTest {
     @Test
     fun eleventh_request_checked_before_pa_limit() {
         val ten = PairingLimits(freshPaRollingMax = 50)
-        val tight = PairingAdmission(ten) { now }
+        val tight = PairingAdmission(ten, { now })
         repeat(ten.requestRollingMax) {
             assertEquals(Decision.Allow, tight.requestAllowed(CONN_ONE))
             // The same connection is refused a second pA, but every request still counts.
@@ -216,6 +216,57 @@ class PairingAdmissionTest {
         assertEquals("every phone pairing limit is mapped", PHONE_LIMITS, expected.keys)
         expected.forEach { (name, value) ->
             assertEquals("PairingLimits must match limits.json:$name", value, values[name])
+        }
+    }
+
+    @Test
+    fun newProcessKeepsTheBudget() {
+        val log = MemoryLog()
+        val first = PairingAdmission(limits, { now }, log)
+        repeat(3) { assertEquals(Decision.Allow, first.chargeAttempt(pairingId)) }
+        repeat(2) { assertEquals(Decision.Allow, first.chargeAttempt(ByteArray(16) { 0x40 })) }
+        val charged = now
+
+        val second = PairingAdmission(limits, { now }, log)
+        now = charged + limits.rollingAttemptsIntervalMillis - 1
+        assertEquals(Decision.Reject, second.chargeAttempt(ByteArray(16) { 0x50 }))
+        now += 1
+        assertEquals(Decision.Allow, second.chargeAttempt(ByteArray(16) { 0x50 }))
+    }
+
+    @Test
+    fun failedSaveRefuses() {
+        val log = MemoryLog()
+        val saved = PairingAdmission(limits, { now }, log)
+        log.writable = false
+
+        assertEquals(Decision.Reject, saved.chargeAttempt(pairingId))
+        assertEquals(0, saved.attemptsChargedForTest(pairingId))
+
+        log.writable = true
+        repeat(3) { assertEquals(Decision.Allow, saved.chargeAttempt(pairingId)) }
+        assertEquals("the refused charge is not in the rolling budget either", 3, log.times.size)
+    }
+
+    @Test
+    fun savesBeforeItAllows() {
+        val log = MemoryLog()
+        val saved = PairingAdmission(limits, { now }, log)
+
+        assertEquals(Decision.Allow, saved.chargeAttempt(pairingId))
+
+        assertEquals(listOf(now), log.times)
+    }
+
+    private class MemoryLog : AttemptLog {
+        var times = emptyList<Long>()
+        var writable = true
+
+        override fun load(now: Long): List<Long> = times
+
+        override fun save(times: List<Long>): Boolean {
+            if (writable) this.times = times.toList()
+            return writable
         }
     }
 

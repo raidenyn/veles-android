@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import me.nagaev.veles.BuildConfig
+import me.nagaev.veles.pairing.ConnectionSerials
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -64,7 +65,6 @@ internal class SharingGattServer(
      */
     private val stateLock = Any()
     private val generations = mutableMapOf<String, ConnectionGeneration>()
-    private var nextSerial = 0L
     private val closing = mutableSetOf<String>()
 
     private data class PendingSend(val gen: ConnectionGeneration, val token: Long?)
@@ -384,7 +384,7 @@ internal class SharingGattServer(
         // it must neither cancel the link nor reset its setup state (#120 M3).
         if (id in admitted) return
         overflowed.remove(id) // a stale entry must never outlive the link it was raised for
-        val serial = ++nextSerial
+        val serial = ConnectionSerials.next()
         val occupied = if (BuildConfig.DEBUG) SyntheticTransportFixture.occupiedSlots else 0
         if (!transport.connect(id, occupied)) {
             server?.cancelConnection(device)

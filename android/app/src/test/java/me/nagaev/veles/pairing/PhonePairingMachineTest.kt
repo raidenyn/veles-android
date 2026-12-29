@@ -142,7 +142,7 @@ class PhonePairingMachineTest : PairingTestBase() {
     fun deadline_rechecked_before_exchange() = runBlocking {
         var now = 0L
         var advance = false
-        val admission = PairingAdmission(PairingLimits()) { now.also { if (advance) now += 1L } }
+        val admission = PairingAdmission(PairingLimits(), { now.also { if (advance) now += 1L } })
         val window = PairingWindow({ now })
         window.open()
         val pairingId = window.pairingId
@@ -408,7 +408,7 @@ class PhonePairingMachineTest : PairingTestBase() {
     private class Harness(private val fake: FakeCore, private val limits: PairingLimits, initial: Long) {
         var now = initial
         val window = PairingWindow({ now })
-        val admission = PairingAdmission(limits) { now }
+        val admission = PairingAdmission(limits, { now })
         var pairingIdAtOpen: ByteArray = ByteArray(0)
         private var nonce = 0
         private var conn = 1L

@@ -14,9 +14,12 @@ private val APPROVED = setOf(
     "settings.pb",
     "bank_handler_configs.db",
     "installation-trust.db",
+    "pairing-attempts",
 )
 
-private val STORE_CALL = Regex("""(getSharedPreferences|preferencesDataStore|dataStoreFile|databaseBuilder)\s*\(""")
+private val STORE_CALL = Regex(
+    """(?<!class )(getSharedPreferences|preferencesDataStore|dataStoreFile|databaseBuilder|PairingBudgetStore)\s*\(""",
+)
 
 class BackupRulesTest {
     private val main = File("src/main")
@@ -51,9 +54,19 @@ class BackupRulesTest {
         return STORE_CALL.findAll(text).map { call ->
             val arguments = arguments(text, call.range.last + 1)
             val function = call.groupValues[1]
-            val name = resolve(if (function == "databaseBuilder") arguments[2] else arguments[0], text)
+            val name = when (function) {
+                "databaseBuilder" -> resolve(arguments[2], text)
+                "PairingBudgetStore" -> resolve(noBackupName(arguments[0]), text)
+                else -> resolve(arguments[0], text)
+            }
             if (function == "getSharedPreferences") "$name.xml" else name
         }
+    }
+
+    /** The file name of a store that must be kept in the no-backup folder. */
+    private fun noBackupName(argument: String): String {
+        val file = Regex("""^File\(context\.noBackupFilesDir,\s*(\w+|"[^"]+")\)$""").find(argument)
+        return checkNotNull(file) { "not in noBackupFilesDir: $argument" }.groupValues[1]
     }
 
     /** The top-level arguments of the call whose opening parenthesis ends just before [start]. */

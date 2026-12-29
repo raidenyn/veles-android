@@ -4,7 +4,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.pairing.Decision
 import me.nagaev.veles.pairing.Outgoing
+import me.nagaev.veles.pairing.PairingAdmission
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.PairingFrameType
 import me.nagaev.veles.pairing.PairingFrames
@@ -210,7 +212,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun malformed_pairing_first_frames_spend_the_pairing_budget() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // `0x02`-`0x05` first frames are unambiguous pairing traffic and count as malformed.
@@ -242,7 +244,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun one_byte_0x03_first_frame_counts_as_a_malformed_pairing_connection() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // A single-byte `pairing_client_point`: no envelope, but still `0x03` pairing traffic.
@@ -273,7 +275,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun no_window_pairing_request_rejected_generically() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
         val gen = ConnectionGeneration("aa", 1)
 
@@ -294,7 +296,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun reconnect_malformed_does_not_use_pairing_budget() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // Malformed *reconnect* traffic: a truncated reconnect_hello on each generation.
@@ -319,7 +321,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun shutdown_erases_window_and_closes_handle() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
         endpoint.window.open()
         val gen = ConnectionGeneration("aa", 1)
@@ -336,6 +338,55 @@ class SessionHostRoutingTest {
         assertFalse("service shutdown closes the window", endpoint.window.isOpen())
         assertTrue("the pairing id is erased", endpoint.window.pairingId.isEmpty())
     }
+
+    @Test
+    fun a_second_endpoint_keeps_the_rolling_attempt_budget() = runTest {
+        val admission = admission()
+        val first = endpoint(admission)
+        first.window.open()
+        repeat(ROLLING_ATTEMPTS) {
+            assertEquals(Decision.Allow, admission.chargeAttempt(first.window.pairingId))
+        }
+        first.shutdown()
+
+        val second = endpoint(admission)
+        val host = host(pairing = { gen -> second.connection(gen.serial) })
+        second.window.open()
+        val gen = ConnectionGeneration("aa", 1)
+        deliver(host, gen, requestFrame())
+        deliver(host, gen, PairingFrames.encode(PairingFrameType.PB, TestIdentity.generate().publicKey))
+
+        assertEquals("0f0000", hex(wire.sent.filter { it.gen == gen }.last().bytes))
+        host.shutdown()
+        second.shutdown()
+    }
+
+    @Test
+    fun a_second_endpoint_offers_a_fresh_pa_to_its_first_connection() = runTest {
+        val admission = admission()
+        for (endpoint in listOf(endpoint(admission), endpoint(admission))) {
+            val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
+            endpoint.window.open()
+            val gen = ConnectionGeneration("aa", 1)
+
+            deliver(host, gen, requestFrame())
+
+            assertEquals(OFFER, wire.sent.last { it.gen == gen }.bytes[0].toInt() and U8_MASK)
+            wire.sent.clear()
+            host.shutdown()
+            endpoint.shutdown()
+        }
+    }
+
+    private fun endpoint(admission: PairingAdmission = admission()) = PairingEndpoint(
+        clock = { clock.now },
+        trust = NoTrust,
+        proofs = ProofRegistry(),
+        admission = admission,
+        coreFactory = { core },
+    )
+
+    private fun admission() = PairingAdmission(clock = { clock.now })
 
     private fun requestFrame(): ByteArray {
         val caps = byteArrayOf(0x01)
@@ -384,6 +435,7 @@ class SessionHostRoutingTest {
     }
 
     private companion object {
+        const val ROLLING_ATTEMPTS = 5
         const val U8_MASK = 0xFF
         const val HELLO = 0x06
         const val SIGNATURE = 0x07
