@@ -2437,10 +2437,8 @@ export class ConnectorApp {
     /** A try that fails after its search was closed leaves room for a waiting phone. */
     private async tryDevice(peerId: string, deviceHandle: string): Promise<ConnectOutcome> {
         const outcome = await this.connectAt(peerId, { deviceHandle }, { trial: true });
-        // A full limit is not solved by a search.
-        if (outcome.kind === 'failed' && outcome.scope === 'capacity') {
-            this.phoneStates.waiting.delete(peerId);
-        }
+        // A full limit is not solved by a search: a refusal offers none. The phone keeps waiting.
+        if (outcome.kind === 'failed' && outcome.scope === 'capacity') return outcome;
         if (outcome.kind === 'failed' && this.searchTarget === null) this.offerWaiting();
         return outcome;
     }
