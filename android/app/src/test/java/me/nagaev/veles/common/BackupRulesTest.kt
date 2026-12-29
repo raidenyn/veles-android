@@ -6,7 +6,10 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-private val EXCLUDED = setOf("test_input_preferences.xml", "veles_log_config.xml", "sharing.xml")
+private val EXCLUDED = setOf("veles_log_config.xml", "sharing.xml")
+
+/** Stores that no code opens any more. Their exclusions stay for phones that still hold one. */
+private val RETIRED = setOf("test_input_preferences.xml")
 
 /** Stores that may be backed up, and the trust database, which its `noBackupFilesDir` path keeps out. */
 private val APPROVED = setOf(
@@ -36,9 +39,9 @@ class BackupRulesTest {
 
     @Test
     fun backupAndTransferExcludeTheSameThreeFiles() {
-        assertEquals(EXCLUDED, excludes("backup_rules.xml", "full-backup-content"))
-        assertEquals(EXCLUDED, excludes("data_extraction_rules.xml", "cloud-backup"))
-        assertEquals(EXCLUDED, excludes("data_extraction_rules.xml", "device-transfer"))
+        assertEquals(EXCLUDED + RETIRED, excludes("backup_rules.xml", "full-backup-content"))
+        assertEquals(EXCLUDED + RETIRED, excludes("data_extraction_rules.xml", "cloud-backup"))
+        assertEquals(EXCLUDED + RETIRED, excludes("data_extraction_rules.xml", "device-transfer"))
     }
 
     @Test

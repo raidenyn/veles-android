@@ -1,5 +1,6 @@
 package me.nagaev.veles.testing.viewmodel
 
+import android.content.Context
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -8,8 +9,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import me.nagaev.veles.R
 import me.nagaev.veles.common.SharedPreferencesLogConfig
-import me.nagaev.veles.common.TestInputPreferences
 import me.nagaev.veles.common.TestResult
 import me.nagaev.veles.common.TestResultFlow
 import me.nagaev.veles.otp.handlers.MessageHandlingResult
@@ -23,7 +24,7 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalCoroutinesApi::class)
 class TestViewModelTest {
     private val testDispatcher = UnconfinedTestDispatcher()
-    private lateinit var preferences: TestInputPreferences
+    private lateinit var context: Context
     private lateinit var sender: TestNotificationSender
     private lateinit var logConfig: SharedPreferencesLogConfig
     private lateinit var testResultFlow: TestResultFlow
@@ -32,12 +33,13 @@ class TestViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        preferences = mockk(relaxed = true)
+        context = mockk(relaxed = true)
+        every { context.getString(R.string.test_default_notification) } returns SAMPLE
         sender = mockk(relaxed = true)
         logConfig = mockk(relaxed = true)
         every { logConfig.rawContentEnabled } returns false
         testResultFlow = TestResultFlow()
-        viewModel = TestViewModel(preferences, sender, logConfig, testResultFlow)
+        viewModel = TestViewModel(context, sender, logConfig, testResultFlow)
     }
 
     @After
@@ -46,28 +48,15 @@ class TestViewModelTest {
     }
 
     @Test
-    fun `initial state has empty text when preferences returns empty string`() {
-        assertEquals("", viewModel.uiState.value.inputText)
+    fun `initial state shows the sample notification and no result`() {
+        assertEquals(SAMPLE, viewModel.uiState.value.inputText)
         assertNull(viewModel.uiState.value.lastResult)
-    }
-
-    @Test
-    fun `initial state loads saved text from preferences`() {
-        every { preferences.load() } returns "saved message"
-        val vm = TestViewModel(preferences, sender, logConfig, TestResultFlow())
-        assertEquals("saved message", vm.uiState.value.inputText)
     }
 
     @Test
     fun `onTextChanged updates inputText in state`() {
         viewModel.onTextChanged("hello")
         assertEquals("hello", viewModel.uiState.value.inputText)
-    }
-
-    @Test
-    fun `onTextChanged saves text to preferences`() {
-        viewModel.onTextChanged("hello")
-        verify { preferences.save("hello") }
     }
 
     @Test
@@ -133,12 +122,16 @@ class TestViewModelTest {
         val config = mockk<SharedPreferencesLogConfig>(relaxed = true)
         every { config.rawContentEnabled } returns true
         val vm = TestViewModel(
-            preferences = mockk(relaxed = true),
+            context = context,
             sender = mockk(relaxed = true),
             logConfig = config,
             testResultFlow = TestResultFlow(),
         )
 
         assertEquals(true, vm.uiState.value.logRawContent)
+    }
+
+    private companion object {
+        const val SAMPLE = "sample notification"
     }
 }
