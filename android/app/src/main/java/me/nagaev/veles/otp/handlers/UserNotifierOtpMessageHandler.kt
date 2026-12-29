@@ -40,7 +40,7 @@ class UserNotifierOtpMessageHandler @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun postNotification(message: OtpMessage, copied: Boolean) {
-        val notificationId = message.hashCode()
+        val notificationId = message.codeHash()
 
         with(NotificationManagerCompat.from(context)) {
             if (!areNotificationsEnabled()) return
@@ -53,6 +53,7 @@ class UserNotifierOtpMessageHandler @Inject constructor(
                     amountText = message.pay.amount.toPlainString(),
                     currencyCode = message.pay.currencyCode,
                     copied = copied,
+                    sourceVisibility = message.visibility,
                 )
             notify(notificationId, notification)
         }

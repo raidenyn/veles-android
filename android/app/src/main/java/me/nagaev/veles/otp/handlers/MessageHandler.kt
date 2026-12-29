@@ -1,5 +1,7 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.Notification
+
 interface MessageHandler {
     fun onMessageReceived(message: Message): MessageHandlingResult
 }
@@ -28,4 +30,8 @@ data class Message(
     val source: String,
     val title: String,
     val text: String,
+    /*
+     * How openly the source shows it on a locked screen; a `Notification.VISIBILITY_*` value.
+     */
+    val visibility: Int = Notification.VISIBILITY_PRIVATE,
 )

@@ -1,8 +1,10 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.Notification
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.math.BigDecimal
 
@@ -47,6 +49,14 @@ class RegexMessageHandlerTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `the OTP message keeps the visibility of its source`() {
+        val result = handler(mockk(relaxed = true))
+            .onMessageReceived(defaultMessage.copy(visibility = Notification.VISIBILITY_SECRET))
+
+        assertEquals(Notification.VISIBILITY_SECRET, result.otpMessage?.visibility)
     }
 
     @Test

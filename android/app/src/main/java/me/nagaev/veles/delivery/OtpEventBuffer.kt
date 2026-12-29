@@ -36,7 +36,7 @@ internal class OtpEventBuffer(
     fun offer(message: OtpMessage): OfferResult {
         val now = purgeNow()
         val content = OtpEventContent.from(message) ?: return OfferResult.REJECTED
-        if (entries.any { it.source == message }) return OfferResult.DUPLICATE
+        if (entries.any { it.source.sameCode(message) }) return OfferResult.DUPLICATE
         if (entries.size >= MAX_EVENTS) entries.removeFirst()
         val lifetime = lifetimeMillis().coerceIn(MIN_REMAINING_MILLIS, LIFETIME_MILLIS)
         entries.addLast(Entry(OtpEvent(newId(), clock.epochSeconds(), content), message, now, lifetime))

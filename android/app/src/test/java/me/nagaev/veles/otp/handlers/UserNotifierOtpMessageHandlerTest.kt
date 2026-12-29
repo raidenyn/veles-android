@@ -1,5 +1,6 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -64,7 +65,7 @@ class UserNotifierOtpMessageHandlerTest {
     )
 
     private fun postedActionTitle(): String {
-        val notification = shadowOf(notificationManager).getNotification(defaultMessage.hashCode())
+        val notification = shadowOf(notificationManager).getNotification(defaultMessage.codeHash())
             ?: error("Expected a notification posted for message")
         return notification.actions.first().title.toString()
     }
@@ -106,7 +107,7 @@ class UserNotifierOtpMessageHandlerTest {
         verify { otpClipboard.copy("123456") }
         assertNull(
             "No notification should be posted when notifications are disabled",
-            shadowOf(notificationManager).getNotification(defaultMessage.hashCode()),
+            shadowOf(notificationManager).getNotification(defaultMessage.codeHash()),
         )
     }
 
@@ -180,7 +181,7 @@ class UserNotifierOtpMessageHandlerTest {
         h.onOtpMessageReceived(message)
         advanceUntilIdle()
 
-        val notification = shadowOf(notificationManager).getNotification(message.hashCode())
+        val notification = shadowOf(notificationManager).getNotification(message.codeHash())
             ?: error("Expected a notification posted for message")
 
         assertEquals(
@@ -216,9 +217,9 @@ class UserNotifierOtpMessageHandlerTest {
         h.onOtpMessageReceived(message2)
         advanceUntilIdle()
 
-        val notification1 = shadowOf(notificationManager).getNotification(message1.hashCode())
+        val notification1 = shadowOf(notificationManager).getNotification(message1.codeHash())
             ?: error("Expected a notification posted for message1")
-        val notification2 = shadowOf(notificationManager).getNotification(message2.hashCode())
+        val notification2 = shadowOf(notificationManager).getNotification(message2.codeHash())
             ?: error("Expected a notification posted for message2")
 
         val copyAction1 = notification1.actions.first()
@@ -258,7 +259,7 @@ class UserNotifierOtpMessageHandlerTest {
         h.onOtpMessageReceived(message)
         advanceUntilIdle()
 
-        val notification = shadowOf(notificationManager).getNotification(message.hashCode())
+        val notification = shadowOf(notificationManager).getNotification(message.codeHash())
             ?: error("Expected a notification posted for message")
 
         val pendingIntent = notification.actions.first().actionIntent
@@ -270,7 +271,7 @@ class UserNotifierOtpMessageHandlerTest {
         // to a value derived from the source notification's (possibly-reused) key.
         assertEquals(
             "Copy PendingIntent request code must match the id passed to notify()",
-            message.hashCode(),
+            message.codeHash(),
             shadowPendingIntent.requestCode,
         )
     }
@@ -282,14 +283,14 @@ class UserNotifierOtpMessageHandlerTest {
         h.onOtpMessageReceived(message)
         advanceUntilIdle()
 
-        val notification = shadowOf(notificationManager).getNotification(message.hashCode())
+        val notification = shadowOf(notificationManager).getNotification(message.codeHash())
             ?: error("Expected a notification posted for message")
 
         val pendingIntent = notification.actions.first().actionIntent
         val savedIntent = shadowOf(pendingIntent).savedIntent
 
         assertEquals(
-            "veles://otp/${message.hashCode()}",
+            "veles://otp/${message.codeHash()}",
             savedIntent.data.toString(),
         )
     }
@@ -301,7 +302,7 @@ class UserNotifierOtpMessageHandlerTest {
         h.onOtpMessageReceived(message)
         advanceUntilIdle()
 
-        val notification = shadowOf(notificationManager).getNotification(message.hashCode())
+        val notification = shadowOf(notificationManager).getNotification(message.codeHash())
             ?: error("Expected a notification posted for message")
 
         val pendingIntent = notification.actions.first().actionIntent
@@ -309,9 +310,31 @@ class UserNotifierOtpMessageHandlerTest {
 
         assertEquals(
             "Copy intent must carry the notification id used to post it",
-            message.hashCode(),
+            message.codeHash(),
             savedIntent.getIntExtra(CopyDataReceiver.EXTRA_NOTIFICATION_ID, -1),
         )
+    }
+
+    @Test
+    fun `the notification is as hidden as the source`() = runTest {
+        val message = defaultMessage.copy(visibility = Notification.VISIBILITY_SECRET)
+
+        handler(this).onOtpMessageReceived(message)
+        advanceUntilIdle()
+
+        val notification = shadowOf(notificationManager).getNotification(message.codeHash())
+        assertEquals(Notification.VISIBILITY_SECRET, notification?.visibility)
+    }
+
+    @Test
+    fun `the same code with another visibility replaces its notification`() = runTest {
+        val h = handler(this)
+
+        h.onOtpMessageReceived(defaultMessage)
+        h.onOtpMessageReceived(defaultMessage.copy(visibility = Notification.VISIBILITY_SECRET))
+        advanceUntilIdle()
+
+        assertEquals(1, shadowOf(notificationManager).allNotifications.size)
     }
 
     @Test
@@ -401,7 +424,7 @@ class UserNotifierOtpMessageHandlerTest {
     @Test
     fun `Notification ID uniqueness`() {
         // Confirm that each notification created for a different message
-        // will have a unique ID. Test to see if message.hashCode() is sufficient
+        // will have a unique ID. Test to see if message.codeHash() is sufficient
         // TODO implement test
     }
 

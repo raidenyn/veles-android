@@ -34,6 +34,7 @@ class RegexMessageHandler(
                     otp = otp,
                     pay = money,
                     merchant = merchant,
+                    visibility = message.visibility,
                 )
             notifier.onOtpMessageReceived(otpMessage)
             MessageHandlingResult(MessageHandlingResult.Status.ACCEPTED, name, otpMessage)

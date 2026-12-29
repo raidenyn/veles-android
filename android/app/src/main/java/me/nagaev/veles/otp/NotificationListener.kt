@@ -152,6 +152,7 @@ class NotificationListener(
                     source = packageName,
                     title = title,
                     text = text,
+                    visibility = notification?.visibility ?: Notification.VISIBILITY_PRIVATE,
                 )
 
             val handlingResult = activeHandler().onMessageReceived(message)

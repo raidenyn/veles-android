@@ -11,6 +11,9 @@ import androidx.core.app.NotificationCompat
 import me.nagaev.veles.R
 import me.nagaev.veles.otp.CopyDataReceiver
 
+/** The more hidden of two `Notification.VISIBILITY_*` values: secret, then private, then public. */
+fun stricterVisibility(a: Int, b: Int): Int = minOf(a, b)
+
 class OtpNotificationBuilder(
     private val context: Context,
 ) {
@@ -25,6 +28,7 @@ class OtpNotificationBuilder(
         amountText: String,
         currencyCode: String,
         copied: Boolean,
+        sourceVisibility: Int,
     ): Notification {
         createOrUpdateNotificationChannel()
 
@@ -37,6 +41,7 @@ class OtpNotificationBuilder(
                 putExtra(CopyDataReceiver.EXTRA_MERCHANT, merchant)
                 putExtra(CopyDataReceiver.EXTRA_AMOUNT_TEXT, amountText)
                 putExtra(CopyDataReceiver.EXTRA_CURRENCY_CODE, currencyCode)
+                putExtra(CopyDataReceiver.EXTRA_VISIBILITY, sourceVisibility)
             }
         val copyPendingIntent: PendingIntent =
             PendingIntent.getBroadcast(
@@ -57,6 +62,7 @@ class OtpNotificationBuilder(
             .setSmallIcon(R.drawable.ic_otp_message)
             .setContentTitle(merchant)
             .setContentText(text)
+            .setVisibility(stricterVisibility(Notification.VISIBILITY_PRIVATE, sourceVisibility))
             .addAction(
                 R.drawable.ic_otp_message,
                 actionLabel,

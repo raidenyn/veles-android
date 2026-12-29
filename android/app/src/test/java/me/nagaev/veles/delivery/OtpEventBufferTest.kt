@@ -1,5 +1,6 @@
 package me.nagaev.veles.delivery
 
+import android.app.Notification
 import me.nagaev.veles.otp.handlers.Money
 import me.nagaev.veles.otp.handlers.Otp
 import me.nagaev.veles.otp.handlers.OtpMessage
@@ -58,6 +59,13 @@ class OtpEventBufferTest {
         assertEquals("id1", live.event.id)
         assertEquals(1_000L, live.event.receiptEpochSeconds)
         assertEquals(480, live.remainingLifetimeSeconds)
+    }
+
+    @Test fun `the same code with another visibility is a duplicate`() {
+        offer(1)
+        val hidden = otpMessage(code = "code1").copy(visibility = Notification.VISIBILITY_SECRET)
+
+        assertEquals(OfferResult.DUPLICATE, buffer.offer(hidden))
     }
 
     @Test fun `duplicate does not evict`() {
