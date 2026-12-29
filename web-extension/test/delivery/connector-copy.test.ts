@@ -26,9 +26,15 @@ function setting(on: boolean) {
             if (ports.refuse) throw new Error('denied');
             ports.stored = value;
         },
-        copy: (code: string) => {
+        limits: [] as { copyId: string; expiresAt: number }[],
+        cancelled: [] as string[],
+        copy: (code: string, limit: { copyId: string; expiresAt: number }) => {
             copied.push(code);
+            ports.limits.push(limit);
             return ports.answer();
+        },
+        cancel: (copyId: string) => {
+            ports.cancelled.push(copyId);
         },
     };
     return { ports: ports satisfies AutomaticCopyPorts, copied };
@@ -194,6 +200,18 @@ describe('automatic copy in the connector', () => {
 
         expect(fixture.app.automaticCopy.state).toBe('on');
         expect(fixture.view.last.notice).toBeNull();
+    });
+
+    it('cancels the waiting copy of a phone whose codes are dropped', async () => {
+        const { fixture, side, ports } = await rig(true);
+        ports.answer = () => new Promise<boolean>(() => undefined);
+        await push(fixture, side, body(fixture.peerId, 1, '111111'));
+        await takeAck(fixture, side, 2n);
+
+        await fixture.app.revokePeer(fixture.peerId);
+        await flush();
+
+        expect(ports.cancelled).toEqual([ports.limits[0].copyId]);
     });
 
     it('keeps the code out of every part of the page but its card', async () => {

@@ -518,6 +518,7 @@ const NO_AUTOMATIC_COPY: AutomaticCopyPorts = {
     load: () => Promise.resolve(false),
     save: () => Promise.resolve(),
     copy: () => Promise.resolve(false),
+    cancel: () => undefined,
 };
 
 /** How a full session ends when a record or its acknowledgement was lost on the way. */
@@ -699,6 +700,8 @@ export class ConnectorApp {
         this.system = deps.system ?? 'other';
         this.automaticCopy = new AutomaticCopy({
             ports: deps.automaticCopy ?? NO_AUTOMATIC_COPY,
+            held: (event) => this.history.wallExpiry(event),
+            newId: () => crypto.randomUUID(),
             onChange: () => this.render(),
             onSaveFailed: (on) => this.showNotice({ kind: 'setting_not_saved', on }),
             ...pullTimers,
@@ -1088,6 +1091,7 @@ export class ConnectorApp {
     }
 
     private historyChanged(): void {
+        this.automaticCopy.retain();
         this.render();
         this.mirror?.changed();
         this.armAgeTick();
@@ -3102,13 +3106,20 @@ function automaticCopyPorts(token: string): AutomaticCopyPorts {
     return {
         load: () => readAutomaticCopy(chrome.storage.local),
         save: (on) => writeAutomaticCopy(chrome.storage.local, on),
-        copy: async (code) => {
+        copy: async (code, { copyId, expiresAt }) => {
             const result: unknown = await chrome.runtime.sendMessage({
                 type: 'veles.clipboard.auto-copy',
                 token,
                 code,
+                copyId,
+                expiresAt,
             });
             return (result as { ok?: unknown } | null | undefined)?.ok === true;
+        },
+        cancel: (copyId) => {
+            void chrome.runtime
+                .sendMessage({ type: 'veles.clipboard.cancel', token, copyId })
+                .catch(() => undefined);
         },
     };
 }

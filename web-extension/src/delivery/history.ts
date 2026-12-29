@@ -114,6 +114,15 @@ export class OtpHistory {
         return this.stored.has(eventKey(event));
     }
 
+    /** The wall time at which the event ends; null when it is not held or its time is over. */
+    wallExpiry(event: OtpEventRecord): number | null {
+        const entry = this.stored.get(eventKey(event));
+        if (entry === undefined) return null;
+        const live =
+            this.deps.monotonic() < entry.monotonicExpiry && this.deps.wall() < entry.wallExpiry;
+        return live ? entry.wallExpiry : null;
+    }
+
     /** True while the lifetime that counts from [anchor] is not over on either clock. */
     isLive(anchor: PullAnchor, event: OtpEventRecord): boolean {
         const lifetime = event.remainingLifetime * 1_000;

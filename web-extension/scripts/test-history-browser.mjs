@@ -234,7 +234,14 @@ async function pageToken(worker, page) {
 
 const sendAutoCopy = (page, token, code) =>
     page.evaluate(
-        (value) => chrome.runtime.sendMessage({ type: 'veles.clipboard.auto-copy', ...value }),
+        (value) =>
+            chrome.runtime.sendMessage({
+                type: 'veles.clipboard.auto-copy',
+                ...value,
+                copyId: crypto.randomUUID(),
+                // Ahead of its end, so that a refusal comes from the setting or the token.
+                expiresAt: Date.now() + 60_000,
+            }),
         { token, code },
     );
 

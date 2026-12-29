@@ -1,5 +1,6 @@
 import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
+import { AutomaticCopies } from './automatic-copies';
 import { readAutomaticCopy, turnsOff } from '../delivery/copy-setting';
 import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
@@ -26,6 +27,7 @@ export function setupBackgroundServices(
     api: typeof chrome,
     locks: StealableLocks = navigator.locks as unknown as StealableLocks,
     channel: 'production' | 'development' = __VELES_CHANNEL__,
+    now: () => number = () => Date.now(),
 ): void {
     const badge = createHistoryBadge(api, locks);
     const lifecycle = new LifecycleCoordinator({
@@ -76,16 +78,38 @@ export function setupBackgroundServices(
     api.storage.local.onChanged.addListener((changes) => {
         if (turnsOff(changes)) turnOffs++;
     });
+    const copies = new AutomaticCopies(now);
     /**
-     * An automatic copy also needs the stored setting, read again at each admission, and no turn off
-     * since the request arrived: a request that waited through off and on copies nothing.
+     * An automatic copy also needs the stored setting, read again at each admission, no turn off
+     * since the request arrived (a request that waited through off and on copies nothing), and a
+     * code that still lives and was not cancelled. The last check is made after the slow ones.
      */
-    const automatic = (token: unknown, sender: chrome.runtime.MessageSender) => {
+    const automatic = async (
+        value: Record<string, unknown>,
+        sender: chrome.runtime.MessageSender,
+    ): Promise<{ ok: boolean }> => {
         const arrived = turnOffs;
-        return async () =>
-            (await lifecycle.valid(token, sender)) &&
+        // Registered before the first await, so that a cancel which follows finds it.
+        const live = copies.begin(value.copyId, value.expiresAt);
+        if (live === null) return { ok: false };
+        const admit = async () =>
+            (await lifecycle.valid(value.token, sender)) &&
             (await readAutomaticCopy(api.storage.local)) &&
-            turnOffs === arrived;
+            turnOffs === arrived &&
+            live();
+        try {
+            return await clipboard.copy(value.code, admit);
+        } finally {
+            copies.end(value.copyId as string);
+        }
+    };
+    const cancel = async (
+        value: Record<string, unknown>,
+        sender: chrome.runtime.MessageSender,
+    ): Promise<{ ok: boolean }> => {
+        const ok = await lifecycle.valid(value.token, sender);
+        if (ok) copies.cancel(value.copyId);
+        return { ok };
     };
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
@@ -121,7 +145,8 @@ export function setupBackgroundServices(
             'veles.lifecycle.check': 'token,type',
             'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
-            'veles.clipboard.auto-copy': 'code,token,type',
+            'veles.clipboard.auto-copy': 'code,copyId,expiresAt,token,type',
+            'veles.clipboard.cancel': 'copyId,token,type',
             'veles.clipboard.commit': 'operationId,type',
         };
         // The clipboard test of the development build. The constant lets the bundler remove it.
@@ -159,7 +184,9 @@ export function setupBackgroundServices(
                     return { ok: await lifecycle.end(value.token, sender) };
                 }
                 case 'veles.clipboard.auto-copy':
-                    return clipboard.copy(value.code, automatic(value.token, sender));
+                    return automatic(value, sender);
+                case 'veles.clipboard.cancel':
+                    return cancel(value, sender);
             }
         };
         void handle().then(respond, () => respond({ ok: false }));

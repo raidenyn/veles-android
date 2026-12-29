@@ -9,8 +9,16 @@ export const COPY_TIMEOUT_MS = 10_000;
 export interface AutomaticCopyPorts {
     load(): Promise<boolean>;
     save(on: boolean): Promise<void>;
-    /** True when the code is on the clipboard. */
-    copy(code: string): Promise<boolean>;
+    /** True when the code is on the clipboard. It is not written after [limit]. */
+    copy(code: string, limit: CopyLimit): Promise<boolean>;
+    /** The code of this copy is gone: do not write it any more. */
+    cancel(copyId: string): void;
+}
+
+export interface CopyLimit {
+    copyId: string;
+    /** Wall clock, milliseconds. */
+    expiresAt: number;
 }
 
 export type AutomaticCopyState = 'loading' | 'off' | 'on';
@@ -28,6 +36,9 @@ export interface AutomaticCopyDeps {
     onSaveFailed(on: boolean): void;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
+    /** The wall time at which the event ends, or null when it is gone. */
+    held(event: OtpEventRecord): number | null;
+    newId(): string;
 }
 
 export class AutomaticCopy {
@@ -40,6 +51,8 @@ export class AutomaticCopy {
     private attempt = 0;
     private shown = 0;
     private readonly timers = new Set<unknown>();
+    /** The copies without an answer, by id, with their events. */
+    private readonly unanswered = new Map<string, OtpEventRecord>();
     private disposed = false;
 
     constructor(private readonly deps: AutomaticCopyDeps) {}
@@ -68,18 +81,31 @@ export class AutomaticCopy {
         return this.saves;
     }
 
-    async offer(event: Pick<OtpEventRecord, 'phoneInstallationId' | 'code'>): Promise<void> {
+    async offer(event: OtpEventRecord): Promise<void> {
         await this.loading;
         if (this.current !== 'on' || this.disposed) return;
+        const expiresAt = this.deps.held(event);
+        if (expiresAt === null) return;
         const attempt = ++this.attempt;
-        const ok = await this.copyInTime(event.code);
+        const ok = await this.copyInTime(event, expiresAt);
         if (attempt !== this.attempt || this.current !== 'on' || this.disposed) return;
+        // A copy that was dropped because its code is gone is no result.
+        if (!ok && this.deps.held(event) === null) return;
         this.last = {
             peerId: event.phoneInstallationId,
             outcome: ok ? 'copied' : 'failed',
             attempt: ++this.shown,
         };
         this.deps.onChange();
+    }
+
+    /** Cancels the waiting copies whose events left the history. */
+    retain(): void {
+        for (const [copyId, event] of this.unanswered) {
+            if (this.deps.held(event) !== null) continue;
+            this.unanswered.delete(copyId);
+            this.deps.ports.cancel(copyId);
+        }
     }
 
     /** The user copied a code, so a failure is no longer worth showing. */
@@ -125,7 +151,12 @@ export class AutomaticCopy {
         }
     }
 
-    private copyInTime(code: string): Promise<boolean> {
+    private copyInTime(event: OtpEventRecord, expiresAt: number): Promise<boolean> {
+        const copyId = this.deps.newId();
+        this.unanswered.set(copyId, event);
+        const copy = this.deps.ports.copy(event.code, { copyId, expiresAt });
+        const answered = () => void this.unanswered.delete(copyId);
+        copy.then(answered, answered);
         return new Promise<boolean>((resolve) => {
             const timer = this.deps.setTimeout(() => done(false), COPY_TIMEOUT_MS);
             const done = (ok: boolean) => {
@@ -133,7 +164,7 @@ export class AutomaticCopy {
                 resolve(ok);
             };
             this.timers.add(timer);
-            this.deps.ports.copy(code).then(done, () => done(false));
+            copy.then(done, () => done(false));
         });
     }
 }

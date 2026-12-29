@@ -255,6 +255,7 @@
                 "web-extension/src/connector/automatic-copy.ts",
                 "web-extension/src/debug/synthetic-copy.ts",
                 "web-extension/src/background/clipboard.ts",
+                "web-extension/src/background/automatic-copies.ts",
                 "web-extension/src/background/history-badge.ts",
                 "web-extension/src/delivery/copy-setting.ts"
             ],

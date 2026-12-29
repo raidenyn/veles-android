@@ -5,7 +5,9 @@ function rig(channel?: 'production' | 'development') {
     const data: Record<string, unknown> = {};
     const local: Record<string, unknown> = {};
     const commits: unknown[] = [];
-    const hooks: { beforeCommit?: () => void } = {};
+    const hooks: { beforeCommit?: () => void; hold?: () => Promise<void> } = {};
+    let created = 0;
+    const clock = { now: 1_000_000 };
     let listener!: (
         value: unknown,
         sender: chrome.runtime.MessageSender,
@@ -30,8 +32,9 @@ function rig(channel?: 'production' | 'development') {
                 },
             },
             sendMessage: async (message: unknown) => {
-                writes.push(message);
                 const operationId = (message as { operationId: string }).operationId;
+                await hooks.hold?.();
+                writes.push(message);
                 hooks.beforeCommit?.();
                 const response = await new Promise<{ ok: boolean }>((resolve) => {
                     listener(
@@ -106,14 +109,16 @@ function rig(channel?: 'production' | 'development') {
         offscreen: {
             Reason: { CLIPBOARD: 'CLIPBOARD' },
             hasDocument: async () => false,
-            createDocument: async () => undefined,
+            createDocument: async () => {
+                created++;
+            },
             closeDocument: async () => undefined,
         },
     };
     const locks = {
         request: (_name: string, _options: unknown, callback: () => Promise<unknown>) => callback(),
     };
-    setupBackgroundServices(api as unknown as typeof chrome, locks, channel);
+    setupBackgroundServices(api as unknown as typeof chrome, locks, channel, () => clock.now);
     const sender = {
         id: 'extension',
         url: 'chrome-extension://extension/connector.html',
@@ -148,6 +153,8 @@ function rig(channel?: 'production' | 'development') {
         local,
         commits,
         hooks,
+        clock,
+        created: () => created,
     };
 }
 
@@ -287,8 +294,29 @@ async function autoCopy(on: boolean | undefined) {
     const r = rig();
     const { token } = await r.send({ type: 'veles.lifecycle.activate' });
     if (on !== undefined) r.local[SETTING] = { version: 1, automaticCopy: on };
-    const message = { type: 'veles.clipboard.auto-copy', token, code: '00A1B2' };
-    return { ...r, token, message };
+    const request = (code = '00A1B2') => ({
+        type: 'veles.clipboard.auto-copy',
+        token,
+        code,
+        copyId: crypto.randomUUID(),
+        expiresAt: r.clock.now + 60_000,
+    });
+    const message = request();
+    const cancel = (copyId: string) => r.send({ type: 'veles.clipboard.cancel', token, copyId });
+    return { ...r, token, message, request, cancel };
+}
+
+/** The clipboard page answers only after `release`; `reached` resolves when it got a code. */
+function heldPage(hooks: { hold?: () => Promise<void> }) {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let arrived!: () => void;
+    const reached = new Promise<void>((resolve) => (arrived = resolve));
+    hooks.hold = () => {
+        arrived();
+        return released;
+    };
+    return { release, reached };
 }
 
 describe('automatic copy in the worker', () => {
@@ -365,6 +393,83 @@ describe('automatic copy in the worker', () => {
         expect(
             await r.send({ type: 'veles.clipboard.copy', token: r.token, code: '012345' }),
         ).toEqual({ ok: true });
+    });
+});
+
+describe('a waiting automatic copy in the worker', () => {
+    it('does not write a code whose phone was removed while the copy waited', async () => {
+        const r = await autoCopy(true);
+        const page = heldPage(r.hooks);
+        const copy = r.send(r.message);
+        await page.reached;
+
+        expect(await r.cancel(r.message.copyId)).toEqual({ ok: true });
+        page.release();
+
+        expect(await copy).toEqual({ ok: false });
+        expect(r.commits).toEqual([{ ok: false }]);
+    });
+
+    it('does not write a code whose lifetime ended while the copy waited', async () => {
+        const r = await autoCopy(true);
+        r.hooks.beforeCommit = () => (r.clock.now = r.message.expiresAt);
+
+        expect(await r.send(r.message)).toEqual({ ok: false });
+        expect(r.commits).toEqual([{ ok: false }]);
+    });
+
+    it('writes at most once when the cancel arrives after the commit', async () => {
+        const r = await autoCopy(true);
+        const sent = r.send(r.message);
+        await vi.waitFor(() => expect(r.commits).toEqual([{ ok: true }]));
+
+        await r.cancel(r.message.copyId);
+
+        expect(r.writes).toHaveLength(1);
+        expect([{ ok: true }, { ok: false }]).toContainEqual(await sent);
+    });
+
+    it('copies only the other phone when one of two waiting copies is cancelled', async () => {
+        const r = await autoCopy(true);
+        const page = heldPage(r.hooks);
+        const other = r.request('123456');
+        const first = r.send(r.message);
+        const second = r.send(other);
+        await page.reached;
+
+        await r.cancel(r.message.copyId);
+        page.release();
+
+        expect(await first).toEqual({ ok: false });
+        expect(await second).toEqual({ ok: true });
+        expect(r.commits).toEqual([{ ok: false }, { ok: true }]);
+        expect(r.writes.at(-1)).toMatchObject({ code: '123456' });
+    });
+
+    it.each([
+        ['no copy id', { copyId: 'x' }],
+        ['no end time', { expiresAt: null }],
+    ])('refuses a request with %s', async (_name, patch) => {
+        const r = await autoCopy(true);
+
+        expect(await r.send({ ...r.message, ...patch })).toEqual({ ok: false });
+        expect(await r.send({ type: r.message.type, token: r.token, code: '00A1B2' })).toEqual({
+            ok: false,
+        });
+        expect(r.created()).toBe(0);
+    });
+
+    it('takes a cancel only from the page with its token', async () => {
+        const r = await autoCopy(true);
+        const page = heldPage(r.hooks);
+        const copy = r.send(r.message);
+        await page.reached;
+        const cancel = { type: 'veles.clipboard.cancel', copyId: r.message.copyId };
+
+        expect(await r.send({ ...cancel, token: 'other' })).toEqual({ ok: false });
+        page.release();
+
+        expect(await copy).toEqual({ ok: true });
     });
 });
 
