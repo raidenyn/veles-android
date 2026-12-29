@@ -1997,6 +1997,9 @@ function assertPublishInstallerGate(source) {
   for (const job of ['guard', 'build-windows', 'build-macos', 'rebuild-windows', 'rebuild-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos']) {
     assert.ok(gateNeeds.includes(job), `gate-installer must depend directly on ${job}`);
   }
+  // Only what `validate` checked leaves the gate: the hashes of the two signed installers.
+  assert.match(gate, /validate --bundle "\$bundle" --commit "\$COMMIT" --platform "\$PLATFORM" \\\n\s+--approved-containers "\$RUNNER_TEMP\/approved-containers\.json"/, 'the gate must hand over the checked hashes');
+  assert.match(gate, /name: approved-containers\n          path: \$\{\{ runner\.temp \}\}\/approved-containers\.json\n          if-no-files-found: error\n/, 'the gate must upload the checked hashes');
   for (const platform of ['windows', 'macos']) {
     const download = steps(gate).map((step) => step.join('\n')).find((text) => text.includes(`name: verified-${platform}\n`));
     assert.ok(download, `gate-installer must download verified-${platform}`);
@@ -2068,6 +2071,14 @@ function assertPublishDraftJob(source) {
   assert.match(draft, /uses: actions\/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/new\/\*/, 'draft must attest the new assets');
   assert.match(draft, /gh release create "\$TAG" --draft --target "\$GITHUB_SHA" --title "Veles \$TAG" \\\n\s+--notes-file "\$RUNNER_TEMP\/release-plan\/notes\.md" "\$RUNNER_TEMP"\/assets\/\*/, 'draft must create a draft at the release commit with the staged assets');
   assert.match(draft, /name: expected-digests\n/, 'draft must upload the recorded digests');
+  assertPublishDraftTakesCheckedInstallers(draft);
+}
+
+// The installers are compared with the gate's hashes while staging, before anything is attested.
+function assertPublishDraftTakesCheckedInstallers(draft) {
+  assert.match(draft, /if: \$\{\{ needs\.plan\.outputs\.installer == 'RELEASE' \}\}\n        with:\n          name: approved-containers\n          path: \$\{\{ runner\.temp \}\}\/approved-containers\n/, 'draft must take the checked hashes of an installer release');
+  assert.match(draft, /if \[ "\$INSTALLER" = RELEASE \]; then(?:(?!\n          fi\n)[\s\S])*inputs\+=\(--approved-containers "\$RUNNER_TEMP\/approved-containers\/approved-containers\.json"\)/, 'draft must stage an installer only against the checked hashes');
+  assert.ok(draft.indexOf('release_assets.py stage') < draft.indexOf('uses: actions/attest-build-provenance@'), 'draft must compare before it attests');
 }
 
 // publish: approval, draft digest check, atomic RELEASE tags, date-tag re-check, then publication.
@@ -2327,6 +2338,12 @@ test('the publish caller contract rejects trigger, guard, selection, credential,
     'draft before ready': (text) => text.replace('    needs: [guard, plan, ready]\n', '    needs: [guard, plan]\n'),
     'draft pushes tags': (text) => text.replace('          echo "release-id=$id" >> "$GITHUB_OUTPUT"\n', '          echo "release-id=$id" >> "$GITHUB_OUTPUT"\n          git push origin --tags\n'),
     'draft skips the installer version': (text) => text.replace('"$embedded" != "$INSTALLER_VERSION"', '"$embedded" = "$INSTALLER_VERSION"'),
+    'draft stages without the checked hashes': (text) => text.replace('              inputs+=(--approved-containers "$RUNNER_TEMP/approved-containers/approved-containers.json")\n', '').replace('            inputs+=(--approved-containers "$RUNNER_TEMP/approved-containers/approved-containers.json")\n', ''),
+    'attestation before staging': (text) => {
+      const attest = text.match(/      - name: Attest build provenance of the new assets\n[\s\S]*?subject-path: [^\n]*\n/)[0];
+      return text.replace(attest, '').replace('      - name: Check the built artifacts and their embedded versions', `${attest}      - name: Check the built artifacts and their embedded versions`);
+    },
+    'gate hands over nothing': (text) => text.replace(' \\\n            --approved-containers "$RUNNER_TEMP/approved-containers.json"', ''),
     'draft without attestation': (text) => text.replace('uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n', 'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n'),
     'publish before digest check': (text) => text.replace('python3 -I scripts/release_assets.py verify-draft', 'echo skipped verify'),
     'publish pushes CARRY tags': (text) => text.replace('refs="$(python3 -I scripts/release_plan.py tags --plan-json "$RUNNER_TEMP/release-plan/plan.json")"', 'refs="$(jq -r \'.components[] | select(.action == "CARRY") | "refs/tags/" + .tag\' "$RUNNER_TEMP/release-plan/plan.json")"'),

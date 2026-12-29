@@ -927,8 +927,8 @@ def job_block(source, job):
 def check_release_build(source):
     errors = []
     executable = strip_yaml_comments(source)
-    # Native installers are built only by build-pr-installers.yml (debug) and the release
-    # publisher. This label/change-driven build caller must neither define native jobs nor
+    # Native installers are built only by build-pr-installers.yml (debug), the comparison of two
+    # builds and the release publisher. This label/change-driven build caller must neither define native jobs nor
     # select a native build kind.
     for job in ("native-windows", "native-macos", "windows", "macos"):
         if job_block(source, job):

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -2580,6 +2581,22 @@ class ValidateBundleTests(unittest.TestCase):
             shutil.copytree(self.golden, self.bundle)
             edit_report(self.bundle, "reports/windows-x86_64.json", lambda r: r["unsigned"].pop("rebuild_report"))
             self.assertBlocked("rebuild report")
+
+    def cli_validate(self, approved: Path, commit: str = COMMIT) -> int:
+        with mock.patch.object(sys, "stdout", io.StringIO()):
+            return gate.main(["validate", "--bundle", str(self.bundle), "--commit", commit, "--platform", "both", "--approved-containers", str(approved)])
+
+    def test_validate_hands_over_the_hashes_of_the_checked_containers(self) -> None:
+        approved = self.work / "approved.json"
+        self.assertEqual(self.cli_validate(approved), 0)
+        checked = {platform: self.report(TARGET[platform])["containers"][0]["post_sign_sha256"] for platform in ("windows", "macos")}
+        self.assertEqual(json.loads(approved.read_text()), {"schema": 1, "commit": COMMIT, "containers": checked})
+
+    def test_validate_leaves_no_hashes_after_an_error(self) -> None:
+        approved = self.work / "approved.json"
+        approved.write_text("an older run's file")
+        self.assertEqual(self.cli_validate(approved, OTHER_COMMIT), 1)
+        self.assertFalse(approved.exists())
 
     def test_complete_pipeline_bundle_is_eligible(self) -> None:
         self.assertEqual(self.validate(), [])

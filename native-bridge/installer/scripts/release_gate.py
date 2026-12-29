@@ -2557,6 +2557,16 @@ def validate(bundle: Path, expected_commit: str, platforms: str | Sequence[str])
     return errors
 
 
+def approved_containers(bundle: Path, commit: str) -> dict:
+    """The hashes of the signed containers of a bundle that ``validate`` accepted, per platform."""
+    targets = load_json(bundle / "evidence.json")["targets"]
+    containers = {
+        target.split("-", 1)[0]: load_json(bundle / rel)["containers"][0]["post_sign_sha256"]
+        for target, rel in sorted(targets.items())
+    }
+    return {"schema": SCHEMA, "commit": commit, "containers": containers}
+
+
 def _validate_context(context: Any, expected_commit: str, expected_targets: Sequence[str]) -> list[str]:
     if not isinstance(context, dict):
         return ["context is missing"]
@@ -3068,6 +3078,7 @@ def _parser() -> argparse.ArgumentParser:
     val.add_argument("--bundle", type=Path, required=True)
     val.add_argument("--commit", required=True)
     val.add_argument("--platform", choices=("windows", "macos", "both"), required=True)
+    val.add_argument("--approved-containers", type=Path)
     dbg = sub.add_parser("package-debug")
     dbg.add_argument("--platform", choices=("windows", "macos"), required=True)
     dbg.add_argument("--tree", type=Path, required=True)
@@ -3117,7 +3128,12 @@ def _cmd_compare_builds(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
+    approved = args.approved_containers
+    if approved:
+        approved.unlink(missing_ok=True)  # an earlier file must not outlive a refused bundle
     errors = validate(args.bundle, args.commit, args.platform)
+    if approved and not errors:
+        approved.write_bytes(canonical_json(approved_containers(args.bundle, args.commit)))
     for error in errors:
         print(f"BLOCKED: {error}")
     print("ELIGIBLE" if not errors else f"NOT ELIGIBLE: {len(errors)} defect(s)")

@@ -808,7 +808,15 @@ jobs:
           fi
           python3 -I "$gate" bundle --reports-root "$root" --bundle "$bundle" --commit "$COMMIT" \
             --platform "$PLATFORM" "${descriptors[@]}"
-          python3 -I "$gate" validate --bundle "$bundle" --commit "$COMMIT" --platform "$PLATFORM"
+          python3 -I "$gate" validate --bundle "$bundle" --commit "$COMMIT" --platform "$PLATFORM" \
+            --approved-containers "$RUNNER_TEMP/approved-containers.json"
+      # The draft job takes only installers with these hashes; a refused bundle leaves no file.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: approved-containers
+          path: ${{ runner.temp }}/approved-containers.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: ${{ always() }}
         with:
@@ -959,6 +967,11 @@ jobs:
         with:
           name: verified-macos
           path: ${{ runner.temp }}/verified-macos
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: ${{ needs.plan.outputs.installer == 'RELEASE' }}
+        with:
+          name: approved-containers
+          path: ${{ runner.temp }}/approved-containers
       - name: Check the built artifacts and their embedded versions against the plan
         run: |
           set -euo pipefail
@@ -992,6 +1005,7 @@ jobs:
             cp "$RUNNER_TEMP/tree-windows/setup.exe" "$RUNNER_TEMP/in/installer/setup.exe"
             cp "$RUNNER_TEMP/tree-macos/Veles Bridge Installer.dmg" "$RUNNER_TEMP/in/installer/Veles Bridge Installer.dmg"
             inputs+=(--input "installer=$RUNNER_TEMP/in/installer")
+            inputs+=(--approved-containers "$RUNNER_TEMP/approved-containers/approved-containers.json")
           fi
           plan="$RUNNER_TEMP/release-plan"
           mkdir -p "$RUNNER_TEMP/expected"
