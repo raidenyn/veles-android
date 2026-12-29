@@ -76,14 +76,14 @@ Source: criteria
 - Reversible: holds — page logic, tests and documentation only; no requirement is removed or renamed and no data changes.
 - No staged review required: holds — no planned step is an Ask or a Stop of the policy.
 
-Re-check: holds
+Re-check: holds (apply)
 Batched review: 2 rounds, clean
 
 ## Decided without you
 
 - The issue has no Start section, no task file and no comment, so there was no reconcile step; its text is the task.
 - Review mode: batch, by the criteria.
-- Re-check: holds
+- Re-check: holds (apply)
 - Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The specification `protected-record-session` says that every failed authentication consumes an attempt; it gets the same exception as `chrome-connector-page`. `reconnect-authentication` says that a rejection shows the generic failure state; it now says when. The policy's row about a changed contract does not apply: the messages, the phone's answer and the client's answer to it stay, and only the page's display and its next connect change.
