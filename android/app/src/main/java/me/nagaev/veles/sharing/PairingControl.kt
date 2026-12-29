@@ -24,7 +24,11 @@ internal sealed interface PairingPhase {
  * Derives the phase from the one pairing window on each read. It stores only which window was
  * dismissed and the fingerprint of one window.
  */
-internal class PairingControl(private val window: PairingWindow, private val clock: () -> Long) {
+internal class PairingControl(
+    private val window: PairingWindow,
+    private val clock: () -> Long,
+    private val onOpened: (WindowSnapshot) -> Unit,
+) {
     private val lock = Any()
     private var dismissedGeneration = 0
     private var fingerprint: Pair<Int, String>? = null
@@ -35,6 +39,7 @@ internal class PairingControl(private val window: PairingWindow, private val clo
             false
         } else {
             window.open()
+            onOpened(window.snapshot())
             true
         }
     }

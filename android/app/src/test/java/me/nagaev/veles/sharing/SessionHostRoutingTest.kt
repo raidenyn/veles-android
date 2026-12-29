@@ -1,7 +1,11 @@
 package me.nagaev.veles.sharing
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.pairing.Decision
@@ -378,13 +382,90 @@ class SessionHostRoutingTest {
         }
     }
 
-    private fun endpoint(admission: PairingAdmission = admission()) = PairingEndpoint(
-        clock = { clock.now },
+    @Test
+    fun the_window_closes_at_its_deadline_without_any_access() = runTest {
+        val time = { testScheduler.currentTime }
+        val admission = PairingAdmission(clock = time)
+        val endpoint = endpoint(admission, time, timedScope())
+        assertTrue(endpoint.control.start())
+        assertEquals(Decision.Allow, admission.paAllowed(CONN))
+        assertEquals(Decision.Reject, admission.paAllowed(CONN))
+        val changes = SharingRuntime.changes.value
+
+        advanceTimeBy(WINDOW_MILLIS - 1)
+        runCurrent()
+        assertEquals(changes, SharingRuntime.changes.value)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+        assertEquals("the record of the connection is gone", Decision.Allow, admission.paAllowed(CONN))
+    }
+
+    @Test
+    fun a_clock_that_lags_makes_the_job_wait_again() = runTest {
+        var lag = 0L
+        val time = { testScheduler.currentTime - lag }
+        val admission = PairingAdmission(clock = time)
+        val endpoint = endpoint(admission, time, timedScope())
+        endpoint.control.start()
+        val changes = SharingRuntime.changes.value
+
+        lag = SLEEP_MILLIS
+        advanceTimeBy(WINDOW_MILLIS)
+        runCurrent()
+        assertEquals("the deadline has not passed on the clock", changes, SharingRuntime.changes.value)
+
+        advanceTimeBy(SLEEP_MILLIS)
+        runCurrent()
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+    }
+
+    @Test
+    fun an_old_deadline_leaves_a_new_window_open() = runTest {
+        val time = { testScheduler.currentTime }
+        val endpoint = endpoint(time = time, scope = timedScope())
+        endpoint.control.start()
+        advanceTimeBy(SLEEP_MILLIS)
+        endpoint.control.cancel()
+        endpoint.control.start()
+        val code = endpoint.control.code()
+
+        advanceTimeBy(WINDOW_MILLIS - SLEEP_MILLIS)
+        runCurrent()
+
+        assertTrue(endpoint.window.isOpen())
+        assertEquals(code, endpoint.control.code())
+        endpoint.shutdown()
+    }
+
+    @Test
+    fun shutdown_leaves_no_job_waiting_for_the_window() = runTest {
+        val scope = timedScope()
+        val endpoint = endpoint(time = { testScheduler.currentTime }, scope = scope)
+        endpoint.control.start()
+        runCurrent()
+
+        endpoint.shutdown()
+        advanceUntilIdle()
+
+        assertEquals("nothing waited for the deadline", 0L, testScheduler.currentTime)
+    }
+
+    private fun TestScope.endpoint(
+        admission: PairingAdmission = admission(),
+        time: () -> Long = { clock.now },
+        scope: CoroutineScope = backgroundScope,
+    ) = PairingEndpoint(
+        clock = time,
         trust = NoTrust,
         proofs = ProofRegistry(),
         admission = admission,
         coreFactory = { core },
+        scope = scope,
     )
+
+    private fun TestScope.timedScope() = CoroutineScope(StandardTestDispatcher(testScheduler))
 
     private fun admission() = PairingAdmission(clock = { clock.now })
 
@@ -436,6 +517,9 @@ class SessionHostRoutingTest {
 
     private companion object {
         const val ROLLING_ATTEMPTS = 5
+        const val WINDOW_MILLIS = 300_000L
+        const val SLEEP_MILLIS = 10_000L
+        const val CONN = 7_000L
         const val U8_MASK = 0xFF
         const val HELLO = 0x06
         const val SIGNATURE = 0x07

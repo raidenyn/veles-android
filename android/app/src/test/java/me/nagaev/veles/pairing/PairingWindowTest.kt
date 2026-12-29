@@ -125,6 +125,35 @@ class PairingWindowTest : PairingTestBase() {
         assertFalse(refusal.message.orEmpty().contains("42"))
     }
 
+    @Test
+    fun closeExpired_ends_its_own_generation_at_the_deadline() {
+        val window = PairingWindow({ now })
+        val opened = window.open()
+
+        now = 299_999L
+        assertFalse(window.closeExpired(1))
+        assertTrue(window.isOpen())
+
+        now = 300_000L
+        assertTrue(window.closeExpired(1))
+        assertArrayEquals(ByteArray(6), opened.code.copyBytes())
+        assertTrue("an earlier access ended it", window.closeExpired(1))
+    }
+
+    @Test
+    fun closeExpired_leaves_another_generation_alone() {
+        val window = PairingWindow({ now })
+        window.open()
+        window.cancel()
+        assertFalse("cancelled, not expired", window.closeExpired(1))
+
+        window.open()
+        now = 300_000L
+
+        assertFalse(window.closeExpired(1))
+        assertTrue(window.closeExpired(2))
+    }
+
     private fun draw(value: Long): ByteArray = byteArrayOf(
         (value ushr 24).toByte(),
         (value ushr 16).toByte(),

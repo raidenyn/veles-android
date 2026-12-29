@@ -1,6 +1,7 @@
 package me.nagaev.veles.sharing
 
 import me.nagaev.veles.pairing.PairingWindow
+import me.nagaev.veles.pairing.WindowSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,7 +11,8 @@ import org.junit.Test
 class PairingControlTest {
     private var now = 0L
     private val window = PairingWindow({ now })
-    private val control = PairingControl(window) { now }
+    private val opened = mutableListOf<WindowSnapshot>()
+    private val control = PairingControl(window, { now }, opened::add)
 
     /** What the machine calls at a verified cB. */
     private fun consume() = window.cancel()
@@ -26,6 +28,16 @@ class PairingControlTest {
         assertTrue(control.start())
         assertEquals(PairingPhase.Open(1, 300_000L), control.phase())
         assertEquals(String(window.codeBytes(), Charsets.US_ASCII), control.code())
+    }
+
+    @Test
+    fun eachOpenedWindowIsReportedOnce() {
+        control.start()
+        control.start()
+        control.cancel()
+        control.start()
+
+        assertEquals(listOf(1, 2), opened.map { it.generation })
     }
 
     @Test

@@ -16,9 +16,10 @@ data class WindowSnapshot(val generation: Int, val remainingMillis: Long?, val e
  * The phone's single pairing window.
  *
  * At most one window is open; it lasts 300 s on the injected monotonic clock
- * (convention: [SystemClock.elapsedRealtime]). Expiry is checked lazily on every
- * access, so every observation and every password-sensitive deadline check after
- * 300 s sees a closed window with an erased code. Nothing is persisted: a process
+ * (convention: [SystemClock.elapsedRealtime]). Expiry is checked on every access, so
+ * every observation and every password-sensitive deadline check after 300 s sees a
+ * closed window with an erased code; the owner also calls [closeExpired] at the
+ * deadline, so that the code goes when nothing reads the window. Nothing is persisted: a process
  * restart starts with no window and no code by construction.
  */
 class PairingWindow(
@@ -81,6 +82,15 @@ class PairingWindow(
         expireIfNeeded(now)
         if (code != null) end = WindowEnd(expired = false, atMillis = now)
         clear()
+    }
+
+    /**
+     * True when [generation] is the latest window and its deadline ended it, in this call or in
+     * an earlier access. Any other generation is left alone.
+     */
+    fun closeExpired(generation: Int): Boolean = synchronized(lock) {
+        expireIfNeeded(clock())
+        generation == this.generation && end?.expired == true
     }
 
     /** The state of the latest window; a window at or past 300 s is closed first. */

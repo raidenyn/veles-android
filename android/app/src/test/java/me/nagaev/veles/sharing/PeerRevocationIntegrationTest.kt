@@ -124,6 +124,7 @@ class PeerRevocationIntegrationTest {
             proofs = proofs,
             admission = PairingAdmission(clock = { clock.now }),
             coreFactory = { core },
+            scope = backgroundScope,
             onPairFingerprint = { fingerprints += it },
         )
         host = SessionHost(

@@ -120,7 +120,7 @@ class ConnectionsPairingRemovalTest {
     @Before
     fun attach() {
         SharingState.updateTrustStatus(TrustStatus.OK)
-        SharingRuntime.attach(SharingRuntime.Live(coordinator, PairingControl(window) { now }) { scope.launch {} })
+        SharingRuntime.attach(SharingRuntime.Live(coordinator, PairingControl(window, { now }) {}) { scope.launch {} })
     }
 
     @After

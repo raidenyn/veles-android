@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.nagaev.veles.BuildConfig
@@ -218,6 +219,7 @@ internal class SharingService : Service() {
             proofs = proofs,
             admission = EntryPointAccessors.fromApplication(applicationContext, PairingAdmissionEntryPoint::class.java)
                 .pairingAdmission(),
+            scope = scope,
             onPairFingerprint = BuildSessionExtensions::publishPairFingerprint,
         )
         val host = SessionHost(
@@ -628,13 +630,17 @@ internal class PairingEndpoint(
     private val proofs: ProofRegistry,
     private val admission: PairingAdmission,
     coreFactory: () -> PairingCore = { VelesPairingCore() },
+    private val scope: CoroutineScope,
     private val onPairFingerprint: (String) -> Unit = {},
 ) {
     private val core: PairingCore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { coreFactory() }
     internal val window = PairingWindow(clock)
 
     /** The phases the UI shows for [window]. */
-    internal val control = PairingControl(window, clock)
+    internal val control = PairingControl(window, clock) { opened -> closeAtDeadline(opened.generation) }
+
+    /** Waits for the deadline of the latest window that [control] opened. */
+    private var deadline: Job? = null
 
     /** One connection's machine; [conn] is the process-unique generation serial. */
     fun connection(conn: Long): PairingConnection = PhonePairingMachine(
@@ -653,8 +659,31 @@ internal class PairingEndpoint(
         },
     )
 
+    /**
+     * Erases the code when the window of [generation] is over, also when nothing reads it. A
+     * delay does not run while the phone sleeps deeply, so the time that is left is read again.
+     */
+    private fun closeAtDeadline(generation: Int) {
+        deadline?.cancel()
+        deadline = scope.launch {
+            var left = remainingMillis(generation)
+            while (left != null) {
+                delay(left)
+                left = remainingMillis(generation)
+            }
+            if (window.closeExpired(generation)) {
+                admission.onWindowClosed()
+                SharingRuntime.changed()
+            }
+        }
+    }
+
+    private fun remainingMillis(generation: Int): Long? = window.snapshot().takeIf { it.generation == generation }?.remainingMillis
+
     /** Erases the pairing code and the pairing id; live executions are closed by the host. */
     fun shutdown() {
+        deadline?.cancel()
+        deadline = null
         window.cancel()
         admission.onWindowClosed()
     }
