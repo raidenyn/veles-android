@@ -37,7 +37,8 @@ import { createStandardManifest } from '../../verify/lib/checksum-manifest.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const WEB_EXT_DIR = resolve(__dirname, '..');
-const DIST_DIR = join(WEB_EXT_DIR, 'dist');
+// `package.mjs [folder]`: the built folder to zip, `dist/` by default.
+const DIST_DIR = resolve(WEB_EXT_DIR, process.argv[2] ?? 'dist');
 const BUILD_DIR = resolve(WEB_EXT_DIR, '..', 'build', 'web-extension');
 
 // Fixed mtime: zip DOS date floor is 1980-01-01, but any constant works for
@@ -97,7 +98,7 @@ async function main() {
 
     const builtManifest = readJson(join(DIST_DIR, 'manifest.json'));
     if (typeof builtManifest.version !== 'string' || builtManifest.version.length === 0) {
-        fail('dist/manifest.json missing a string "version".');
+        fail(`${DIST_DIR}/manifest.json is missing a string "version".`);
     }
     const version = builtManifest.version;
 

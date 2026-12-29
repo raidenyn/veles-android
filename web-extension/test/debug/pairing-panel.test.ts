@@ -468,7 +468,7 @@ describe('Chrome debug peer management', () => {
     });
 
     it('every peer-management string is forbidden in the production bundle guard', () => {
-        const guard = readFileSync(new URL('../bundle.test.ts', import.meta.url), 'utf8');
+        const guard = readFileSync(new URL('../release-bundle.ts', import.meta.url), 'utf8');
 
         const missing = NEW_PANEL_STRINGS.filter((needle) => !guard.includes(`'${needle}'`));
         expect(missing).toEqual([]);

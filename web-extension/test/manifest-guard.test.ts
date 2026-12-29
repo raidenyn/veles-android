@@ -3,6 +3,7 @@ import {
     DEVELOPMENT_EXTENSION_ID,
     VELES_EXTENSION_ID,
     buildExtensionManifest,
+    resolveBuildIdentity,
     resolveReleaseIdentity,
 } from '../src/manifest';
 
@@ -153,5 +154,41 @@ describe('release identity (production vs development)', () => {
         expect(JSON.stringify(buildExtensionManifest())).not.toContain('chrome-extension://');
         expect(buildExtensionManifest()).not.toHaveProperty('key');
         expect(buildExtensionManifest()).not.toHaveProperty('externally_connectable');
+    });
+});
+
+describe('build identity (channel of a build)', () => {
+    const read = (): string =>
+        JSON.stringify({
+            channel: 'production',
+            extension_id: 'bbbbbbbbbbbbbbbbcccccccccccccccc',
+            host_name: 'me.nagaev.veles.bridge',
+        });
+
+    it('takes the production channel without an id, and development by default', () => {
+        expect(resolveBuildIdentity({ VELES_RELEASE_CHANNEL: 'production' }, read)).toEqual({
+            channel: 'production',
+        });
+        expect(resolveBuildIdentity({}, read).channel).toBe('development');
+        expect(
+            resolveBuildIdentity({ VELES_RELEASE_CHANNEL: '', VELES_RELEASE_CONFIG: '' }, read)
+                .channel,
+        ).toBe('development');
+        expect(resolveBuildIdentity({ VELES_RELEASE_CONFIG: 'a.json' }, read)).toMatchObject({
+            channel: 'production',
+            extensionId: 'bbbbbbbbbbbbbbbbcccccccccccccccc',
+        });
+    });
+
+    it('fails on an unknown channel or on both settings', () => {
+        expect(() => resolveBuildIdentity({ VELES_RELEASE_CHANNEL: 'beta' }, read)).toThrow(
+            /channel/,
+        );
+        expect(() =>
+            resolveBuildIdentity(
+                { VELES_RELEASE_CHANNEL: 'production', VELES_RELEASE_CONFIG: 'a.json' },
+                read,
+            ),
+        ).toThrow(/both/);
     });
 });
