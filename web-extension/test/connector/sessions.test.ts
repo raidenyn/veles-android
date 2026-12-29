@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SESSION_QUEUE_LIMIT, QueueOverflow, SerialQueue } from '../../src/session/queue';
 import { SESSION_TICK_MS, SessionManager } from '../../src/connector/sessions';
+import { preauthReject } from '../../src/pairing/frames';
 import { decodeFrame } from '../../src/session/frames';
 import type { ApplicationHandler } from '../../src/session/engine';
 import { Direction, FrameType, RecordType } from '../../src/session/wire';
@@ -324,6 +325,37 @@ describe('serialized connector sessions', () => {
         await send;
         const record = await side.openClientRecord(posted.bytes, 1n);
         expect(record.type).toBe(RecordType.EVENT_ACK);
+    });
+
+    it('tells a rejection by the phone from other failures', async () => {
+        const fixture = await createManagerFixture({ hint: 'winrt:phone-a' });
+        await connectForSession(fixture);
+        const port = fixture.currentPort();
+        const opened = fixture.manager.open(HANDLE_CONNECTION, fixture.peerId);
+        await ackSend(port, await nextSend(port));
+
+        await emitRecord(port, HANDLE_CONNECTION, preauthReject());
+        await flush();
+
+        await expect(opened).resolves.toEqual({ result: 'refused' });
+        await ackDisconnect(port, HANDLE_CONNECTION);
+    });
+
+    it('keeps a rejection when the link ends at once', async () => {
+        const fixture = await createManagerFixture({ hint: 'winrt:phone-a' });
+        await connectForSession(fixture);
+        const port = fixture.currentPort();
+        const opened = fixture.manager.open(HANDLE_CONNECTION, fixture.peerId);
+        await ackSend(port, await nextSend(port));
+
+        const record = emitRecord(port, HANDLE_CONNECTION, preauthReject());
+        const lost = port.emit(
+            disconnectedEvent({ request_id: undefined, connection_handle: HANDLE_CONNECTION }),
+        );
+        await Promise.all([record, lost]);
+        await flush();
+
+        await expect(opened).resolves.toEqual({ result: 'refused' });
     });
 
     it('metadata unchanged on failure and on stale completion', async () => {
