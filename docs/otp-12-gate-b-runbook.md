@@ -6,9 +6,24 @@ not contain a run. The matrix stays `decision: OPEN` and `gate_b_accepted: false
 separate adjudication records a verdict, which is outside this tooling.
 
 The Gate D matrix (`docs/gate-d/matrix.json`) holds one row for each row of this matrix, maps it to later evidence and holds the
-owner's Gate B decision for the release candidate. A case without later evidence is run on the signed candidate with the
-procedure below and recorded in the Gate D matrix (`docs/releasing.md`, "Gate D record"), with its evidence under
-`docs/evidence/gate-d/`.
+owner's Gate B decision for the release candidate. A case without later evidence is run with the procedure below and
+recorded in the Gate D matrix (`docs/releasing.md`, "Gate D record"), with its evidence under `docs/evidence/gate-d/`.
+
+## What each case runs on
+
+The signed candidate (the release app and the production extension) has no `GATE_B_*` broadcast, no scheduled push,
+no `VelesProbe` log, no `velesDebug` command and no synthetic copy button.
+
+- **Signed candidate:** `background-delivery`, `bluetooth-interruption`, `connector-restart`, `forced-discard`,
+  `forced-freeze`, `host-incompatible-recovery`, `host-restart`, `offscreen-copy` and `two-phone-lifecycle`, and any
+  repeat of `connector-closure`, `extension-search`, `host-closure`, `host-missing-recovery`, `protected-pull`
+  without its seeded records, `revocation` and `spake2-pairing`. A code comes from a test message with a made-up code,
+  never from a real account. The pull is the one Chrome makes by itself after each connection. Peers are removed on the
+  phone's Connections screen or the connector page. A field that only the debug tools show (session class, key
+  freshness, session or identity prefix) is recorded as not observed.
+- **Debug app and development extension built from the candidate's commit:** `fixture-retention-expiry`,
+  `locked-phone-20min` and `hint-reconnect-fresh-keys`, whose claims need the fixture, the scheduled push or the key
+  readout. The row records the identities of both artifacts and says that they are not the signed candidate.
 
 ## Prerequisites and conventions
 
@@ -18,7 +33,8 @@ procedure below and recorded in the Gate D matrix (`docs/releasing.md`, "Gate D 
 - **The extension artifact that observes the run is recorded as an identity.** A physical row
   records the observing artifact — channel, `version_name`, extension id, `dist/manifest.json`
   hash and the extension directory hash — never just "the extension". A development-channel
-  build is not a production artifact, and the row says so.
+  build is not a production artifact, and the row says so. A debug app is recorded the same way, with
+  its application id, version and APK hash.
 - **The non-evidentiary smoke run is never Gate B evidence.** A smoke run (seed, pull, a short
   scheduled push, the development-channel `pullAll()` path) exercises the fixture and the
   connector; its result is reported as a smoke run and can never fill a matrix row.
@@ -40,6 +56,10 @@ procedure below and recorded in the Gate D matrix (`docs/releasing.md`, "Gate D 
   hashes only.
 
 ## Common commands
+
+The broadcasts, the `VelesProbe` log and the `velesDebug` console below exist only in the debug app and the development
+extension. On the signed candidate the observations are the app's screens, the connector page, `chrome.tabs`, the OS
+clipboard and the host process.
 
 `<applicationId>` is `me.nagaev.veles.debug` for a plain debug build (`me.nagaev.veles.otp23`
 for the OTP-23 fixture build). The sharing service is not exported: enable and stop it from the
@@ -242,18 +262,20 @@ result, and the raw captures with the checksum catalog.
 
 **Rows.** `windows.A.offscreen-copy`, `macos.A.offscreen-copy`.
 
-**Steps.** 1. Open the connector's Diagnostics disclosure and press `Arm one background copy`
-(or `Copy synthetic code`). 2. Confirm the OS clipboard transitions from its previous content
-to the fixed synthetic code, correlated with the copy request. 3. Confirm the offscreen helper is
-gone afterwards and no native port belongs to it. 4. Optionally remove `clipboardWrite` from a
-throwaway copy of the extension to confirm the visible failure and retry path.
+**Steps.** 1. With a full session open and automatic copy on, put other text on the OS clipboard and have the phone send
+a new code from a test message. 2. Confirm the OS clipboard changes from that text to this code. 3. Confirm the offscreen
+helper is gone afterwards and no native port belongs to it. 4. Optionally remove `clipboardWrite` from a throwaway copy of
+the extension to confirm the visible failure and retry path.
+
+**Development build only.** `Arm one background copy` and `Copy synthetic code` in the Diagnostics disclosure copy a fixed
+synthetic code. They help to diagnose the helper and do not replace steps 1 and 2.
 
 **Commands.** `chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})` before and
-after; Windows `Get-Clipboard`, macOS `pbpaste`; the connector's diagnostic status line; the
+after; Windows `Get-Clipboard`, macOS `pbpaste`; the connector's Automatic copy section; the
 extension service worker console.
 
-**Record.** Clipboard before and after, the correlation id, the helper presence and teardown,
-the failure and retry results if run, and the correlated transition as the `clipboard_transition`
+**Record.** Clipboard before and after, the arrival and copy times, the helper presence and teardown,
+the failure and retry results if run, and the transition as the `clipboard_transition`
 evidence field.
 
 ## forced-freeze
@@ -476,8 +498,8 @@ timestamps, and the raw captures with the checksum catalog.
 
 - This runbook describes runs; it contains none. The committed matrix stays `OPEN` with
   `gate_b_accepted: false` and every row `NOT RUN`.
-- Only a debug APK and a development-channel extension are described. A production artifact or
-  a signed build changes the recorded identities and must be recorded as such.
+- The commands below are those of the debug app and the development extension, except where a section
+  says otherwise; "What each case runs on" says which cases run on the signed candidate.
 - A validation pass by `docs/checks/check_gate_b_matrix.py` is necessary and not sufficient; the
   provenance anchor and the separate adjudication are recorded outside this repository tooling,
   and the decision is never written by the validator.

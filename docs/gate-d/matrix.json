@@ -580,7 +580,7 @@
       "status": "NOT RUN",
       "not_shown": "Five records with their lifetimes and the fixture across a restart; Gate C shows one record expiring",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
       }
     },
     {
@@ -592,7 +592,7 @@
       "status": "NOT RUN",
       "not_shown": "The task removal and the arrival on the computer while locked; Gate C shows the phone holding the code back while locked",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
       }
     },
     {
@@ -704,7 +704,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
       }
     },
     {
@@ -962,7 +962,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
       }
     },
     {
@@ -1053,7 +1053,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Since d777bc8: #254 (the phone ends the link when sharing stops), #256, #258 and #262 (the phone now answers a removal before it closes the link; trust store checks), and this change's 82326ed7. The removal on the phone still ends the session and the codes to that computer. Not run again after these changes"
+        "unchanged": "Since d777bc8, among others: #254 (the phone ends the link when sharing stops), #256, #258 and #262 (the phone now answers a removal before it closes the link; trust store checks), #270, fd289c12 and 78d6c9da in the sharing service, and this change's 82326ed7. The removal on the phone still ends the session and the codes to that computer. Not run again after these changes"
       }
     },
     {
