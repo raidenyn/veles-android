@@ -153,6 +153,15 @@ storage until they expire, also when the connector page is reloaded, closed, fro
 a native port that had become ready clears them, not a missing bridge. The toolbar badge is global: it shows the
 number of live codes while the connector page is alive, and replaces the per-tab diagnostic badge.
 
+Note of 2026-12-29 (release candidate review): codes stay in Chrome's browser-session storage until they expire,
+also when the connector page closes. The capability `otp-chrome-history` requires this.
+
+Note of 2026-12-29 (owner decision, recorded in
+[`docs/gate-d/decisions.md`](https://github.com/raidenyn/veles-android/blob/master/docs/gate-d/decisions.md)):
+early versions may be published while Gate B is open, with a warning that says it is not the stable release. This
+replaces, for early versions, the conditions above that the app and the extension are not published or given to users
+before Gate B is accepted.
+
 This RFC is the canonical product and technical specification for sharing OTP
 transaction data between Veles Android and locally connected external devices:
 a Veles Chrome extension today, and a LILYGO T-WATCH-S3 family (ESP32-S3)

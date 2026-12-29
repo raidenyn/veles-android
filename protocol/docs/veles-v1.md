@@ -345,6 +345,9 @@ IDs, never line numbers. Anchors are stable section IDs
   - At most 5 attempts per `pairing_id`.
   - At most 5 attempts in any rolling 300-second (five-minute) interval across
     all pairing IDs (phone-side).
+  - These two budgets hold when sharing, Bluetooth or the app is stopped and
+    started again. Only a restart of the phone clears them. (The pairing window
+    and its `pairing_id` live in memory and end with the process.)
   - Exactly one SPAKE2 operation in flight phone-side; a second concurrent
     pairing execution is rejected generically without consuming an attempt.
   - The phone emits at most 1 fresh `pA` per connection and at most 5 fresh
@@ -1220,6 +1223,9 @@ last 16      GCM tag (AEAD authentication tag over ciphertext+AAD)
   independent (sec-bridge-bounds). Records larger than 4096 or with
   `ciphertext_length` inconsistent with the actual length reject.
 
+  The header is plaintext, so someone who listens nearby sees the type and the
+  length of each record, though not its content.
+
 ### 7.2 Sequence enforcement and counters
 
 <a id="sec-sequences"></a>
@@ -1949,7 +1955,10 @@ a disagreement is a defect that fails the executable checks.
      its handle.
   3. A requested `disconnect` first terminates affected in-flight requests
      with correlated `error`, then emits exactly one correlated
-     `disconnected`; no separate lifecycle event exists.
+     `disconnected`; no separate lifecycle event exists. `disconnected` says
+     that the connection handle is gone. The native link can end later: until
+     the host has seen it end, a new `connect` to that phone is answered
+     `busy`.
   4. Asynchronous link loss: first correlated `error` for each affected
      in-flight request, then exactly one unsolicited `disconnected`; no later
      `sent` or `message` may use that handle.
