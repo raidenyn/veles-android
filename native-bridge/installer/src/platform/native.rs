@@ -88,7 +88,7 @@ use super::{
     replace_file_checked, state_handle, state_relative, unsafe_path,
     validate_registration_manifest, write_durable_checked,
 };
-use crate::model::{FailureCode, InstallFailure, InstallResult, MAX_DOCUMENT_BYTES};
+use crate::model::{FailureCode, InstallFailure, InstallResult, MAX_DOCUMENT_BYTES, Target};
 use crate::paths::{InstallPaths, STATE_DIR};
 
 // Anchored, no-follow directory handles (Windows / macOS only): validation opens
@@ -459,6 +459,9 @@ pub(crate) fn native_read_registration(
     fs: &impl NativeFs,
     paths: &InstallPaths,
 ) -> InstallResult<Option<Registration>> {
+    if paths.target() == Target::MacosArm64 && !walk_macos_folders(paths, Walk::Check)? {
+        return Ok(None);
+    }
     read_registration_with(fs, paths.registration_path())
 }
 
@@ -514,7 +517,13 @@ pub(crate) fn native_publish_manifest(
 /// Windows), so it is not part of the private layout. Creating the chain is
 /// bounded to that one fixed path; an existing final directory must be a real
 /// directory, never a link, and no other path is created.
+///
+/// On macOS every folder between the home folder and the registration is walked instead: a link
+/// anywhere above would move the registration out of the user's own folders.
 fn ensure_registration_parent(paths: &InstallPaths) -> InstallResult<()> {
+    if paths.target() == Target::MacosArm64 {
+        return walk_macos_folders(paths, Walk::Create).map(drop);
+    }
     let parent = paths.registration_path().parent().ok_or_else(unsafe_path)?;
     match fs::symlink_metadata(parent) {
         Ok(metadata) => {
@@ -530,6 +539,66 @@ fn ensure_registration_parent(paths: &InstallPaths) -> InstallResult<()> {
                 return Err(unsafe_path());
             }
             Ok(())
+        }
+        Err(_) => Err(io_failure()),
+    }
+}
+
+/// Whether a walk may make the folders that are missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Walk {
+    Check,
+    Create,
+}
+
+/// Walks from `home` to `parent` one folder at a time and refuses a link or a non-folder, which
+/// is `UnsafePath`. `home` itself is not checked: the system chooses it. `false` when a folder is
+/// missing in [`Walk::Check`]; [`Walk::Create`] makes the missing ones, private to the user.
+pub(crate) fn walk_registration_folders(
+    home: &Path,
+    parent: &Path,
+    walk: Walk,
+) -> InstallResult<bool> {
+    let below = parent.strip_prefix(home).map_err(|_| unsafe_path())?;
+    let mut path = home.to_owned();
+    for folder in below.components() {
+        path.push(folder);
+        if is_real_folder(&path)? {
+            continue;
+        }
+        if walk == Walk::Check {
+            return Ok(false);
+        }
+        create_private_folder(&path)?;
+    }
+    Ok(true)
+}
+
+fn walk_macos_folders(paths: &InstallPaths, walk: Walk) -> InstallResult<bool> {
+    let parent = paths.registration_path().parent().ok_or_else(unsafe_path)?;
+    walk_registration_folders(paths.user_home(), parent, walk)
+}
+
+/// `false` when nothing is there.
+fn is_real_folder(path: &Path) -> InstallResult<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if is_link_like(&metadata) || !metadata.is_dir() => Err(unsafe_path()),
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(io_failure()),
+    }
+}
+
+fn create_private_folder(path: &Path) -> InstallResult<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(path) {
+        Ok(()) => Ok(()),
+        // Something appeared meanwhile: it has to pass the same check.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            is_real_folder(path).map(drop)
         }
         Err(_) => Err(io_failure()),
     }
@@ -799,7 +868,7 @@ pub(crate) fn read_back(file: &mut fs::File, expected: &[u8]) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Channel, Digest, Target};
+    use crate::model::{Channel, Digest};
     use crate::platform::{OwnedClaim, StateDocument, parse_manifest};
     use std::path::PathBuf;
 
@@ -1054,5 +1123,142 @@ mod tests {
             native_remove_owned(&fs, &entry).unwrap_err().code,
             FailureCode::CleanupPending
         );
+    }
+
+    // ---- the folders above Chrome's registration (macOS) ------------------------------------------
+
+    #[cfg(unix)]
+    const REGISTRATION_FOLDERS: [&str; 5] = [
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome",
+        "NativeMessagingHosts",
+    ];
+
+    /// Every path below `root` with its bytes; a folder is an empty entry.
+    #[cfg(unix)]
+    fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        entries.sort();
+        entries
+            .into_iter()
+            .flat_map(|path| {
+                if path.is_dir() {
+                    let mut below = tree(&path);
+                    below.insert(0, (path, Vec::new()));
+                    below
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    vec![(path, bytes)]
+                }
+            })
+            .collect()
+    }
+
+    /// A home whose folders above the registration exist up to `REGISTRATION_FOLDERS[depth]`,
+    /// which `plant` then creates as something that is not a folder of its own.
+    #[cfg(unix)]
+    fn home_with(tag: &str, depth: usize, plant: impl FnOnce(&Path)) -> (TempRoot, PathBuf) {
+        let temp = TempRoot::new(tag);
+        let home = temp.0.join("home");
+        let parent = REGISTRATION_FOLDERS[..depth]
+            .iter()
+            .fold(home.clone(), |path, folder| path.join(folder));
+        std::fs::create_dir_all(&parent).unwrap();
+        plant(&parent.join(REGISTRATION_FOLDERS[depth]));
+        (temp, home)
+    }
+
+    #[cfg(unix)]
+    fn registration_parent(home: &Path) -> PathBuf {
+        layout(home)
+            .registration_path()
+            .parent()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[cfg(unix)]
+    fn walk_refuses(home: &Path, context: &str) {
+        for walk in [Walk::Check, Walk::Create] {
+            let failure =
+                walk_registration_folders(home, &registration_parent(home), walk).unwrap_err();
+            assert_eq!(failure.code, FailureCode::UnsafePath, "{context}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_above_the_registration_is_refused_and_its_target_untouched() {
+        for (depth, folder) in REGISTRATION_FOLDERS.iter().enumerate() {
+            let elsewhere = TempRoot::new("elsewhere");
+            std::fs::create_dir_all(elsewhere.0.join("kept")).unwrap();
+            std::fs::write(elsewhere.0.join("kept/file"), b"kept").unwrap();
+            let before = tree(&elsewhere.0);
+            let (_temp, home) = home_with("linked", depth, |path| {
+                std::os::unix::fs::symlink(&elsewhere.0, path).unwrap();
+            });
+            walk_refuses(&home, folder);
+            assert_eq!(tree(&elsewhere.0), before, "{folder}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_place_of_a_registration_folder_is_refused() {
+        for (depth, folder) in REGISTRATION_FOLDERS.iter().enumerate() {
+            let (_temp, home) = home_with("file", depth, |path| {
+                std::fs::write(path, b"not a folder").unwrap();
+            });
+            walk_refuses(&home, folder);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_registration_folders_are_made_private_only_when_asked() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = TempRoot::new("missing");
+        let parent = registration_parent(&temp.0);
+        assert!(!walk_registration_folders(&temp.0, &parent, Walk::Check).unwrap());
+        assert!(!temp.0.join("Library").exists());
+        assert!(walk_registration_folders(&temp.0, &parent, Walk::Create).unwrap());
+        assert!(walk_registration_folders(&temp.0, &parent, Walk::Check).unwrap());
+        let mut path = temp.0.clone();
+        for folder in REGISTRATION_FOLDERS {
+            path.push(folder);
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{folder}");
+        }
+    }
+
+    /// The shared manifest steps walk the same way: a linked folder stops publishing, reading and
+    /// removing.
+    #[cfg(unix)]
+    #[test]
+    fn manifest_steps_follow_no_linked_folder_on_macos() {
+        let elsewhere = TempRoot::new("manifest-elsewhere");
+        let (_temp, home) = home_with("manifest", 2, |path| {
+            std::os::unix::fs::symlink(&elsewhere.0, path).unwrap();
+        });
+        let paths = layout(&home);
+        let fs = StdNativeFs;
+        native_ensure_layout(&fs, &paths).unwrap();
+        std::fs::create_dir_all(paths.versions().join("1.0.0-a")).unwrap();
+        std::fs::write(paths.versions().join("1.0.0-a/host"), b"host").unwrap();
+        let registration = Registration::new(manifest(&paths, "versions/1.0.0-a/host")).unwrap();
+        let codes = [
+            native_publish_manifest(&fs, &paths, &registration).unwrap_err(),
+            native_read_registration(&fs, &paths).unwrap_err(),
+            native_remove_manifest(&fs, &paths, &registration).unwrap_err(),
+        ]
+        .map(|failure| failure.code);
+        assert_eq!(codes, [FailureCode::UnsafePath; 3]);
+        assert!(tree(&elsewhere.0).is_empty());
     }
 }
