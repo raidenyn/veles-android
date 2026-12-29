@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use veles_ble_host::admission::{
-    AdmissionGate, EventSink, Push, STAGED_DATA_BYTES_MAX, STAGED_DATA_EVENTS_MAX,
+    AdmissionGate, EventSink, FailLatch, Push, STAGED_DATA_BYTES_MAX, STAGED_DATA_EVENTS_MAX,
     link_contention_terminal, link_panic_terminal, scan_panic_terminal,
 };
 use veles_ble_host::backend::{BackendEvent, Discovered, Failure};
@@ -1137,4 +1137,34 @@ fn two_open_gates_hold_a_full_per_link_bound_each_without_cross_over_then_fail_c
         "link 1 exceeded its bound and failed closed"
     );
     assert!(!drained.contains(&BackendEvent::LinkLost { conn: 2 }));
+}
+
+#[test]
+fn a_fail_latch_is_first_exactly_once() {
+    let latch = FailLatch::default();
+    assert!(latch.first());
+    assert!(!latch.first());
+    assert!(!latch.first());
+}
+
+#[test]
+fn a_fail_latch_is_first_once_across_threads() {
+    let latch = std::sync::Arc::new(FailLatch::default());
+    let firsts = std::sync::Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let (latch, firsts) = (latch.clone(), firsts.clone());
+            std::thread::spawn(move || {
+                for _ in 0..1000 {
+                    if latch.first() {
+                        firsts.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    assert_eq!(firsts.load(Ordering::SeqCst), 1);
 }
