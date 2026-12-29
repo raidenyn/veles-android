@@ -19,9 +19,9 @@ use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, ConnectMark, ConnectResult, ConnectedSince, EndedSince, Flow, Held, LinkLedger,
-    Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, held_kind, on_update, release,
-    spawn_isolated,
+    Attempt, Clock, ConnectMark, ConnectResult, ConnectedSince, EndedSince, Flow, Held, LinkHold,
+    LinkLedger, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, held_kind, on_update,
+    release, spawn_isolated,
 };
 
 const CONN: u64 = 5;
@@ -966,4 +966,62 @@ fn an_unset_mark_forgets_nothing() {
     ledger.mark_issued(PHONE, &set);
     ledger.forget(PHONE, &unset);
     assert_eq!(ledger.links(), 1);
+}
+
+/// Issues a connect to `PHONE` as `macos.rs` does: the queue block marks it.
+fn issued(ledger: &LinkLedger, hold: &mut LinkHold<&'static str>) -> Attempt<()> {
+    let mark = hold.mark();
+    hold.issue(&PHONE, || {
+        ledger.mark_issued(PHONE, &mark);
+        Ok::<_, ()>(())
+    })
+    .expect("issued")
+}
+
+fn kept(hold: &mut LinkHold<&'static str>) -> Option<(&'static str, Held)> {
+    hold.take().map(|(device, held, _)| (device, held))
+}
+
+#[test]
+fn a_completed_connect_keeps_the_phone_for_the_release() {
+    for (result, held) in [
+        (ConnectResult::Connected, Held::Established),
+        (ConnectResult::Ended, Held::Nothing),
+        (ConnectResult::RadioOff, Held::PendingConnect),
+    ] {
+        let ledger = LinkLedger::default();
+        let mut hold = LinkHold::default();
+        let attempt = issued(&ledger, &mut hold);
+        hold.completed(attempt, result);
+        assert_eq!(kept(&mut hold), Some((PHONE, held)), "{result:?}");
+        assert_eq!(kept(&mut hold), None, "handed out once");
+    }
+}
+
+#[test]
+fn an_unanswered_connect_keeps_the_phone_as_pending() {
+    let ledger = LinkLedger::default();
+    let mut hold = LinkHold::default();
+    drop(issued(&ledger, &mut hold));
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::PendingConnect)));
+}
+
+#[test]
+fn an_end_reported_by_the_link_loop_leaves_nothing_to_release() {
+    let ledger = LinkLedger::default();
+    let mut hold = LinkHold::default();
+    let attempt = issued(&ledger, &mut hold);
+    hold.completed(attempt, ConnectResult::Connected);
+    hold.saw_os_end(false);
+    hold.saw_os_end(true);
+    hold.saw_os_end(false);
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
+}
+
+#[test]
+fn a_connect_that_was_never_issued_leaves_nothing_to_release() {
+    let mut hold = LinkHold::default();
+    assert_eq!(kept(&mut hold), None);
+    assert!(hold.issue(&PHONE, || Err::<(), _>(())).is_err());
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
 }

@@ -100,9 +100,8 @@ use crate::closejoin::{
 use crate::fragment::LinkCapacity;
 use crate::ingress::BackendEvents;
 use crate::macos_link::{
-    Clock, ConnectMark, ConnectResult, Flow, Held as LinkHeld, LinkLedger, Notification, OsLink,
-    Preopen, ReleaseBudgets, drain_preopen, held_kind, loss_terminal, on_update, release,
-    spawn_isolated,
+    Clock, ConnectMark, ConnectResult, Flow, LinkHold, LinkLedger, Notification, OsLink, Preopen,
+    ReleaseBudgets, drain_preopen, loss_terminal, on_update, release, spawn_isolated,
 };
 use crate::macos_map::{
     Authorization, BatchCheck, BoundedSet, OsError, capacity_failure, check_before_batch, classify,
@@ -469,34 +468,9 @@ struct LinkSlot {
 /// worker's observed, clean release.
 type Active = Arc<Mutex<HashSet<String>>>;
 
-/// The OS resources of the link's connection that the worker must release.
-#[derive(Default)]
-struct Held {
-    device: Option<Device>,
-    /// The connect succeeded: the OS connection is established and must be disconnected.
-    connected: bool,
-    /// The OS itself reported the end: `didFailToConnect` for the connect, or the peripheral
-    /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
-    /// nothing is left to release. Never set from a state poll or from our own cancel.
-    os_ended: bool,
-    /// Set by the queue block that issued the connect; a reported end of the phone or a power
-    /// loss after it releases the link.
-    mark: Arc<ConnectMark>,
-}
-
-impl Held {
-    fn kind(&self) -> LinkHeld {
-        held_kind(
-            self.device.is_some(),
-            self.os_ended,
-            self.connected,
-            self.mark.is_issued(),
-        )
-    }
-}
-
 /// The GATT objects of an established link; dropping them is local (no OS wait).
 struct Link {
+    device: Device,
     /// Held so the GATT service object outlives the characteristics derived from it.
     _service: Service,
     write: Characteristic,
@@ -554,14 +528,14 @@ async fn connect(
     id: &DeviceId,
     deadline: TokioInstant,
     cancel: &Cancel,
-    held: &mut Held,
+    held: &mut LinkHold<Device>,
 ) -> Result<(), Stop> {
-    let mark = Arc::clone(&held.mark);
+    let mark = held.mark();
     let link = id.to_string();
-    let guard = adapter
-        .issue_connect_with(device, {
+    let attempt = held
+        .issue(device, || {
             let mark = Arc::clone(&mark);
-            move || ledger().mark_issued(&link, &mark)
+            adapter.issue_connect_with(device, move || ledger().mark_issued(&link, &mark))
         })
         .map_err(|error| Stop::Failed(classify(os_error(&error), "gatt_connect")))?;
     let result = tokio::select! {
@@ -572,19 +546,13 @@ async fn connect(
     let Ok(result) = result else {
         return Err(Stop::Failed(classify(OsError::Timeout, "gatt_connect")));
     };
-    guard.defuse();
+    held.completed(attempt, result).defuse();
     match result {
-        ConnectResult::Connected => {
-            held.connected = true;
-            Ok(())
-        }
-        ConnectResult::Ended => {
-            held.os_ended = true;
-            Err(Stop::Failed(classify(
-                OsError::ConnectionFailed,
-                "gatt_connect",
-            )))
-        }
+        ConnectResult::Connected => Ok(()),
+        ConnectResult::Ended => Err(Stop::Failed(classify(
+            OsError::ConnectionFailed,
+            "gatt_connect",
+        ))),
         ConnectResult::RadioOff => Err(Stop::Failed(classify(
             OsError::AdapterUnavailable,
             "gatt_connect",
@@ -599,7 +567,7 @@ async fn set_up_link(
     uuid: &str,
     deadline: TokioInstant,
     cancel: &Cancel,
-    held: &mut Held,
+    held: &mut LinkHold<Device>,
 ) -> Result<Link, Stop> {
     let id = device_id(uuid).map_err(Stop::Failed)?;
     let adapter = shared_adapter().await.map_err(Stop::Failed)?;
@@ -660,6 +628,7 @@ async fn set_up_link(
         }
     };
     Ok(Link {
+        device,
         _service: service,
         write,
         notify,
@@ -707,15 +676,14 @@ impl OsLink for NativeLink<'_> {
 
 /// Releases whatever the worker holds and **observes** the release; see
 /// [`crate::macos_link::release`] for the rule. `false` = not observed (ambiguity).
-async fn release_device(held: &mut Held) -> bool {
-    let kind = held.kind();
-    let Some(device) = held.device.take() else {
+async fn release_device(held: &mut LinkHold<Device>) -> bool {
+    let Some((device, kind, mark)) = held.take() else {
         return true; // nothing was ever acquired
     };
     release(
         &NativeLink {
             device: &device,
-            mark: &held.mark,
+            mark: &mark,
         },
         &TokioClock,
         kind,
@@ -783,8 +751,8 @@ async fn link_main(
     mut finish: FinishGuard,
     conn: Token,
 ) {
-    let mut held = Held::default();
-    finish.mark = Arc::clone(&held.mark);
+    let mut held = LinkHold::default();
+    finish.mark = held.mark();
     let body = AssertUnwindSafe(run_link(
         &uuid,
         &hint,
@@ -828,7 +796,7 @@ async fn run_link(
     gate: &Arc<AdmissionGate>,
     commands: &mut mpsc::Receiver<Command>,
     cancel: &Cancel,
-    held: &mut Held,
+    held: &mut LinkHold<Device>,
 ) {
     let deadline = TokioInstant::from_std(Instant::now() + SETUP_BUDGET);
     let link = match set_up_link(uuid, deadline, cancel, held).await {
@@ -873,7 +841,7 @@ async fn run_link(
         match futures_lite::future::block_on(futures_lite::future::poll_once(updates.next())) {
             Some(item) => {
                 let (item, os_disconnect) = notification(item);
-                held.os_ended |= os_disconnect;
+                held.saw_os_end(os_disconnect);
                 std::task::Poll::Ready(item)
             }
             None => std::task::Poll::Pending,
@@ -895,7 +863,7 @@ async fn run_link(
         return;
     }
 
-    let device = held.device.clone().expect("device held after setup");
+    let device = &link.device;
     let mut poll = tokio::time::interval(LINK_LOSS_POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // A failed, timed-out or cancelled batch may have reached the OS partially: the link is
@@ -915,7 +883,7 @@ async fn run_link(
             // never starves the stream.
             update = updates.next() => {
                 let (item, os_disconnect) = notification(update);
-                held.os_ended |= os_disconnect;
+                held.saw_os_end(os_disconnect);
                 if on_update(gate, conn, item) == Flow::Ended {
                     break;
                 }

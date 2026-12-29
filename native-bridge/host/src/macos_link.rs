@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::pin::{Pin, pin};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -429,6 +429,80 @@ pub fn held_kind(acquired: bool, os_ended: bool, connected: bool, issued: bool) 
         Held::PendingConnect
     } else {
         Held::Nothing
+    }
+}
+
+/// What one link worker holds of its phone, from the connect's issue to the release. Its fields
+/// change only through the steps below, so a connect cannot complete without the phone it is for.
+#[derive(Debug)]
+pub struct LinkHold<D> {
+    device: Option<D>,
+    /// The connect succeeded: the OS connection is established and must be disconnected.
+    connected: bool,
+    /// The OS itself reported the end: `didFailToConnect` for the connect, or the peripheral
+    /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
+    /// nothing is left to release. Never set from a state poll or from our own cancel.
+    os_ended: bool,
+    /// Set by the queue block that issued the connect; a reported end of the phone or a power
+    /// loss after it releases the link.
+    mark: Arc<ConnectMark>,
+}
+
+/// An issued connect that has no result yet. `G` cancels it when dropped.
+#[derive(Debug)]
+#[must_use = "dropping it cancels the connect"]
+pub struct Attempt<G>(G);
+
+impl<D> Default for LinkHold<D> {
+    fn default() -> Self {
+        Self {
+            device: None,
+            connected: false,
+            os_ended: false,
+            mark: Arc::default(),
+        }
+    }
+}
+
+impl<D: Clone> LinkHold<D> {
+    /// The mark that the issuing queue block sets.
+    pub fn mark(&self) -> Arc<ConnectMark> {
+        Arc::clone(&self.mark)
+    }
+
+    /// Keeps the phone and then issues the connect: from the issue on a pending connect may
+    /// exist, so the release must have the phone whatever happens next.
+    pub fn issue<G, E>(
+        &mut self,
+        device: &D,
+        issue: impl FnOnce() -> Result<G, E>,
+    ) -> Result<Attempt<G>, E> {
+        self.device = Some(device.clone());
+        issue().map(Attempt)
+    }
+
+    /// Takes the connect's result and hands the guard back. A radio that was powered off leaves
+    /// the connect pending: the ledger's record of that loss releases it.
+    pub fn completed<G>(&mut self, attempt: Attempt<G>, result: ConnectResult) -> G {
+        match result {
+            ConnectResult::Connected => self.connected = true,
+            ConnectResult::Ended => self.os_ended = true,
+            ConnectResult::RadioOff => {}
+        }
+        attempt.0
+    }
+
+    /// Notes whether a link event was the OS reporting the end.
+    pub fn saw_os_end(&mut self, ended: bool) {
+        self.os_ended |= ended;
+    }
+
+    /// Hands out the phone to release, what is held of it and the connect's mark; `None` when no
+    /// phone was acquired.
+    pub fn take(&mut self) -> Option<(D, Held, Arc<ConnectMark>)> {
+        let device = self.device.take()?;
+        let held = held_kind(true, self.os_ended, self.connected, self.mark.is_issued());
+        Some((device, held, self.mark()))
     }
 }
 
