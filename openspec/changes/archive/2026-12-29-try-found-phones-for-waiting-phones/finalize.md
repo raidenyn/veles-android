@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/267-extension-a-lost-phone-that-returns-with`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/276`
+- **Archive**: `openspec/changes/archive/2026-12-29-try-found-phones-for-waiting-phones/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-267-extension-a-lo-ee7bfa71dbee714b`
