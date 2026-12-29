@@ -642,7 +642,7 @@ enum Presenter {
         case .unsafePath:
             return (
                 .failed, "An unexpected link was found",
-                "A folder of Chrome's settings is a link to another place. Veles does not follow links there. Replace the link with a real folder, then try again.",
+                "A link, or a file where a folder belongs, is in the Veles folder or in Chrome's settings. Veles does not follow it, so nothing was changed. Replace it with a real folder, then try again.",
                 false)
         case .unsupportedState:
             return (
