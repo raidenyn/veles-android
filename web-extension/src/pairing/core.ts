@@ -94,31 +94,24 @@ export class PairingExecution {
         context: Uint8Array,
     ): { execution: PairingExecution; point: Uint8Array } {
         if (code.length !== 6) throw new Error('pairing code must be six digits');
-        const codeBytes = Uint8Array.from(code, (character) => character.charCodeAt(0));
-        const response = unwrap(
-            pairing_command(new Uint8Array([1, OP_START, ROLE_B, ...codeBytes, ...context])),
-            'start',
-        );
-        if (response.length !== HANDLE_BYTES + PUBLIC_POINT_BYTES) {
-            // The core allocated a handle before answering, and only eight handles exist.
-            // The payload is unusable, so release what it allocated before throwing; a
-            // failed cleanup must not mask the malformed answer.
-            if (response.length >= HANDLE_BYTES) {
-                try {
-                    pairing_command(
-                        new Uint8Array([1, OP_CLOSE, ...response.slice(0, HANDLE_BYTES)]),
-                    );
-                } catch {
-                    // Ignored on purpose: the handle is unreachable either way.
-                }
+        const command = startCommand(code, context);
+        const response = invoke(command, 'start');
+        try {
+            if (response.length !== HANDLE_BYTES + PUBLIC_POINT_BYTES) {
+                // The core allocated a handle before answering, and only eight handles exist.
+                // The payload is unusable, so release what it allocated before throwing.
+                if (response.length >= HANDLE_BYTES)
+                    closeQuietly(response.subarray(0, HANDLE_BYTES));
+                throw new Error(`pairing core start returned ${response.length} bytes`);
             }
-            throw new Error(`pairing core start returned ${response.length} bytes`);
+            const handle = response.slice(0, HANDLE_BYTES);
+            const point = response.slice(HANDLE_BYTES);
+            const key = handleKey(handle);
+            openHandles.add(key);
+            return { execution: new PairingExecution(handle, key), point };
+        } finally {
+            response.fill(0);
         }
-        const handle = response.slice(0, HANDLE_BYTES);
-        const point = response.slice(HANDLE_BYTES);
-        const key = handleKey(handle);
-        openHandles.add(key);
-        return { execution: new PairingExecution(handle, key), point };
     }
 
     /** Processes the phone's public point. Party B returns no confirmation yet. */
@@ -141,28 +134,63 @@ export class PairingExecution {
         if (this.closed) return;
         this.closed = true;
         openHandles.delete(this.key);
-        // The handle may already be gone (finish consumed it). A close is
-        // cleanup, so a rejected or failed command must not mask the caller's
-        // real outcome.
-        try {
-            pairing_command(new Uint8Array([1, OP_CLOSE, ...this.handle]));
-        } catch {
-            // Ignored on purpose: the entry is gone either way.
-        }
+        // The handle may already be gone (finish consumed it).
+        closeQuietly(this.handle);
     }
 
     private call(operation: number, body: Uint8Array, expectedBytes: number): Uint8Array {
         if (this.closed) throw new Error('pairing execution is closed');
-        const response = unwrap(
-            pairing_command(new Uint8Array([1, operation, ...this.handle, ...body])),
-            operationName(operation),
-        );
+        const command = new Uint8Array(2 + HANDLE_BYTES + body.length);
+        command.set([1, operation]);
+        command.set(this.handle, 2);
+        command.set(body, 2 + HANDLE_BYTES);
+        const response = invoke(command, operationName(operation));
         if (response.length !== expectedBytes) {
+            response.fill(0);
             throw new Error(
                 `pairing core ${operationName(operation)} returned ${response.length} bytes`,
             );
         }
         return response;
+    }
+}
+
+function startCommand(code: string, context: Uint8Array): Uint8Array {
+    const codeBytes = Uint8Array.from(code, (character) => character.charCodeAt(0));
+    const command = new Uint8Array(3 + codeBytes.length + context.length);
+    command.set([1, OP_START, ROLE_B]);
+    command.set(codeBytes, 3);
+    command.set(context, 3 + codeBytes.length);
+    codeBytes.fill(0);
+    return command;
+}
+
+/**
+ * Runs one core command and returns a copy of its payload. The command and the response of the
+ * core are erased, also when the core refuses.
+ */
+function invoke(command: Uint8Array, operation: string): Uint8Array {
+    try {
+        const response = pairing_command(command);
+        try {
+            return unwrap(response, operation);
+        } finally {
+            response.fill(0);
+        }
+    } finally {
+        command.fill(0);
+    }
+}
+
+/** A close is cleanup, so a rejected or failed command must not mask the caller's outcome. */
+function closeQuietly(handle: Uint8Array): void {
+    const command = new Uint8Array(2 + HANDLE_BYTES);
+    command.set([1, OP_CLOSE]);
+    command.set(handle, 2);
+    try {
+        invoke(command, 'close').fill(0);
+    } catch {
+        // Ignored on purpose: the handle is unreachable either way.
     }
 }
 

@@ -54,7 +54,10 @@ describe('pairing core', () => {
         // The core allocated a handle before answering; an unusable payload must not leak it
         // (only eight handles exist, and every exit path must close the one it allocated).
         const handle = [1, 2, 3, 4, 5, 6, 7, 8];
+        // The wrapper erases each command, so the test keeps a copy.
+        const sent: number[][] = [];
         const pairingCommand = vi.fn((command: Uint8Array) => {
+            sent.push(Array.from(command));
             if (command[1] === 1) return Uint8Array.from([0, ...handle]);
             return Uint8Array.from([0]);
         });
@@ -68,7 +71,7 @@ describe('pairing core', () => {
             expect(() => PairingExecution.start('000042', pairingContext())).toThrow(
                 /start returned 8 bytes/,
             );
-            expect(pairingCommand.mock.calls.map((call) => Array.from(call[0]))).toEqual([
+            expect(sent).toEqual([
                 // start: protocol version, OP_START, role B, six code bytes, context
                 expect.arrayContaining([1, 1, 2]),
                 // close: protocol version, OP_CLOSE, the leaked handle
@@ -79,5 +82,74 @@ describe('pairing core', () => {
             vi.doUnmock('../../rust-wasm/pkg/veles_crypto.js');
             vi.resetModules();
         }
+    });
+
+    /** A core that keeps every array it got and returned. */
+    async function recordedCore(startAnswer: number[]) {
+        const kept: Uint8Array[] = [];
+        const answers: Record<number, number[]> = {
+            1: startAnswer,
+            2: [0],
+            3: [0, ...new Array<number>(32).fill(7)],
+            4: [0, ...new Array<number>(16).fill(9)],
+            5: [0],
+        };
+        vi.doMock('../../rust-wasm/pkg/veles_crypto.js', () => ({
+            default: async () => Promise.resolve(),
+            pairing_command: (command: Uint8Array) => {
+                const response = Uint8Array.from(answers[command[1]]);
+                kept.push(command, response);
+                return response;
+            },
+        }));
+        vi.resetModules();
+        const core = await import('../../src/pairing/core');
+        return { PairingExecution: core.PairingExecution, kept };
+    }
+
+    const zeros = (arrays: Uint8Array[]) =>
+        arrays.every((array) => array.every((byte) => byte === 0));
+    const START = [0, ...new Array<number>(8).fill(1), ...new Array<number>(65).fill(4)];
+
+    async function inRecordedCore(
+        startAnswer: number[],
+        use: (core: Awaited<ReturnType<typeof recordedCore>>) => void,
+    ) {
+        try {
+            use(await recordedCore(startAnswer));
+        } finally {
+            vi.doUnmock('../../rust-wasm/pkg/veles_crypto.js');
+            vi.resetModules();
+        }
+    }
+
+    it('erases every command and response of a whole pairing', async () => {
+        await inRecordedCore(START, ({ PairingExecution, kept }) => {
+            const { execution, point } = PairingExecution.start('000042', pairingContext());
+            expect(zeros(kept)).toBe(true);
+            execution.exchange(new Uint8Array(65).fill(2));
+            const confirmation = execution.confirm(new Uint8Array(32).fill(3));
+            const key = execution.finish();
+            execution.close();
+
+            expect(kept).toHaveLength(10);
+            expect(zeros(kept)).toBe(true);
+            expect(point).toEqual(new Uint8Array(65).fill(4));
+            expect(confirmation).toEqual(new Uint8Array(32).fill(7));
+            expect(key).toEqual(new Uint8Array(16).fill(9));
+        });
+    });
+
+    it.each([
+        ['status 1', [1]],
+        ['status 2', [2]],
+        ['status 4', [4]],
+        ['a wrong length', [0, ...new Array<number>(8).fill(1)]],
+    ])('erases the buffers of a start answered with %s', async (_name, answer) => {
+        await inRecordedCore(answer, ({ PairingExecution, kept }) => {
+            expect(() => PairingExecution.start('000042', pairingContext())).toThrow();
+            expect(kept.length).toBeGreaterThan(0);
+            expect(zeros(kept)).toBe(true);
+        });
     });
 });
