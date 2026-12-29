@@ -13,7 +13,7 @@
 
 ## 3. Checks and device runs
 
-- [ ] 3.1 Format, lint, types, all extension tests, the browser check and the complexity check pass
+- [x] 3.1 Format, lint, types, all extension tests, the browser check and the complexity check pass (evidence: npm test, npm run test:browser, verify gate turn-end at 58dfea3)
 - [x] 3.2 `other-fails` passes on Windows and on macOS with an unchanged case file, or the report says which run was not possible and why (evidence: docs/evidence/device-runs/lost-phone-returns.md, Windows and macOS at 69bb2e63)
 - [x] 3.3 `smoke` passes on both computers and the other affected cases pass on Windows, or the report says which run was not possible and why (evidence: docs/evidence/device-runs/lost-phone-returns.md at 69bb2e63)
 - [x] 3.4 `docs/evidence/device-runs/lost-phone-returns.md` records the runs without private data, and the devices are as they were before (evidence: docs/evidence/device-runs/lost-phone-returns.md at 69bb2e63)
