@@ -29,6 +29,15 @@ REVIEW_PARTS = ("protocol", "cryptography", "host", "installer", "privacy")
 REVIEW_ROWS = tuple("D.review.%s" % part for part in REVIEW_PARTS)
 REVIEW_FIELDS = ("commit", "reports", "reviewer")
 REVIEW_STATUSES = ("NOT RUN", "FAIL", "REVIEWED")
+SEVERITIES = ("critical", "high", "medium", "low")
+# The findings of round 1: id prefix, part and count.
+_FIRST_ROUND = (("PROTO", "protocol", 3), ("CRYPTO", "cryptography", 2), ("HOST", "host", 5), ("INST", "installer", 12),
+                ("PRIV", "privacy", 9))
+REQUIRED_FINDINGS = {
+    "%s-%02d" % (prefix, number): part
+    for prefix, part, count in _FIRST_ROUND
+    for number in range(1, count + 1)
+}
 
 ROUND_FIELDS = ("round", "commit", "part", "reviewer", "report")
 FINDING_FIELDS = ("id", "severity", "part", "round", "summary", "outcome")
@@ -101,6 +110,7 @@ SPEC = evidence_matrix.Spec(
     NEW_EVIDENCE,
     {"REVIEWED": REVIEW_FIELDS},
     {(row_id, "FAIL"): REVIEW_FIELDS for row_id in REVIEW_ROWS},
+    True,
 )
 
 
@@ -135,7 +145,7 @@ def _number(value):
 
 
 def _round(checker, entry):
-    """Check one round; return its (number, part) when both can be used."""
+    """Check one round; return the entry when it can be used."""
     found = field_problems("round", entry, ROUND_FIELDS)
     if found:
         checker.problems.extend(found)
@@ -149,7 +159,44 @@ def _round(checker, entry):
     if not text(entry["reviewer"]):
         checker.problems.append("%s: reviewer is empty" % label)
     checker.cited(label, entry["report"])
-    return (entry["round"], entry["part"])
+    return entry
+
+
+def _latest(entries, part):
+    """The entries of the latest round of the part; several when it has several reviewers."""
+    mine = [entry for entry in entries if entry["part"] == part]
+    number = max((entry["round"] for entry in mine), default=0)
+    return [entry for entry in mine if entry["round"] == number]
+
+
+def _sorted(values):
+    return sorted(values, key=str) if isinstance(values, list) else values
+
+
+def _names_round(evidence, latest):
+    reviewers = " and ".join(dict.fromkeys(str(entry["reviewer"]) for entry in latest))
+    return (
+        all(entry["commit"] == evidence.get("commit") for entry in latest)
+        and evidence.get("reviewer") == reviewers
+        and _sorted(evidence.get("reports")) == _sorted([entry["report"] for entry in latest])
+    )
+
+
+def _review_round(checker, row, entries):
+    """A finished review names the latest round of its part."""
+    row_id, status = str(row.get("id")), row.get("status")
+    if row_id not in REVIEW_ROWS or status not in ("FAIL", "REVIEWED"):
+        return
+    part = row_id.rsplit(".", 1)[1]
+    latest = _latest(entries, part)
+    if not latest:
+        checker.problems.append("%s: no round of part %s" % (row_id, part))
+        return
+    number = latest[0]["round"]
+    if status == "REVIEWED" and number < 2:
+        checker.problems.append("%s: REVIEWED needs a round of 2 or later" % row_id)
+    elif not _names_round(row.get("evidence") if isinstance(row.get("evidence"), dict) else {}, latest):
+        checker.problems.append("%s: commit, reviewer and reports differ from round %d" % (row_id, number))
 
 
 def _filled(value):
@@ -191,9 +238,23 @@ def _finding_shape(finding):
     return found
 
 
+def _value_problems(label, finding):
+    problems = []
+    if not isinstance(finding["severity"], str) or finding["severity"] not in SEVERITIES:
+        problems.append("%s: unknown severity %s" % (label, finding["severity"]))
+    if not text(finding["summary"]):
+        problems.append("%s: summary is empty" % label)
+    if not _number(finding["round"]):
+        problems.append("%s: round must be a positive integer" % label)
+    if not isinstance(finding["part"], str) or finding["part"] not in REVIEW_PARTS:
+        problems.append("%s: unknown part %s" % (label, finding["part"]))
+    return problems
+
+
 def _finding(checker, finding, rounds, statuses):
     label = str(finding.get("id"))
     found = _finding_shape(finding)
+    found = found or _value_problems(label, finding)
     if found:
         checker.problems.extend(found)
         return
@@ -206,22 +267,36 @@ def _finding(checker, finding, rounds, statuses):
     _proof(checker, label, finding, rounds)
 
 
+def _required_findings(checker, findings):
+    by_id = {str(finding.get("id")): finding for finding in findings}
+    for finding_id, part in REQUIRED_FINDINGS.items():
+        finding = by_id.get(finding_id)
+        if finding is None:
+            checker.problems.append("missing required finding: %s" % finding_id)
+        elif finding.get("part") != part or finding.get("round") != 1:
+            checker.problems.append("%s: belongs to round 1 of part %s" % (finding_id, part))
+
+
 def _objects(value):
     return isinstance(value, list) and all(isinstance(entry, dict) for entry in value)
 
 
 def _findings(checker, findings, statuses):
+    """Check the findings file; return the rounds that can be used."""
     if not isinstance(findings, dict) or set(findings) != {"rounds", "findings"}:
         checker.problems.append("findings file: needs rounds and findings")
-        return
+        return []
     if not _objects(findings["rounds"]) or not _objects(findings["findings"]):
         checker.problems.append("findings file: rounds and findings must be lists of objects")
-        return
-    rounds = {_round(checker, entry) for entry in findings["rounds"]} - {None}
+        return []
+    entries = [entry for entry in (_round(checker, entry) for entry in findings["rounds"]) if entry]
+    rounds = {(entry["round"], entry["part"]) for entry in entries}
     ids = [str(finding.get("id")) for finding in findings["findings"]]
     checker.problems.extend("finding %s is there more than once" % name for name in sorted(set(ids)) if ids.count(name) > 1)
+    _required_findings(checker, findings["findings"])
     for finding in findings["findings"]:
         _finding(checker, finding, rounds, statuses)
+    return entries
 
 
 def validate(matrix, findings, root):
@@ -233,7 +308,9 @@ def validate(matrix, findings, root):
     checker = Checker(root, set(), SPEC)
     checker.problems.extend(_review_row_problems(rows))
     _gate_b(checker, matrix)
-    _findings(checker, findings, {str(row.get("id")): row.get("status") for row in rows})
+    entries = _findings(checker, findings, {str(row.get("id")): row.get("status") for row in rows})
+    for row in rows:
+        _review_round(checker, row, entries)
     return problems + checker.problems
 
 

@@ -79,10 +79,23 @@ def rounds():
     ]
 
 
+def closed():
+    """The findings of round 1 that a record must hold, all fixed."""
+    return [
+        {"id": finding_id, "severity": "low", "part": part, "round": 1, "summary": "s", "outcome": "fixed",
+         "tests": ["tests/one.py"], "checked_in": 2}
+        for finding_id, part in gate_d.REQUIRED_FINDINGS.items()
+    ]
+
+
+def record(*extra):
+    return {"rounds": rounds(), "findings": closed() + list(extra)}
+
+
 def finding(**changes):
     entry = {"id": "P-1", "severity": "low", "part": "protocol", "round": 1, "summary": "s"}
     entry.update(changes)
-    return {"rounds": rounds(), "findings": [entry]}
+    return record(entry)
 
 
 class GateDTest(unittest.TestCase):
@@ -90,7 +103,7 @@ class GateDTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = folder.name
-        self.write("record.md", "The owner said: %s\n" % WORDS)
+        self.write("record.md", '## A question\n\nDate: 2026-12-29. Text.\n\nAnswer: "%s"\n' % WORDS)
         self.write("tests/one.py", "one\n")
 
     def write(self, path, content):
@@ -102,7 +115,7 @@ class GateDTest(unittest.TestCase):
     def problems(self, gate_matrix=None, findings=None):
         return gate_d.validate(
             matrix() if gate_matrix is None else gate_matrix,
-            {"rounds": [], "findings": []} if findings is None else findings,
+            record() if findings is None else findings,
             self.root,
         )
 
@@ -150,7 +163,12 @@ class FindingTest(GateDTest):
         self.assert_problem("P-1: rejected needs reason", outcome="rejected", reason="", checked_in=2)
 
     def test_owner_needs_the_words(self):
-        self.assert_problem("P-1: the words are not in record.md", outcome="owner", **dict(OWNER, words="other"))
+        for changes in ({"words": "other"}, {"words": "Keep the placeholder"}, {"date": "2026-12-28"}):
+            self.assert_problem(
+                "P-1: record.md has no answer with these whole words in a section of this date",
+                outcome="owner",
+                **dict(OWNER, **changes)
+            )
 
     def test_complete_outcomes_are_valid(self):
         for changes in (
@@ -168,12 +186,76 @@ class FindingTest(GateDTest):
         self.assert_problem("P-1: unknown outcome done", outcome="done")
 
     def test_a_round_names_its_report(self):
-        record = finding(outcome="open")
-        record["rounds"][0]["report"] = "none.md"
-        self.assertIn("round 1 protocol: no such repository file: none.md", self.problems(findings=record))
+        changed = record()
+        changed["rounds"][0]["report"] = "none.md"
+        self.assertIn("round 1 protocol: no such repository file: none.md", self.problems(findings=changed))
+
+    def test_the_findings_of_round_one_are_required(self):
+        found = self.problems(accepted(), {"rounds": rounds(), "findings": []})
+        for finding_id in ("PROTO-01", "CRYPTO-02", "HOST-05", "INST-12", "PRIV-09"):
+            self.assertIn("missing required finding: %s" % finding_id, found)
+        self.assertEqual(len(gate_d.REQUIRED_FINDINGS), 31)
+
+    def test_a_required_finding_keeps_its_part_and_round(self):
+        changed = record()
+        changed["findings"][0].update(part="host", round=2, checked_in=3)
+        self.assertIn("PROTO-01: belongs to round 1 of part protocol", self.problems(findings=changed))
+
+    def test_the_fields_of_a_finding_are_checked(self):
+        open_finding = {"outcome": "open"}
+        self.assert_problem("P-1: unknown severity huge", severity="huge", **open_finding)
+        self.assert_problem("P-1: unknown severity ['low']", severity=["low"], **open_finding)
+        self.assert_problem("P-1: summary is empty", summary=" ", **open_finding)
+        for bad in ("1", [1], None, True, 0):
+            self.assert_problem("P-1: round must be a positive integer", round=bad, **open_finding)
+        self.assert_problem("P-1: unknown part ['host']", part=["host"], **open_finding)
 
 
 class ReviewRowTest(GateDTest):
+    def test_a_finished_review_needs_a_round_of_its_part(self):
+        changed = record()
+        changed["rounds"] = [entry for entry in changed["rounds"] if entry["part"] != "host"]
+        for status in ("FAIL", "REVIEWED"):
+            found = self.problems(matrix(review_status=status), changed)
+            self.assertIn("D.review.host: no round of part host", found)
+
+    def test_reviewed_needs_a_second_round(self):
+        changed = record()
+        changed["rounds"] = [entry for entry in changed["rounds"] if entry["round"] == 1]
+        self.assertIn(
+            "D.review.host: REVIEWED needs a round of 2 or later",
+            self.problems(matrix(review_status="REVIEWED"), changed),
+        )
+        self.assertNotIn("D.review.host", " ".join(self.problems(matrix(review_status="FAIL"), changed)))
+
+    def test_a_review_row_names_its_latest_round(self):
+        message = "D.review.host: commit, reviewer and reports differ from round 2"
+        for name, value in (("commit", "def5678"), ("reviewer", "another"), ("reports", ["tests/one.py"])):
+            changed = matrix(review_status="REVIEWED")
+            for entry in changed["rows"]:
+                if entry["id"] == "D.review.host":
+                    entry["evidence"][name] = value
+            self.assertIn(message, self.problems(changed), name)
+
+    def test_a_round_with_two_reviewers_names_both(self):
+        changed = record()
+        changed["rounds"].append(
+            {"round": 2, "commit": "abc1234", "part": "host", "reviewer": "other", "report": "tests/one.py"}
+        )
+        both = matrix(review_status="REVIEWED")
+        for entry in both["rows"]:
+            if entry["id"] == "D.review.host":
+                entry["evidence"].update(reviewer="a model and other", reports=["record.md", "tests/one.py"])
+        self.assertEqual(self.problems(both, changed), [])
+
+    def test_gate_c_accepts_a_part_of_the_owner_words(self):
+        changed = {
+            "decision": "REJECTED",
+            "decision_reference": dict(OWNER, words="Keep the placeholder"),
+            "rows": [],
+        }
+        self.assertNotIn("decision_reference", " ".join(gate_c.validate(changed, self.root)))
+
     def test_fail_needs_no_device_fields(self):
         self.assertEqual(self.problems(matrix(review_status="FAIL")), [])
 

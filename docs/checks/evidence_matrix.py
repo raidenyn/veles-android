@@ -49,10 +49,11 @@ _SPEC_FIELDS = (
     "evidence_folder",  # searched for Bluetooth addresses
     "extra",  # status -> required evidence fields; never changed
     "overrides",  # (row id, status) -> required evidence fields; never changed
+    "whole_answers",  # the owner's words must be a whole answer in a section of their date
 )
 
 
-class Spec(collections.namedtuple("Spec", _SPEC_FIELDS, defaults=({}, {}))):
+class Spec(collections.namedtuple("Spec", _SPEC_FIELDS, defaults=({}, {}, False))):
     """What one gate requires."""
 
     __slots__ = ()
@@ -99,6 +100,12 @@ def _sums_folder(root, path):
 def _digest(path):
     with open(path, "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
+
+
+def _whole_answer(content, words, date):
+    """A section holds the date and an `Answer…: "words"` line with nothing but these words."""
+    line = re.compile(r'^Answer[^:\n]*: "%s"$' % re.escape(words), re.MULTILINE)
+    return any("Date: %s" % date in section and line.search(section) for section in re.split(r"^## ", content, flags=re.MULTILINE))
 
 
 def _listed(root, folder):
@@ -155,9 +162,16 @@ class Checker:
         elif not inside(record) or not os.path.isfile(local(self.root, record)):
             self.problems.append("%s: no such repository file: %s" % (label, record))
         else:
-            with open(local(self.root, record), encoding="utf-8") as handle:
-                if words not in handle.read():
-                    self.problems.append("%s: the words are not in %s" % (label, record))
+            self.recorded(label, words, date, record)
+
+    def recorded(self, label, words, date, record):
+        with open(local(self.root, record), encoding="utf-8") as handle:
+            content = handle.read()
+        if not self.spec.whole_answers:
+            if words not in content:
+                self.problems.append("%s: the words are not in %s" % (label, record))
+        elif not _whole_answer(content, words, date):
+            self.problems.append("%s: %s has no answer with these whole words in a section of this date" % (label, record))
 
     def value(self, label, name, value):
         """One evidence field, by its name."""
