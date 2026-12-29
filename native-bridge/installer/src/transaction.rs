@@ -939,6 +939,49 @@ fn load_retained(
     RetainedInstall::parse(&bytes).map_err(|_| no_rollback())
 }
 
+/// The registration the committed release was published with, rebuilt from the descriptor and
+/// inventory its receipt claims. It proves what a registry pointer whose manifest file is gone
+/// stands for; anything unreadable, or another digest, is `RecoveryRequired`.
+pub(crate) fn committed_registration(
+    paths: &InstallPaths,
+    receipt: &Receipt,
+) -> InstallResult<Registration> {
+    let version = parse_version(&receipt.version)?;
+    let version_relative = paths.version_dir_relative(&version, receipt.payload_id);
+    let retained = load_retained(
+        paths,
+        &receipt.ownership,
+        &format!("{version_relative}/{RETAINED_FILE_NAME}"),
+    )
+    .map_err(|_| recovery_required())?;
+    let inventory = retained_document(
+        paths,
+        &receipt.ownership,
+        &format!("{version_relative}/{PACKAGE_INVENTORY_FILE}"),
+        receipt.payload_id,
+    )
+    .map_err(|_| recovery_required())?;
+    let entries = parse_inventory(&inventory).map_err(|_| recovery_required())?;
+    let executable = select_host(
+        paths.target(),
+        entries.iter(),
+        |entry| entry.path.as_str(),
+        |entry| entry.executable,
+    )
+    .map_err(|_| recovery_required())?;
+    let manifest = manifest_for(
+        paths,
+        &paths
+            .version_dir(&version, receipt.payload_id)
+            .join(&executable.path),
+        &retained.descriptor.extension_id,
+    )?;
+    if manifest.sha256() != receipt.manifest_sha256 {
+        return Err(recovery_required());
+    }
+    Registration::new(manifest.bytes().to_vec())
+}
+
 /// Read and verify the retained inventory of one immutable version.
 ///
 /// Returns the **installed-byte** entries: the canonical (unsigned) inventory

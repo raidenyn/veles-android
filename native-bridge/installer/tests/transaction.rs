@@ -2369,6 +2369,13 @@ impl Platform for StagedPlatform {
     fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
         self.inner.publish_manifest(paths, value)
     }
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
+    }
+
     fn publish_registration(
         &self,
         paths: &InstallPaths,

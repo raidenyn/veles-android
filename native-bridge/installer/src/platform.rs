@@ -335,6 +335,55 @@ pub struct ProcessObservation {
 /// Upper bound on one process-table snapshot; a larger table is untrustworthy.
 const MAX_PROCESS_OBSERVATIONS: usize = 1 << 16;
 
+/// Who holds one half of the per-user registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistrationHalf {
+    Absent,
+    Owned,
+    Foreign,
+}
+
+/// The two halves of the registration: the manifest file, and the pointer Chrome follows to it
+/// (the Windows registry value). macOS has only the manifest, so its pointer mirrors it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegistrationHalves {
+    pub manifest: RegistrationHalf,
+    pub pointer: RegistrationHalf,
+}
+
+impl RegistrationHalves {
+    /// Whether another owner holds either half.
+    pub fn has_foreign(&self) -> bool {
+        [self.manifest, self.pointer].contains(&RegistrationHalf::Foreign)
+    }
+}
+
+/// The manifest half behind a read of the live registration.
+pub(crate) fn manifest_half(
+    paths: &InstallPaths,
+    live: InstallResult<Option<Registration>>,
+) -> InstallResult<RegistrationHalf> {
+    match live {
+        Ok(None) => Ok(RegistrationHalf::Absent),
+        Ok(Some(live)) if registration_is_owned(paths, &live) => Ok(RegistrationHalf::Owned),
+        Ok(Some(_)) => Ok(RegistrationHalf::Foreign),
+        Err(failure) if failure.code == FailureCode::ForeignState => Ok(RegistrationHalf::Foreign),
+        Err(failure) => Err(failure),
+    }
+}
+
+/// The halves of a layout whose registration is the manifest file alone.
+pub(crate) fn file_registration_halves(
+    paths: &InstallPaths,
+    live: InstallResult<Option<Registration>>,
+) -> InstallResult<RegistrationHalves> {
+    let manifest = manifest_half(paths, live)?;
+    Ok(RegistrationHalves {
+        manifest,
+        pointer: manifest,
+    })
+}
+
 /// The OS process table, as the injected boundary for host inspection.
 ///
 /// Native adapters implement this with Windows
@@ -2995,6 +3044,8 @@ pub trait Platform {
     /// [`WindowsPreimage`]), so the transaction can journal a complete preimage.
     /// The portable adapter has no registry and leaves it `None`.
     fn read_registration(&self, paths: &InstallPaths) -> InstallResult<Option<Registration>>;
+    /// Who holds each half of the registration. Read-only; a foreign half is reported, not refused.
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves>;
     /// Publish the manifest file that selects the executable (step one).
     ///
     /// The manifest must name this channel and an executable inside an owned
@@ -3218,6 +3269,10 @@ impl Platform for PortablePlatform {
         read_registration_from(paths.registration_path())
     }
 
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves> {
+        file_registration_halves(paths, self.read_registration(paths))
+    }
+
     fn publish_registration(
         &self,
         paths: &InstallPaths,
@@ -3380,6 +3435,9 @@ pub struct Faults {
     /// equals the carrier installed in the version directory; `trust` is the fallback
     /// when none matches (the single-release case).
     pub trust_by_carrier: Vec<TrustProof>,
+    /// The registry pointer half, apart from the manifest file as on Windows. `None` means it
+    /// equals the manifest, as on macOS. Publishing and removing set it.
+    pub pointer: Option<RegistrationHalf>,
     /// Force `verify_trust` to report an explicit OS denial/revocation.
     pub trust_denied: bool,
     /// Simulate a process death at the N-th state mutation (1-based).
@@ -3458,6 +3516,7 @@ impl Default for Faults {
             host_state: HostState::Unknown,
             trust: None,
             trust_by_carrier: Vec::new(),
+            pointer: None,
             trust_denied: false,
             panic_at_mutation: None,
             tear_at_mutation: None,
@@ -3533,6 +3592,8 @@ struct FakeState {
     state_writes: usize,
     state_reads: usize,
     published_preimages: Vec<Option<WindowsPreimage>>,
+    /// The registry pointer, when [`Faults::pointer`] models one apart from the manifest.
+    pointer: Option<RegistrationHalf>,
     retained_verifications: Vec<PathBuf>,
     host_verifications: Vec<(PathBuf, String)>,
     cleanup_runs: Vec<Vec<String>>,
@@ -3552,9 +3613,13 @@ impl FakePlatform {
     }
 
     pub fn with_faults(faults: Faults) -> Self {
+        let state = FakeState {
+            pointer: faults.pointer,
+            ..FakeState::default()
+        };
         Self {
             faults,
-            state: Mutex::new(FakeState::default()),
+            state: Mutex::new(state),
             boundaries: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -3634,6 +3699,13 @@ impl FakePlatform {
     /// The exact entries each cleanup-helper run was given, in order.
     pub fn cleanup_runs(&self) -> Vec<Vec<String>> {
         self.fake_state().cleanup_runs.clone()
+    }
+
+    /// Updates a modeled pointer; a mirrored one already follows the manifest.
+    fn set_pointer(&self, half: RegistrationHalf) {
+        if let Some(pointer) = self.fake_state().pointer.as_mut() {
+            *pointer = half;
+        }
     }
 
     fn fake_state(&self) -> MutexGuard<'_, FakeState> {
@@ -3775,7 +3847,19 @@ impl Platform for FakePlatform {
 
     fn read_registration(&self, paths: &InstallPaths) -> InstallResult<Option<Registration>> {
         self.observe(PlatformCall::ReadRegistration);
+        // As the Windows adapter: a pointer to another manifest is not ours, whatever the file says.
+        if self.fake_state().pointer == Some(RegistrationHalf::Foreign) {
+            return Err(foreign_state());
+        }
         read_registration_from(paths.registration_path())
+    }
+
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves> {
+        let manifest = manifest_half(paths, read_registration_from(paths.registration_path()))?;
+        Ok(RegistrationHalves {
+            manifest,
+            pointer: self.fake_state().pointer.unwrap_or(manifest),
+        })
     }
 
     fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
@@ -3792,7 +3876,9 @@ impl Platform for FakePlatform {
         self.fake_state()
             .published_preimages
             .push(value.windows_preimage().cloned());
-        publish_registry_checked(paths, value)
+        publish_registry_checked(paths, value)?;
+        self.set_pointer(RegistrationHalf::Owned);
+        Ok(())
     }
 
     fn remove_registration(
@@ -3801,7 +3887,12 @@ impl Platform for FakePlatform {
         expected: &Registration,
     ) -> InstallResult<()> {
         self.begin_mutation(PlatformCall::RemoveRegistration)?;
-        self.probed(|| remove_registration_checked(paths, expected))
+        if self.fake_state().pointer == Some(RegistrationHalf::Foreign) {
+            return Err(foreign_state());
+        }
+        self.probed(|| remove_registration_checked(paths, expected))?;
+        self.set_pointer(RegistrationHalf::Absent);
+        Ok(())
     }
 
     fn inspect_hosts(&self, paths: &InstallPaths) -> InstallResult<HostState> {

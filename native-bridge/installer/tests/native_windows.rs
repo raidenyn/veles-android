@@ -22,9 +22,9 @@ use veles_bridge_installer::cleanup::{
 };
 use veles_bridge_installer::{
     Channel, Digest, FailureCode, InstallPaths, NativeManifest, OwnedKind, PRODUCTION_HOST_NAME,
-    PackageSource, PathKind, Platform, Registration, RegistryView, ReleaseDescriptor,
-    ReleasePolicy, RemoveOutcome, StateDocument, Target, ValidatedPath, WindowsCleanupRoot,
-    WindowsPlatform, extension_origin,
+    PackageSource, PathKind, Platform, Registration, RegistrationHalf, RegistrationHalves,
+    RegistryView, ReleaseDescriptor, ReleasePolicy, RemoveOutcome, StateDocument, Target,
+    ValidatedPath, WindowsCleanupRoot, WindowsPlatform, extension_origin,
 };
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -836,4 +836,115 @@ fn launcher_lets_the_helper_observe_its_parents_exit_while_the_installer_stays_a
             );
         }
     }
+}
+
+/// A published registration in a test scope, the platform and the root that hold it.
+fn published(tag: &str) -> (TempRoot, InstallPaths, WindowsPlatform, Registration) {
+    let temp = TempRoot::new(tag);
+    let paths = windows_paths(&temp);
+    let platform = test_platform();
+    let directory = ValidatedPath::new_directory(&paths, Path::new("versions/1.0.0-aaaa"))
+        .expect("version dir");
+    platform.create_directory(&directory).expect("version dir");
+    let executable = ValidatedPath::new_file(&paths, Path::new("versions/1.0.0-aaaa/host.exe"))
+        .expect("host handle");
+    platform
+        .write_durable(&executable, b"host-image")
+        .expect("host image");
+    let ours = registration(&paths, "versions/1.0.0-aaaa/host.exe");
+    platform.publish_manifest(&paths, &ours).expect("manifest");
+    platform
+        .publish_registration(&paths, &ours)
+        .expect("registry publication");
+    (temp, paths, platform, ours)
+}
+
+fn halves(platform: &WindowsPlatform, paths: &InstallPaths) -> RegistrationHalves {
+    platform.registration_halves(paths).expect("halves")
+}
+
+fn both(manifest: RegistrationHalf, pointer: RegistrationHalf) -> RegistrationHalves {
+    RegistrationHalves { manifest, pointer }
+}
+
+/// The value alone is deleted: the halves differ, and publishing the value (what repair does)
+/// writes it back.
+#[test]
+fn windows_a_deleted_value_is_reported_and_published_again() {
+    let (_temp, paths, platform, ours) = published("lone-manifest");
+    platform
+        .delete_registry_value_for_tests(&paths)
+        .expect("delete the value");
+    assert_eq!(
+        halves(&platform, &paths),
+        both(RegistrationHalf::Owned, RegistrationHalf::Absent)
+    );
+    let live = platform
+        .read_registration(&paths)
+        .expect("read")
+        .expect("the manifest is live");
+    platform
+        .publish_registration(&paths, &live)
+        .expect("publish the value");
+    assert_eq!(
+        platform
+            .read_registry_value(&paths, RegistryView::Default)
+            .expect("registry read")
+            .as_deref(),
+        paths.registration_path().to_str()
+    );
+    platform
+        .remove_registration(&paths, &ours)
+        .expect("cleanup");
+}
+
+/// The file alone is deleted: removing the registration (what uninstall does) takes the key away.
+#[test]
+fn windows_a_lone_value_is_removed() {
+    let (_temp, paths, platform, ours) = published("lone-value");
+    fs::remove_file(paths.registration_path()).expect("delete the manifest");
+    assert_eq!(
+        halves(&platform, &paths),
+        both(RegistrationHalf::Absent, RegistrationHalf::Owned)
+    );
+    platform
+        .remove_registration(&paths, &ours)
+        .expect("remove the value");
+    assert_eq!(
+        platform
+            .read_registry_value(&paths, RegistryView::Default)
+            .expect("registry read"),
+        None
+    );
+}
+
+#[test]
+fn windows_a_foreign_value_is_reported_and_kept() {
+    let (temp, paths, platform, ours) = published("foreign-half");
+    let foreign = temp.path().join("Foreign").join("host.json");
+    let foreign = foreign.to_str().expect("utf-8 foreign path");
+    platform
+        .write_registry_value_for_tests(&paths, foreign)
+        .expect("foreign value");
+    assert_eq!(
+        halves(&platform, &paths),
+        both(RegistrationHalf::Owned, RegistrationHalf::Foreign)
+    );
+    assert_eq!(
+        platform
+            .remove_registration(&paths, &ours)
+            .expect_err("a foreign value is never removed")
+            .code,
+        FailureCode::ForeignState
+    );
+    assert_eq!(
+        platform
+            .read_registry_value(&paths, RegistryView::Default)
+            .expect("registry read")
+            .as_deref(),
+        Some(foreign)
+    );
+    platform
+        .delete_registry_value_for_tests(&paths)
+        .expect("cleanup");
 }

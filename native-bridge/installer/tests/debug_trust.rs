@@ -409,6 +409,13 @@ impl Platform for DebugFixturePlatform {
         self.inner.read_registration(paths)
     }
 
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
+    }
+
     fn publish_registration(
         &self,
         paths: &InstallPaths,

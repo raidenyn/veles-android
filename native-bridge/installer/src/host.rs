@@ -18,7 +18,7 @@ use crate::paths::InstallPaths;
 use crate::platform::PortablePlatform;
 use crate::platform::{
     CarrierEntry, HostAssessment, HostState, InstallLock, OwnedEntry, PackageSource, Platform,
-    Registration, StateDocument, TrustProof, ValidatedPath,
+    Registration, RegistrationHalves, StateDocument, TrustProof, ValidatedPath,
 };
 
 #[cfg(target_os = "macos")]
@@ -200,6 +200,10 @@ impl Platform for HostPlatform {
 
     fn read_registration(&self, paths: &InstallPaths) -> InstallResult<Option<Registration>> {
         self.inner().read_registration(paths)
+    }
+
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves> {
+        self.inner().registration_halves(paths)
     }
 
     fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {

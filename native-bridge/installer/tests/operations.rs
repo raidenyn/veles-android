@@ -38,13 +38,13 @@ use veles_bridge_installer::{
     JOURNAL_SCHEMA_VERSION, Journal, JournalClaim, JournalState, MAX_INVENTORY_BYTES,
     ManifestSnapshot, NativeManifest, Operation, PRODUCTION_HOST_NAME, Phase, Platform,
     PlatformCall, PortablePlatform, RETAINED_FILE_NAME, RETAINED_SCHEMA_VERSION, Receipt,
-    ReceiptState, Registration, ReleaseDescriptor, ReleasePolicy, RemovalCoordinator,
-    RemovalRequest, RetainedInstall, STATE_ABSENT, STATE_DAMAGED, STATE_FOREIGN, STATE_REPAIRED,
-    STATE_ROLLED_BACK, STATE_UNINSTALLED, StateDocument, TRUST_ASSESSMENT_MACOS_GATEKEEPER,
-    TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE, Target, TrustProof, ValidatedPath, Version, WarningCode,
-    authenticate_package, canonical_json, cleanup_staging_directory, extension_origin,
-    parse_manifest, path_is_within, recover, run_operation, run_operation_within, write_carrier,
-    write_inventory,
+    ReceiptState, Registration, RegistrationHalf, ReleaseDescriptor, ReleasePolicy,
+    RemovalCoordinator, RemovalRequest, RetainedInstall, STATE_ABSENT, STATE_DAMAGED,
+    STATE_FOREIGN, STATE_REPAIRED, STATE_ROLLED_BACK, STATE_UNINSTALLED, StateDocument,
+    TRUST_ASSESSMENT_MACOS_GATEKEEPER, TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE, Target, TrustProof,
+    ValidatedPath, Version, WarningCode, authenticate_package, canonical_json,
+    cleanup_staging_directory, extension_origin, parse_manifest, path_is_within, recover,
+    run_operation, run_operation_within, write_carrier, write_inventory,
 };
 
 const EXTENSION_ID: &str = "mnopabcdefghijklmnopabcdefghijkl";
@@ -719,6 +719,13 @@ impl Platform for RelaunchingPlatform {
         self.inner.publish_manifest(paths, value)
     }
 
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
+    }
+
     fn publish_registration(
         &self,
         paths: &InstallPaths,
@@ -886,6 +893,13 @@ impl Platform for InterveningPlatform {
 
     fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
         self.inner.publish_manifest(paths, value)
+    }
+
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
     }
 
     fn publish_registration(
@@ -1085,6 +1099,13 @@ impl Platform for HookedPlatform {
 
     fn publish_manifest(&self, paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
         self.inner.publish_manifest(paths, value)
+    }
+
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
     }
 
     fn publish_registration(
@@ -7150,4 +7171,243 @@ fn a_cleanup_helper_that_claims_completion_without_removal_is_not_clean() {
         matches!(journal_state(paths), JournalState::Pending(_)),
         "the interrupted removal is resumable"
     );
+}
+
+// ---- the two halves of the registration (manifest file and registry pointer) ----------------------------
+
+/// A Windows layout with v1 installed, and a platform whose registry pointer is `pointer`.
+fn halves_fixture(installed: bool) -> (Fixture, Package) {
+    let fixture = Fixture::windows();
+    let v1 = fixture.package(
+        "v1",
+        "1.0.0",
+        HOST_V1,
+        NOTICE_V1,
+        policy(1, Vec::new(), Vec::new()),
+    );
+    if installed {
+        fixture.install(&v1);
+    }
+    (fixture, v1)
+}
+
+fn pointing(fixture: &Fixture, pointer: RegistrationHalf) -> FakePlatform {
+    fixture.platform_with(Faults {
+        host_state: HostState::Quiescent,
+        pointer: Some(pointer),
+        ..Faults::default()
+    })
+}
+
+fn halves(platform: &FakePlatform, paths: &InstallPaths) -> (RegistrationHalf, RegistrationHalf) {
+    let halves = platform.registration_halves(paths).expect("halves");
+    (halves.manifest, halves.pointer)
+}
+
+fn inspected(platform: &FakePlatform, paths: &InstallPaths) -> (String, Option<FailureCode>) {
+    let report = run_operation(platform, paths, Operation::Inspect, None).expect("inspect reads");
+    (report.state, report.failure)
+}
+
+const BOTH_OWNED: (RegistrationHalf, RegistrationHalf) =
+    (RegistrationHalf::Owned, RegistrationHalf::Owned);
+const BOTH_GONE: (RegistrationHalf, RegistrationHalf) =
+    (RegistrationHalf::Absent, RegistrationHalf::Absent);
+
+/// Removes one half: `manifest` deletes the file, leaving the pointer owned.
+fn lone_half(fixture: &Fixture, manifest_missing: bool) -> FakePlatform {
+    if manifest_missing {
+        fs::remove_file(fixture.paths.registration_path()).expect("remove the manifest");
+        pointing(fixture, RegistrationHalf::Owned)
+    } else {
+        pointing(fixture, RegistrationHalf::Absent)
+    }
+}
+
+#[test]
+fn a_lone_half_is_damaged_and_repair_publishes_the_other() {
+    for manifest_missing in [false, true] {
+        let (fixture, v1) = halves_fixture(true);
+        let platform = lone_half(&fixture, manifest_missing);
+        assert_eq!(
+            inspected(&platform, &fixture.paths),
+            (
+                STATE_DAMAGED.to_owned(),
+                Some(FailureCode::RepairPackageRequired)
+            ),
+            "manifest missing: {manifest_missing}"
+        );
+        let report = run_operation(
+            &platform,
+            &fixture.paths,
+            Operation::Repair,
+            Some(authenticate(&v1)),
+        )
+        .expect("repair publishes the missing half");
+        assert_eq!(report.state, STATE_REPAIRED);
+        assert_eq!(halves(&platform, &fixture.paths), BOTH_OWNED);
+        assert_eq!(
+            inspected(&platform, &fixture.paths),
+            (veles_bridge_installer::STATE_INSTALLED.to_owned(), None)
+        );
+    }
+}
+
+#[test]
+fn uninstall_removes_whichever_half_is_left_and_the_files() {
+    for manifest_missing in [false, true] {
+        let (fixture, _v1) = halves_fixture(true);
+        let platform = lone_half(&fixture, manifest_missing);
+        let report = run_operation(&platform, &fixture.paths, Operation::Uninstall, None)
+            .expect("uninstall");
+        assert_eq!(report.state, STATE_UNINSTALLED);
+        assert_eq!(halves(&platform, &fixture.paths), BOTH_GONE);
+        assert!(!fixture.paths.root().exists(), "{manifest_missing}");
+    }
+}
+
+#[test]
+fn a_lone_pointer_is_kept_when_its_manifest_cannot_be_proved() {
+    for damage in ["descriptor", "inventory", "digest"] {
+        let (fixture, v1) = halves_fixture(true);
+        let version = version_dir(&fixture.paths, "1.0.0", v1.descriptor.payload_id);
+        match damage {
+            "descriptor" => fs::remove_file(version.join(RETAINED_FILE_NAME)).expect("remove"),
+            "inventory" => fs::remove_file(version.join("inventory.json")).expect("remove"),
+            _ => {
+                let path = fixture.paths.receipt_path();
+                let mut value: serde_json::Value =
+                    serde_json::from_slice(&fs::read(path).expect("receipt")).expect("JSON");
+                value["ownership"]["manifest_sha256"] =
+                    serde_json::to_value(Digest::of(b"another manifest")).expect("digest");
+                value["manifest_sha256"] =
+                    serde_json::to_value(Digest::of(b"another manifest")).expect("digest");
+                fs::write(path, canonical_json(&value).expect("receipt")).expect("receipt");
+            }
+        }
+        let platform = lone_half(&fixture, true);
+        let before = snapshot(fixture.paths.root());
+        let failure = run_operation(&platform, &fixture.paths, Operation::Uninstall, None)
+            .expect_err("nothing proves the lone pointer");
+        assert_eq!(failure.code, FailureCode::RecoveryRequired, "{damage}");
+        assert_eq!(snapshot(fixture.paths.root()), before, "{damage}");
+        assert_eq!(
+            halves(&platform, &fixture.paths).1,
+            RegistrationHalf::Owned,
+            "{damage}"
+        );
+        assert_eq!(inspected(&platform, &fixture.paths).0, STATE_DAMAGED);
+    }
+}
+
+#[test]
+fn a_foreign_half_is_never_touched() {
+    for foreign_manifest in [false, true] {
+        let (fixture, v1) = halves_fixture(true);
+        let platform = if foreign_manifest {
+            fs::write(
+                fixture.paths.registration_path(),
+                fixture.foreign_registration(),
+            )
+            .expect("foreign manifest");
+            pointing(&fixture, RegistrationHalf::Owned)
+        } else {
+            pointing(&fixture, RegistrationHalf::Foreign)
+        };
+        let manifest = fixture.registration();
+        let held = halves(&platform, &fixture.paths);
+        assert_eq!(
+            inspected(&platform, &fixture.paths),
+            (STATE_FOREIGN.to_owned(), Some(FailureCode::ForeignState))
+        );
+        for (operation, package) in [
+            (Operation::Repair, Some(authenticate(&v1))),
+            (Operation::Uninstall, None),
+        ] {
+            let before = snapshot(fixture.paths.root());
+            let failure = run_operation(&platform, &fixture.paths, operation, package)
+                .expect_err("a foreign half refuses the operation");
+            assert_eq!(failure.code, FailureCode::ForeignState, "{operation:?}");
+            assert_eq!(snapshot(fixture.paths.root()), before, "{operation:?}");
+            assert_eq!(fixture.registration(), manifest, "{operation:?}");
+            assert_eq!(halves(&platform, &fixture.paths), held, "{operation:?}");
+        }
+    }
+}
+
+#[test]
+fn a_lone_pointer_without_a_receipt_is_absent_and_uninstall_removes_it() {
+    let (fixture, _v1) = halves_fixture(false);
+    let platform = pointing(&fixture, RegistrationHalf::Owned);
+    assert_eq!(
+        inspected(&platform, &fixture.paths),
+        (STATE_ABSENT.to_owned(), None)
+    );
+    let report =
+        run_operation(&platform, &fixture.paths, Operation::Uninstall, None).expect("uninstall");
+    assert_eq!(report.state, STATE_UNINSTALLED);
+    assert_eq!(halves(&platform, &fixture.paths), BOTH_GONE);
+}
+
+#[test]
+fn an_owned_manifest_without_a_receipt_needs_a_recovery() {
+    let (fixture, _v1) = halves_fixture(false);
+    let executable = fixture.paths.versions().join("planted/host.exe");
+    let manifest = canonical_json(&veles_bridge_installer::NativeManifest {
+        name: fixture.paths.registration_name().to_owned(),
+        description: "left over".to_owned(),
+        path: executable.to_str().expect("UTF-8").to_owned(),
+        kind: "stdio".to_owned(),
+        allowed_origins: vec![extension_origin(EXTENSION_ID).expect("origin")],
+    })
+    .expect("manifest");
+    let parent = fixture.paths.registration_path().parent().expect("parent");
+    fs::create_dir_all(parent).expect("registration parent");
+    fs::write(fixture.paths.registration_path(), &manifest).expect("manifest");
+    let platform = pointing(&fixture, RegistrationHalf::Absent);
+    assert_eq!(
+        inspected(&platform, &fixture.paths),
+        (
+            "recovery-required".to_owned(),
+            Some(FailureCode::RecoveryRequired)
+        )
+    );
+    let failure = run_operation(&platform, &fixture.paths, Operation::Uninstall, None)
+        .expect_err("ambiguous state is not removed");
+    assert_eq!(failure.code, FailureCode::RecoveryRequired);
+    assert_eq!(fixture.registration(), manifest);
+}
+
+#[test]
+fn a_crash_between_the_journal_and_a_pointer_removal_is_finished_by_a_second_uninstall() {
+    let remove_at = {
+        let (fixture, _v1) = halves_fixture(true);
+        let platform = lone_half(&fixture, true);
+        run_operation(&platform, &fixture.paths, Operation::Uninstall, None).expect("uninstall");
+        platform
+            .mutations()
+            .iter()
+            .position(|call| *call == PlatformCall::RemoveRegistration)
+            .expect("the pointer is removed")
+            + 1
+    };
+    let (fixture, _v1) = halves_fixture(true);
+    fs::remove_file(fixture.paths.registration_path()).expect("remove the manifest");
+    let dying = fixture.platform_with(Faults {
+        host_state: HostState::Quiescent,
+        pointer: Some(RegistrationHalf::Owned),
+        panic_at_mutation: Some(remove_at),
+        ..Faults::default()
+    });
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        run_operation(&dying, &fixture.paths, Operation::Uninstall, None)
+    }));
+    assert!(outcome.is_err(), "the process dies before the removal");
+    assert_eq!(halves(&dying, &fixture.paths).1, RegistrationHalf::Owned);
+    let platform = pointing(&fixture, RegistrationHalf::Owned);
+    let report = run_operation(&platform, &fixture.paths, Operation::Uninstall, None)
+        .expect("the second uninstall finishes");
+    assert_eq!(report.state, STATE_UNINSTALLED);
+    assert_eq!(halves(&platform, &fixture.paths), BOTH_GONE);
+    assert!(!fixture.paths.root().exists());
 }

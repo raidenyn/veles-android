@@ -61,8 +61,8 @@ use crate::paths::{
 use crate::platform::{
     AuthenticatedPackage, AuthenticatedSource, InstallLock, OWNERSHIP_SCHEMA_VERSION, OwnedClaim,
     OwnedEntry, OwnedKind, OwnershipRecord, PathKind, Platform, QUIESCENCE_TIMEOUT, Registration,
-    ValidatedPath, package_carrier_name, read_no_follow, registration_is_owned,
-    require_quiescent_within,
+    RegistrationHalf, RegistrationHalves, ValidatedPath, package_carrier_name, read_no_follow,
+    registration_is_owned, require_quiescent_within,
 };
 use crate::policy::{authorize_package_policy, is_no_broader_than};
 use crate::removal::{
@@ -71,8 +71,8 @@ use crate::removal::{
 };
 use crate::retained::{RETAINED_FILE_NAME, RetainedInstall};
 use crate::transaction::{
-    STATE_INSTALLED, activate_retained, bound_by_replaced_release, install, manifest_for,
-    payload_directories, recover, release_is_usable, verify_installed_host,
+    STATE_INSTALLED, activate_retained, bound_by_replaced_release, committed_registration, install,
+    manifest_for, payload_directories, recover, release_is_usable, verify_installed_host,
 };
 
 /// Nothing of this product is installed.
@@ -189,26 +189,74 @@ fn same_release(
     Ok(receipt.version == descriptor.version && receipt.payload_id == descriptor.payload_id)
 }
 
-/// The report of a layout that has no committed receipt.
-fn inspect_without_receipt(paths: &InstallPaths, live: Option<Registration>) -> InstallReport {
-    match live {
-        Some(live) if !registration_is_owned(paths, &live) => report(
-            Operation::Inspect,
-            STATE_FOREIGN,
-            None,
-            false,
-            Some(FailureCode::ForeignState),
-        ),
-        // An owned registration without a receipt is ambiguous state.
-        Some(_) => report(
+/// The report of a layout that has no committed receipt. A pointer left alone is nothing
+/// installed: install and uninstall both handle it.
+fn inspect_without_receipt(halves: RegistrationHalves) -> InstallReport {
+    if halves.has_foreign() {
+        return foreign_report(None);
+    }
+    // An owned manifest without a receipt is ambiguous state.
+    if halves.manifest == RegistrationHalf::Owned {
+        return report(
             Operation::Inspect,
             STATE_RECOVERY_REQUIRED,
             None,
             false,
             Some(FailureCode::RecoveryRequired),
-        ),
-        None => report(Operation::Inspect, STATE_ABSENT, None, false, None),
+        );
     }
+    report(Operation::Inspect, STATE_ABSENT, None, false, None)
+}
+
+fn foreign_report(active: Option<Digest>) -> InstallReport {
+    report(
+        Operation::Inspect,
+        STATE_FOREIGN,
+        active,
+        false,
+        Some(FailureCode::ForeignState),
+    )
+}
+
+/// What the live registration says about the committed release.
+fn inspect_registration(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    receipt: &Receipt,
+    halves: RegistrationHalves,
+) -> InstallResult<InstallReport> {
+    let active = Some(receipt.payload_id);
+    if halves.has_foreign() {
+        return Ok(foreign_report(active));
+    }
+    let damaged = |guidance| {
+        report(
+            Operation::Inspect,
+            STATE_DAMAGED,
+            active,
+            false,
+            Some(guidance),
+        )
+    };
+    let live = platform.read_registration(paths)?;
+    if live
+        .as_ref()
+        .is_some_and(|live| live.manifest_digest() != receipt.manifest_sha256)
+    {
+        return Ok(damaged(FailureCode::RecoveryRequired));
+    }
+    let Some(live) = live.filter(|_| halves.manifest == halves.pointer) else {
+        return Ok(damaged(FailureCode::RepairPackageRequired));
+    };
+    // The one shared predicate: claims, resources, launch permission and the executable the
+    // manifest actually selects.
+    Ok(
+        if release_is_usable(platform, paths, receipt, Some(&live)) {
+            report(Operation::Inspect, STATE_INSTALLED, active, true, None)
+        } else {
+            damaged(FailureCode::RepairPackageRequired)
+        },
+    )
 }
 
 /// Read-only inspection of the installed state.
@@ -274,54 +322,10 @@ fn inspect(platform: &impl Platform, paths: &InstallPaths) -> InstallResult<Inst
         ));
     }
 
-    let live = platform.read_registration(paths)?;
-    let Some(receipt) = receipt else {
-        return Ok(inspect_without_receipt(paths, live));
-    };
-
-    let active = Some(receipt.payload_id);
-    match live {
-        None => Ok(report(
-            Operation::Inspect,
-            STATE_DAMAGED,
-            active,
-            false,
-            Some(FailureCode::RepairPackageRequired),
-        )),
-        Some(live) if !registration_is_owned(paths, &live) => Ok(report(
-            Operation::Inspect,
-            STATE_FOREIGN,
-            active,
-            false,
-            Some(FailureCode::ForeignState),
-        )),
-        Some(live) if live.manifest_digest() != receipt.manifest_sha256 => Ok(report(
-            Operation::Inspect,
-            STATE_DAMAGED,
-            active,
-            false,
-            Some(FailureCode::RecoveryRequired),
-        )),
-        Some(live) => {
-            // The one shared predicate: claims, resources, launch permission and
-            // the executable the manifest actually selects.
-            let usable = release_is_usable(platform, paths, &receipt, Some(&live));
-            Ok(report(
-                Operation::Inspect,
-                if usable {
-                    STATE_INSTALLED
-                } else {
-                    STATE_DAMAGED
-                },
-                active,
-                usable,
-                if usable {
-                    None
-                } else {
-                    Some(FailureCode::RepairPackageRequired)
-                },
-            ))
-        }
+    let halves = platform.registration_halves(paths)?;
+    match receipt {
+        None => Ok(inspect_without_receipt(halves)),
+        Some(receipt) => inspect_registration(platform, paths, &receipt, halves),
     }
 }
 
@@ -392,6 +396,9 @@ fn repair(
     // A live registration that is foreign, or ours but not the committed one, is
     // a conflict: report it and touch nothing. The damaged managed tree is
     // repaired only on top of unambiguous ownership.
+    if platform.registration_halves(paths)?.has_foreign() {
+        return Err(foreign_state());
+    }
     let live = platform.read_registration(paths)?;
     if let Some(live) = live.as_ref() {
         check_committed_registration(paths, live, receipt.manifest_sha256)?;
@@ -433,36 +440,21 @@ fn repair(
         &policy,
     )?;
 
-    // Publication is conditional on the observed preimage. A registration that
-    // appeared, disappeared or changed during the quiescence wait is a conflict:
-    // it is reported and never published over on the strength of a stale
-    // observation.
-    let observed = live.as_ref().map(Registration::manifest_digest);
-    match (observed, platform.read_registration(paths)?) {
-        (Some(expected), Some(current)) if current.manifest_digest() == expected => {
-            // The exact committed registration is still live; nothing to publish.
-        }
-        (None, None) => {
-            let manifest = manifest_for(
+    publish_missing_half(
+        platform,
+        paths,
+        live.as_ref().map(Registration::manifest_digest),
+        receipt.manifest_sha256,
+        || {
+            manifest_for(
                 paths,
                 &paths
                     .version_dir(&version, receipt.payload_id)
                     .join(executable.relative()),
                 &descriptor.extension_id,
-            )?;
-            if manifest.sha256() != receipt.manifest_sha256 {
-                return Err(foreign_state());
-            }
-            let registration = Registration::new(manifest.bytes().to_vec())?;
-            platform.publish_manifest(paths, &registration)?;
-            platform.publish_registration(paths, &registration)?;
-            let restored = platform.read_registration(paths)?.ok_or_else(io_failure)?;
-            if restored.manifest_digest() != receipt.manifest_sha256 {
-                return Err(io_failure());
-            }
-        }
-        _ => return Err(foreign_state()),
-    }
+            )
+        },
+    )?;
 
     // Persist a strictly tighter composed policy: denials accumulate even across
     // a repair, so a later rollback cannot claim the erased eligibility. The
@@ -487,6 +479,46 @@ fn repair(
         true,
         None,
     ))
+}
+
+/// Publishes whichever half of the committed registration a repair found missing.
+///
+/// Publication is conditional on the observed preimage. A registration that appeared, disappeared
+/// or changed during the quiescence wait is a conflict: it is reported and never published over on
+/// the strength of a stale observation.
+fn publish_missing_half(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    observed: Option<Digest>,
+    committed: Digest,
+    rebuild: impl FnOnce() -> InstallResult<ManifestSnapshot>,
+) -> InstallResult<()> {
+    let current = platform.read_registration(paths)?;
+    let halves = platform.registration_halves(paths)?;
+    if halves.has_foreign() || current.as_ref().map(Registration::manifest_digest) != observed {
+        return Err(foreign_state());
+    }
+    match current {
+        // The exact committed manifest is live, and so is the pointer: nothing to publish.
+        Some(_) if halves.pointer == RegistrationHalf::Owned => return Ok(()),
+        Some(live) => platform.publish_registration(paths, &live)?,
+        None => {
+            let manifest = rebuild()?;
+            if manifest.sha256() != committed {
+                return Err(foreign_state());
+            }
+            let registration = Registration::new(manifest.bytes().to_vec())?;
+            platform.publish_manifest(paths, &registration)?;
+            platform.publish_registration(paths, &registration)?;
+        }
+    }
+    let restored = platform.read_registration(paths)?.ok_or_else(io_failure)?;
+    if restored.manifest_digest() != committed
+        || platform.registration_halves(paths)?.pointer != RegistrationHalf::Owned
+    {
+        return Err(io_failure());
+    }
+    Ok(())
 }
 
 /// Where a repair takes the exact bytes of one managed file.
@@ -955,21 +987,63 @@ fn uninstall_without_receipt(
     lock: InstallLock,
     quiescence: Duration,
 ) -> InstallResult<InstallReport> {
-    match platform.read_registration(paths)? {
-        Some(live) if !registration_is_owned(paths, &live) => {
-            // Another product's registration is preserved and reported.
-            Err(foreign_state())
-        }
-        // An owned registration without a receipt is ambiguous state.
-        Some(_) => Err(recovery_required()),
-        None => {
-            // Nothing is installed, but a removal is only established
-            // after the terminal inspection: an owned host may still be
-            // executing a payload that no receipt can claim.
-            require_quiescent_within(platform, paths, quiescence).map_err(deferred)?;
-            let leftover = remove_private_layout(platform, paths, lock)?;
-            Ok(uninstalled(leftover))
-        }
+    let halves = platform.registration_halves(paths)?;
+    if halves.has_foreign() {
+        // Another product's registration is preserved and reported.
+        return Err(foreign_state());
+    }
+    // An owned manifest without a receipt is ambiguous state.
+    if halves.manifest == RegistrationHalf::Owned {
+        return Err(recovery_required());
+    }
+    // Nothing is installed, but a removal is only established after the terminal inspection: an
+    // owned host may still be executing a payload that no receipt can claim.
+    require_quiescent_within(platform, paths, quiescence).map_err(deferred)?;
+    remove_lone_pointer(platform, paths)?;
+    let leftover = remove_private_layout(platform, paths, lock)?;
+    Ok(uninstalled(leftover))
+}
+
+/// Removes a registry pointer that is left without a manifest and without a receipt. One step
+/// without a journal: nothing else can be left half done.
+fn remove_lone_pointer(platform: &impl Platform, paths: &InstallPaths) -> InstallResult<()> {
+    let halves = platform.registration_halves(paths)?;
+    if halves.pointer != RegistrationHalf::Owned || halves.manifest != RegistrationHalf::Absent {
+        return Ok(());
+    }
+    // It names our manifest path, where no manifest is; the bytes only have to differ from any
+    // manifest that could appear there, which the adapter then refuses.
+    let path = paths
+        .registration_path()
+        .to_str()
+        .ok_or_else(recovery_required)?;
+    platform.remove_registration(paths, &Registration::new(path.as_bytes().to_vec())?)
+}
+
+/// The registration this uninstall removes: the live manifest or, when only the registry pointer
+/// is left, the recorded bytes of the manifest it stands for.
+fn removal_registration(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    pending: Option<&Journal>,
+    receipt: Option<&Receipt>,
+    manifest_sha256: Digest,
+) -> InstallResult<Option<Registration>> {
+    let halves = platform.registration_halves(paths)?;
+    if halves.has_foreign() {
+        return Err(foreign_state());
+    }
+    if let Some(live) = platform.read_registration(paths)? {
+        check_committed_registration(paths, &live, manifest_sha256)?;
+        return Ok(Some(live));
+    }
+    if halves.pointer != RegistrationHalf::Owned {
+        return Ok(None);
+    }
+    match (pending, receipt) {
+        (Some(journal), _) => Registration::new(journal.manifest.bytes().to_vec()).map(Some),
+        (None, Some(receipt)) => committed_registration(paths, receipt).map(Some),
+        (None, None) => Err(recovery_required()),
     }
 }
 
@@ -1108,16 +1182,24 @@ fn uninstall(
         }
     }
 
-    // Ownership is rechecked immediately before removal.
-    let live = platform.read_registration(paths)?;
-    if let Some(live) = live.as_ref() {
-        check_committed_registration(paths, live, manifest_sha256)?;
-    }
+    // A registration that cannot be removed refuses the uninstall before anything waits.
+    let removable = |platform| {
+        removal_registration(
+            platform,
+            paths,
+            pending.as_ref(),
+            receipt.as_ref(),
+            manifest_sha256,
+        )
+    };
+    removable(platform)?;
 
     // An initially active host defers the whole removal: the receipt and the
     // committed state stay durable and the frontend is told cleanup is pending,
     // never a bare `HostActive` that reads like a different failure.
     require_quiescent_within(platform, paths, quiescence).map_err(deferred)?;
+    // Ownership is rechecked immediately before removal.
+    let live = removable(platform)?;
 
     // Journal the removal before the first mutation whenever removing the
     // registration changes observable state. Without a live registration there
