@@ -159,12 +159,17 @@ recovery assets.
 * **Signed release installers (owner-only).** Dispatch
   `publish-release.yml` manually from `master` (no inputs). When the installer component
   has releasable changes (`installer-v<semver>`, versioned from Conventional Commits, see
-  `docs/releasing.md`), one protected `native-release` job per platform (both are always
+  `docs/releasing.md`), the unsigned inputs of each platform are built twice on separate runners and
+  compared before any signing job. One protected `native-release` job per platform (both are always
   built and signed together) performs nested signing, assembly, outer signing and
   verification over inputs produced and verified in the same run. There is no manually
   supplied descriptor digest, external producer run ID or build label in this path; the
   `installer-v*` tag is pushed only at the final `release-publish` step. Owner setup, labels, environments and the secret
-  audit are in `docs/native-installer-owner-setup.md`.
+  audit are in `docs/native-installer-owner-setup.md`. The release draft takes an installer only when
+  its hash is the one that the `gate-installer` job checked.
+* **Comparison on a pull request.** The label `compare-installer-builds` builds the unsigned inputs
+  twice per platform and compares them, without signing
+  (`docs/releasing.md`, "Two builds of the installer inputs").
 * `release-build.yml` builds only the Android, web and Rust components (by PR label, or changed-only
   on master); it never builds or gates native installers.
 

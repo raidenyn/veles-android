@@ -66,23 +66,28 @@ Only `raidenyn` can publish. The `guard` job (and every other job's `if:`) requi
 3. **Dispatch** *Actions → publish-release → Run workflow* on `master`. The workflow has no inputs.
    Runs are serialized (`concurrency: publish-release`, never cancelled): a second dispatch waits. GitHub keeps at most one pending run per concurrency group, so a third
    dispatch while one run is active and one is waiting cancels the waiting one.
-4. `plan` classifies each component as RELEASE or CARRY. It fails, before anything is built, when:
+4. `plan` classifies each component as RELEASE or CARRY. It also writes the block of
+   [open release gates](#open-release-gates) into the release notes and the job summary. It fails, before anything is built, when:
    - nothing is RELEASE ("nothing to release");
    - the checkout is shallow;
    - a component tag is newer than the version listed in the latest combined release (orphaned
      tags; see Recovery);
-   - the latest combined release has no `release-manifest.json`.
+   - the latest combined release has no `release-manifest.json`;
+   - the Gate D matrix cannot be read.
 5. **Approve the signing environments** when asked:
    - `android-release` for `sign-android` (only when Android is RELEASE);
    - `native-release` for `sign-windows` and `sign-macos` (only when the installer is RELEASE;
      both platforms are always built and signed together).
-6. `gate-installer` runs `release_gate.py bundle` and `validate` for both platforms. `carry`
-   verifies the carried assets. `ready` checks that every job of every RELEASE component succeeded
-   and every CARRY component's jobs were skipped.
-7. `draft` checks the embedded versions (installer descriptors, extension manifest) against the plan,
-   stages the seven assets, attests the new ones and creates a **draft** release. No tag exists yet.
-8. **Review the draft** under *Releases*: the version table, the changelog sections and the seven
-   assets.
+6. `gate-installer` runs `release_gate.py bundle` and `validate` for both platforms and records the
+   SHA-256 of each signed installer that it accepted. `carry` verifies the carried assets. `ready`
+   checks that every job of every RELEASE component succeeded and every CARRY component's jobs were
+   skipped.
+7. `draft` shows the open release gates, checks the embedded versions (installer descriptors,
+   extension manifest) against the plan, stages the seven assets (a new installer only when its
+   bytes have the hash that the gate recorded for this commit), attests the new ones and creates a
+   **draft** release. No tag exists yet.
+8. **Review the draft** under *Releases*: the version table, the open release gates, the changelog
+   sections and the seven assets.
 9. **Approve `release-publish`.** The `publish` job then:
    1. downloads the draft's assets and compares them with the digests `draft` recorded;
    2. pushes the tags of the RELEASE components at the release commit in one `git push --atomic`
@@ -133,11 +138,81 @@ publication left behind, then dispatch again:
 3. dispatch `publish-release` again.
 
 **A job before `publish` failed** (build, signing, gate, carry, ready or draft). Nothing was tagged or
-published. Fix the cause on `master` and dispatch again, or re-run the jobs. For a failed installer
-`build-*`, `verify-*` or `sign-*` job use *Re-run all jobs*: the producer artifacts are named with
-`run_attempt`, so re-running only the failed jobs cannot find them (safe, because nothing is pushed
-before `publish`). A stale draft for
-the same date tag is replaced by the next `draft` job.
+published. Fix the cause on `master` and dispatch again, or use *Re-run all jobs*. *Re-run failed
+jobs* cannot recover an installer job: the artifacts of `build-*` and `rebuild-*` are named with
+`run_attempt`, so a later attempt does not find those of the earlier one. Running everything again is
+safe, because nothing is pushed before `publish`. A stale draft for the same date tag is replaced by
+the next `draft` job.
+
+## Two builds of the installer inputs
+
+A release builds the unsigned installer inputs twice for each platform: `build-windows` and
+`build-macos`, and `rebuild-windows` and `rebuild-macos`. A rebuild job runs on its own runner and
+takes nothing from the Gradle cache. `verify-windows` and `verify-macos` run
+`release_gate.py verify-inputs`, which lists both trees itself and compares them, before any signing
+job starts. A difference blocks the installer release. The cost is one more full build of the inputs
+on a Windows runner and on a macOS runner.
+
+To ask the same question for a pull request, add the label `compare-installer-builds` (on a draft
+too) and approve the `native-installer-debug` environment. `compare-installer-builds.yml` builds the
+head of the pull request twice for each platform, without signing or secrets, and uploads
+`compare-report-<platform>`. A later push starts nothing: remove the label and add it again. To
+repeat a failed run, use *Re-run all jobs* (the artifact names hold `run_attempt` here too).
+
+## Extension release package
+
+`build-web-extension.yml` makes the released ZIP with `npm run package:release`. It builds with
+`VELES_RELEASE_CHANNEL=production`, runs the release bundle test on the built folder, zips that
+folder and checks that the ZIP holds exactly its files. The same channel is used by
+`npm run test:bundle`. `VELES_RELEASE_CHANNEL` can only name `production`. The extension has no Chrome
+Web Store ID yet; when it has one, `VELES_RELEASE_CONFIG` names the approved release configuration
+instead (both set at once is an error). `npm run package` without either variable makes a
+development build.
+
+## Open release gates
+
+`scripts/open_gates.py` reads [`docs/gate-d/matrix.json`](gate-d/matrix.json). While Gate B or Gate D
+is not `ACCEPTED`, the release notes and the job summaries say that this is an early version, give
+both decisions and list the rows that are `NOT RUN` or `FAIL`. The block warns and blocks nothing: the
+owner decides at the approval. How to fill the matrix: [Gate D record](#gate-d-record).
+
+## Gate D record
+
+`docs/gate-d/matrix.json` has one row for each Gate D case and for each Gate B row,
+`docs/gate-d/findings.json` one entry for each finding of the reviews, and
+`docs/gate-d/decisions.md` the owner's answers. Check them with
+`python3 docs/checks/check_gate_d_matrix.py`; it only reads.
+
+- A row starts as `NOT RUN` with a reason. `PASS` and `FAIL` name the commit, the evidence paths, the
+  identities of app, extension, host, system, Chrome and adapter, the clock, the time and an
+  adjudication. `REUSED` names an earlier run and what has not changed since it, or the row that
+  covers it. `AUTOMATED` names tests and the CI job. `EXCEPTION` quotes the owner's words, their date
+  and the file that records them.
+- A review row is `NOT RUN`, `FAIL` or `REVIEWED`. It names commit, reports and reviewer of the latest
+  round of its part; `REVIEWED` needs a second round or later. A later round reviews a new commit and
+  writes its own report.
+- A finding is `open`, `fixed` (with its tests and the later round that checked it), `rejected` (with
+  a reason and that round) or `owner` (the owner's words).
+- New evidence goes under `docs/evidence/gate-d/`, listed in a `SHA256SUMS` file, without Bluetooth
+  addresses or personal data.
+- `ACCEPTED` or `REJECTED` is written only with the owner's words. `ACCEPTED` needs no `NOT RUN` or
+  `FAIL` row, and Gate D needs an accepted Gate B.
+
+## Pairing benchmark
+
+Gate D judges the time that one endpoint needs for its own work in a pairing: 100 pairings after a
+warm-up of 10, each below 1000 ms. Neither program is part of a test suite. Run them on a clean
+commit.
+
+- **Phone:** in `android/`, `./gradlew :app:installDebug :app:installDebugAndroidTest`, then
+  `adb shell am instrument -w -e class me.nagaev.veles.crypto.PairingBenchmark -e velesBenchmark true -e velesCommit <id> me.nagaev.veles.debug.test/androidx.test.runner.AndroidJUnitRunner`
+  and `adb pull /sdcard/Android/data/me.nagaev.veles.debug/files/pairing-benchmark.json`. The Gradle
+  connected task would remove the app and the record.
+- **Browser:** in `web-extension/`, after `./gradlew rustWasm` and `npm ci`,
+  `node scripts/benchmark-pairing.mjs --output <file>` (with `--chrome <path>` or `--cdp <url>` for
+  another Chrome, `--device <name>` for its name). It refuses a tree with changes.
+- **Judge:** `python3 docs/checks/pairing_benchmark.py <record.json>` prints every reason why a record
+  does not pass.
 
 ## Rollback
 
@@ -175,7 +250,8 @@ Repository *Settings*:
    `contents: write` (and, for `draft`, `id-token: write` and `attestations: write`) per job.
 5. **Audit duplicates**: no repository or organization secret named `KEYSTORE_*`, `KEY_*`,
    `VELES_WIN_*`, `VELES_MAC_*` or `VELES_NOTARY_*` outside its environment.
-6. **Squash merge** with the PR title and body as the commit message, and the `master` ruleset that
+6. **Label `compare-installer-builds`** exists, for [the comparison of two builds](#two-builds-of-the-installer-inputs).
+7. **Squash merge** with the PR title and body as the commit message, and the `master` ruleset that
    requires `pr-title` and `ci-ok` (see `docs/ci.md`).
 
 GitHub has no per-workflow dispatch ACL: another writer can request a run, but the guard rejects it

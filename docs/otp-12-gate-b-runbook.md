@@ -6,7 +6,9 @@ not contain a run. The matrix stays `decision: OPEN` and `gate_b_accepted: false
 separate adjudication records a verdict, which is outside this tooling.
 
 The Gate D matrix (`docs/gate-d/matrix.json`) holds one row for each row of this matrix, maps it to later evidence and holds the
-owner's Gate B decision for the release candidate.
+owner's Gate B decision for the release candidate. A case without later evidence is run on the signed candidate with the
+procedure below and recorded in the Gate D matrix (`docs/releasing.md`, "Gate D record"), with its evidence under
+`docs/evidence/gate-d/`.
 
 ## Prerequisites and conventions
 

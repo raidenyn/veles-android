@@ -2,7 +2,8 @@
 
 ## Purpose
 
-When the native host treats the link to a phone as released, and so lets that phone be connected again.
+When the native host treats the link to a phone as released, and so lets that phone be connected again, how it reports
+the result of a connect, and how much it keeps about links.
 
 ## Requirements
 
