@@ -7,14 +7,16 @@
 // allowance. Explicit close/disconnect/shutdown/incompatible/missing-host
 // suppression cancels timers; stale timer callbacks are token-checked and do
 // nothing. An attempt that cannot tell yet whether it worked is `unproven`:
-// its cycle waits, with the attempts still counted, for the next loss.
+// its cycle waits, with the attempts still counted, for the next loss. A `renewed`
+// one met a link that was in the way and is gone now: its cycle starts anew.
 
 import type { ReconnectTarget } from './hints';
 
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 export const RECONNECT_MAX_ATTEMPTS = 3;
 // A link this side closed stays up in the operating system for a few seconds (3.2 s measured on
-// Windows). A connect inside that time reuses it, and the phone rejects the new hello.
+// Windows). A connect inside that time reuses it, and the phone rejects the new hello. After
+// a killed host, Windows can hold a link much longer.
 export const RELEASE_DELAY_MS = 5_000;
 
 export type ReconnectSuppressionReason =
@@ -32,7 +34,7 @@ export interface ReconnectAttempt {
     readonly token: number;
 }
 
-export type ReconnectOutcome = boolean | 'unproven';
+export type ReconnectOutcome = boolean | 'unproven' | 'renewed';
 export type ReconnectAttemptHandler = (
     attempt: ReconnectAttempt,
 ) => ReconnectOutcome | Promise<ReconnectOutcome>;
@@ -377,6 +379,12 @@ export class ReconnectPolicy {
         }
         if (outcome === 'unproven' && entry.lost !== true) {
             entry.state = 'waiting';
+            this.notify();
+            return;
+        }
+        if (outcome === 'renewed') {
+            entry.attempts = 0;
+            this.arm(entry, RELEASE_DELAY_MS);
             this.notify();
             return;
         }

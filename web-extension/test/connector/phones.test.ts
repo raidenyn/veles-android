@@ -253,6 +253,26 @@ describe('row note', () => {
     });
 });
 
+describe('the renewal after an old link', () => {
+    it('is true once for each phone, until the port is forgotten', () => {
+        const states = new PhoneStates();
+        expect(states.renewOnce('a')).toBe(true);
+        expect(states.renewOnce('a')).toBe(false);
+        expect(states.renewOnce('b')).toBe(true);
+        states.forgetPort();
+        expect(states.renewOnce('a')).toBe(true);
+    });
+
+    it('starts the record of the cycle anew', () => {
+        const states = new PhoneStates();
+        states.attempted('a', 'address');
+        states.attempted('a', 'address');
+        states.renewOnce('a');
+        for (let n = 0; n < 3; n += 1) states.attempted('a', 'address');
+        expect(states.endCycle('a')).toBe(true);
+    });
+});
+
 describe('phones that wait for a search', () => {
     it('keeps their order, the one put first at the front', () => {
         const states = new PhoneStates();

@@ -26,6 +26,7 @@
             "macos": 88
         },
         "close-host-killed": {
+            "windows": 69,
             "macos": 96
         },
         "close-port": {

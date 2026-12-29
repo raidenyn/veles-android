@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LinkReleases } from '../../src/connector/link-releases';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { decodeFrame } from '../../src/session/frames';
+import { preauthReject } from '../../src/pairing/frames';
 import { RecordType } from '../../src/session/wire';
 import {
     HANDLE_CONNECTION,
@@ -31,6 +32,7 @@ import {
     type AppFixture,
     type AppFixtureOptions,
 } from './session-harness';
+import { impostor, savedHint, scanStarted } from './search-harness';
 import { TestPhone } from '../session/client-harness';
 
 const HINT_A = 'winrt:phone-a';
@@ -814,5 +816,174 @@ describe('a connect after a link that the page closed', () => {
             (message) => (message as Posted).platform_hint === HINT_A,
         );
         expect(connects).toHaveLength(1);
+    });
+});
+
+/** A phone that sees the new hello in its old session: it rejects it and closes the link. */
+async function rejectSession(fixture: AppFixture, request: Posted, handle: string): Promise<void> {
+    await fixture.currentPort().emit(
+        connectedEvent({
+            request_id: request.request_id,
+            connection_handle: handle,
+            platform_hint: request.platform_hint,
+        }),
+    );
+    await ackSend(fixture.currentPort(), await nextSend(fixture.currentPort()));
+    await emitRecord(fixture.currentPort(), handle, preauthReject());
+    await flush();
+    await ackDisconnect(fixture.currentPort(), handle);
+    await flush();
+}
+
+const HANDLE_3 = 'c000000000000003';
+const HANDLE_4 = 'c000000000000004';
+
+describe('a link that the system kept from a killed host', () => {
+    const notes = (fixture: AppFixture) => fixture.view.last.phones.map((row) => row.note ?? '');
+    const connects = (fixture: AppFixture) => posted(fixture, 'connect');
+
+    async function single(): Promise<AppFixture> {
+        return opened({ extraPhones: 0 });
+    }
+
+    /** The first attempt is rejected, and the page waits for the new one. */
+    async function rejected(): Promise<AppFixture> {
+        const fixture = await single();
+        await rejectSession(fixture, await nextConnect(fixture), HANDLE_CONNECTION);
+        return fixture;
+    }
+
+    async function connectClick(fixture: AppFixture): Promise<void> {
+        void fixture.app.handleAction({ type: 'connect_phone', peerId: fixture.peerId });
+        await flush();
+    }
+
+    it('connects both phones after a killed host left their old links up', async () => {
+        const fixture = await opened();
+        await bothConnected(fixture);
+        await die(fixture);
+        await revive(fixture, 1_000);
+        for (const delay of [2_000, 4_000]) {
+            for (const request of [await nextConnect(fixture), await nextConnect(fixture)]) {
+                await refuse(fixture, request, 'access_denied', 'connect_failed', 'fatal');
+            }
+            await tick(fixture, delay);
+        }
+        const third = [await nextConnect(fixture), await nextConnect(fixture)];
+        await rejectSession(fixture, third[0], HANDLE_CONNECTION);
+        await rejectSession(fixture, third[1], HANDLE_CONNECTION_2);
+        for (const row of fixture.view.last.phones) {
+            expect(row.state).toBe('reconnecting');
+            expect(row.note ?? '').not.toContain('Remove');
+        }
+
+        await settle(fixture);
+        const handles = [HANDLE_3, HANDLE_4];
+        for (const [n, request] of [
+            await nextConnect(fixture),
+            await nextConnect(fixture),
+        ].entries()) {
+            const phone = request.platform_hint === HINT_A ? fixture.phone : fixture.extra[0].phone;
+            await accept(fixture, request, phone, handles[n]);
+        }
+
+        expect(fixture.view.last.phones.map((row) => row.state)).toEqual([
+            'connected',
+            'connected',
+        ]);
+        expect(posted(fixture, 'start_scan')).toEqual([]);
+    });
+
+    it('shows the second rejection of a phone on one port', async () => {
+        const fixture = await rejected();
+        await settle(fixture);
+        await rejectSession(fixture, await nextConnect(fixture), HANDLE_3);
+        expect(notes(fixture)[0]).toContain('could not be verified');
+
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(connects(fixture)).toHaveLength(2);
+        await tick(fixture, 1);
+        await tick(fixture);
+        await refuse(fixture, await nextConnect(fixture), 'unreachable');
+        await tick(fixture, 4_000);
+        await refuse(fixture, await nextConnect(fixture), 'unreachable');
+
+        expect(connects(fixture)).toHaveLength(4);
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
+    it('counts a link that proves another phone', async () => {
+        const fixture = await single();
+        await impostor(fixture, await nextConnect(fixture), HINT_A);
+        expect(notes(fixture)[0]).toContain('could not be verified');
+
+        await tick(fixture, RELEASE_DELAY_MS - 1);
+        expect(connects(fixture)).toHaveLength(1);
+        await tick(fixture, 1);
+        await tick(fixture);
+        expect(connects(fixture)).toHaveLength(2);
+    });
+
+    it('shows a rejection that answers a click', async () => {
+        const fixture = await single();
+        const request = await nextConnect(fixture);
+        await tick(fixture, 1);
+        await connectClick(fixture);
+
+        await rejectSession(fixture, request, HANDLE_CONNECTION);
+
+        expect(notes(fixture)[0]).toContain('could not be verified');
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+        await tick(fixture, 60_000);
+        expect(connects(fixture)).toHaveLength(1);
+    });
+
+    it('sends one connect for a click before the new attempt', async () => {
+        const fixture = await rejected();
+        await tick(fixture, 1_000);
+        await connectClick(fixture);
+        await tick(fixture, RELEASE_DELAY_MS);
+        await tick(fixture, 60_000);
+
+        expect(connects(fixture)).toHaveLength(2);
+    });
+
+    it('ends the new attempts when the phone is removed', async () => {
+        const fixture = await rejected();
+        void fixture.app.handleAction({ type: 'remove_phone', peerId: fixture.peerId });
+        await flush();
+        await tick(fixture, 60_000);
+
+        expect(connects(fixture)).toHaveLength(1);
+    });
+
+    it('renews once on each port', async () => {
+        const fixture = await rejected();
+        await die(fixture);
+        await revive(fixture, 1_000);
+
+        await rejectSession(fixture, await nextConnect(fixture), HANDLE_CONNECTION);
+
+        expect(notes(fixture)[0]).not.toContain('Remove');
+        expect(facts(fixture)).toMatchObject({ reconnecting: true, failure: null });
+    });
+
+    it('forgets an address that does not answer after a rejection', async () => {
+        const fixture = await single();
+        for (const delay of [2_000, 4_000]) {
+            const request = await nextConnect(fixture);
+            await refuse(fixture, request, 'access_denied', 'connect_failed', 'fatal');
+            await tick(fixture, delay);
+        }
+        await rejectSession(fixture, await nextConnect(fixture), HANDLE_CONNECTION);
+        await settle(fixture);
+        for (const delay of [2_000, 4_000]) {
+            await refuse(fixture, await nextConnect(fixture), 'unreachable');
+            await tick(fixture, delay);
+        }
+        await refuse(fixture, await nextConnect(fixture), 'unreachable');
+        await scanStarted(fixture);
+
+        expect(await savedHint(fixture)).toBeUndefined();
     });
 });

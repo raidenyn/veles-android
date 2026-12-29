@@ -46,6 +46,7 @@ export class PhoneStates {
     readonly waiting = new Set<string>();
     private readonly failures = new Map<string, PhoneFailure>();
     private readonly cycles = new Map<string, string[]>();
+    private readonly renewed = new Set<string>();
 
     /** Records what one attempt of the running reconnect cycle failed at. */
     attempted(peerId: string, scope: string): void {
@@ -59,6 +60,14 @@ export class PhoneStates {
         return scopes.length === 3 && scopes.every((scope) => scope === 'address');
     }
 
+    /** True once for each phone and port; the record of the cycle's attempts then starts anew. */
+    renewOnce(peerId: string): boolean {
+        if (this.renewed.has(peerId)) return false;
+        this.renewed.add(peerId);
+        this.endCycle(peerId);
+        return true;
+    }
+
     /** The link of this phone is gone, so a disconnect of it is no longer to repeat. */
     linkEnded(peerId: string): void {
         if (this.failedAt(peerId, 'link')) this.failures.delete(peerId);
@@ -70,6 +79,7 @@ export class PhoneStates {
         this.chooseConnect.clear();
         this.waiting.clear();
         this.cycles.clear();
+        this.renewed.clear();
     }
 
     /** The row says to choose Connect, and the search may start by itself later. */

@@ -28,7 +28,7 @@ import {
 } from '../session/engine';
 import { QueueOverflow, SESSION_QUEUE_LIMIT, SerialQueue } from '../session/queue';
 import { SessionReject } from '../session/reject';
-import { RecordType, SessionClass } from '../session/wire';
+import { FrameType, RecordType, SessionClass } from '../session/wire';
 
 import type { DiagnosticRing } from './diagnostics';
 import type { ConnectorClose, ConnectorResult } from './port';
@@ -87,7 +87,11 @@ export interface SessionController {
     readonly state: { readonly diagnostics: DiagnosticRing };
 }
 
-export type SessionOpenResult = { result: 'authenticated'; peerId: string } | { result: 'failed' };
+export type SessionOpenResult =
+    | { result: 'authenticated'; peerId: string }
+    /** The phone sent `preauth_reject` during the handshake. */
+    | { result: 'refused' }
+    | { result: 'failed' };
 
 /** One authenticated session with its fixed class and copied 8-byte session id prefix. */
 export interface AuthenticatedSession {
@@ -123,6 +127,8 @@ interface Session {
     readonly queue: SerialQueue;
     phase: SessionPhase;
     settled: boolean;
+    /** The phone rejected the handshake. */
+    refused: boolean;
     /** The pending coarse deadline tick, cancelled on every teardown path. */
     tickTimer: unknown;
     /** The requester's in-flight removal exchange, or null. */
@@ -160,6 +166,11 @@ function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
         difference |= left[index] ^ right[index];
     }
     return difference === 0;
+}
+
+/** The constant three bytes of `preauth_reject` (OTP2-ENC-010e). */
+function isPreAuthReject(bytes: Uint8Array): boolean {
+    return bytes.length === 3 && bytes[0] === FrameType.PREAUTH_REJECT;
 }
 
 function activeFamily(peer: TrustedPeer): boolean {
@@ -290,6 +301,7 @@ export class SessionManager {
             queue: new SerialQueue(SESSION_QUEUE_LIMIT),
             phase: 'handshake',
             settled: false,
+            refused: false,
             tickTimer: undefined,
             removal: null,
             removalTimer: undefined,
@@ -662,7 +674,7 @@ export class SessionManager {
             code: reason,
             connection_handle: session.handle,
         });
-        this.settle(session, { result: 'failed' });
+        this.settle(session, { result: session.refused ? 'refused' : 'failed' });
         if (closeLink && this.controller.isOpen()) {
             if (holdForDelivery && reason === STAGE_REMOVAL) {
                 // Design D4: the responder's record is already deleted and its reply is sealed.
@@ -724,6 +736,8 @@ export class SessionManager {
         const session = this.byHandle.get(record.connectionHandle);
         if (session === undefined || session.phase === 'closed') return;
         const bytes = record.bytes.slice();
+        // Noted here, not in the queue: the link can end before the queue runs.
+        if (session.phase === 'handshake' && isPreAuthReject(bytes)) session.refused = true;
         this.enqueue(session, () => session.engine.onInbound(bytes));
     }
 

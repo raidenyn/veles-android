@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { preauthReject } from '../../src/pairing/frames';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import {
     HANDLE_CONNECTION,
@@ -12,7 +13,15 @@ import {
     scanStoppedEvent,
 } from './fixtures';
 import { TestPhone } from '../session/client-harness';
-import { ackDisconnect, createTestTrust, flush, type AppFixture } from './session-harness';
+import {
+    ackDisconnect,
+    ackSend,
+    createTestTrust,
+    emitRecord,
+    flush,
+    nextSend,
+    type AppFixture,
+} from './session-harness';
 import {
     HINT_B,
     NEW_HINT,
@@ -90,6 +99,24 @@ async function linked(fixture: AppFixture, hint?: string): Promise<void> {
 }
 
 describe('automatic tries', () => {
+    it('counts a rejected try of a search as failed', async () => {
+        const fixture = await searching();
+        await found(fixture, HANDLE_DEVICE, NEW_HINT);
+        await linked(fixture, NEW_HINT);
+        const port = fixture.currentPort();
+        await ackSend(port, await nextSend(port));
+        await emitRecord(port, HANDLE_CONNECTION, preauthReject());
+        await flush();
+        await ackDisconnect(port, HANDLE_CONNECTION);
+        await flush();
+        await tick(fixture, 60_000);
+
+        expect(entry(fixture, HANDLE_DEVICE)?.trial).toBe('failed');
+        expect(
+            connects(fixture).filter((each) => each.device_handle === HANDLE_DEVICE),
+        ).toHaveLength(1);
+    });
+
     it('connects a phone at its new address without a choice', async () => {
         const fixture = await searching();
         await found(fixture, HANDLE_DEVICE, NEW_HINT);
