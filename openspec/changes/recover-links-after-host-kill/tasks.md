@@ -9,8 +9,8 @@
 
 - [x] 2.1 `coverage.json` has no fault for `close-host-killed` and names the new test, and the tests of the case choice use a made-up fault (evidence: test/device-matrix/affected.test.ts at 4ab27d1e)
 - [x] 2.2 Format, lint, types, all extension tests, the browser check and the complexity check pass (evidence: npm test, test:browser in the Playwright image, verify gate turn-end at 4ab27d1e)
-- [ ] 2.3 `close-host-killed` passes on Windows with an unchanged case file, in a full run and in repeated rehearsals
-- [ ] 2.4 `smoke` and the other affected cases pass on Windows, or the report says which run was not possible and why
-- [ ] 2.5 `docs/evidence/device-runs/host-killed-during-connect.md` records the cause with the phones' trace and the runs, without private data; `case-seconds.json` has the Windows time, and the devices are as they were before
+- [x] 2.3 `close-host-killed` passes on Windows with an unchanged case file, in a full run and in repeated rehearsals (evidence: device-matrix run and five of six rehearsals on Windows, the failed one before the kill, at 3bda9eeb)
+- [x] 2.4 `smoke` and the other affected cases pass on Windows, or the report says which run was not possible and why (evidence: device-matrix run of six cases on Windows, all clean, at 3bda9eeb)
+- [x] 2.5 `docs/evidence/device-runs/host-killed-during-connect.md` records the cause with the phones' trace and the runs, without private data; `case-seconds.json` has the Windows time, and the devices are as they were before (evidence: docs/evidence/device-runs/host-killed-during-connect.md and test/device-matrix tests at 7063c587)
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
