@@ -641,7 +641,7 @@ enum Presenter {
                 false)
         case .unsafePath:
             return (
-                .failed, "An unexpected link was found",
+                .failed, "A folder cannot be used",
                 "Something in the Veles folder or in Chrome's settings is a link, or is not a private folder or file of yours. Veles does not use it. Remove or correct it, then try again.",
                 false)
         case .unsupportedState:
