@@ -71,6 +71,9 @@ Batched review: 1 rounds, clean
 - The replay of `other-fails` gets one new option, `answeredAs`: a connect that the old page never made is answered with the recorded answer to a later connect of the same phone. The specification of the replays names this.
 - After the fix, automated tests cover the only check of `other-fails`, so it moves to the automated cases. It still runs on both computers for this change.
 - A foreign Veles phone nearby can now get one short connection for each lost phone in a search, where it got one in all. The RFC says "each once per search"; its text stays, and `docs/otp-07-connector.md` states the rule for several phones.
+- A try that a connection limit refused offers no waiting search; the refused phone keeps waiting. The apply review found that the refused phone's own search could start, which the specification forbids.
+- Deferred review findings: closing one lost phone's search during a try for another opens the other one's search (the plan accepts this); one condition in `wantedPhones` has no test that fails without it.
+- The browser check ran in the Docker image of the pinned Playwright version, because that version does not support this container's system.
 
 ## Questions to the owner
 
