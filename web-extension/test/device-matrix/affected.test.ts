@@ -98,10 +98,22 @@ describe('affected', () => {
     });
 
     it('runs a case on the platform where its fault does not hold', () => {
-        expect(run([`${H}/src/macos.rs`]).runs[0].cases).toContain('close-host-killed');
-        const windows = run([`${H}/src/winrt.rs`]);
+        const table = structuredClone(COVERAGE);
+        for (const row of table['close-host-killed'])
+            Object.assign(row, { fault: 1, faultOn: 'windows' });
+        const made = (file: string) =>
+            affected({
+                changed: [file],
+                table: TABLE,
+                coverage: table,
+                cases: CASES,
+                computer: null,
+            });
+        expect(made(`${H}/src/macos.rs`).runs[0].cases).toContain('close-host-killed');
+        const windows = made(`${H}/src/winrt.rs`);
         expect(windows.failing.map((one) => one.name)).toContain('close-host-killed');
         expect(windows.runs[0].cases).not.toContain('close-host-killed');
+        expect(run([`${H}/src/winrt.rs`]).runs[0].cases).toContain('close-host-killed');
     });
 
     it('runs shared cases on macOS when only macOS code changed beside them', () => {

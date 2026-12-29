@@ -128,10 +128,12 @@
                 {
                     "file": "android/app/src/test/java/me/nagaev/veles/sharing/MultiPeerIsolationTest.kt",
                     "name": "a computer that connects again gets a new session"
+                },
+                {
+                    "file": "web-extension/test/connector/remembered-phones.test.ts",
+                    "name": "connects both phones after a killed host left their old links up"
                 }
-            ],
-            "fault": 268,
-            "faultOn": "windows"
+            ]
         }
     ],
     "close-port": [
