@@ -280,9 +280,6 @@ val releasePermissions = listOf(
     "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
     "android.permission.REQUEST_COMPANION_PROFILE_WATCH",
     "android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS",
-    "android.permission.WAKE_LOCK",
-    "android.permission.ACCESS_NETWORK_STATE",
-    "android.permission.RECEIVE_BOOT_COMPLETED",
     "me.nagaev.veles.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 )
 
@@ -435,10 +432,6 @@ dependencies {
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-
-    implementation(libs.androidx.glance)
-    implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
 
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.savedstate)
