@@ -35,12 +35,18 @@ object PairingDebugHooks {
     private val lock = Any()
     private var window: PairingWindow? = null
     private var onCancel: (() -> Unit)? = null
+    private var open: (() -> Boolean)? = null
     private var fingerprint: String? = null
 
-    fun attach(window: PairingWindow, onCancel: () -> Unit = {}) {
+    /**
+     * [open] opens the window as the app does, with all that goes with it; false when it is
+     * already open. Without it the window alone is opened.
+     */
+    fun attach(window: PairingWindow, open: () -> Boolean = { window.openIfClosed() }, onCancel: () -> Unit = {}) {
         synchronized(lock) {
             this.window = window
             this.onCancel = onCancel
+            this.open = open
             fingerprint = null
         }
         refresh()
@@ -50,6 +56,7 @@ object PairingDebugHooks {
         synchronized(lock) {
             window = null
             onCancel = null
+            open = null
             fingerprint = null
         }
         mutable.value = PairingDebugState()
@@ -58,22 +65,11 @@ object PairingDebugHooks {
     /** Opens the window; false when it is already open or no service has attached one. */
     fun start(): Boolean {
         val opened = synchronized(lock) {
-            val current = window
-            if (current == null) {
-                false
-            } else {
-                // A successful open is a new pair: the previous pair's public
-                // fingerprint is no longer current. A refused, closed or expired
-                // window keeps it.
-                val result = try {
-                    current.open()
-                    true
-                } catch (_: IllegalStateException) {
-                    false
-                }
-                if (result) fingerprint = null
-                result
-            }
+            // A successful open is a new pair: the previous pair's public fingerprint is no
+            // longer current. A refused, closed or expired window keeps it.
+            val result = open?.invoke() ?: false
+            if (result) fingerprint = null
+            result
         }
         refresh()
         return opened
@@ -128,4 +124,11 @@ object PairingDebugHooks {
             )
         }
     }
+}
+
+private fun PairingWindow.openIfClosed(): Boolean = try {
+    open()
+    true
+} catch (_: IllegalStateException) {
+    false
 }

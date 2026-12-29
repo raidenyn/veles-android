@@ -452,6 +452,20 @@ class SessionHostRoutingTest {
         assertEquals("nothing waited for the deadline", 0L, testScheduler.currentTime)
     }
 
+    @Test
+    fun a_new_window_drops_the_counters_of_the_cancelled_one() = runTest {
+        val admission = admission()
+        val endpoint = endpoint(admission = admission, time = { testScheduler.currentTime }, scope = timedScope())
+        endpoint.control.start()
+        val cancelled = endpoint.window.pairingId
+        admission.chargeAttempt(cancelled)
+        endpoint.control.cancel()
+
+        endpoint.control.start()
+
+        assertEquals(0, admission.attemptsChargedForTest(cancelled))
+    }
+
     private fun TestScope.endpoint(
         admission: PairingAdmission = admission(),
         time: () -> Long = { clock.now },

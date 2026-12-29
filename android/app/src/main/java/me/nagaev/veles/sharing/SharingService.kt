@@ -637,7 +637,11 @@ internal class PairingEndpoint(
     internal val window = PairingWindow(clock)
 
     /** The phases the UI shows for [window]. */
-    internal val control = PairingControl(window, clock) { opened -> closeAtDeadline(opened.generation) }
+    internal val control = PairingControl(window, clock) { opened ->
+        // The counters of an earlier window, also of one that was cancelled, go with it.
+        admission.onWindowClosed()
+        closeAtDeadline(opened.generation)
+    }
 
     /** Waits for the deadline of the latest window that [control] opened. */
     private var deadline: Job? = null
