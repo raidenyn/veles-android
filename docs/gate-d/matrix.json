@@ -568,7 +568,7 @@
           "docs/evidence/otp19-multi-peer/88e8cca/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -622,7 +622,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -638,7 +638,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -655,7 +655,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -674,7 +674,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -726,7 +726,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -744,7 +744,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -761,7 +761,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -778,7 +778,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -795,7 +795,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -813,7 +813,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -848,7 +848,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -878,7 +878,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos/no-host/judgement.json"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -918,7 +918,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -936,7 +936,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -955,7 +955,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1007,7 +1007,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1025,7 +1025,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1042,7 +1042,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1059,7 +1059,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1076,7 +1076,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1093,7 +1093,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1128,7 +1128,7 @@
           "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
         ],
         "commit": "d777bc8",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     },
     {
@@ -1158,7 +1158,7 @@
           "docs/evidence/otp07-follow-up/83d35ae/windows/no-host/judgement.json"
         ],
         "commit": "83d35ae",
-        "unchanged": "Later changes fixed faults in this path (reconnect, hardening) and carry their own tests; none removes this behaviour. The case was not run again after them"
+        "unchanged": "Later changes to this path fix reconnect and hardening faults, with their own tests, and do not set out to change this case. It was not run again after them"
       }
     }
   ]
