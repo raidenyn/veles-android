@@ -42,3 +42,21 @@ I am_proc_bound: [0,13454,me.nagaev.veles.debug]
 ## The crash test with the states fixed (task 2.2)
 
 Three runs, each beside a new `probes/hold-restart.sh`: `held after 16 waits` and `OK (1 test)` each time (5.2 s, 5.3 s, 5.5 s). detekt, spotless and the complexity check pass.
+
+## Deliberate break (task 3.1)
+
+With the last `return START_STICKY` of `SharingService.onStartCommand` changed to `START_NOT_STICKY`, the crash test failed: `Not within 60000 ms: sharing runs in a new process`. The break is reverted; `git diff -- android/app` printed nothing, and the app was rebuilt and installed.
+
+## Cold boots and what the tests leave (task 3.2)
+
+Three emulators of their own, each with wiped data, booted at the same time and ran the whole module at once: `OK (4 tests)` on each (35 s, 37 s, 38 s).
+
+After that, on those emulators:
+
+- Exemption: after the crash test `cmd deviceidle tempwhitelist` named no uid. Control, set by hand: the same read named the app's uid (`UID=10174: +1m59s936ms - shell`).
+- `settings get global hide_error_dialogs`: `null`.
+- Memory level: on one emulator, without any `set` or `reset` after the tests, `am kill-all` moved Android's own level: 3 of 20 reads were `MODERATE`, so no level was left fixed. Control with `memory-factor set NORMAL`: 20 of 20 reads `NORMAL`. On another emulator Android's own level did not leave `NORMAL` in 20 reads, so nothing is claimed from it.
+
+## Follow-up issue (task 3.4)
+
+[#278](https://github.com/raidenyn/veles-android/issues/278) "Sharing can stay off after a crash on Android 13": on the board as Backlog, blocked by #274.
