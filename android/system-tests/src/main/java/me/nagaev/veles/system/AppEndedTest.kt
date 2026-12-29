@@ -23,6 +23,9 @@ class AppEndedTest : SharingPhoneTest() {
     @Test fun aCrashedAppSharesAgainInANewProcess() {
         val own = phone.ownNotifications()
 
+        // Without this Android 13 may drop the restart. So the test does not show that an app without the
+        // exemption always comes back, or may start its foreground service from the background.
+        phone.exemptFromIdleLimits()
         phone.shell("am crash ${phone.app}")
 
         phone.awaitTrue("sharing runs in a new process") {

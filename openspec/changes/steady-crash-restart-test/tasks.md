@@ -1,7 +1,7 @@
 ## 1. The setup turns sharing on
 
-- [ ] 1.1 A temporary probe shows that the present setup turns sharing off when "Start again" appears between its two reads; the output is in `evidence.md`
-- [ ] 1.2 The class `Screen` holds the reads and taps of the screen, and `turnOn` taps a switch only while it is off; the same probe then ends with sharing on, and the probe is removed
+- [x] 1.1 A temporary probe shows that the present setup turns sharing off when "Start again" appears between its two reads; the output is in `evidence.md` (evidence: probe output in evidence.md at 5d355cc1)
+- [x] 1.2 The class `Screen` holds the reads and taps of the screen, and `turnOn` taps a switch only while it is off; the same probe then ends with sharing on, and the probe is removed (evidence: probe and detekt, spotless, complexity at 5d355cc1)
 
 ## 2. The restart after a crash
 

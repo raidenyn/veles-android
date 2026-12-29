@@ -57,6 +57,7 @@ abstract class SharingPhoneTest {
         val app = phone.app
         // A crash dialog would hold the process until somebody answers it.
         phone.shell("settings put global hide_error_dialogs 1")
+        phone.fixMemoryLevel()
         phone.shell("am force-stop $app")
         listOf("POST_NOTIFICATIONS", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE")
             .forEach { phone.shell("pm grant $app android.permission.$it") }
@@ -98,6 +99,7 @@ abstract class SharingPhoneTest {
         if (!changed) return
         val restore = if (errorDialogs == "null") "delete global hide_error_dialogs" else "put global hide_error_dialogs $errorDialogs"
         phone.shell("settings $restore")
+        phone.putBackRestartConditions()
         phone.shell("locksettings set-disabled $lockDisabled")
         phone.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
         phone.shell("pm grant ${phone.app} android.permission.BLUETOOTH_CONNECT")

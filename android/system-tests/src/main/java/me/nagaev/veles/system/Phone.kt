@@ -8,7 +8,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
 // Android waits up to 11 s before it restarts a crashed service; a slow CI emulator adds to it.
-private const val BOUND_MILLIS = 60_000L
+internal const val BOUND_MILLIS = 60_000L
 
 // The groups of `dumpsys notification` in NOTIFICATION.
 private const val PACKAGE = 1
@@ -46,7 +46,7 @@ internal class Phone(instrumentation: Instrumentation, val app: String) {
                 value
             }
         } catch (_: TimeoutCancellationException) {
-            throw AssertionError("Not within $BOUND_MILLIS ms: $state")
+            throw AssertionError("Not within $BOUND_MILLIS ms: $state\n${processRecord()}")
         }
     }
 
