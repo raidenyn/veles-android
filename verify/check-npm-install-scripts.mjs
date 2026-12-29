@@ -5,21 +5,9 @@ import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
+import { tarFiles } from './lib/tar.mjs';
 
-function tarFiles(buffer) {
-  const files = new Map();
-  for (let offset = 0; offset + 512 <= buffer.length;) {
-    const header = buffer.subarray(offset, offset + 512);
-    const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
-    if (!name) break;
-    const size = Number.parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim(), 8);
-    const start = offset + 512;
-    files.set(name, buffer.subarray(start, start + size));
-    offset = start + Math.ceil(size / 512) * 512;
-  }
-  return files;
-}
+const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
 
 async function optionalTarball(packageName, version, integrity) {
   const directory = await mkdtemp(join(tmpdir(), 'veles-npm-tarball-'));

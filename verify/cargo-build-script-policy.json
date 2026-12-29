@@ -1,4 +1,29 @@
 {
   "policyPath": "verify/cargo-build-script-policy.json",
-  "exceptions": []
+  "exceptions": [
+    {
+      "package": "markup5ever",
+      "version": "0.14.1",
+      "packageChecksum": "c7a7213d12e1864c0f002f52c2923d4556935a43dec5e71355c2760e0f6e7a18",
+      "file": "build.rs",
+      "sha256": "8e29b676d541826e4587aaa27d7fd1b8288af33a69519d450ff7321d245e8d45",
+      "reason": "Its web addresses are XML namespace names that it writes into generated code. It reads the crate's own files and writes below OUT_DIR; it starts no process and opens no connection."
+    },
+    {
+      "package": "rustversion",
+      "version": "1.0.23",
+      "packageChecksum": "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",
+      "file": "build/build.rs",
+      "sha256": "4438b108d5b198ca43ef0a78509da89861020674abd05166addd1c3058afbfa6",
+      "reason": "Its web address is the issue link in an error message. It starts the compiler that cargo names, with --version, and writes below OUT_DIR; it downloads nothing."
+    },
+    {
+      "package": "web_atoms",
+      "version": "0.2.6",
+      "packageChecksum": "ba8b815c1b593dc0baf78dd0f4fc8fdb2de53198fb1163738093e9a311c33fb3",
+      "file": "build.rs",
+      "sha256": "8b50922bbb295e90a26edc3e2ab34f068fee930cefd73ae03cca210cf08f9d89",
+      "reason": "Its web addresses are XML namespace names that it writes into generated code. It reads the crate's own files and writes below OUT_DIR; it starts no process and opens no connection."
+    }
+  ]
 }

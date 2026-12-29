@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+
+import { tarFiles } from './lib/tar.mjs';
 
 const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
 const dangerous = /(?:reqwest|ureq|curl|wget|Command::new\s*\(\s*["'](?:curl|wget|sh|bash)|https?:\/\/)/;
@@ -12,48 +16,132 @@ function failure(policy, message) {
   return error;
 }
 
-// The parsed checksum file of a registry source, or undefined when it has none that can be read.
-async function readChecksum(source) {
-  try { return JSON.parse(await readFile(join(source, '.cargo-checksum.json'), 'utf8')); } catch { return undefined; }
-}
+// Comments, the literals that may hold comment signs, and the rest of Rust source token by token.
+const TOKEN = /\/\/[^\n]*|\/\*|[bc]?r(#*)"[\s\S]*?"\1|[bc]?"(?:[^"\\]|\\[\s\S])*"|b?'(?:\\[\s\S][^']*|[^\\'])'|[A-Za-z_]\w*|[\s\S]/uy;
 
-// Whether the build script is suspicious and covered by a reviewed exception; false for a harmless one.
-async function isReviewedException({ source, entry, checksum, policy }) {
-  const bytes = await readFile(join(source, entry));
-  if (checksum.files?.[entry] !== sha256(bytes)) throw failure(policy, `Cargo checksum mismatch for ${source}/${entry}`);
-  const text = bytes.toString('utf8');
-  if (!dangerous.test(text)) return false;
-  const exception = policy.exceptions.find((item) => item.packageChecksum === checksum.package && item.file === entry && item.sha256 === sha256(bytes));
-  if (!exception) throw failure(policy, `Suspicious Cargo build script ${source}/${entry}: ${text.trim()}`);
-  return true;
-}
-
-export async function verifyCargoBuildScripts({ sources, policy, lockedPackages = new Map() }) {
-  const findings = [];
-  for (const source of sources) {
-    const checksum = await readChecksum(source);
-    if (checksum === undefined) continue;
-    const packageName = source.split('/').pop().replace(/-(\d+\.\d+\.\d+(?:[-+].*)?)$/, '');
-    const packageVersion = source.split('/').pop().match(/-(\d+\.\d+\.\d+(?:[-+].*)?)$/)?.[1];
-    const expected = lockedPackages.get(`${packageName}@${packageVersion}`);
-    if (expected && expected !== checksum.package) throw failure(policy, `Cargo locked checksum mismatch for ${packageName}@${packageVersion}`);
-    const entries = await readdir(source, { recursive: true }).catch(() => []);
-    for (const entry of entries.filter((path) => path === 'build.rs' || path.endsWith('/build.rs'))) {
-      if (await isReviewedException({ source, entry, checksum, policy })) findings.push(`${source}/${entry}`);
-    }
+// The position after the block comment that opens before `from`; block comments nest. Without an end
+// there is no comment, and the text stays to be searched.
+function blockCommentEnd(source, from) {
+  const signs = /\/\*|\*\//g;
+  signs.lastIndex = from;
+  let depth = 1;
+  for (let sign = signs.exec(source); sign; sign = signs.exec(source)) {
+    depth += sign[0] === '/*' ? 1 : -1;
+    if (depth === 0) return signs.lastIndex;
   }
+  return undefined;
+}
+
+// What one token leaves in the source: a comment leaves a space.
+function scanToken(source, at) {
+  TOKEN.lastIndex = at;
+  const [token] = TOKEN.exec(source);
+  if (token.startsWith('//')) return { keep: ' ', next: at + token.length };
+  if (token !== '/*') return { keep: token, next: at + token.length };
+  const end = blockCommentEnd(source, at + token.length);
+  return end === undefined ? { keep: token, next: at + token.length } : { keep: ' ', next: end };
+}
+
+export function withoutComments(source) {
+  const kept = [];
+  for (let at = 0; at < source.length;) {
+    const { keep, next } = scanToken(source, at);
+    kept.push(keep);
+    at = next;
+  }
+  return kept.join('');
+}
+
+// The `[package]` table of a manifest as cargo normalizes it, without the text of multi-line strings.
+function packageTable(manifest) {
+  const bare = manifest.replace(/("{3}|'{3})[\s\S]*?\1/g, '""');
+  return bare.match(/^\[(?:package|project)\]\s*?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1];
+}
+
+// The `build` value: a path, false, or true when the manifest says nothing.
+function buildValue(manifest, root) {
+  const table = packageTable(manifest);
+  if (table === undefined) throw new Error(`No [package] table in ${root}/Cargo.toml`);
+  const line = table.match(/^build\s*=\s*(.*?)\s*$/m);
+  if (!line) return true;
+  const value = line[1].match(/^(?:"([^"\\]*)"|'([^']*)'|(true|false))$/);
+  if (!value) throw new Error(`Unreadable build value in ${root}/Cargo.toml: ${line[1]}`);
+  return value[3] ? value[3] === 'true' : value[1] ?? value[2];
+}
+
+// The build script of the package below `root`, or null when it has none. `files` maps a path to bytes.
+export function buildScriptOf(files, root) {
+  const manifest = files.get(`${root}/Cargo.toml`);
+  if (!manifest) throw new Error(`Missing ${root}/Cargo.toml`);
+  const value = buildValue(manifest.toString('utf8'), root);
+  if (value === false) return null;
+  const file = posix.normalize(value === true ? 'build.rs' : value);
+  const bytes = files.get(`${root}/${file}`);
+  if (bytes) return { file, bytes };
+  if (value === true) return null;
+  throw new Error(`Missing build script ${root}/${file}`);
+}
+
+// The files of a folder, read when asked for.
+const folderFiles = (folder) => ({
+  get: (path) => {
+    try { return readFileSync(join(folder, path)); } catch { return undefined; }
+  },
+});
+
+function scriptIn(files, root, policy) {
+  try { return buildScriptOf(files, root); } catch (error) { throw failure(policy, error.message); }
+}
+
+// The files of a locked crate, taken from its archive after the checksum matched.
+function archiveFiles({ name, version, checksum, bytes }, policy) {
+  if (!bytes || sha256(bytes) !== checksum) throw failure(policy, `Missing or mismatched locked Cargo archive ${name}@${version}`);
+  return tarFiles(gunzipSync(bytes));
+}
+
+// The reviewed exception for a script that names a download; undefined for a harmless script.
+function reviewedException({ identity, script, checksum, policy }) {
+  const text = script.bytes.toString('utf8');
+  if (!dangerous.test(withoutComments(text))) return undefined;
+  const digest = sha256(script.bytes);
+  const exception = checksum && policy.exceptions.find((item) => item.packageChecksum === checksum && item.file === script.file && item.sha256 === digest);
+  if (!exception) throw failure(policy, `Suspicious Cargo build script ${identity}/${script.file} (sha256 ${digest}): ${text.trim()}`);
+  return exception;
+}
+
+function scriptsToCheck({ archives, trees, policy }) {
+  const locked = archives.map((archive) => {
+    const root = `${archive.name}-${archive.version}`;
+    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script: scriptIn(archiveFiles(archive, policy), root, policy) };
+  });
+  const own = trees.map(({ name, folder }) => ({ identity: name, script: scriptIn(folderFiles(folder), '.', policy) }));
+  return [...locked, ...own].filter((entry) => entry.script);
+}
+
+export async function verifyCargoBuildScripts({ archives, trees, policy }) {
+  const findings = [];
+  const unused = new Set(policy.exceptions);
+  for (const entry of scriptsToCheck({ archives, trees, policy })) {
+    const exception = reviewedException({ ...entry, policy });
+    if (!exception) continue;
+    unused.delete(exception);
+    findings.push(`${entry.identity}/${entry.script.file}`);
+  }
+  if (unused.size > 0) throw failure(policy, `Cargo build script exception that nothing uses: ${[...unused].map((item) => `${item.package} ${item.file}`).join(', ')}`);
   return findings;
 }
 
-// Run one cargo command for every manifest; `label` starts the message when it fails.
+// Run one cargo command for every manifest and return what each printed; `label` starts the message
+// when it fails.
 function runCargo(repository, manifests, args, label) {
-  for (const manifest of manifests) {
-    const result = spawnSync('cargo', [...args, '--manifest-path', join(repository, manifest)], { cwd: repository, encoding: 'utf8' });
+  return manifests.map((manifest) => {
+    const result = spawnSync('cargo', [...args, '--manifest-path', join(repository, manifest)], { cwd: repository, encoding: 'utf8', maxBuffer: 1 << 28 });
     if (result.status !== 0) throw new Error(`${label} failed for ${manifest}: ${result.stderr}`);
-  }
+    return result.stdout;
+  });
 }
 
-// `<name>@<version>` -> registry checksum of every locked package that has one.
+// `<name>@<version>` -> every locked package that has a registry checksum.
 async function readLockedPackages(repository, manifests) {
   const lockedPackages = new Map();
   for (const manifest of manifests) {
@@ -62,28 +150,31 @@ async function readLockedPackages(repository, manifests) {
       const name = block.match(/^\s*name = "([^"]+)"/m)?.[1];
       const version = block.match(/^\s*version = "([^"]+)"/m)?.[1];
       const checksum = block.match(/^\s*checksum = "([^"]+)"/m)?.[1];
-      if (name && version && checksum) lockedPackages.set(`${name}@${version}`, checksum);
+      if (name && version && checksum) lockedPackages.set(`${name}@${version}`, { name, version, checksum });
     }
   }
   return lockedPackages;
 }
 
-async function registrySources(registry) {
-  const indexes = await readdir(registry).catch(() => []);
-  return (await Promise.all(indexes.map(async (index) => {
-    const base = join(registry, index);
-    return (await readdir(base).catch(() => [])).map((entry) => join(base, entry));
-  }))).flat();
+// Every locked package with the bytes of its cached archive (none when it is not in the cache).
+async function readArchives(lockedPackages, cache) {
+  const cached = (await readdir(cache, { recursive: true }).catch(() => [])).filter((path) => path.endsWith('.crate'));
+  const byName = new Map(cached.map((path) => [basename(path), join(cache, path)]));
+  return Promise.all([...lockedPackages.values()].map(async (locked) => {
+    const path = byName.get(`${locked.name}-${locked.version}.crate`);
+    return { ...locked, bytes: path && await readFile(path) };
+  }));
 }
 
-// Every locked package must have an unpacked source and a cached archive with the locked checksum.
-async function verifyLockedArchives({ lockedPackages, sources, cache, policy }) {
-  for (const [identity, checksum] of lockedPackages) {
-    const source = sources.find((path) => path.endsWith(`/${identity.replace('@', '-')}`));
-    const archives = (await readdir(cache, { recursive: true }).catch(() => [])).filter((path) => path.endsWith(`/${identity.replace('@', '-')}.crate`));
-    const archive = archives[0] && await readFile(join(cache, archives[0]));
-    if (!source || !archive || sha256(archive) !== checksum) throw failure(policy, `Missing or mismatched locked Cargo source ${identity}`);
+// The crates of this repository, which no archive holds. A source other than a registry has no locked
+// checksum, so that its build script could not be bound to reviewed bytes.
+function pathCrates(metadata, policy) {
+  const trees = new Map();
+  for (const pkg of metadata.flatMap((text) => JSON.parse(text).packages)) {
+    if (pkg.source === null) trees.set(pkg.manifest_path, { name: pkg.name, folder: dirname(pkg.manifest_path) });
+    else if (!pkg.source.startsWith('registry+')) throw failure(policy, `Cargo package ${pkg.name} has an unchecked source ${pkg.source}`);
   }
+  return [...trees.values()];
 }
 
 async function main() {
@@ -92,11 +183,9 @@ async function main() {
   const cargoHome = process.env.CARGO_HOME ?? join(process.env.HOME ?? '', '.cargo');
   const manifests = ['rust/Cargo.toml', 'native-bridge/src-tauri/Cargo.toml', 'native-bridge/host/Cargo.toml', 'native-bridge/installer/Cargo.toml'];
   runCargo(repository, manifests, ['fetch', '--locked'], 'Locked Cargo fetch');
-  const lockedPackages = await readLockedPackages(repository, manifests);
-  const sources = await registrySources(join(cargoHome, 'registry', 'src'));
-  const findings = await verifyCargoBuildScripts({ sources, policy, lockedPackages });
-  await verifyLockedArchives({ lockedPackages, sources, cache: join(cargoHome, 'registry', 'cache'), policy });
-  runCargo(repository, manifests, ['metadata', '--locked', '--offline'], 'Offline Cargo analysis');
+  const archives = await readArchives(await readLockedPackages(repository, manifests), join(cargoHome, 'registry', 'cache'));
+  const metadata = runCargo(repository, manifests, ['metadata', '--locked', '--offline', '--format-version', '1'], 'Offline Cargo analysis');
+  const findings = await verifyCargoBuildScripts({ archives, trees: pathCrates(metadata, policy), policy });
   await writeFile(join(repository, 'build', 'verification', 'supply-chain', 'cargo-build-scripts.txt'), `${findings.join('\n')}\n`);
 }
 
