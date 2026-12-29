@@ -138,6 +138,7 @@
       "ci-paths": [
         ".editorconfig",
         "docs/device-runs.md",
+        "docs/dev/chrome-web-store.mdx",
         "docs/evidence/",
         "native-bridge/host/tests/",
         "android/system-tests/",
