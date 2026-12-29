@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/274-test-android-appendedtest-crash-case-fai`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-open`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/279`
+- **Archive**: `openspec/changes/archive/2026-12-29-steady-crash-restart-test/, specs synced: yes`
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-274-test-android-a-86cf3db65b451748`
