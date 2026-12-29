@@ -545,6 +545,21 @@ describe('tries for a phone that waits', () => {
         expect(connects(fixture)).toHaveLength(count);
     });
 
+    it('starts no search for a phone that the limit refused after the search closed', async () => {
+        const fixture = await tryingSecond();
+        const request = last(fixture, 'connect');
+        await closeSearch(fixture);
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await refuse(fixture, request, 'connections', 'cap_exceeded');
+        await tick(fixture, RELEASE_DELAY_MS);
+
+        expect(searchTarget(fixture)).toBeNull();
+        expect(posted(fixture, 'start_scan')).toHaveLength(1);
+    });
+
     it('drops a choice for a device that became the waiting phone', async () => {
         const fixture = await tryingSecond();
         await choose(fixture, HANDLE_DEVICE);

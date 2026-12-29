@@ -2460,6 +2460,8 @@ export class ConnectorApp {
     private mayStartWaiting(peerId: string): boolean {
         const cycle = this.reconnect.statusFor(`peer:${peerId}`);
         if (cycle.scheduled || cycle.inFlight || this.removedPeers.has(peerId)) return false;
+        // A full limit is not solved by a search.
+        if (this.phoneStates.failedAt(peerId, 'capacity')) return false;
         return this.isFreeToConnect(peerId);
     }
 
