@@ -1763,17 +1763,77 @@ def _ab_problem(report: Any, first: Any, second: Any) -> str | None:
     return None
 
 
+def compare_trees(first: dict, second: dict, target: str) -> dict:
+    """The gate's own comparison of the inventories of two separately built trees."""
+    differences = package_inputs.compare_inventories(first, second)
+    return {
+        "schema": SCHEMA,
+        "target": target,
+        "verdict": "FAIL" if differences else "PASS",
+        "differences": differences,
+        "input_hashes": {"first": first["inventory_sha256"], "second": second["inventory_sha256"]},
+    }
+
+
+def _difference_lines(comparison: dict) -> list[str]:
+    return [f"{d['code']} {d['path']}" for d in comparison["differences"]]
+
+
+def _checked_build(
+    target: str, tree: Path, provenance: Path, claims: dict[str, str]
+) -> tuple[dict | None, dict | None, tuple[str, str] | None]:
+    """The inventory and provenance of one build, or the ``(code, detail)`` that refuses it.
+
+    ``claims`` is what the provenance has to say besides the inventory of ``tree`` itself.
+    """
+    try:
+        inventory = package_inputs.build_inventory(tree)
+    except (OSError, package_inputs.InputError, package_inputs.InventoryError) as error:
+        return None, None, ("input-mismatch", f"the unsigned input is not a valid inventory: {error}")
+    try:
+        record = _load_provenance(provenance)
+    except (OSError, ValueError, TypeError) as error:
+        return None, None, ("provenance-invalid", f"provenance is unreadable or malformed: {error}")
+    claims = claims | {"a_inventory_sha256": inventory["inventory_sha256"]}
+    wrong = sorted(k for k, v in claims.items() if record.get(k) != v)
+    if wrong:
+        return None, None, ("provenance-invalid", "provenance disagrees with the inputs on: " + ", ".join(wrong))
+    # Before any signing job can start: the tools that built these bytes must be the locked ones.
+    tool_problems = tool_observation_problems(target, record["tool_observation"])
+    if tool_problems:
+        return None, None, ("tools-unverified", "; ".join(tool_problems[:6]))
+    return inventory, record, None
+
+
+def _rebuild_problem(
+    target: str, tree: Path, provenance: Path, claims: dict[str, str], first: dict, reports: Path
+) -> Outcome | None:
+    """Why the second job's output does not prove that the first build is reproduced."""
+    if not tree.is_dir() or not provenance.is_file():
+        return _fail("rebuild-missing", "the second build's tree or provenance is missing")
+    inventory, _, problem = _checked_build(target, tree, provenance, claims)
+    if problem:
+        code = problem[0] if problem[0] == "tools-unverified" else "rebuild-mismatch"
+        return _fail(code, f"second build: {problem[1]}")
+    comparison = compare_trees(first, inventory, target)
+    (reports / f"rebuild-{target}.json").write_bytes(canonical_json(comparison))
+    if comparison["differences"]:
+        return _fail("rebuild-mismatch", "the second build differs: " + "; ".join(_difference_lines(comparison)[:20]))
+    return None
+
+
 def verify_unsigned_inputs(
-    *, platform: str, tree: Path, provenance: Path, ab_report: Path, descriptor_path: Path, env: dict[str, str],
-    expected_commit: str, recipe: str, output: Path, reports: Path,
+    *, platform: str, tree: Path, provenance: Path, ab_report: Path, second_tree: Path, second_provenance: Path,
+    descriptor_path: Path, env: dict[str, str], expected_commit: str, recipe: str, output: Path, reports: Path,
 ) -> Outcome:  # fmt: skip
-    """Job 1: same-run A/B provenance, A/B report and payload hashes. Runs with no credential.
+    """Job 1: A/B provenance, A/B report, payload hashes and the second build. Runs with no credential.
 
     The producer built its two independent slots in the same run and published only the chosen slot A
-    tree, the provenance naming both inventories and its own A/B comparison. There is no second
-    external producer run to download: this job checks that the tree is exactly the A inventory the
-    provenance claims, that the producer's report is a PASS over A and B, and that B claims the same
-    inventory as A. Anything that does not line up is a blocker before a key is touched.
+    tree, the provenance naming both inventories and its own A/B comparison. This job checks that the
+    tree is exactly the A inventory the provenance claims, that the producer's report is a PASS over A
+    and B, and that B claims the same inventory as A. A second job on its own runner builds the same
+    commit again: this job lists both trees itself and compares them, so no report of a producer stands
+    in for that. Anything that does not line up is a blocker before a key is touched.
     """
     if ALL_CREDENTIAL_NAMES & {k for k, v in env.items() if v}:
         return _fail("credentials-present", "the input-verification job must not hold signing credentials")
@@ -1786,10 +1846,6 @@ def verify_unsigned_inputs(
         return _fail("not-authorized", "; ".join(problems))
     if output.exists():
         return _fail("bad-request", "output must not exist")
-    try:
-        inventory = package_inputs.build_inventory(tree)
-    except (OSError, package_inputs.InventoryError) as error:
-        return _fail("input-mismatch", f"the unsigned input is not a valid inventory: {error}")
     reports.mkdir(parents=True, exist_ok=True)
     target = PLATFORM_TARGET[platform]
     try:
@@ -1797,26 +1853,14 @@ def verify_unsigned_inputs(
     except (OSError, ValueError):
         return _fail("ab-mismatch", "the producer's A/B report is missing or unreadable")
     (reports / f"ab-{target}.json").write_bytes(canonical_json(report))
-    try:
-        record = _load_provenance(provenance)
-    except (OSError, ValueError, TypeError) as error:
-        return _fail("provenance-invalid", f"provenance is unreadable or malformed: {error}")
+    claims = {"source_commit": expected_commit, "descriptor_digest": sha256_bytes(descriptor)}
+    inventory, record, problem = _checked_build(target, tree, provenance, claims)
+    if problem:
+        return _fail(*problem)
     first, second = record["a_inventory_sha256"], record["b_inventory_sha256"]
-    claims = {
-        "source_commit": expected_commit,
-        "descriptor_digest": sha256_bytes(descriptor),
-        "a_inventory_sha256": inventory["inventory_sha256"],
-    }
-    wrong = sorted(k for k, v in claims.items() if record.get(k) != v)
-    if wrong:
-        return _fail("provenance-invalid", "provenance disagrees with the inputs on: " + ", ".join(wrong))
     ab_problem = _ab_problem(report, first, second)
     if ab_problem:
         return _fail("ab-mismatch", ab_problem)
-    # Before any signing job can start: the tools that built these bytes must be the locked ones.
-    tool_problems = tool_observation_problems(target, record["tool_observation"])
-    if tool_problems:
-        return _fail("tools-unverified", "; ".join(tool_problems[:6]))
     (reports / f"tools-{target}.json").write_bytes(canonical_json(record["tool_observation"]))
     request = SignRequest(platform, "nested", tree, output, Path("."), reports, expected_commit, descriptor_path, {}, recipe)
     request.boundary = {
@@ -1831,6 +1875,9 @@ def verify_unsigned_inputs(
     structural = check_stage_inputs(request)
     if structural:
         return _fail("input-mismatch", "; ".join(structural))
+    refused = _rebuild_problem(target, second_tree, second_provenance, claims, inventory, reports)
+    if refused:
+        return refused
     _copy_tree(tree, output)  # the already-built A bytes, unchanged; nothing is rebuilt
     boundary = dict(request.boundary, stage="verify-inputs")
     fragment = {
@@ -1838,6 +1885,7 @@ def verify_unsigned_inputs(
         "stage": "verify-inputs",
         "boundary": boundary,
         "ab_report": f"ab-{target}.json",
+        "rebuild_report": f"rebuild-{target}.json",
         "tool_observation": f"tools-{target}.json",
         "a_inventory_sha256": first,
         "b_inventory_sha256": second,
@@ -2362,6 +2410,7 @@ def compose_target_report(*, target: str, commit: str, descriptor: str, recipe: 
             "a_inventory_sha256": verify["a_inventory_sha256"],
             "b_inventory_sha256": verify["b_inventory_sha256"],
             "ab_report": prefix(verify["ab_report"]),
+            "rebuild_report": prefix(verify["rebuild_report"]),
             "tool_observation": prefix(verify["tool_observation"]),
             "chosen": "A",
         },
@@ -2663,12 +2712,24 @@ def _validate_unsigned(bundle: Path, evidence: dict, unsigned: dict, target: str
         errors.append(f"A/B {problem}")
     elif not (isinstance(ab, dict) and ab.get("verdict") == "PASS" and not ab.get("differences") and ab.get("input_hashes") == {"first": a, "second": b}):
         errors.append("A/B equality report is not a PASS over the claimed inventories")
+    errors += _validate_rebuild(bundle, evidence, str(unsigned.get("rebuild_report")), target, a)
     observation, problem = _read_indexed(bundle, evidence, str(unsigned.get("tool_observation")))
     if problem:
         errors.append(f"tool observation: {problem}")
     else:
         errors += [f"tool observation: {e}" for e in tool_observation_problems(target, observation)]
     return errors
+
+
+def _validate_rebuild(bundle: Path, evidence: dict, rel: str, target: str, first: Any) -> list[str]:
+    """The gate's comparison of build A with the build of the second job."""
+    report, problem = _read_indexed(bundle, evidence, rel)
+    if problem:
+        return [f"rebuild report: {problem}"]
+    expected = {"schema": SCHEMA, "target": target, "verdict": "PASS", "differences": [], "input_hashes": {"first": first, "second": first}}
+    if report != expected:
+        return ["rebuild report is not a PASS over the first build and a second build equal to it"]
+    return []
 
 
 def _boundary_errors(boundary: dict, report: dict, descriptor: str | None) -> list[str]:
@@ -2985,6 +3046,12 @@ def _parser() -> argparse.ArgumentParser:
         ver.add_argument(f"--{name}", type=Path, required=True)
     ver.add_argument("--commit", required=True)
     ver.add_argument("--recipe-digest", required=True)
+    ver.add_argument("--second-tree", type=Path, required=True)
+    ver.add_argument("--second-provenance", type=Path, required=True)
+    cmp = sub.add_parser("compare-builds")
+    cmp.add_argument("--platform", choices=("windows", "macos"), required=True)
+    for name in ("first", "second", "output"):
+        cmp.add_argument(f"--{name}", type=Path, required=True)
     sdg = sub.add_parser("descriptor-set-digest")
     sdg.add_argument("--target", action="append", required=True, metavar="TARGET=SHA256",
                      help="one selected target and its descriptor digest; repeat for a second target")
@@ -3034,6 +3101,21 @@ def _cmd_descriptor_set_digest(entries: Sequence[str]) -> int:
     return 0
 
 
+def _cmd_compare_builds(args: argparse.Namespace) -> int:
+    """Compare the trees of two builds; the report is written whatever the verdict."""
+    try:
+        first, second = (package_inputs.build_inventory(tree) for tree in (args.first, args.second))
+        comparison = compare_trees(first, second, PLATFORM_TARGET[args.platform])
+        args.output.write_bytes(canonical_json(comparison))
+    except (OSError, package_inputs.InputError, package_inputs.InventoryError) as error:
+        print(f"compare-builds: BLOCKED {error}", file=sys.stderr)
+        return 1
+    for line in _difference_lines(comparison):
+        print(f"compare-builds: {line}", file=sys.stderr)
+    print(f"compare-builds: {comparison['verdict']}")
+    return 0 if comparison["verdict"] == "PASS" else 1
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     errors = validate(args.bundle, args.commit, args.platform)
     for error in errors:
@@ -3059,6 +3141,7 @@ def _run_job(args: argparse.Namespace, env: dict[str, str]) -> Outcome:
     if args.command == "verify-inputs":
         return verify_unsigned_inputs(
             platform=args.platform, tree=args.tree, provenance=args.provenance, ab_report=args.ab_report, descriptor_path=args.descriptor,
+            second_tree=args.second_tree, second_provenance=args.second_provenance,
             env=env, expected_commit=args.commit, recipe=args.recipe_digest, output=args.output, reports=args.reports,
         )  # fmt: skip
     if args.command == "assemble":
@@ -3078,6 +3161,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_bundle(args, env)
     if args.command == "validate":
         return _cmd_validate(args)
+    if args.command == "compare-builds":
+        return _cmd_compare_builds(args)
     outcome = _run_job(args, env)
     if outcome.ok:
         print(f"{args.command}: ok")

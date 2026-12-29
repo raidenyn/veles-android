@@ -538,6 +538,7 @@ class Finalize(Workspace):
         with mock.patch.object(release_gate, "tools_lock", lambda: RESOLVED_LOCK):
             outcome = release_gate.verify_unsigned_inputs(
                 platform="windows", tree=tree, provenance=out / "provenance.json", ab_report=out / "report-ab.json", descriptor_path=descriptor,
+                second_tree=tree, second_provenance=out / "provenance.json",  # an equal second build
                 env=env, expected_commit=COMMIT, recipe="r" * 64, output=self.root / "chosen", reports=self.root / "reports",
             )
         # The release gate accepts exactly what the same-run producer publishes: the chosen build A
