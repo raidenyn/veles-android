@@ -43,7 +43,7 @@ interface PairingCore {
 /**
  * JNI implementation of [PairingCore].
  *
- * `VelesCrypto` is resolved lazily: constructing this class, counting handles or
+ * `VelesCrypto` is resolved by the first command only: constructing this class, counting handles or
  * closing an unknown handle never loads the native library. That keeps Robolectric
  * tests (whose sandbox class loader must never bind a JNI library) safe when an
  * Android component constructs the seam but no window opens or `pairing_request`
@@ -54,37 +54,58 @@ interface PairingCore {
  * `close` always consume it, so the count follows those rules instead of relying on
  * caller discipline.
  */
-class VelesPairingCore : PairingCore {
+class VelesPairingCore(
+    // The default loads the native library at the first command, never at construction.
+    command: (ByteArray) -> ByteArray = { VelesCrypto.pairingCommand(it) },
+) : PairingCore {
     private val lock = Any()
     private val handles = HashSet<Long>()
-    private val crypto: VelesCrypto by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { VelesCrypto }
+    private val crypto = command
 
+    /** Erases [code]: every caller hands in a copy of its own. */
     override fun start(role: Role, code: ByteArray, context: ByteArray): Started {
-        require(code.size == CODE_BYTES) { "pairing code must be six bytes" }
-        val bodyOffset = COMMAND_PREFIX + ROLE_BYTES
-        val command = ByteArray(bodyOffset + CODE_BYTES + context.size)
-        command[0] = VERSION.toByte()
-        command[1] = OP_START.toByte()
-        command[2] = role.wire.toByte()
-        code.copyInto(command, bodyOffset)
-        context.copyInto(command, bodyOffset + CODE_BYTES)
-
         val payload = try {
-            unwrap(OPERATION_START, invoke(command))
+            require(code.size == CODE_BYTES) { "pairing code must be six bytes" }
+            val bodyOffset = COMMAND_PREFIX + ROLE_BYTES
+            val command = ByteArray(bodyOffset + CODE_BYTES + context.size)
+            command[0] = VERSION.toByte()
+            command[1] = OP_START.toByte()
+            command[2] = role.wire.toByte()
+            code.copyInto(command, bodyOffset)
+            context.copyInto(command, bodyOffset + CODE_BYTES)
+            try {
+                unwrap(OPERATION_START, crypto(command))
+            } finally {
+                command.fill(0)
+            }
         } finally {
-            command.fill(0)
+            code.fill(0)
         }
+        try {
+            return started(payload)
+        } finally {
+            payload.fill(0)
+        }
+    }
+
+    private fun started(payload: ByteArray): Started {
         if (payload.size < HANDLE_BYTES) {
             throw PairingCoreException("pairing core start returned ${payload.size} bytes")
         }
         // The core allocated the handle before answering. Read it first so any
         // malformed response shape closes it instead of leaking a live execution.
         val bits = readHandle(payload)
-        if (payload.size != HANDLE_BYTES + POINT_BYTES) {
+        val wrongSize = payload.size != HANDLE_BYTES + POINT_BYTES
+        if (wrongSize || bits == 0L) {
             if (bits != 0L) sendClose(Handle(bits))
-            throw PairingCoreException("pairing core start returned ${payload.size} bytes")
+            throw PairingCoreException(
+                if (wrongSize) {
+                    "pairing core start returned ${payload.size} bytes"
+                } else {
+                    "pairing core start returned a zero handle"
+                },
+            )
         }
-        if (bits == 0L) throw PairingCoreException("pairing core start returned a zero handle")
         val handle = Handle(bits)
         synchronized(lock) { handles.add(handle.bits) }
         return Started(handle, payload.copyOfRange(HANDLE_BYTES, payload.size))
@@ -130,7 +151,7 @@ class VelesPairingCore : PairingCore {
     private fun sendClose(handle: Handle) {
         val command = command(OP_CLOSE, handle, EMPTY_BODY)
         try {
-            unwrap(OPERATION_CLOSE, invoke(command))
+            unwrap(OPERATION_CLOSE, crypto(command))
         } catch (_: PairingCoreException) {
             // Cleanup: the handle is gone either way and a stale close must not mask
             // the caller's real outcome (mirrors the WASM wrapper's discipline).
@@ -144,7 +165,7 @@ class VelesPairingCore : PairingCore {
     private fun operation(name: String, opcode: Int, handle: Handle, body: ByteArray): ByteArray {
         val command = command(opcode, handle, body)
         return try {
-            unwrap(name, invoke(command))
+            unwrap(name, crypto(command))
         } catch (failure: PairingCoreException) {
             // A failed operation on an identifiable handle destroys it inside the core.
             forget(handle)
@@ -163,21 +184,24 @@ class VelesPairingCore : PairingCore {
         return command
     }
 
+    /** The payload behind an OK status, as a copy; [response] is erased on every path. */
     private fun unwrap(operation: String, response: ByteArray): ByteArray {
-        val status = response.firstOrNull()?.toInt()?.and(U8_MASK)
-            ?: throw PairingCoreException("pairing core $operation returned no status")
-        if (status == STATUS_OK) return response.copyOfRange(1, response.size)
-        throw PairingCoreException(
-            when (status) {
-                STATUS_GENERIC -> "pairing core $operation failed"
-                STATUS_ENTROPY -> "pairing core $operation failed: entropy unavailable"
-                STATUS_CAPACITY -> "pairing core $operation failed: handle capacity reached"
-                else -> "pairing core $operation failed with status $status"
-            },
-        )
+        try {
+            val status = response.firstOrNull()?.toInt()?.and(U8_MASK)
+                ?: throw PairingCoreException("pairing core $operation returned no status")
+            if (status == STATUS_OK) return response.copyOfRange(1, response.size)
+            throw PairingCoreException(
+                when (status) {
+                    STATUS_GENERIC -> "pairing core $operation failed"
+                    STATUS_ENTROPY -> "pairing core $operation failed: entropy unavailable"
+                    STATUS_CAPACITY -> "pairing core $operation failed: handle capacity reached"
+                    else -> "pairing core $operation failed with status $status"
+                },
+            )
+        } finally {
+            response.fill(0)
+        }
     }
-
-    private fun invoke(command: ByteArray): ByteArray = crypto.pairingCommand(command)
 
     private fun forget(handle: Handle): Boolean = synchronized(lock) { handles.remove(handle.bits) }
 
