@@ -73,6 +73,14 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(status, 1, content)
             self.assertTrue(output.startswith("error "), output)
 
+    def test_reads_the_records_of_both_programs(self):
+        phone = {"schema": 1, "device": "OnePlus ONEPLUS A6013", "system": "Android 15 (SDK 35)",
+                 "versions": {"app": "1.0", "appBuildType": "debug"}, "commit": "abc1234", "warmup": 10,
+                 "endpoint": "phone", "times_ms": [40.5] * 100}
+        browser = {**phone, "device": "Linux x86 with 16 threads", "system": "Linux",
+                   "versions": {"chrome": "159.0.8154.112"}, "endpoint": "browser"}
+        self.assertEqual((bench.judge(phone), bench.judge(browser)), ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()
