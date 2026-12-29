@@ -948,3 +948,144 @@ fn windows_a_foreign_value_is_reported_and_kept() {
         .delete_registry_value_for_tests(&paths)
         .expect("cleanup");
 }
+
+#[cfg(feature = "debug-fixture-trust")]
+#[path = "support/pe_image.rs"]
+#[allow(dead_code)]
+mod pe_image;
+
+/// Repair and uninstall through the engine, against the native platform in a test registry scope.
+///
+/// The package is unsigned, so these need the debug fixture trust: run them with
+/// `cargo test --features debug-fixture-trust`.
+#[cfg(feature = "debug-fixture-trust")]
+mod engine {
+    use super::*;
+    use crate::pe_image::unsigned_pe_image;
+    use veles_bridge_installer::platform::debug_trust::FIXTURE_PUBLISHER;
+    use veles_bridge_installer::{
+        AuthenticatedPackage, InventoryEntry, Operation, STATE_DAMAGED, STATE_INSTALLED,
+        STATE_REPAIRED, STATE_UNINSTALLED, authenticate_package, canonical_json, run_operation,
+        write_carrier, write_inventory,
+    };
+
+    const HOST: &str = "veles-native-host.exe";
+
+    struct Installed {
+        temp: TempRoot,
+        paths: InstallPaths,
+        platform: WindowsPlatform,
+    }
+
+    fn descriptor(payload_id: Digest) -> ReleaseDescriptor {
+        let identity = Channel::Fixture.identity();
+        ReleaseDescriptor {
+            schema: 1,
+            channel: Channel::Fixture,
+            version: "1.0.0".to_owned(),
+            source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            target: Target::WindowsX64,
+            minimum_os: "10".to_owned(),
+            extension_id: "ffffffffffffffffffffffffffffffff".to_owned(),
+            host_name: identity.host_name.to_owned(),
+            bundle_id: identity.bundle_id.to_owned(),
+            api_min: 1,
+            api_max: 1,
+            payload_id,
+            policy: ReleasePolicy {
+                publishers: vec![FIXTURE_PUBLISHER.to_owned()],
+                denied_payloads: Vec::new(),
+                rollback_payloads: Vec::new(),
+                epoch: 1,
+            },
+        }
+    }
+
+    fn package(platform: &WindowsPlatform, root: &Path) -> AuthenticatedPackage {
+        let content = b"fixture host image";
+        fs::create_dir_all(root.join("payload")).expect("payload root");
+        fs::write(root.join("payload").join(HOST), content).expect("host");
+        let inventory = write_inventory(&[InventoryEntry {
+            path: HOST.to_owned(),
+            size: content.len() as u64,
+            sha256: Digest::of(content),
+            executable: true,
+        }])
+        .expect("inventory");
+        fs::write(root.join("inventory.json"), &inventory).expect("inventory file");
+        let descriptor = descriptor(Digest::of(&inventory));
+        let carrier =
+            write_carrier(&canonical_json(&descriptor).expect("descriptor JSON")).expect("carrier");
+        fs::write(root.join("carrier.exe"), unsigned_pe_image(&carrier)).expect("carrier image");
+        authenticate_package(platform, root, &descriptor).expect("fixture package")
+    }
+
+    fn installed(tag: &str) -> Installed {
+        let temp = TempRoot::new(tag);
+        let paths = windows_paths(&temp);
+        let platform = test_platform();
+        let package = package(&platform, &temp.path().join("package"));
+        let report =
+            run_operation(&platform, &paths, Operation::Install, Some(package)).expect("install");
+        assert_eq!(report.state, STATE_INSTALLED);
+        Installed {
+            temp,
+            paths,
+            platform,
+        }
+    }
+
+    impl Installed {
+        fn run(&self, operation: Operation) -> String {
+            let package = (operation == Operation::Repair)
+                .then(|| package(&self.platform, &self.temp.path().join("repair")));
+            run_operation(&self.platform, &self.paths, operation, package)
+                .expect("operation")
+                .state
+        }
+
+        fn delete_value(&self) {
+            self.platform
+                .delete_registry_value_for_tests(&self.paths)
+                .expect("delete the value");
+        }
+
+        fn assert_gone(&self) {
+            assert_eq!(
+                halves(&self.platform, &self.paths),
+                both(RegistrationHalf::Absent, RegistrationHalf::Absent)
+            );
+            assert!(!self.paths.root().exists(), "the files are gone");
+        }
+    }
+
+    #[test]
+    fn windows_repair_writes_back_a_deleted_value() {
+        let installed = installed("engine-repair");
+        installed.delete_value();
+        assert_eq!(installed.run(Operation::Inspect), STATE_DAMAGED);
+        assert_eq!(installed.run(Operation::Repair), STATE_REPAIRED);
+        assert_eq!(
+            halves(&installed.platform, &installed.paths),
+            both(RegistrationHalf::Owned, RegistrationHalf::Owned)
+        );
+        assert_eq!(installed.run(Operation::Uninstall), STATE_UNINSTALLED);
+        installed.assert_gone();
+    }
+
+    #[test]
+    fn windows_uninstall_with_a_deleted_value_leaves_nothing() {
+        let installed = installed("engine-lone-manifest");
+        installed.delete_value();
+        assert_eq!(installed.run(Operation::Uninstall), STATE_UNINSTALLED);
+        installed.assert_gone();
+    }
+
+    #[test]
+    fn windows_uninstall_with_a_deleted_manifest_leaves_nothing() {
+        let installed = installed("engine-lone-value");
+        fs::remove_file(installed.paths.registration_path()).expect("delete the manifest");
+        assert_eq!(installed.run(Operation::Uninstall), STATE_UNINSTALLED);
+        installed.assert_gone();
+    }
+}
