@@ -560,6 +560,23 @@ describe('tries for a phone that waits', () => {
         expect(posted(fixture, 'start_scan')).toHaveLength(1);
     });
 
+    it('goes back to the search of a refused phone after a pairing closed', async () => {
+        const fixture = await bothLost();
+        await found(fixture, HANDLE_DEVICE, NEW_B);
+        await refuse(fixture, last(fixture, 'connect'), 'connections', 'cap_exceeded');
+        void fixture.app.handleAction({ type: 'open_pairing' });
+        await flush();
+        void fixture.app.handleAction({ type: 'close_pairing' });
+        await flush();
+        const stop = last(fixture, 'stop_scan');
+        await fixture
+            .currentPort()
+            .emit(scanStoppedEvent({ request_id: stop.request_id, scan_handle: HANDLE_SCAN }));
+        await flush();
+
+        expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
+    });
+
     it('drops a choice for a device that became the waiting phone', async () => {
         const fixture = await tryingSecond();
         await choose(fixture, HANDLE_DEVICE);

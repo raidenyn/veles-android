@@ -2437,6 +2437,10 @@ export class ConnectorApp {
     /** A try that fails after its search was closed leaves room for a waiting phone. */
     private async tryDevice(peerId: string, deviceHandle: string): Promise<ConnectOutcome> {
         const outcome = await this.connectAt(peerId, { deviceHandle }, { trial: true });
+        // A full limit is not solved by a search.
+        if (outcome.kind === 'failed' && outcome.scope === 'capacity') {
+            this.phoneStates.waiting.delete(peerId);
+        }
         if (outcome.kind === 'failed' && this.searchTarget === null) this.offerWaiting();
         return outcome;
     }
@@ -2460,8 +2464,6 @@ export class ConnectorApp {
     private mayStartWaiting(peerId: string): boolean {
         const cycle = this.reconnect.statusFor(`peer:${peerId}`);
         if (cycle.scheduled || cycle.inFlight || this.removedPeers.has(peerId)) return false;
-        // A full limit is not solved by a search.
-        if (this.phoneStates.failedAt(peerId, 'capacity')) return false;
         return this.isFreeToConnect(peerId);
     }
 
