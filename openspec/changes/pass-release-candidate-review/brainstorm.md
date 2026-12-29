@@ -121,6 +121,8 @@ Source: criteria
 - Reviewed: tasks, 2 rounds, clean
 - Reviewed: plan, 2 rounds, clean
 - INST-02 costs two more hosted builds in each installer release.
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Apply: one worker per group also for group 1, and each worker commits its own paths per task, not the main session. A task review covers one group.
 
 ## Open Questions
 
