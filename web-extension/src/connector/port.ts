@@ -85,6 +85,12 @@ export interface NativeConnectorPortDeps {
 type CloseIntent = 'user' | 'shutdown' | 'protocol';
 import { CONNECTOR_REQUEST_TIMEOUT_MS, BRIDGE_OUTSTANDING_REQUESTS_MAX } from './limits';
 
+/** What is left of a request after its timer ended it. */
+interface TimedOutRequest {
+    kind: PendingKind;
+    handle: string | null;
+}
+
 interface PendingEntry {
     requestId: string;
     kind: PendingKind;
@@ -104,14 +110,14 @@ const RESERVED_REQUEST_FIELDS: ReadonlySet<string> = new Set([
     'api_version',
 ]);
 
-class BoundedIdSet {
-    private readonly values = new Map<string, true>();
+class BoundedIdMap<V> {
+    private readonly values = new Map<string, V>();
 
     constructor(private readonly maxItems: number) {}
 
-    add(value: string): void {
-        if (this.values.has(value)) this.values.delete(value);
-        this.values.set(value, true);
+    set(id: string, value: V): void {
+        if (this.values.has(id)) this.values.delete(id);
+        this.values.set(id, value);
         while (this.values.size > this.maxItems) {
             const oldest = this.values.keys().next().value;
             if (oldest === undefined) return;
@@ -119,12 +125,16 @@ class BoundedIdSet {
         }
     }
 
-    has(value: string): boolean {
-        return this.values.has(value);
+    has(id: string): boolean {
+        return this.values.has(id);
     }
 
-    delete(value: string): boolean {
-        return this.values.delete(value);
+    get(id: string): V | undefined {
+        return this.values.get(id);
+    }
+
+    delete(id: string): boolean {
+        return this.values.delete(id);
     }
 
     clear(): void {
@@ -272,9 +282,9 @@ function isMissingHostMessage(message: string | undefined): boolean {
 export class NativeConnectorPort {
     private readonly deps: NativeConnectorPortDeps;
     private readonly requestTimeoutMs: number;
-    private readonly tombstones = new BoundedIdSet(TOMBSTONE_MAX);
+    private readonly tombstones = new BoundedIdMap<true>(TOMBSTONE_MAX);
     /** Requests that this port's timer ended and whose host answer may still come. */
-    private readonly timedOut = new BoundedIdSet(TOMBSTONE_MAX);
+    private readonly timedOut = new BoundedIdMap<TimedOutRequest>(TOMBSTONE_MAX);
     private readonly eventListeners = new Set<(event: WireEvent) => void>();
     private readonly wireErrorListeners = new Set<(event: WireErrorEvent) => void>();
     private readonly failureListeners = new Set<(failure: ConnectorFailure) => void>();
@@ -319,9 +329,7 @@ export class NativeConnectorPort {
             return;
         }
         this.port = port;
-        port.onMessage.addListener((message) => {
-            if (!this.isLateTimeout(message)) this.handleMessage(generation, message);
-        });
+        port.onMessage.addListener((message) => this.handleMessage(generation, message));
         port.onDisconnect.addListener((error) => this.handleDisconnect(generation, error));
     }
 
@@ -495,13 +503,20 @@ export class NativeConnectorPort {
     private handleTimeout(entry: PendingEntry): void {
         if (entry.portGeneration !== this.generation) return;
         if (this.pending.get(entry.requestId) !== entry) return;
-        this.timedOut.add(entry.requestId);
+        this.timedOut.set(entry.requestId, {
+            kind: entry.kind,
+            handle: entry.handle ?? null,
+        });
         const failure = this.settleFailed(entry, synthesizeTimeout(entry.kind));
         if (failure !== null && !PEER_REQUESTS.has(entry.kind)) this.emitFailure(failure);
     }
 
     private handleMessage(generation: number, message: unknown): void {
         if (generation !== this.generation || this.port === null || this.closed) return;
+
+        const late = this.takeLateError(message);
+        if (late === 'invalid') this.rejectInvalid(message, 'late_error');
+        if (late !== 'none') return;
 
         if (this.isIncompatibleReady(message)) {
             this.rejectIncompatible(message);
@@ -572,12 +587,32 @@ export class NativeConnectorPort {
     /**
      * The host's own request timeout is as long as this port's, so its error can arrive just
      * after the request ended here: its `timeout`, or the failure of a send that the disconnect
-     * following the timeout ended. One is taken; anything else late stays a violation.
+     * following the timeout ended. One is taken, after the same checks as every message; anything
+     * else late stays a violation.
      */
-    private isLateTimeout(message: unknown): boolean {
-        if (!isPlainObject(message) || message.type !== 'error') return false;
-        if (!isRequestId(message.request_id)) return false;
-        return this.timedOut.delete(message.request_id);
+    private takeLateError(message: unknown): 'none' | 'taken' | 'invalid' {
+        if (!isPlainObject(message) || message.type !== 'error') return 'none';
+        if (!isRequestId(message.request_id)) return 'none';
+        const request = this.timedOut.get(message.request_id);
+        if (request === undefined) return 'none';
+        this.timedOut.delete(message.request_id);
+        const context = this.lateErrorContext(message.request_id, request);
+        return validateInbound(message, context).ok ? 'taken' : 'invalid';
+    }
+
+    /**
+     * The request counts as pending again. Its link may be gone by now, so only the handle that
+     * the error names is compared with the one of the request.
+     */
+    private lateErrorContext(requestId: string, request: TimedOutRequest): ValidationContext {
+        const context = this.currentValidationContext();
+        const pending = new Map(context.pending);
+        const { kind, handle } = request;
+        pending.set(requestId, { kind, ...(handle === null ? {} : { handle }) });
+        if (handle === null) return { ...context, pending };
+        const connections = new Map(context.connections);
+        connections.set(handle, { status: 'connected', generation: 0 });
+        return { ...context, pending, connections };
     }
 
     private isIncompatibleReady(message: unknown): boolean {
@@ -613,7 +648,7 @@ export class NativeConnectorPort {
         this.pending.delete(entry.requestId);
         this.port?.cancelRequest?.(entry.requestId);
         this.clearEntryTimer(entry);
-        this.tombstones.add(entry.requestId);
+        this.tombstones.set(entry.requestId, true);
         if (event.type === 'error') {
             entry.resolve({ ok: false, source: 'wire', error: event });
             return;
@@ -632,7 +667,7 @@ export class NativeConnectorPort {
         this.pending.delete(entry.requestId);
         this.port?.cancelRequest?.(entry.requestId);
         this.clearEntryTimer(entry);
-        this.tombstones.add(entry.requestId);
+        this.tombstones.set(entry.requestId, true);
         const local: ConnectorFailure = { ...failure, request_id: entry.requestId };
         entry.resolve({ ok: false, source: 'local', error: local });
         return local;
@@ -657,7 +692,7 @@ export class NativeConnectorPort {
         this.pending.clear();
         for (const entry of entries) {
             this.clearEntryTimer(entry);
-            this.tombstones.add(entry.requestId);
+            this.tombstones.set(entry.requestId, true);
             const failure = missingHost
                 ? synthesizeMissingHost(lastError)
                 : synthesizePortClosed(entry.kind);
@@ -698,7 +733,7 @@ export class NativeConnectorPort {
         this.pending.clear();
         for (const entry of entries) {
             this.clearEntryTimer(entry);
-            this.tombstones.add(entry.requestId);
+            this.tombstones.set(entry.requestId, true);
             const local: ConnectorFailure = {
                 ...synthesizePortClosed(entry.kind),
                 request_id: entry.requestId,

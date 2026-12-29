@@ -995,6 +995,82 @@ describe('NativeConnectorPort — local refusals and uncorrelated failures', () 
     });
 });
 
+describe('NativeConnectorPort — a late error passes the checks of every message', () => {
+    async function timedOutSend(context = setup()) {
+        const opened = await openReady(context);
+        const failures: string[] = [];
+        opened.port.onFailure((failure) => failures.push(failure.code));
+        const send = opened.port.request('send', {
+            connection_handle: HANDLE_CONNECTION,
+            record_base64: 'AQ==',
+        });
+        const posted = await opened.mock.nextPosted();
+        opened.clock.advance(30_000);
+        await send;
+        const late = (overrides: Record<string, unknown> = {}) =>
+            wireErrorEvent({
+                request_id: posted.request_id as string,
+                code: 'timeout',
+                recoverability: 'retryable',
+                stage: 'timeout',
+                ...overrides,
+            });
+        return { context: opened, failures, late };
+    }
+
+    it.each([
+        ['another envelope version', { envelope_version: 2 }],
+        ['another API version', { api_version: 9 }],
+        ['an unknown field', { note: 'x' }],
+        ['the handle of another phone', { connection_handle: HANDLE_CONNECTION_2 }],
+        ['a scan handle', { scan_handle: HANDLE_SCAN }],
+    ])('closes the port on a late error with %s', async (_name, overrides) => {
+        const connections = new Map([
+            [HANDLE_CONNECTION, { status: 'connected', generation: 1 }],
+            [HANDLE_CONNECTION_2, { status: 'connected', generation: 1 }],
+        ]);
+        const { context, failures, late } = await timedOutSend(setup({ connections }));
+
+        await context.mock.emit(late(overrides));
+
+        expect(failures).toEqual(['protocol_violation']);
+        expect(context.port.isOpen()).toBe(false);
+    });
+
+    it.each([
+        ['with the handle of the request', { connection_handle: HANDLE_CONNECTION }],
+        ['without a handle', {}],
+    ])('takes one late error %s', async (_name, overrides) => {
+        const { context, failures, late } = await timedOutSend();
+        // The link of the request can be gone by now.
+        context.setConnections(new Map());
+
+        await context.mock.emit(late(overrides));
+
+        expect(failures).toEqual([]);
+        expect(context.port.isOpen()).toBe(true);
+        await context.mock.emit(late(overrides));
+        expect(failures).toEqual(['protocol_violation']);
+    });
+
+    it('ignores an error of an earlier port and keeps the entry of the new request', async () => {
+        const context = setup();
+        const second = new MockNativePort();
+        second.audit.issue('connection', HANDLE_CONNECTION);
+        context.connectNative.mockReturnValueOnce(context.mock).mockReturnValue(second);
+        const first = await timedOutSend(context);
+        context.port.close('user');
+        const { failures, late } = await timedOutSend({ ...context, mock: second });
+
+        await context.mock.emit(first.late());
+
+        expect(failures).toEqual([]);
+        await second.emit(late());
+        expect(failures).toEqual([]);
+        expect(context.port.isOpen()).toBe(true);
+    });
+});
+
 describe('NativeConnectorPort — the bridge answers before the page gives up', () => {
     const REQUESTS = [
         ['connect', { platform_hint: 'winrt:phone' }],
