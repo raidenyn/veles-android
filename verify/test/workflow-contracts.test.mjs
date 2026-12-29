@@ -2055,6 +2055,19 @@ function assertPublishReadyJob(source) {
   for (const job of expectedReadyNeeds) assert.ok(PUBLISH_JOBS.includes(job), `release_ready.py job ${job} must exist`);
 }
 
+// The owner sees the open gates before the publication is approved: in the release notes that `plan`
+// renders and in the summary of the draft job, which `publish` waits for.
+function assertPublishOpenGates(source) {
+  const plan = releaseJobBlock(source, 'plan');
+  const gates = plan.indexOf('python3 -I scripts/open_gates.py --matrix docs/gate-d/matrix.json --output "$out/gates.md"');
+  const planCommand = plan.indexOf('python3 -I scripts/release_plan.py plan ');
+  assert.ok(gates !== -1 && gates < planCommand, 'plan must list the open gates before it renders the notes');
+  assert.match(plan, /release_plan\.py plan [^\n]*\\\n(?:[^\n]*\\\n)*?[^\n]*--gates "\$out\/gates\.md"/, 'the notes must carry the open gates');
+  assert.doesNotMatch(plan, /open_gates\.py[^\n]*\|\|/, 'an unreadable matrix must fail the plan');
+  assert.match(releaseJobBlock(source, 'draft'), /run: cat "\$RUNNER_TEMP\/release-plan\/gates\.md" >> "\$GITHUB_STEP_SUMMARY"/, 'draft must show the open gates in its summary');
+  assert.match(releaseJobBlock(source, 'publish'), /^    needs: \[guard, plan, draft\]$/m, 'publish must wait for the summary of the draft');
+}
+
 // draft: after ready, version checks, staging, attestation, draft creation; never pushes.
 function assertPublishDraftJob(source) {
   const draft = releaseJobBlock(source, 'draft');
@@ -2128,6 +2141,7 @@ function assertPublishReleaseCaller(source) {
   assertPublishCarryJob(source);
   assertPublishReadyJob(source);
   assertPublishDraftJob(source);
+  assertPublishOpenGates(source);
   assertPublishPublishJob(source);
 }
 
@@ -2344,6 +2358,10 @@ test('the publish caller contract rejects trigger, guard, selection, credential,
       return text.replace(attest, '').replace('      - name: Check the built artifacts and their embedded versions', `${attest}      - name: Check the built artifacts and their embedded versions`);
     },
     'gate hands over nothing': (text) => text.replace(' \\\n            --approved-containers "$RUNNER_TEMP/approved-containers.json"', ''),
+    'open gates not listed': (text) => text.replace('python3 -I scripts/open_gates.py --matrix docs/gate-d/matrix.json --output "$out/gates.md"', ': > "$out/gates.md"'),
+    'notes without the gates': (text) => text.replace(' --gates "$out/gates.md"', ''),
+    'unreadable matrix ignored': (text) => text.replace('--output "$out/gates.md"', '--output "$out/gates.md" || true'),
+    'draft summary without the gates': (text) => text.replace('run: cat "$RUNNER_TEMP/release-plan/gates.md" >> "$GITHUB_STEP_SUMMARY"', 'run: true'),
     'draft without attestation': (text) => text.replace('uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n', 'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n'),
     'publish before digest check': (text) => text.replace('python3 -I scripts/release_assets.py verify-draft', 'echo skipped verify'),
     'publish pushes CARRY tags': (text) => text.replace('refs="$(python3 -I scripts/release_plan.py tags --plan-json "$RUNNER_TEMP/release-plan/plan.json")"', 'refs="$(jq -r \'.components[] | select(.action == "CARRY") | "refs/tags/" + .tag\' "$RUNNER_TEMP/release-plan/plan.json")"'),

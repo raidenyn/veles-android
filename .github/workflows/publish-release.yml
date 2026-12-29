@@ -133,9 +133,12 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/release-plan"
+          # The owner reads in the notes which release gates are open. It blocks nothing; an unreadable
+          # matrix fails here.
+          python3 -I scripts/open_gates.py --matrix docs/gate-d/matrix.json --output "$out/gates.md"
           python3 -I scripts/release_plan.py plan --releases-json "$out/releases.json" \
             --manifest-json "$out/manifest.json" --out "$out/plan.json" --notes "$out/notes.md" \
-            --summary "$GITHUB_STEP_SUMMARY" --require-release
+            --gates "$out/gates.md" --summary "$GITHUB_STEP_SUMMARY" --require-release
           python3 -I scripts/release_plan.py tags --plan-json "$out/plan.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -972,6 +975,8 @@ jobs:
         with:
           name: approved-containers
           path: ${{ runner.temp }}/approved-containers
+      - name: Show the open release gates before the publication is approved
+        run: cat "$RUNNER_TEMP/release-plan/gates.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Check the built artifacts and their embedded versions against the plan
         run: |
           set -euo pipefail

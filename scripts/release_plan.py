@@ -376,12 +376,15 @@ def release_refs(plan: dict) -> List[str]:
     return refs
 
 
-def render_notes(plan: Plan, previous_manifest: Optional[dict]) -> str:
+def render_notes(plan: Plan, previous_manifest: Optional[dict], gates: str = "") -> str:
+    """The release notes; ``gates`` is the block of open release gates, shown under the version table."""
     since = (previous_manifest or {}).get("release") or plan.previous_release
     lines = ["| Component | Version | Status |", "|---|---|---|"]
     for c in plan.components:
         status = "new" if c.action == "RELEASE" else "unchanged since %s" % since
         lines.append("| %s | %s | %s |" % (c.display, c.next, status))
+    if gates:
+        lines += ["", gates.rstrip("\n")]
     for c in plan.components:
         if c.action != "RELEASE":
             continue
@@ -456,6 +459,7 @@ def _parser() -> argparse.ArgumentParser:
     plan_cmd.add_argument("--out", required=True)
     plan_cmd.add_argument("--summary")
     plan_cmd.add_argument("--notes")
+    plan_cmd.add_argument("--gates", help="Markdown block of the open release gates, added to the notes")
     plan_cmd.add_argument("--today", help="UTC date YYYY-MM-DD (default: today)")
     plan_cmd.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     plan_cmd.add_argument("--require-release", action="store_true", help="exit 1 when nothing is RELEASE")
@@ -498,13 +502,20 @@ def _plan_from_args(args):
     return plan, previous
 
 
-def _write_plan(args, plan: Plan, previous: Optional[dict]):
+def _read_gates(path) -> str:
+    if not path:
+        return ""
+    with open(str(path), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _write_plan(args, plan: Plan, previous: Optional[dict], gates: str):
     data = plan_to_json(plan)
     _write(args.out, json.dumps(data, indent=2, sort_keys=True) + "\n")
     if args.summary:
         _write(args.summary, render_summary(plan), append=True)
     if args.notes:
-        _write(args.notes, render_notes(plan, previous))
+        _write(args.notes, render_notes(plan, previous, gates))
     outputs = []
     for c in plan.components:
         outputs += ["%s=%s" % (c.name, c.action), "%s-version=%s" % (c.name, c.next)]
@@ -524,11 +535,12 @@ def main(argv=None) -> int:
             return _print_lines([tag] if tag else [])
         if args.command == "tags":
             return _print_lines(release_refs(_read_json(args.plan_json)))
+        gates = _read_gates(args.gates)
         plan, previous = _plan_from_args(args)
     except (PlanError, ValueError, OSError) as error:
         print("release_plan: %s" % error, file=sys.stderr)
         return 1
-    _write_plan(args, plan, previous)
+    _write_plan(args, plan, previous, gates)
     if args.require_release and not plan.any_release:
         print("release_plan: nothing to release", file=sys.stderr)
         return 1

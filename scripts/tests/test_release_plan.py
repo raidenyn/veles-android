@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -17,6 +17,8 @@ import gitfixture  # noqa: E402
 import release_plan  # noqa: E402
 from gitfixture import cliff_path, make_repo, requires_cliff  # noqa: E402
 from release_plan import (  # noqa: E402
+    Component,
+    Plan,
     PlanError,
     latest_combined_release,
     main,
@@ -260,13 +262,14 @@ class PlannerTest(unittest.TestCase):
         rows = [{"tagName": "2026.11.09", "isDraft": False, "isPrerelease": False, "publishedAt": "2026-11-09T10:00:00Z"}]
         (work / "releases.json").write_text(json.dumps(rows), encoding="utf-8")
         (work / "manifest.json").write_text(json.dumps(ALL_010), encoding="utf-8")
+        (work / "gates.md").write_text("Release gates: open.\n", encoding="utf-8")
         out = work / "plan.json"
         gh_out = work / "github-output"
         code = main([
             "--map", str(cmap_path), "--repo", str(repo.path), "--git-cliff", str(cliff_path()),
             "plan", "--releases-json", str(work / "releases.json"), "--manifest-json", str(work / "manifest.json"),
             "--out", str(out), "--summary", str(work / "summary.md"), "--notes", str(work / "notes.md"),
-            "--today", "2026-11-20", "--github-output", str(gh_out),
+            "--today", "2026-11-20", "--github-output", str(gh_out), "--gates", str(work / "gates.md"),
         ])
         self.assertEqual(code, 0)
         data = json.loads(out.read_text(encoding="utf-8"))
@@ -283,6 +286,7 @@ class PlannerTest(unittest.TestCase):
                      "release-tag=2026.11.20"):
             self.assertIn(line, outputs)
         self.assertIn("| Web extension | 0.2.0 | new |", (work / "notes.md").read_text(encoding="utf-8"))
+        self.assertIn("Release gates: open.", (work / "notes.md").read_text(encoding="utf-8"))
         self.assertIn("RELEASE", (work / "summary.md").read_text(encoding="utf-8"))
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -494,6 +498,32 @@ class PlannerWithoutCliffTest(unittest.TestCase):
         plan["components"]["android"]["action"] = "RELEASE"  # RELEASE must always mean a new version
         with self.assertRaises(PlanError):
             release_refs(plan)
+
+    def built_plan(self):
+        component = Component("android", "Android", "0.1.0", "0.2.0", "RELEASE", "android-v0.2.0", "- shiny")
+        return Plan("2026.11.20", "2026.11.09", [component])
+
+    def test_notes_show_the_open_gates_between_the_table_and_the_changes(self):
+        gates = "This is an early version, not the stable release.\n\n- Gate D: OPEN\n"
+        notes = render_notes(self.built_plan(), ALL_010, gates)
+        self.assertLess(notes.index("| Android | 0.2.0 | new |"), notes.index(gates))
+        self.assertLess(notes.index(gates), notes.index("## "))
+        self.assertEqual(notes.replace("\n" + gates, ""), render_notes(self.built_plan(), ALL_010))
+
+    def test_cli_plan_fails_on_an_unreadable_gates_file(self):
+        work = Path(tempfile.mkdtemp(prefix="veles-plan-gates-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(str(work), ignore_errors=True))
+        (work / "releases.json").write_text("[]", encoding="utf-8")
+        (work / "manifest.json").write_text("{}", encoding="utf-8")
+        errors = io.StringIO()
+        with redirect_stderr(errors):
+            code = main([
+                "plan", "--releases-json", str(work / "releases.json"), "--manifest-json", str(work / "manifest.json"),
+                "--out", str(work / "plan.json"), "--gates", str(work / "missing.md"), "--github-output", str(work / "o"),
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn("missing.md", errors.getvalue())
+        self.assertFalse((work / "plan.json").exists())
 
     def test_skip_message_names_the_gradle_task(self):
         self.assertIn("scriptsTest", gitfixture.SKIP_REASON)
