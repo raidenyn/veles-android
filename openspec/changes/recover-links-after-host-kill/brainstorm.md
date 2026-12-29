@@ -88,6 +88,11 @@ Batched review: 2 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The specification `protected-record-session` says that every failed authentication consumes an attempt; it gets the same exception as `chrome-connector-page`. `reconnect-authentication` says that a rejection shows the generic failure state; it now says when. The policy's row about a changed contract does not apply: the messages, the phone's answer and the client's answer to it stay, and only the page's display and its next connect change.
+- Apply review: 2 rounds, no critical or high finding. Deferred low findings: the protocol document (OTP2-REV-001) does not say that a client may defer the re-pair state once; comments on `recoverPhone` and in `reconnect.ts` state the three-attempt rule without the exception; one sentence of `docs/otp-07-connector.md` reads badly; no kept file shows that the device test setup was removed.
+- Behaviour accepted as it was: the note of a refused connect stays on the row until the phone connects; a search tries each found device once.
+- One of six rehearsals of `close-host-killed` failed before the kill, because Windows did not reach a found phone at once; recorded in the device run record.
+- The device cases together take more than 5 minutes.
+- Commits are authored as the earlier task commits of this worktree, which has no configured identity.
 
 ## Questions to the owner
 
