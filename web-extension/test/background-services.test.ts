@@ -5,7 +5,12 @@ function rig(channel?: 'production' | 'development') {
     const data: Record<string, unknown> = {};
     const local: Record<string, unknown> = {};
     const commits: unknown[] = [];
-    const hooks: { beforeCommit?: () => void; hold?: () => Promise<void> } = {};
+    const hooks: {
+        beforeCommit?: () => void;
+        hold?: () => Promise<void>;
+        onSettingRead?: () => void;
+    } = {};
+    let sessionReads = 0;
     let created = 0;
     const clock = { now: 1_000_000 };
     let listener!: (
@@ -52,7 +57,10 @@ function rig(channel?: 'production' | 'development') {
         },
         storage: {
             local: {
-                get: async (key: string) => ({ [key]: local[key] }),
+                get: async (key: string) => {
+                    hooks.onSettingRead?.();
+                    return { [key]: local[key] };
+                },
                 onChanged: {
                     addListener(fn: typeof storedChange) {
                         storedChange = fn;
@@ -60,7 +68,10 @@ function rig(channel?: 'production' | 'development') {
                 },
             },
             session: {
-                get: async (key: string) => ({ [key]: data[key] }),
+                get: async (key: string) => {
+                    sessionReads++;
+                    return { [key]: data[key] };
+                },
                 set: async (value: Record<string, unknown>) => {
                     Object.assign(data, value);
                 },
@@ -155,6 +166,7 @@ function rig(channel?: 'production' | 'development') {
         hooks,
         clock,
         created: () => created,
+        sessionReads: () => sessionReads,
     };
 }
 
@@ -457,6 +469,52 @@ describe('a waiting automatic copy in the worker', () => {
             ok: false,
         });
         expect(r.created()).toBe(0);
+    });
+
+    it('marks a cancel before it reads anything', async () => {
+        const r = await autoCopy(true);
+        const page = heldPage(r.hooks);
+        const copy = r.send(r.message);
+        await page.reached;
+        const reads = r.sessionReads();
+
+        const cancelled = r.cancel(r.message.copyId);
+
+        expect(r.sessionReads()).toBe(reads);
+        page.release();
+        expect(await cancelled).toEqual({ ok: true });
+        expect(await copy).toEqual({ ok: false });
+    });
+
+    it('does not write when the cancel arrives while the admission is pending', async () => {
+        const r = await autoCopy(true);
+        r.hooks.beforeCommit = () => {
+            r.hooks.onSettingRead = () => void r.cancel(r.message.copyId);
+        };
+
+        expect(await r.send(r.message)).toEqual({ ok: false });
+        expect(r.commits).toEqual([{ ok: false }]);
+    });
+
+    it.each([
+        ['another extension', { id: 'other' }],
+        ['another page', { url: 'chrome-extension://extension/options.html' }],
+        ['no tab', { tab: undefined }],
+    ])('takes no cancel from %s', async (_name, patch) => {
+        const r = await autoCopy(true);
+        const page = heldPage(r.hooks);
+        const copy = r.send(r.message);
+        await page.reached;
+        const cancel = {
+            type: 'veles.clipboard.cancel',
+            token: r.token,
+            copyId: r.message.copyId,
+        };
+
+        expect(await r.send(cancel, { ...r.sender, ...patch })).toEqual({ ok: false });
+        page.release();
+
+        expect(await copy).toEqual({ ok: true });
     });
 
     it('takes a cancel only from the page with its token', async () => {

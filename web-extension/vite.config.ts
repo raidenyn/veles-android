@@ -44,7 +44,10 @@ export default defineConfig({
                 offscreen: resolve(__dirname, 'offscreen.html'),
                 options: resolve(__dirname, 'options.html'),
                 popup: resolve(__dirname, 'popup.html'),
-                trust: resolve(__dirname, 'src/trust/repository.ts'),
+                // Only the browser checks import it, to store phones; no release holds it.
+                ...(identity.channel === 'development'
+                    ? { trust: resolve(__dirname, 'src/trust/repository.ts') }
+                    : {}),
             },
             output: {
                 entryFileNames: '[name].js',

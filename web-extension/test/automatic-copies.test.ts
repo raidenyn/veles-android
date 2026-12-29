@@ -41,6 +41,16 @@ describe('the waiting automatic copies of the worker', () => {
         expect(admit?.()).toBe(false);
     });
 
+    it('takes a cancel only with the token of the copy', () => {
+        const { copies } = rig();
+        const admit = copies.begin(ID, 2_000, 'token');
+
+        expect(copies.cancel(ID, 'other')).toBe(false);
+        expect(admit?.()).toBe(true);
+        expect(copies.cancel(ID, 'token')).toBe(true);
+        expect(admit?.()).toBe(false);
+    });
+
     it('stores nothing for the cancel of an unknown id', () => {
         const { copies } = rig();
 

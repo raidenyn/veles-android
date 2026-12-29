@@ -119,8 +119,7 @@ async function main() {
     const zipName = `veles-extension-${version}.zip`;
     const zipPath = join(BUILD_DIR, zipName);
 
-    // yazl streams the zip; dist/ is tiny (background.js, content.js,
-    // manifest.json), so collect the chunks synchronously then write and
+    // yazl streams the zip; the folder is small, so collect the chunks synchronously then write and
     // digest in one pass. Fixed mtime + sorted entries + fixed mode make
     // the output byte-identical across runs on the same input.
     const zipfile = new yazl.ZipFile();

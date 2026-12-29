@@ -4,6 +4,7 @@ import type { AutomaticCopyPorts } from '../../src/connector/automatic-copy';
 import { HANDLE_CONNECTION, HANDLE_CONNECTION_2 } from '../connector/fixtures';
 import { answerPull, flush, type AppFixtureOptions } from '../connector/session-harness';
 import {
+    LIFETIME_SECONDS,
     eventBytes,
     events,
     idle,
@@ -212,6 +213,51 @@ describe('automatic copy in the connector', () => {
         await flush();
 
         expect(ports.cancelled).toEqual([ports.limits[0].copyId]);
+    });
+
+    async function waitingCopy() {
+        const context = await rig(true);
+        context.ports.answer = () => new Promise<boolean>(() => undefined);
+        await push(context.fixture, context.side, body(context.fixture.peerId, 1, '111111'));
+        await takeAck(context.fixture, context.side, 2n);
+        const [{ copyId }] = context.ports.limits;
+        return { ...context, copyId };
+    }
+
+    it('cancels the waiting copy of a code that expired', async () => {
+        const { fixture, ports, copyId } = await waitingCopy();
+
+        fixture.clock.advance(LIFETIME_SECONDS * 1_000);
+        fixture.app.purgeHistory();
+        await flush();
+
+        expect(ports.cancelled).toEqual([copyId]);
+    });
+
+    it('cancels the waiting copy at a reset', async () => {
+        const { fixture, ports, copyId } = await waitingCopy();
+
+        await fixture.app.resetTrust();
+        await flush();
+
+        expect(ports.cancelled).toEqual([copyId]);
+    });
+
+    it('cancels the waiting copy that newer events push out', async () => {
+        const { fixture, side, ports, copyId } = await waitingCopy();
+
+        for (let n = 2; n <= 6; n++) {
+            await push(
+                fixture,
+                side,
+                body(fixture.peerId, n, `${n}${n}${n}${n}${n}${n}`),
+                HANDLE_CONNECTION,
+                BigInt(n + 1),
+            );
+            await takeAck(fixture, side, BigInt(n + 1));
+        }
+
+        expect(ports.cancelled).toEqual([copyId]);
     });
 
     it('keeps the code out of every part of the page but its card', async () => {

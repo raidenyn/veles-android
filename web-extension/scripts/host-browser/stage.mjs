@@ -13,6 +13,16 @@ const HOST = 'me.nagaev.veles.bridge';
 /** How long one wait may take. */
 export const BOUND = 30_000;
 
+/**
+ * A release has no `trust.js`, which the check stores its phones with: it takes the one of
+ * `dist/`, with the chunks it imports, into its own copy.
+ */
+async function addSeedModule(extension) {
+    await cp(join(root, 'dist/trust.js'), join(extension, 'trust.js'));
+    const chunks = join(extension, 'chunks');
+    await cp(join(root, 'dist/chunks'), chunks, { recursive: true, force: false });
+}
+
 /** Builds the host once, and copies a built extension (`dist` by default), for all parts. */
 export async function prepare(folder, extensionSource = 'dist') {
     await build({
@@ -29,6 +39,7 @@ export async function prepare(folder, extensionSource = 'dist') {
     });
     const extension = join(folder, 'extension');
     await cp(resolve(root, extensionSource), extension, { recursive: true });
+    if (extensionSource !== 'dist') await addSeedModule(extension);
     return { host: join(folder, 'host/host.mjs'), extension };
 }
 

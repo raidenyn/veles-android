@@ -487,3 +487,55 @@ describe('a copy whose code is gone', () => {
         expect(r.cancelled).toEqual(['copy-1']);
     });
 });
+
+describe('a newer copy that is dropped', () => {
+    async function twoWaiting() {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        void r.automatic.offer(OTHER);
+        await flush();
+        return r;
+    }
+
+    it.each(['before', 'after'])(
+        'does not supersede a failure that was answered %s it was dropped',
+        async (when) => {
+            const r = await twoWaiting();
+            if (when === 'before') r.copies[0].resolve(false);
+            await flush();
+
+            r.leave(OTHER);
+            r.copies[1].resolve(false);
+            await flush();
+            if (when === 'after') r.copies[0].resolve(false);
+            await flush();
+
+            expect(r.automatic.result).toEqual({ peerId: 'aa', outcome: 'failed', attempt: 1 });
+        },
+    );
+
+    it('still supersedes the older one while it waits and when it is written', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+        expect(r.automatic.result).toBeNull();
+
+        r.copies[1].resolve(true);
+        await flush();
+
+        expect(r.automatic.result).toEqual({ peerId: 'bb', outcome: 'copied', attempt: 1 });
+    });
+
+    it('shows no older failure whose own event is gone too', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+
+        r.leave(PHONE);
+        r.leave(OTHER);
+        r.copies[1].resolve(false);
+        await flush();
+
+        expect(r.automatic.result).toBeNull();
+    });
+});

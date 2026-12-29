@@ -41,15 +41,23 @@ export interface AutomaticCopyDeps {
     newId(): string;
 }
 
+/** One copy that no shown result has superseded. */
+interface OpenCopy {
+    event: OtpEventRecord;
+    /** Undefined until the answer, or the time limit. */
+    ok?: boolean;
+}
+
 export class AutomaticCopy {
     private current: AutomaticCopyState = 'loading';
     private last: AutomaticCopyResult | null = null;
     private loading: Promise<void> = Promise.resolve();
     private saves: Promise<void> = Promise.resolve();
-    /** The number of the newest choice of the user, of the newest copy, and of shown results. */
+    /** The number of the newest choice of the user and of shown results. */
     private choice = 0;
-    private attempt = 0;
     private shown = 0;
+    /** The copies in the order of their requests. */
+    private open: OpenCopy[] = [];
     private readonly timers = new Set<unknown>();
     /** The copies without an answer, by id, with their events. */
     private readonly unanswered = new Map<string, OtpEventRecord>();
@@ -86,14 +94,30 @@ export class AutomaticCopy {
         if (this.current !== 'on' || this.disposed) return;
         const expiresAt = this.deps.held(event);
         if (expiresAt === null) return;
-        const attempt = ++this.attempt;
+        const copy: OpenCopy = { event };
+        this.open.push(copy);
         const ok = await this.copyInTime(event, expiresAt);
-        if (attempt !== this.attempt || this.current !== 'on' || this.disposed) return;
-        // A copy that was dropped because its code is gone is no result.
-        if (!ok && this.deps.held(event) === null) return;
+        if (!this.open.includes(copy) || this.current !== 'on' || this.disposed) return;
+        copy.ok = ok;
+        this.publish();
+    }
+
+    /**
+     * Shows the newest copy once it has ended. A copy that was dropped because its code is gone
+     * is no result and supersedes nothing: the one before it is then the newest.
+     */
+    private publish(): void {
+        const newest = this.open.at(-1);
+        if (newest?.ok === undefined) return;
+        if (!newest.ok && this.deps.held(newest.event) === null) {
+            this.open.pop();
+            this.publish();
+            return;
+        }
+        this.open = [];
         this.last = {
-            peerId: event.phoneInstallationId,
-            outcome: ok ? 'copied' : 'failed',
+            peerId: newest.event.phoneInstallationId,
+            outcome: newest.ok ? 'copied' : 'failed',
             attempt: ++this.shown,
         };
         this.deps.onChange();
@@ -131,7 +155,7 @@ export class AutomaticCopy {
         this.current = 'off';
         this.last = null;
         // A copy that is still running belongs to the choice before this one.
-        this.attempt++;
+        this.open = [];
         this.deps.onChange();
     }
 

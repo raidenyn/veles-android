@@ -16,6 +16,8 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
 
+import { wasmDigest } from './benchmark-wasm.mjs';
+
 const root = resolve(import.meta.dirname, '..');
 const ORIGIN = 'https://veles-benchmark.invalid';
 const COUNTS = { warmup: 10, pairings: 100 };
@@ -123,7 +125,7 @@ try {
                 values.device ??
                 `${system.platform} ${system.architecture} with ${system.threads} threads`,
             system: `${system.platform} ${system.platformVersion}`.trim(),
-            versions: { chrome: browser.version() },
+            versions: { chrome: browser.version(), wasm_sha256: await wasmDigest(folder) },
             commit: measured,
             warmup: COUNTS.warmup,
             endpoint: 'browser',

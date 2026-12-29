@@ -73,10 +73,44 @@ describe('release bundle', () => {
         ['background.js', "importScripts('https://example.com/a.js')", 'importScripts'],
         ['background.js', "await import('https://example.com/a.js')", 'import('],
         ['popup.html', '<script src="//example.com/a.js"></script>', 'src='],
+        ['background.js', "import 'https://example.com/a.js';", 'static import'],
+        ['background.js', 'import x from "https://example.com/a.js";', 'static import'],
+        ['popup.html', '<link rel="stylesheet" href="https://example.com/a.css">', '<link href='],
+        ['background.js', "new Worker('https://example.com/a.js')", 'Worker('],
     ])('%s with %s uses the network', (file, text, name) => {
         expect(releaseProblems(copyWithAppended(file, text))).toEqual([
             `${file} uses the network: ${name}`,
         ]);
+    });
+
+    it.each([
+        ['another host', 'https://example.com/a.wasm'],
+        ['an address without a scheme', '//example.com/a.wasm'],
+        ['a file that is not there', '/assets/none.wasm'],
+        ['another host without the ending', 'https://example.com/core'],
+    ])('refuses a WebAssembly address of %s', (_name, address) => {
+        const folder = copy();
+        const path = join(folder, 'connector.js');
+        const code = readFileSync(path, 'utf8');
+        const changed = code.replace(/(const bundledWasmUrl = )"[^"]*"/, `$1"${address}"`);
+        expect(changed).not.toBe(code);
+        writeFileSync(path, changed);
+
+        expect(releaseProblems(folder)).toEqual([
+            `connector.js loads WebAssembly from outside the package: ${address}`,
+        ]);
+    });
+
+    it('refuses the loader without its packaged address', () => {
+        const folder = copyWithAppended('background.js', 'module_or_path = fetch(module_or_path);');
+
+        expect(releaseProblems(folder)).toEqual([
+            'background.js fetches WebAssembly from an address that the check cannot see',
+        ]);
+    });
+
+    it('has no script for the browser checks', () => {
+        expect(walk(RELEASE)).not.toContain('trust.js');
     });
 
     it('allows a link that the user opens', () => {

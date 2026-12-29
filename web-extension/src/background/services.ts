@@ -79,6 +79,10 @@ export function setupBackgroundServices(
         if (turnsOff(changes)) turnOffs++;
     });
     const copies = new AutomaticCopies(now);
+    const fromConnector = (sender: chrome.runtime.MessageSender): boolean =>
+        sender.id === api.runtime.id &&
+        sender.url === api.runtime.getURL('connector.html') &&
+        sender.tab?.id !== undefined;
     /**
      * An automatic copy also needs the stored setting, read again at each admission, no turn off
      * since the request arrived (a request that waited through off and on copies nothing), and a
@@ -90,7 +94,7 @@ export function setupBackgroundServices(
     ): Promise<{ ok: boolean }> => {
         const arrived = turnOffs;
         // Registered before the first await, so that a cancel which follows finds it.
-        const live = copies.begin(value.copyId, value.expiresAt);
+        const live = copies.begin(value.copyId, value.expiresAt, value.token);
         if (live === null) return { ok: false };
         const admit = async () =>
             (await lifecycle.valid(value.token, sender)) &&
@@ -103,14 +107,16 @@ export function setupBackgroundServices(
             copies.end(value.copyId as string);
         }
     };
-    const cancel = async (
+    /**
+     * Marked without an await, so that it is in time for an admission that is under way. A cancel
+     * only stops a write, so the sender and the token of the copy are enough.
+     */
+    const cancel = (
         value: Record<string, unknown>,
         sender: chrome.runtime.MessageSender,
-    ): Promise<{ ok: boolean }> => {
-        const ok = await lifecycle.valid(value.token, sender);
-        if (ok) copies.cancel(value.copyId);
-        return { ok };
-    };
+    ): { ok: boolean } => ({
+        ok: fromConnector(sender) && copies.cancel(value.copyId, value.token),
+    });
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
             void lifecycle.invalidate(id).catch(() => undefined);
@@ -129,12 +135,7 @@ export function setupBackgroundServices(
         sender: chrome.runtime.MessageSender,
     ): Promise<{ ok: boolean }> => {
         const tabId = sender.tab?.id;
-        if (
-            sender.id !== api.runtime.id ||
-            sender.url !== api.runtime.getURL('connector.html') ||
-            tabId === undefined
-        )
-            return { ok: false };
+        if (!fromConnector(sender) || tabId === undefined) return { ok: false };
         return { ok: await badge.changed(tabId, () => lifecycle.valid(token, sender)) };
     };
     api.runtime.onMessage.addListener((message: unknown, sender, respond) => {

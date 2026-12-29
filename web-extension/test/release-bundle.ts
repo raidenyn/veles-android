@@ -19,7 +19,7 @@ const FORBIDDEN = [
     'Veles synthetic',
     'veles-debug-readout',
     // The development-only multi-event pull (OTP-12 D9). The literal marker is embedded in
-    // the dev probe chunk; the guard build must never carry it.
+    // the dev probe chunk; the release build must never carry it.
     'veles-debug-pullAll',
     // The record trace of the development probe: hashes of protected records.
     'veles-debug-trace',
@@ -84,13 +84,19 @@ const NETWORK: [string, RegExp][] = [
         'importScripts',
     ].map((name): [string, RegExp] => [name, new RegExp(`\\b${name}\\b`)]),
     ['import(', /\bimport\s*\(\s*['"`](?:[a-z][a-z0-9+.-]*:)?\/\//i],
+    ['static import', /\b(?:from|import)\s*['"](?:[a-z][a-z0-9+.-]*:)?\/\//i],
+    ['<link href=', /<link\b[^>]*\bhref\s*=\s*['"]?(?:[a-z][a-z0-9+.-]*:)?\/\//i],
+    ['Worker(', /\b(?:Shared)?Worker\s*\(\s*['"`](?:[a-z][a-z0-9+.-]*:)?\/\//i],
     ['src=', /\bsrc\s*=\s*['"`]?(?:[a-z][a-z0-9+.-]*:)?\/\//i],
 ];
 
+// The loader of `wasm-bindgen`: it fetches the WebAssembly file that the package holds, which
+// `wasmProblems` checks.
+const WASM_FETCH = 'module_or_path = fetch(module_or_path);';
+
 /** Harmless uses, each as its exact statement and never as a whole file. */
 const ALLOWED_STATEMENTS = [
-    // The loader of `wasm-bindgen`: it fetches the WebAssembly file that the package holds.
-    'module_or_path = fetch(module_or_path);',
+    WASM_FETCH,
     // The error text of that loader.
     'failed to fetch Wasm:',
     // Vite's modulepreload polyfill: it loads a `modulepreload` link of a packaged page, which
@@ -119,6 +125,23 @@ function manifestProblems(folder: string): string[] {
     ];
 }
 
+function packaged(folder: string, address: string): boolean {
+    if (!/^\/(?!\/)/.test(address) || address.includes('..')) return false;
+    return statSync(join(folder, address), { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/** The loader may only get the address of a WebAssembly file of the package. */
+function wasmProblems(folder: string, file: string, code: string): string[] {
+    const loader = [...code.matchAll(/\bbundledWasmUrl\s*=\s*(["'`])(.*?)\1/g)];
+    const named = [...code.matchAll(/(["'`])([^"'`\n]*\.wasm)\1/g)];
+    const addresses = new Set([...loader, ...named].map((match) => match[2]));
+    const outside = [...addresses]
+        .filter((address) => !packaged(folder, address))
+        .map((address) => `${file} loads WebAssembly from outside the package: ${address}`);
+    if (!code.includes(WASM_FETCH) || loader.length > 0) return outside;
+    return [...outside, `${file} fetches WebAssembly from an address that the check cannot see`];
+}
+
 function fileProblems(folder: string, file: string): string[] {
     const bytes = readFileSync(join(folder, file));
     const texts = [bytes.toString('utf8'), bytes.toString('utf16le')];
@@ -132,6 +155,7 @@ function fileProblems(folder: string, file: string): string[] {
     );
     return [
         ...held,
+        ...wasmProblems(folder, file, texts[0]),
         ...NETWORK.filter(([, pattern]) => pattern.test(code)).map(
             ([name]) => `${file} uses the network: ${name}`,
         ),
