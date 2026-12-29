@@ -1,0 +1,18 @@
+## 1. The setup turns sharing on
+
+- [ ] 1.1 A temporary probe shows that the present setup turns sharing off when "Start again" appears between its two reads; the output is in `evidence.md`
+- [ ] 1.2 The class `Screen` holds the reads and taps of the screen, and `turnOn` taps a switch only while it is off; the same probe then ends with sharing on, and the probe is removed
+
+## 2. The restart after a crash
+
+- [ ] 2.1 With `probes/hold-restart.sh` the crash test fails with `sharing runs in a new process`, and its message shows `am_stop_idle_service`; the output is in `evidence.md`
+- [ ] 2.2 The memory level is fixed in the setup, the crash test exempts the app from the idle limits, and `@After` puts both back; the crash test then passes three times in a row beside `probes/hold-restart.sh`
+
+## 3. Proof and documentation
+
+- [ ] 3.1 The deliberate break with `START_NOT_STICKY` still fails the crash test, and is put back
+- [ ] 3.2 The whole module passes right after a cold boot, three boots in a row, and leaves no exemption and no fixed memory level
+- [ ] 3.3 `docs/android.md` says which states of Android the emulator tests fix, and why
+- [ ] 3.4 A follow-up issue says that Android 13 can leave sharing off after a crash; its number is in `evidence.md`
+
+After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.
