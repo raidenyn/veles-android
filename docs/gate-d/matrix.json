@@ -12,10 +12,14 @@
       "platform": "all",
       "case": "Second review of the protocol part",
       "claim": "A second review of the protocol part ends without an open finding",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "FAIL",
+      "not_shown": "The second round: the findings of the first round have no final outcome yet",
       "evidence": {
-        "reason": "the first round is recorded next; the second review reads the commit that holds the fixes"
+        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "reports": [
+          "docs/evidence/gate-d/review/round-1/protocol.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
       }
     },
     {
@@ -24,10 +28,14 @@
       "platform": "all",
       "case": "Second review of the cryptography part",
       "claim": "A second review of the cryptography part ends without an open finding",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "FAIL",
+      "not_shown": "The second round: the findings of the first round have no final outcome yet",
       "evidence": {
-        "reason": "the first round is recorded next; the second review reads the commit that holds the fixes"
+        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "reports": [
+          "docs/evidence/gate-d/review/round-1/cryptography.md"
+        ],
+        "reviewer": "Claude Opus 5.6"
       }
     },
     {
@@ -36,10 +44,14 @@
       "platform": "all",
       "case": "Second review of the host part",
       "claim": "A second review of the host part ends without an open finding",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "FAIL",
+      "not_shown": "The second round: the findings of the first round have no final outcome yet",
       "evidence": {
-        "reason": "the first round is recorded next; the second review reads the commit that holds the fixes"
+        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "reports": [
+          "docs/evidence/gate-d/review/round-1/host.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
       }
     },
     {
@@ -48,10 +60,14 @@
       "platform": "all",
       "case": "Second review of the installer part",
       "claim": "A second review of the installer part ends without an open finding",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "FAIL",
+      "not_shown": "The second round: the findings of the first round have no final outcome yet",
       "evidence": {
-        "reason": "the first round is recorded next; the second review reads the commit that holds the fixes"
+        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "reports": [
+          "docs/evidence/gate-d/review/round-1/installer.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
       }
     },
     {
@@ -60,10 +76,14 @@
       "platform": "all",
       "case": "Second review of the privacy part",
       "claim": "A second review of the privacy part ends without an open finding",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "FAIL",
+      "not_shown": "The second round: the findings of the first round have no final outcome yet",
       "evidence": {
-        "reason": "the first round is recorded next; the second review reads the commit that holds the fixes"
+        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "reports": [
+          "docs/evidence/gate-d/review/round-1/privacy.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
       }
     },
     {

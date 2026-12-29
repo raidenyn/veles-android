@@ -1,4 +1,298 @@
 {
-  "rounds": [],
-  "findings": []
+  "rounds": [
+    {
+      "round": 1,
+      "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-1/protocol.md"
+    },
+    {
+      "round": 1,
+      "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+      "part": "cryptography",
+      "reviewer": "Claude Opus 5.6",
+      "report": "docs/evidence/gate-d/review/round-1/cryptography.md"
+    },
+    {
+      "round": 1,
+      "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+      "part": "host",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-1/host.md"
+    },
+    {
+      "round": 1,
+      "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-1/installer.md"
+    },
+    {
+      "round": 1,
+      "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-1/privacy.md"
+    }
+  ],
+  "findings": [
+    {
+      "id": "PROTO-01",
+      "severity": "low",
+      "part": "protocol",
+      "round": 1,
+      "summary": "A 257th phone makes the trust store fail instead of refusing the pairing",
+      "outcome": "open"
+    },
+    {
+      "id": "PROTO-02",
+      "severity": "low",
+      "part": "protocol",
+      "round": 1,
+      "summary": "Copies of the pairing code and of Ke stay in memory in both wrappers",
+      "outcome": "open"
+    },
+    {
+      "id": "PROTO-03",
+      "severity": "low",
+      "part": "protocol",
+      "round": 1,
+      "summary": "An expired pairing window erases its code only at the next access",
+      "outcome": "open"
+    },
+    {
+      "id": "CRYPTO-01",
+      "severity": "low",
+      "part": "cryptography",
+      "round": 1,
+      "summary": "Restarting sharing gives 5 new guesses inside the same 300 s",
+      "outcome": "open"
+    },
+    {
+      "id": "CRYPTO-02",
+      "severity": "low",
+      "part": "cryptography",
+      "round": 1,
+      "summary": "Record type and length are visible over the air",
+      "outcome": "owner",
+      "words": "Document as a limit (Recommended)",
+      "date": "2026-12-29",
+      "recorded_in": "docs/gate-d/decisions.md"
+    },
+    {
+      "id": "HOST-01",
+      "severity": "medium",
+      "part": "host",
+      "round": 1,
+      "summary": "disconnected is sent before the native link is released",
+      "outcome": "open"
+    },
+    {
+      "id": "HOST-02",
+      "severity": "medium",
+      "part": "host",
+      "round": 1,
+      "summary": "Windows: each rejected notification queues one more failure command without a bound",
+      "outcome": "open"
+    },
+    {
+      "id": "HOST-03",
+      "severity": "medium",
+      "part": "host",
+      "round": 1,
+      "summary": "macOS: many discoveries can push a connect result out of the shared 16-slot queue",
+      "outcome": "open"
+    },
+    {
+      "id": "HOST-04",
+      "severity": "low",
+      "part": "host",
+      "round": 1,
+      "summary": "macOS: the ledger of links keeps every phone id until the host ends",
+      "outcome": "open"
+    },
+    {
+      "id": "HOST-05",
+      "severity": "low",
+      "part": "host",
+      "round": 1,
+      "summary": "A late error answer skips the checks of the port",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-01",
+      "severity": "high",
+      "part": "installer",
+      "round": 1,
+      "summary": "The maintenance engine can come from files that changed after the signature check",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-02",
+      "severity": "high",
+      "part": "installer",
+      "round": 1,
+      "summary": "Both independent builds come from one job, and the gate trusts its report",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-03",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "Windows: repair and uninstall miss a lone manifest or a lone registry value",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-04",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "Windows: the uninstaller starts the installed engine without checking it",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-05",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "macOS: a linked folder above the registration folder is followed",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-06",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "Publishing does not look at Gate D",
+      "outcome": "owner",
+      "words": "Warn before approval (Recommended)",
+      "date": "2026-12-29",
+      "recorded_in": "docs/gate-d/decisions.md"
+    },
+    {
+      "id": "INST-07",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "The drafted installers are not compared with the hashes that the signing gate checked",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-08",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "The Cargo build script check skips every normal registry crate",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-09",
+      "severity": "medium",
+      "part": "installer",
+      "round": 1,
+      "summary": "A production package accepts the extension id of another channel",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-10",
+      "severity": "low",
+      "part": "installer",
+      "round": 1,
+      "summary": "macOS has no cleanup helper outside the installation",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-11",
+      "severity": "low",
+      "part": "installer",
+      "round": 1,
+      "summary": "The npm check looks at one install hook per package",
+      "outcome": "open"
+    },
+    {
+      "id": "INST-12",
+      "severity": "low",
+      "part": "installer",
+      "round": 1,
+      "summary": "The remote code check does not read the extension's package.json and build workflow",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-01",
+      "severity": "high",
+      "part": "privacy",
+      "round": 1,
+      "summary": "The release workflow packages the development extension",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-02",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 1,
+      "summary": "The Test screen saves the pasted bank message in plain preferences",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-03",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 1,
+      "summary": "Any app can post a text that looks like a bank message",
+      "outcome": "owner",
+      "words": "It's not an issue",
+      "date": "2026-12-29",
+      "recorded_in": "docs/gate-d/decisions.md"
+    },
+    {
+      "id": "PRIV-04",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 1,
+      "summary": "The Veles notification is less private on the lock screen than the bank's one",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-05",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 1,
+      "summary": "An automatic copy that waits can still run after its code expired or its phone was removed",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-06",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 1,
+      "summary": "Codes stay in session storage when the connector page closes",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-07",
+      "severity": "low",
+      "part": "privacy",
+      "round": 1,
+      "summary": "The production page has a clipboard test",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-08",
+      "severity": "low",
+      "part": "privacy",
+      "round": 1,
+      "summary": "An empty script runs on all HTTPS pages",
+      "outcome": "open"
+    },
+    {
+      "id": "PRIV-09",
+      "severity": "low",
+      "part": "privacy",
+      "round": 1,
+      "summary": "Unused widget libraries add three permissions",
+      "outcome": "open"
+    }
+  ]
 }
