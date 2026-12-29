@@ -2,11 +2,10 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { tarFiles } from './lib/tar.mjs';
+import { gunzipOne, tarFiles } from './lib/tar.mjs';
 
 const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
 
@@ -30,7 +29,7 @@ async function optionalTarball(packageName, version, integrity) {
     if (algorithm !== 'sha512' || createHash(algorithm).update(bytes).digest('base64') !== expected) {
       throw new Error(`Integrity mismatch for optional package ${packageName}@${version}`);
     }
-    return tarFiles(gunzipSync(bytes));
+    return tarFiles(gunzipOne(bytes));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

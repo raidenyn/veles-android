@@ -1766,6 +1766,8 @@ def _ab_problem(report: Any, first: Any, second: Any) -> str | None:
 def compare_trees(first: dict, second: dict, target: str) -> dict:
     """The gate's own comparison of the inventories of two separately built trees."""
     differences = package_inputs.compare_inventories(first, second)
+    if not (first["entries"] and second["entries"]):
+        differences.append({"code": "empty-build", "path": "."})
     return {
         "schema": SCHEMA,
         "target": target,

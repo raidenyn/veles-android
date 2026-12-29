@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { verifyCargoBuildScripts, withoutComments } from '../check-cargo-build-scripts.mjs';
+import { buildScriptByCargo, buildScriptOf, verifyCargoBuildScripts, withoutComments } from '../check-cargo-build-scripts.mjs';
 import { lifecycleHooks, verifyNpmInstallScripts } from '../check-npm-install-scripts.mjs';
-import { crate } from './tar-fixture.mjs';
+import { tarFiles } from '../lib/tar.mjs';
+import { crate, paxRecords, tar, tarEntry } from './tar-fixture.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -85,7 +88,24 @@ function locked(files, { manifest = '', name = 'fixture' } = {}) {
   return { name, version: '1.0.0', checksum: hash(bytes), bytes };
 }
 
-const check = (archive, policy = cargoPolicy(), trees = []) => verifyCargoBuildScripts({ archives: archive ? [archive] : [], trees, policy });
+// What `cargo metadata` names as the build script of a crate, as these tests set it up: the reader's own
+// answer unless a test says otherwise.
+const withCargoView = (entry) => ({ ...entry, buildScript: entry.buildScript === undefined ? ownView(entry) : entry.buildScript });
+function ownView({ name, version, bytes, folder }) {
+  try {
+    const files = folder ? folderView(folder) : tarFiles(gunzipSync(bytes));
+    return buildScriptOf(files, folder ? '.' : `${name}-${version}`)?.file ?? null;
+  } catch {
+    return null;
+  }
+}
+const folderView = (folder) => ({ get: (path) => (existsSync(join(folder, path)) ? readFileSync(join(folder, path)) : undefined) });
+
+const check = (archive, policy = cargoPolicy(), trees = []) => verifyCargoBuildScripts({
+  archives: archive ? [withCargoView(archive)] : [],
+  trees: trees.map(withCargoView),
+  policy,
+});
 
 test('reads the build script under the name the crate gives it', async () => {
   const archive = locked({ 'src-rs/build.rs': DOWNLOAD }, { manifest: 'build = "src-rs/build.rs"' });
@@ -146,6 +166,43 @@ test('an exception holds for one package checksum, file and hash, and an unused 
   }
   await assert.rejects(check(null, cargoPolicy(exception)), /exception/i);
   await assert.rejects(check(locked({ 'build.rs': 'fn main() {}' }), cargoPolicy(exception)), /exception/i);
+});
+
+// A crate whose bytes are written by hand, as a hostile publisher could.
+const hostile = (bytes, seen = 'build.rs') => ({ name: 'f', version: '1.0.0', checksum: hash(bytes), bytes, buildScript: seen });
+const manifest = (extra = '') => tarEntry('f-1.0.0/Cargo.toml', `[package]\nname = "f"\nversion = "1.0.0"\n${extra}\n[dependencies]\n`);
+const archiveOf = (...entries) => gzipSync(tar(...entries));
+
+test('a crate that this reader could take differently from cargo is refused', async () => {
+  const evil = tarEntry('f-1.0.0/build.rs', DOWNLOAD);
+  const other = tarEntry('f-1.0.0/evil.rs', DOWNLOAD);
+  const cases = [
+    ['a dot part', hostile(archiveOf(manifest(), tarEntry('f-1.0.0/./build.rs', DOWNLOAD)))],
+    ['an empty part', hostile(archiveOf(manifest(), tarEntry('f-1.0.0//build.rs', DOWNLOAD)))],
+    ['a contiguous file', hostile(archiveOf(manifest(), tarEntry('f-1.0.0/build.rs', DOWNLOAD, '7')))],
+    ['a nameless entry before the script', hostile(archiveOf(manifest(), paxRecords('x', 'path', 'f-1.0.0/x'), tarEntry('', 'x'), evil))],
+    ['a quoted key', hostile(archiveOf(manifest('"build" = "evil.rs"'), other), 'evil.rs')],
+    ['a key between comment quotes', hostile(archiveOf(manifest('# """\nbuild = "evil.rs"\n# """'), other), 'evil.rs')],
+    ['a second gzip member', hostile(Buffer.concat([
+      gzipSync(tar(manifest(), evil).subarray(0, -1024)), archiveOf(tarEntry('f-1.0.0/build.rs', 'fn main() {}'))]))],
+  ];
+  for (const [label, archive] of cases) await assert.rejects(check(archive), /cargo-policy\.json/, label);
+});
+
+test('a script that cargo names otherwise, or a package that cargo does not list, fails', async () => {
+  const archive = locked({ 'build.rs': 'fn main() {}' });
+  for (const seen of ['other.rs', null]) {
+    await assert.rejects(check({ ...archive, buildScript: seen }), /cargo names/, String(seen));
+  }
+  await assert.rejects(verifyCargoBuildScripts({ archives: [archive], trees: [], policy: cargoPolicy() }), /cargo metadata does not list/);
+});
+
+test('the build script that cargo names is its custom-build target', () => {
+  const target = (kind, path) => ({ kind: [kind], src_path: join('/r/f-1.0.0', path) });
+  const pkg = (...targets) => ({ name: 'f', manifest_path: join('/r/f-1.0.0', 'Cargo.toml'), targets });
+  assert.equal(buildScriptByCargo(pkg(target('lib', 'src/lib.rs'), target('custom-build', 'build/x.rs'))), 'build/x.rs');
+  assert.equal(buildScriptByCargo(pkg(target('lib', 'src/lib.rs'))), null);
+  assert.throws(() => buildScriptByCargo(pkg(target('custom-build', 'a.rs'), target('custom-build', 'b.rs'))), /more than one/);
 });
 
 test('the build script of a crate of this repository is read from its folder', async () => {

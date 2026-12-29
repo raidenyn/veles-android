@@ -2,10 +2,9 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, posix } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { basename, dirname, join, posix, relative } from 'node:path';
 
-import { tarFiles } from './lib/tar.mjs';
+import { gunzipOne, tarFiles } from './lib/tar.mjs';
 
 const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
 const dangerous = /(?:reqwest|ureq|curl|wget|Command::new\s*\(\s*["'](?:curl|wget|sh|bash)|https?:\/\/)/;
@@ -96,7 +95,23 @@ function scriptIn(files, root, policy) {
 // The files of a locked crate, taken from its archive after the checksum matched.
 function archiveFiles({ name, version, checksum, bytes }, policy) {
   if (!bytes || sha256(bytes) !== checksum) throw failure(policy, `Missing or mismatched locked Cargo archive ${name}@${version}`);
-  return tarFiles(gunzipSync(bytes));
+  try { return tarFiles(gunzipOne(bytes)); } catch (error) { throw failure(policy, `${name}@${version}: ${error.message}`); }
+}
+
+// The build script that `cargo metadata` names for a package, relative to its folder; null without one.
+export function buildScriptByCargo({ name, manifest_path: manifest, targets }) {
+  const scripts = targets.filter((target) => target.kind.includes('custom-build'));
+  if (scripts.length > 1) throw new Error(`Cargo package ${name} has more than one build script`);
+  return scripts.length === 0 ? null : relative(dirname(manifest), scripts[0].src_path);
+}
+
+// The script found here must be the one cargo builds: this reader of archives and manifests is not
+// cargo's, and wherever the two differ, the checked bytes are not the ones that run.
+function checkedScript({ identity, script, buildScript, policy }) {
+  if (buildScript === undefined) throw failure(policy, `Cargo package ${identity} that cargo metadata does not list`);
+  const found = script?.file ?? null;
+  if (found !== buildScript) throw failure(policy, `Cargo build script of ${identity}: cargo names ${buildScript}, the check read ${found}`);
+  return script;
 }
 
 // The reviewed exception for a script that names a download; undefined for a harmless script.
@@ -112,10 +127,11 @@ function reviewedException({ identity, script, checksum, policy }) {
 function scriptsToCheck({ archives, trees, policy }) {
   const locked = archives.map((archive) => {
     const root = `${archive.name}-${archive.version}`;
-    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script: scriptIn(archiveFiles(archive, policy), root, policy) };
+    const script = scriptIn(archiveFiles(archive, policy), root, policy);
+    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script, buildScript: archive.buildScript };
   });
-  const own = trees.map(({ name, folder }) => ({ identity: name, script: scriptIn(folderFiles(folder), '.', policy) }));
-  return [...locked, ...own].filter((entry) => entry.script);
+  const own = trees.map(({ name, folder, buildScript }) => ({ identity: name, script: scriptIn(folderFiles(folder), '.', policy), buildScript }));
+  return [...locked, ...own].filter((entry) => checkedScript({ ...entry, policy }));
 }
 
 export async function verifyCargoBuildScripts({ archives, trees, policy }) {
@@ -168,14 +184,18 @@ async function readArchives(lockedPackages, cache) {
 
 // The crates of this repository, which no archive holds. A source other than a registry has no locked
 // checksum, so that its build script could not be bound to reviewed bytes.
-function pathCrates(metadata, policy) {
+function pathCrates(packages, policy) {
   const trees = new Map();
-  for (const pkg of metadata.flatMap((text) => JSON.parse(text).packages)) {
-    if (pkg.source === null) trees.set(pkg.manifest_path, { name: pkg.name, folder: dirname(pkg.manifest_path) });
+  for (const pkg of packages) {
+    if (pkg.source === null) trees.set(pkg.manifest_path, { name: pkg.name, folder: dirname(pkg.manifest_path), buildScript: buildScriptByCargo(pkg) });
     else if (!pkg.source.startsWith('registry+')) throw failure(policy, `Cargo package ${pkg.name} has an unchecked source ${pkg.source}`);
   }
   return [...trees.values()];
 }
+
+// `<name>@<version>` -> the build script that cargo names, for every package from a registry.
+const registryScripts = (packages) => new Map(packages.filter((pkg) => pkg.source !== null)
+  .map((pkg) => [`${pkg.name}@${pkg.version}`, buildScriptByCargo(pkg)]));
 
 async function main() {
   const repository = process.cwd();
@@ -184,8 +204,12 @@ async function main() {
   const manifests = ['rust/Cargo.toml', 'native-bridge/src-tauri/Cargo.toml', 'native-bridge/host/Cargo.toml', 'native-bridge/installer/Cargo.toml'];
   runCargo(repository, manifests, ['fetch', '--locked'], 'Locked Cargo fetch');
   const archives = await readArchives(await readLockedPackages(repository, manifests), join(cargoHome, 'registry', 'cache'));
-  const metadata = runCargo(repository, manifests, ['metadata', '--locked', '--offline', '--format-version', '1'], 'Offline Cargo analysis');
-  const findings = await verifyCargoBuildScripts({ archives, trees: pathCrates(metadata, policy), policy });
+  const metadata = runCargo(repository, manifests, ['metadata', '--locked', '--offline', '--all-features', '--format-version', '1'], 'Offline Cargo analysis');
+  const packages = metadata.flatMap((text) => JSON.parse(text).packages);
+  const trees = pathCrates(packages, policy);
+  const scripts = registryScripts(packages);
+  const seen = archives.map((archive) => ({ ...archive, buildScript: scripts.get(`${archive.name}@${archive.version}`) }));
+  const findings = await verifyCargoBuildScripts({ archives: seen, trees, policy });
   await writeFile(join(repository, 'build', 'verification', 'supply-chain', 'cargo-build-scripts.txt'), `${findings.join('\n')}\n`);
 }
 

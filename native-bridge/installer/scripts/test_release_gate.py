@@ -2067,6 +2067,10 @@ class VerifyInputsTests(unittest.TestCase):
                 pipeline.second_provenance.write_bytes(gate.canonical_json(record))
                 self.assertRefused(root, self.verify(root, pipeline), code, "second build")
 
+    def test_builds_without_files_are_never_equal(self) -> None:
+        empty = gate.package_inputs.build_inventory(Path(tempfile.mkdtemp(prefix="gate-empty-", dir=self.setup()[0])))
+        self.assertEqual(gate.compare_trees(empty, empty, "windows-x86_64")["verdict"], "FAIL")
+
     def test_compare_builds_command_reports_each_difference(self) -> None:
         root, pipeline = self.setup()
 

