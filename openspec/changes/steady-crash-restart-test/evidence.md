@@ -29,7 +29,7 @@ The probe is removed.
 
 ## Android drops the restart (task 2.1)
 
-The crash test beside `probes/hold-restart.sh`, with only the failure record added. The script printed `held after 17 waits`.
+The crash test beside `probes/hold-restart.sh`, with only the failure record added. The script printed `held after 17 waits`. The lines below are an excerpt.
 
 ```text
 java.lang.AssertionError: Not within 60000 ms: sharing runs in a new process
@@ -49,11 +49,11 @@ With the last `return START_STICKY` of `SharingService.onStartCommand` changed t
 
 ## Cold boots and what the tests leave (task 3.2)
 
-Three emulators of their own, each with wiped data, booted at the same time and ran the whole module at once: `OK (4 tests)` on each (35 s, 37 s, 38 s).
+Three emulators of their own, each with wiped data, booted at the same time (not one after another, as the task words it) and ran the whole module at once: `OK (4 tests)` on each (35 s, 37 s, 38 s).
 
 After that, on those emulators:
 
-- Exemption: after the crash test `cmd deviceidle tempwhitelist` named no uid. Control, set by hand: the same read named the app's uid (`UID=10174: +1m59s936ms - shell`).
+- Exemption: `cmd deviceidle tempwhitelist`, read in the same script as soon as the crash test ended (the test takes about 5 s of the 120 s), named no uid. Control, set by hand: the same read named the app's uid (`UID=10174: +1m59s936ms - shell`).
 - `settings get global hide_error_dialogs`: `null`.
 - Memory level: on one emulator, without any `set` or `reset` after the tests, `am kill-all` moved Android's own level: 3 of 20 reads were `MODERATE`, so no level was left fixed. Control with `memory-factor set NORMAL`: 20 of 20 reads `NORMAL`. On another emulator Android's own level did not leave `NORMAL` in 20 reads, so nothing is claimed from it.
 
