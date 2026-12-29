@@ -1,5 +1,7 @@
 // What the search tests share: a page with remembered phones and the answers of its host.
 
+import { expect } from 'vitest';
+
 import type { HistoryPorts } from '../../src/delivery/history-mirror';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { decodeFrame } from '../../src/session/frames';
@@ -122,6 +124,19 @@ export async function refuse(
         }),
     );
     await flush();
+}
+
+/** Two remembered phones that do not answer: the first is searched for, the second waits. */
+export async function bothExhausted(): Promise<AppFixture> {
+    const fixture = await automatic({ extraPhones: 1, extraHints: [HINT_B] });
+    for (const delay of [0, 2_000, 4_000]) {
+        await tick(fixture, delay);
+        for (const request of posted(fixture, 'connect').slice(-2)) {
+            await refuse(fixture, request, 'unreachable');
+        }
+    }
+    expect(searchTarget(fixture)).toEqual({ kind: 'phone', peerId: fixture.peerId });
+    return fixture;
 }
 
 export async function connectPhone(fixture: AppFixture, peerId = fixture.peerId): Promise<void> {

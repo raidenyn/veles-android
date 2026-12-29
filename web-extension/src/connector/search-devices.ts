@@ -12,7 +12,7 @@ type Device = ConnectorSnapshot['devices'][number];
 type Connection = ConnectorSnapshot['connections'][number];
 
 /** A phone's link uses the device by its handle or by its address. */
-function usedBy(device: Device, links: readonly Connection[]): boolean {
+export function usedBy(device: Device, links: readonly Connection[]): boolean {
     return links.some(
         (link) =>
             link.deviceHandle === device.handle ||

@@ -15,7 +15,7 @@ import { AutomaticCopy, type AutomaticCopyPorts } from './connector/automatic-co
 import { BluetoothWatch } from './connector/bluetooth-watch';
 import { readAutomaticCopy, writeAutomaticCopy } from './delivery/copy-setting';
 import { ConnectorController } from './connector/controller';
-import { searchDevices } from './connector/search-devices';
+import { searchDevices, usedBy } from './connector/search-devices';
 import { SearchTrials } from './connector/search-trials';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
@@ -673,7 +673,7 @@ export class ConnectorApp {
             setTimeout: pullTimers.setTimeout,
         });
         this.trials = new SearchTrials({
-            wanted: () => this.wantedPhone(),
+            wanted: () => this.wantedPhones(),
             devices: () =>
                 searchDevices(
                     this.controller.snapshot(),
@@ -879,16 +879,26 @@ export class ConnectorApp {
         });
     }
 
+    /** The panel shows the tries of the phone that it searches for, not those of another one. */
+    private searchedTrials() {
+        const target = this.searchTarget;
+        return this.trials.states(target?.kind === 'phone' ? target.peerId : '');
+    }
+
     private isSearchedFor(peerId: string): boolean {
         return this.searchTarget?.kind === 'phone' && this.searchTarget.peerId === peerId;
     }
 
-    /** The phone whose open search may try a device now, else null. */
-    private wantedPhone(): string | null {
+    /** The phones that the open search may try a device for: the searched one, then those that wait. */
+    private wantedPhones(): readonly string[] {
         const target = this.searchTarget;
-        if (target?.kind !== 'phone' || this.searchStopped) return null;
-        if (!this.canRunBleAction() || this.isPairing() || !this.startedScan()) return null;
-        return this.canTry(target.peerId) ? target.peerId : null;
+        if (target?.kind !== 'phone' || this.searchStopped) return [];
+        if (!this.canRunBleAction() || this.isPairing() || !this.startedScan()) return [];
+        if (!this.canTry(target.peerId)) return [];
+        const waiting = [...this.phoneStates.waiting].filter(
+            (each) => each !== target.peerId && this.canTry(each) && this.mayStartWaiting(each),
+        );
+        return [target.peerId, ...waiting];
     }
 
     /** True for a paired phone with no link and no connect. */
@@ -1860,6 +1870,7 @@ export class ConnectorApp {
         if (this.isSearching() || isBluetoothFailure(this.failure)) {
             this.phoneStates.wait(peerId);
             this.render();
+            this.trials.poke();
             // An open pairing panel starts no search, and only a scan tells that the radio is off.
             if (this.pairingFlow.busy) void this.lookForRadio();
             return;
@@ -2230,17 +2241,29 @@ export class ConnectorApp {
         if (!this.canRunBleAction()) return;
         await this.trials.choose(
             deviceHandle,
-            () => this.stillChosen(target.peerId),
+            target.peerId,
+            () => this.stillChosen(target.peerId, deviceHandle),
             () => this.connectChosen(target.peerId, deviceHandle),
         );
         this.offerWaiting();
     }
 
     /** A choice that waited for a try is dropped when its search or its phone moved on. */
-    private stillChosen(peerId: string): boolean {
+    private stillChosen(peerId: string, deviceHandle: string): boolean {
         if (this.searchTarget !== null && !this.isSearchedFor(peerId)) return false;
         if (this.pairingFlow.open || this.removedPeers.has(peerId)) return false;
-        return this.handleOf(peerId) === null;
+        return this.handleOf(peerId) === null && !this.isLinked(deviceHandle);
+    }
+
+    /** True while a link that belongs to a phone uses this device. */
+    private isLinked(deviceHandle: string): boolean {
+        const snapshot = this.controller.snapshot();
+        const device = snapshot.devices.find((each) => each.handle === deviceHandle);
+        if (device === undefined) return false;
+        const links = snapshot.connections.filter(
+            (link) => link.handle !== null && this.connectionPeerTargets.has(link.handle),
+        );
+        return usedBy(device, links);
     }
 
     private async connectChosen(peerId: string, deviceHandle: string): Promise<ConnectOutcome> {
@@ -2973,7 +2996,7 @@ export class ConnectorApp {
                 searchTarget: this.searchTarget,
                 searchByUser: this.searchByUser,
                 listScan: this.listScan,
-                trials: this.trials.states(),
+                trials: this.searchedTrials(),
                 userFailure: this.userFailure,
                 codes: this.history.live(),
                 copy: this.copyState,

@@ -21,6 +21,7 @@ import {
     NEW_HINT,
     accept,
     automatic,
+    bothExhausted,
     connectPhone,
     facts,
     last,
@@ -57,19 +58,6 @@ async function searching(options: AppFixtureOptions = {}): Promise<AppFixture> {
     await connectPhone(fixture);
     await refuse(fixture, last(fixture, 'connect'), 'unreachable');
     await scanStarted(fixture);
-    return fixture;
-}
-
-/** Two remembered phones that do not answer: the first is searched for, the second waits. */
-async function bothExhausted(): Promise<AppFixture> {
-    const fixture = await automatic({ extraPhones: 1, extraHints: [HINT_B] });
-    for (const delay of [0, 2_000, 4_000]) {
-        await tick(fixture, delay);
-        for (const request of posted(fixture, 'connect').slice(-2)) {
-            await refuse(fixture, request, 'unreachable');
-        }
-    }
-    expect(searchTarget(fixture)).toEqual(target(fixture));
     return fixture;
 }
 

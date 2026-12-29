@@ -20,7 +20,7 @@ interface Connect {
 
 function setup() {
     const world = {
-        phone: 'A' as string | null,
+        phones: ['A'],
         devices: [{ handle: 'd2', label: 'two' }] as {
             handle: string;
             label: string;
@@ -29,10 +29,10 @@ function setup() {
         taken: new Set<string>(),
     };
     const connects: Connect[] = [];
-    const takenReads = vi.fn(async () => world.taken);
+    const takenReads = vi.fn(async (_peerId?: string) => world.taken);
     const onChange = vi.fn();
     const trials = new SearchTrials({
-        wanted: () => world.phone,
+        wanted: () => world.phones,
         devices: () => world.devices,
         taken: takenReads,
         connect: (peerId, handle) =>
@@ -53,7 +53,8 @@ function setup() {
         await turns();
     };
     const handles = () => connects.map((each) => each.handle);
-    const states = () => Object.fromEntries(trials.states());
+    const states = (peerId = 'A') => Object.fromEntries(trials.states(peerId));
+    const tries = () => connects.map(({ peerId, handle }) => [peerId, handle]);
     const two = () =>
         (world.devices = [
             { handle: 'd2', label: 'two' },
@@ -63,9 +64,11 @@ function setup() {
         handle: string,
         stillWanted: () => boolean = () => true,
         run?: () => Promise<ConnectOutcome | null>,
+        peerId = 'A',
     ) => {
         const chosen = trials.choose(
             handle,
+            peerId,
             stillWanted,
             run ??
                 (() =>
@@ -83,7 +86,19 @@ function setup() {
         await turns();
         return chosen;
     };
-    return { world, trials, connects, takenReads, onChange, poke, handles, states, two, choose };
+    return {
+        world,
+        trials,
+        connects,
+        takenReads,
+        onChange,
+        poke,
+        handles,
+        tries,
+        states,
+        two,
+        choose,
+    };
 }
 
 describe('SearchTrials', () => {
@@ -114,11 +129,11 @@ describe('SearchTrials', () => {
         const r = setup();
         await r.poke();
         r.trials.reset();
-        r.world.phone = 'B';
+        r.world.phones = ['B'];
         await r.connects[0].answer(failed('phone'));
 
         expect(r.connects.map((each) => each.peerId)).toEqual(['A', 'B']);
-        expect(r.states()).toEqual({ d2: 'trying' });
+        expect(r.states('B')).toEqual({ d2: 'trying' });
     });
 
     it('runs one try at a time', async () => {
@@ -156,7 +171,7 @@ describe('SearchTrials', () => {
     it('does nothing when the phone is no longer wanted after the read', async () => {
         const r = setup();
         r.takenReads.mockImplementation(async () => {
-            r.world.phone = null;
+            r.world.phones = [];
             return new Set<string>();
         });
         await r.poke();
@@ -235,7 +250,7 @@ describe('SearchTrials', () => {
 
     it('is idle only after a running choice too', async () => {
         const r = setup();
-        r.world.phone = null;
+        r.world.phones = [];
         void r.choose('d1');
         await turns();
         let idle = false;
@@ -263,10 +278,10 @@ describe('SearchTrials', () => {
     it('goes on with the other devices after a choice failed', async () => {
         const r = setup();
         r.two();
-        r.world.phone = null;
+        r.world.phones = [];
         void r.choose('d2');
         await turns();
-        r.world.phone = 'A';
+        r.world.phones = ['A'];
         await r.connects[0].answer(failed('phone'));
 
         expect(r.handles()).toEqual(['d2', 'd1']);
@@ -275,7 +290,7 @@ describe('SearchTrials', () => {
 
     it('keeps no mark for a choice that did not connect at all', async () => {
         const r = setup();
-        r.world.phone = null;
+        r.world.phones = [];
         await r.choose(
             'd2',
             () => true,
@@ -283,5 +298,118 @@ describe('SearchTrials', () => {
         );
 
         expect(r.states()).toEqual({});
+    });
+
+    describe('for several phones', () => {
+        const both = () => {
+            const r = setup();
+            r.world.phones = ['A', 'B'];
+            return r;
+        };
+
+        it('tries a device for the next phone after it failed for the first one', async () => {
+            const r = both();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+            expect(r.tries()).toEqual([
+                ['A', 'd2'],
+                ['B', 'd2'],
+            ]);
+            await r.connects[1].answer(failed('phone'));
+            await r.poke();
+
+            expect(r.connects).toHaveLength(2);
+        });
+
+        it('tries a used device for a phone that is wanted only later', async () => {
+            const r = setup();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+            r.world.phones = ['A', 'B'];
+            await r.poke();
+
+            expect(r.tries()).toEqual([
+                ['A', 'd2'],
+                ['B', 'd2'],
+            ]);
+        });
+
+        it('tries all devices for the first phone before the next one', async () => {
+            const r = both();
+            r.two();
+            await r.poke();
+            for (let n = 0; n < 4; n += 1) await r.connects[n].answer(failed('phone'));
+
+            expect(r.tries()).toEqual([
+                ['A', 'd2'],
+                ['A', 'd1'],
+                ['B', 'd2'],
+                ['B', 'd1'],
+            ]);
+        });
+
+        it('comes back to the first phone for a new device', async () => {
+            const r = both();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+            r.world.devices = [{ handle: 'd3', label: 'three' }, ...r.world.devices];
+            await r.connects[1].answer(failed('phone'));
+
+            expect(r.tries().at(-1)).toEqual(['A', 'd3']);
+        });
+
+        it('goes to the next phone when all devices of the first belong to others', async () => {
+            const r = both();
+            r.world.devices = [{ handle: 'd2', label: 'two', platformHint: 'x' }];
+            r.takenReads.mockImplementation(async (peerId?: string) =>
+                peerId === 'A' ? new Set(['x']) : new Set<string>(),
+            );
+            await r.poke();
+
+            expect(r.tries()).toEqual([['B', 'd2']]);
+        });
+
+        it('reads unreadable addresses once', async () => {
+            const r = both();
+            r.takenReads.mockRejectedValue(new Error('unreadable'));
+            await r.poke();
+
+            expect(r.takenReads).toHaveBeenCalledTimes(1);
+            expect(r.connects).toEqual([]);
+        });
+
+        it('shows each phone only its own marks', async () => {
+            const r = both();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+
+            expect(r.states('A')).toEqual({ d2: 'failed' });
+            expect(r.states('B')).toEqual({ d2: 'trying' });
+            expect(r.trials.peerId).toBe('B');
+        });
+
+        it('runs a choice for a device that is tried for another phone', async () => {
+            const r = both();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+            void r.choose('d2');
+            await turns();
+            expect(r.states('A')).toEqual({ d2: 'next' });
+            expect(r.trials.choosing).toBe(true);
+            await r.connects[1].answer(failed('phone'));
+
+            expect(r.tries().at(-1)).toEqual(['choice', 'd2']);
+        });
+
+        it('stops for every phone after a limit', async () => {
+            const r = both();
+            await r.poke();
+            await r.connects[0].answer(failed('phone'));
+            await r.connects[1].answer(failed('capacity'));
+            r.two();
+            await r.poke();
+
+            expect(r.connects).toHaveLength(2);
+        });
     });
 });
