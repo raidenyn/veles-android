@@ -162,6 +162,17 @@ def _round(checker, entry):
     return entry
 
 
+def _copies_an_earlier_round(checker, entry, entries):
+    """A later round reviews a new commit and writes its own report."""
+    earlier = [other for other in entries if other["round"] < entry["round"]]
+    part = entry["part"]
+    label = "round %s %s" % (entry["round"], part)
+    if any(other["part"] == part and other["commit"] == entry["commit"] for other in earlier):
+        checker.problems.append("%s: the commit is that of an earlier round of %s" % (label, part))
+    if any(other["report"] == entry["report"] for other in earlier):
+        checker.problems.append("%s: an earlier round already uses the report %s" % (label, entry["report"]))
+
+
 def _latest(entries, part):
     """The entries of the latest round of the part; several when it has several reviewers."""
     mine = [entry for entry in entries if entry["part"] == part]
@@ -291,6 +302,8 @@ def _findings(checker, findings, statuses):
         return []
     entries = [entry for entry in (_round(checker, entry) for entry in findings["rounds"]) if entry]
     rounds = {(entry["round"], entry["part"]) for entry in entries}
+    for entry in entries:
+        _copies_an_earlier_round(checker, entry, entries)
     ids = [str(finding.get("id")) for finding in findings["findings"]]
     checker.problems.extend("finding %s is there more than once" % name for name in sorted(set(ids)) if ids.count(name) > 1)
     _required_findings(checker, findings["findings"])

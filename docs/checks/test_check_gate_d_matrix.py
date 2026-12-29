@@ -19,7 +19,8 @@ import check_gate_d_matrix as gate_d  # noqa: E402
 PARTS = ("protocol", "cryptography", "host", "installer", "privacy")
 WORDS = "Keep the placeholder for now"
 OWNER = {"words": WORDS, "date": "2026-12-29", "recorded_in": "record.md"}
-REVIEW = {"commit": "abc1234", "reports": ["record.md"], "reviewer": "a model"}
+FIRST_REVIEW = {"commit": "abc1234", "reports": ["record.md"], "reviewer": "a model"}
+REVIEW = {"commit": "def5678", "reports": ["later.md"], "reviewer": "a model"}
 EVIDENCE_OF = {
     "NOT RUN": {"reason": "planned"},
     "REUSED": {"paths": ["record.md"], "commit": "abc1234", "unchanged": "no change since"},
@@ -73,8 +74,8 @@ def accepted(review_status="REVIEWED"):
 
 def rounds():
     return [
-        {"round": number, "commit": "abc1234", "part": part, "reviewer": "a model", "report": "record.md"}
-        for number in (1, 2)
+        {"round": number, "commit": review["commit"], "part": part, "reviewer": "a model", "report": review["reports"][0]}
+        for number, review in ((1, FIRST_REVIEW), (2, REVIEW))
         for part in PARTS
     ]
 
@@ -104,6 +105,7 @@ class GateDTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = folder.name
         self.write("record.md", '## A question\n\nDate: 2026-12-29. Text.\n\nAnswer: "%s"\n' % WORDS)
+        self.write("later.md", "second round\n")
         self.write("tests/one.py", "one\n")
 
     def write(self, path, content):
@@ -226,26 +228,41 @@ class ReviewRowTest(GateDTest):
             "D.review.host: REVIEWED needs a round of 2 or later",
             self.problems(matrix(review_status="REVIEWED"), changed),
         )
-        self.assertNotIn("D.review.host", " ".join(self.problems(matrix(review_status="FAIL"), changed)))
+        failed = matrix(review_status="FAIL")
+        for entry in failed["rows"]:
+            if entry["id"] == "D.review.host":
+                entry["evidence"] = dict(FIRST_REVIEW)
+        self.assertNotIn("D.review.host", " ".join(self.problems(failed, changed)))
 
     def test_a_review_row_names_its_latest_round(self):
         message = "D.review.host: commit, reviewer and reports differ from round 2"
-        for name, value in (("commit", "def5678"), ("reviewer", "another"), ("reports", ["tests/one.py"])):
+        for name, value in (("commit", "abc1234"), ("reviewer", "another"), ("reports", ["tests/one.py"])):
             changed = matrix(review_status="REVIEWED")
             for entry in changed["rows"]:
                 if entry["id"] == "D.review.host":
                     entry["evidence"][name] = value
             self.assertIn(message, self.problems(changed), name)
 
+    def test_a_later_round_does_not_copy_an_earlier_one(self):
+        for name, value, message in (
+            ("commit", "abc1234", "round 2 host: the commit is that of an earlier round of host"),
+            ("report", "record.md", "round 2 host: an earlier round already uses the report record.md"),
+        ):
+            changed = record()
+            for entry in changed["rounds"]:
+                if (entry["round"], entry["part"]) == (2, "host"):
+                    entry[name] = value
+            self.assertIn(message, self.problems(findings=changed), name)
+
     def test_a_round_with_two_reviewers_names_both(self):
         changed = record()
         changed["rounds"].append(
-            {"round": 2, "commit": "abc1234", "part": "host", "reviewer": "other", "report": "tests/one.py"}
+            {"round": 2, "commit": "def5678", "part": "host", "reviewer": "other", "report": "tests/one.py"}
         )
         both = matrix(review_status="REVIEWED")
         for entry in both["rows"]:
             if entry["id"] == "D.review.host":
-                entry["evidence"].update(reviewer="a model and other", reports=["record.md", "tests/one.py"])
+                entry["evidence"].update(reviewer="a model and other", reports=["later.md", "tests/one.py"])
         self.assertEqual(self.problems(both, changed), [])
 
     def test_gate_c_accepts_a_part_of_the_owner_words(self):

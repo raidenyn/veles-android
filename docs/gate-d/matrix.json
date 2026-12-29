@@ -621,7 +621,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since this run: #262 after its frozen commit (Bluetooth start and close), #270 and fd289c12 and 78d6c9da in the sharing service, #276 and #277 in the connector's reconnect, 35836e7d and 70afe882 in the macOS connect handling. They keep the path of this case: the link ends and a new session is opened. Not run again after these changes"
+        "unchanged": "Since this run, among others: #262 after its frozen commit (Bluetooth start and close), #270 and fd289c12 and 78d6c9da in the sharing service (#270 also in the launch check of host.rs), #276 and #277 in the connector's reconnect, 35836e7d and 70afe882 in the macOS connect handling. They keep the path of this case: the link ends and a new session is opened. Not run again after these changes"
       }
     },
     {
@@ -646,15 +646,10 @@
       "platform": "macos",
       "case": "macos.A.connector-restart",
       "claim": "A new connector page connects to the paired phones again",
-      "status": "REUSED",
-      "not_shown": "The document ids, a record of fresh handles and keys, and that nothing is replayed. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new connector page connecting the paired phones",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since these runs: #276 and #277 changed the reconnect of lost phones and after a killed bridge, 35836e7d and 70afe882 the macOS connect handling, b460fcc6 the Windows failure queue, and 6750f95e and 5d874c36 the copy paths. None changes how a new page connects the stored phones. Not run again after these changes"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -734,16 +729,10 @@
       "platform": "macos",
       "case": "macos.A.host-restart",
       "claim": "After the bridge process ends, a new one serves the paired phones",
-      "status": "REUSED",
-      "not_shown": "A record of fresh handles and keys, and that nothing is replayed. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new bridge serving the paired phones",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt",
-          "docs/evidence/otp07-follow-up/273add6/macos.md"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since these runs: #260 and #261 (macOS radio and setup recovery), #262, #277 (a Windows-only failure of the reconnect after a killed bridge), 35836e7d and 70afe882 (macOS connect handling). None changes that a new bridge serves the paired phones when no connect was in flight. Not run again after these changes"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -772,7 +761,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -789,7 +778,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -915,16 +904,10 @@
       "platform": "windows",
       "case": "windows.A.connector-restart",
       "claim": "A new connector page connects to the paired phones again",
-      "status": "REUSED",
-      "not_shown": "The document ids, a record of fresh handles and keys, and that nothing is replayed",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone). No later run shows a new connector page connecting the paired phones",
       "evidence": {
-        "paths": [
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
-          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt",
-          "docs/evidence/otp07-follow-up/273add6/windows.md"
-        ],
-        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since these runs: #276 and #277 changed the reconnect of lost phones and after a killed bridge, 35836e7d and 70afe882 the macOS connect handling, b460fcc6 the Windows failure queue, and 6750f95e and 5d874c36 the copy paths. None changes how a new page connects the stored phones. Not run again after these changes"
+        "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
     },
     {
@@ -1036,7 +1019,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
@@ -1053,7 +1036,7 @@
           "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
         ],
         "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
-        "unchanged": "Since this run: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service, #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
       }
     },
     {
