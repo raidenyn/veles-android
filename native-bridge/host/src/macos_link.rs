@@ -140,6 +140,8 @@ struct LedgerState {
     losses: u64,
     /// Counts per link. A link is known from its first issued connect.
     links: HashMap<String, LinkCounts>,
+    /// Numbers the issued connects; it never restarts, so a forgotten link's numbers stay unique.
+    issues: u64,
     next_waiter: u64,
     waiting: Vec<(u64, Waker)>,
 }
@@ -148,6 +150,8 @@ struct LedgerState {
 struct LinkCounts {
     connects: u64,
     ends: u64,
+    /// The newest connect issued to the link.
+    issue: u64,
 }
 
 /// One connect as it was when it was issued: its phone and the counts.
@@ -159,6 +163,7 @@ struct Issued {
     link: String,
     losses: u64,
     counts: LinkCounts,
+    issue: u64,
 }
 
 impl ConnectMark {
@@ -267,12 +272,37 @@ impl LinkLedger {
     /// counts.
     pub fn mark_issued(&self, link: &str, mark: &ConnectMark) {
         let mut state = self.state();
-        let counts = *state.links.entry(link.to_owned()).or_default();
+        if mark.is_issued() {
+            return;
+        }
+        state.issues += 1;
+        let issue = state.issues;
+        let entry = state.links.entry(link.to_owned()).or_default();
+        entry.issue = issue;
+        let counts = *entry;
         let _ = mark.0.set(Issued {
             link: link.to_owned(),
             losses: state.losses,
             counts,
+            issue,
         });
+    }
+
+    /// Drops the record of `link` once the release of the connect of `mark` is confirmed, unless a
+    /// newer connect to it was issued. An unset mark forgets nothing.
+    pub fn forget(&self, link: &str, mark: &ConnectMark) {
+        let Some(at) = mark.0.get() else {
+            return;
+        };
+        let mut state = self.state();
+        if state.counts(link).issue == at.issue {
+            state.links.remove(link);
+        }
+    }
+
+    /// Number of links with a record.
+    pub fn links(&self) -> usize {
+        self.state().links.len()
     }
 
     /// Ready once a loss, or an end of its phone, was recorded after `mark` was set; never for an

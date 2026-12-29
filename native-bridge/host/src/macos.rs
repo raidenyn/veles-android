@@ -514,6 +514,8 @@ struct FinishGuard {
     cleanup: Arc<CleanupOutcome>,
     active: Active,
     key: String,
+    /// The mark of this link's connect, whose record the ledger drops with a clean release.
+    mark: Arc<ConnectMark>,
     released: bool,
 }
 
@@ -524,6 +526,7 @@ impl Drop for FinishGuard {
         }
         let clean = self.cleanup.is_clean();
         if clean {
+            ledger().forget(&self.key, &self.mark);
             // Lifts the closing-identity registration BEFORE the release is announced, so the
             // core's reconnect after `LinkReleased` finds the device free.
             lock(&self.active).remove(&self.key);
@@ -781,6 +784,7 @@ async fn link_main(
     conn: Token,
 ) {
     let mut held = Held::default();
+    finish.mark = Arc::clone(&held.mark);
     let body = AssertUnwindSafe(run_link(
         &uuid,
         &hint,
@@ -1086,6 +1090,7 @@ impl Backend for MacosBackend {
             cleanup: Arc::clone(&cleanup),
             active: Arc::clone(&self.active),
             key: uuid.clone(),
+            mark: Arc::default(),
             released: false,
         };
         let gate = AdmissionGate::with_outcome(self.events.clone(), Arc::clone(&cleanup));

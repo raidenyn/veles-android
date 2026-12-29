@@ -911,3 +911,59 @@ fn an_unissued_mark_stays_pending() {
     ledger.record_loss();
     assert_eq!(result_of(&ledger, &mark), Poll::Pending);
 }
+
+// ---- forgotten links ----------------------------------------------------------------------------------------
+
+#[test]
+fn released_links_leave_no_record() {
+    let ledger = LinkLedger::default();
+    for n in 0..1500 {
+        let (link, mark) = (format!("phone-{n}"), ConnectMark::default());
+        ledger.mark_issued(&link, &mark);
+        ledger.record_end(&link);
+        ledger.forget(&link, &mark);
+    }
+    assert_eq!(ledger.links(), 0);
+}
+
+#[test]
+fn a_newer_connect_keeps_the_record() {
+    let ledger = LinkLedger::default();
+    let (a, b) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &a);
+    ledger.mark_issued(PHONE, &b);
+    ledger.forget(PHONE, &a);
+    assert_eq!(ledger.links(), 1);
+    ledger.record_end(PHONE);
+    assert_eq!(result_of(&ledger, &b), Poll::Ready(ConnectResult::Ended));
+}
+
+#[test]
+fn an_end_of_a_forgotten_link_is_ignored() {
+    let ledger = LinkLedger::default();
+    let mark = ConnectMark::default();
+    ledger.mark_issued(PHONE, &mark);
+    ledger.forget(PHONE, &mark);
+    ledger.record_end(PHONE);
+    assert_eq!(ledger.links(), 0);
+}
+
+#[test]
+fn a_link_forgotten_and_connected_again_is_not_released_by_the_old_mark() {
+    let ledger = LinkLedger::default();
+    let (a, b) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &a);
+    ledger.forget(PHONE, &a);
+    ledger.mark_issued(PHONE, &b);
+    ledger.forget(PHONE, &a);
+    assert_eq!(ledger.links(), 1);
+}
+
+#[test]
+fn an_unset_mark_forgets_nothing() {
+    let ledger = LinkLedger::default();
+    let (set, unset) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &set);
+    ledger.forget(PHONE, &unset);
+    assert_eq!(ledger.links(), 1);
+}
