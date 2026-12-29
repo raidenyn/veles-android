@@ -67,6 +67,7 @@ Batched review: 1 rounds, clean
 - Re-check: holds
 - Batched review: 1 rounds, clean
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
+- Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The replay of `other-fails` gets one new option, `answeredAs`: a connect that the old page never made is answered with the recorded answer to a later connect of the same phone. The specification of the replays names this.
 - After the fix, automated tests cover the only check of `other-fails`, so it moves to the automated cases. It still runs on both computers for this change.
 - A foreign Veles phone nearby can now get one short connection for each lost phone in a search, where it got one in all. The RFC says "each once per search"; its text stays, and `docs/otp-07-connector.md` states the rule for several phones.
