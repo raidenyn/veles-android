@@ -75,6 +75,9 @@ Re-check: holds (apply)
 - Re-check: holds
 - Batched review: 2 rounds, clean
 - Re-check: holds (apply)
+- Low findings of the whole-branch review left open: a killed run can leave the exemption for up to 120 s; the results of the two state commands are not checked; the event lines can hold the message of an `am_crash`, and a failing `logcat` would hide the awaited state; "up to 70 s" in a comment is one observed value.
+- Follow-up issue #278: sharing can stay off after a crash on Android 13.
+- No retrospective: a small change of tests.
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Reviewer: claude-opus-5-6 for planning reviews (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - The issue has no Start section and no task file, so there was no reconcile step. The issue text is the task.
