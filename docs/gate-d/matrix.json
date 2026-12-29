@@ -637,7 +637,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Since this run: #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
+        "unchanged": "Since this run, among others: #270, #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
       }
     },
     {
@@ -720,7 +720,7 @@
           "docs/evidence/otp07-follow-up/273add6/macos.md"
         ],
         "commit": "273add6",
-        "unchanged": "Since this run: #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
+        "unchanged": "Since this run, among others: #270, #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
       }
     },
     {
@@ -895,7 +895,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Since this run: #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
+        "unchanged": "Since this run, among others: #270, #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
       }
     },
     {
@@ -905,7 +905,7 @@
       "case": "windows.A.connector-restart",
       "claim": "A new connector page connects to the paired phones again",
       "status": "NOT RUN",
-      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone). No later run shows a new connector page connecting the paired phones",
+      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone). A later run, docs/evidence/device-runs/host-killed-during-connect.md, has a clean Windows `smoke` case (a code of each phone reaches the page). It is not cited: the record is in no checksum file, it gives the result only and nothing about a new connector page connecting, and its build is older than b460fcc6, which changed the Windows host",
       "evidence": {
         "reason": "no later evidence shows this case; it runs on the signed candidate"
       }
@@ -978,7 +978,7 @@
           "docs/evidence/otp07-follow-up/273add6/windows.md"
         ],
         "commit": "273add6",
-        "unchanged": "Since this run: #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
+        "unchanged": "Since this run, among others: #270, #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
       }
     },
     {

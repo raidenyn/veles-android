@@ -254,6 +254,22 @@ class ReviewRowTest(GateDTest):
                     entry[name] = value
             self.assertIn(message, self.problems(findings=changed), name)
 
+    def test_a_longer_form_of_a_commit_id_is_the_same_commit(self):
+        for round_commit, earlier in (("abc1234f00", "abc1234"), ("abc1234", "abc1234f00")):
+            changed = record()
+            for entry in changed["rounds"]:
+                if entry["part"] == "host":
+                    entry["commit"] = round_commit if entry["round"] == 2 else earlier
+            message = "round 2 host: the commit is that of an earlier round of host"
+            self.assertIn(message, self.problems(findings=changed), round_commit)
+
+    def test_a_review_row_may_name_its_round_commit_in_another_length(self):
+        changed = record()
+        for entry in changed["rounds"]:
+            if entry["round"] == 2:
+                entry["commit"] = "def5678aaa"
+        self.assertEqual(self.problems(matrix(review_status="REVIEWED"), changed), [])
+
     def test_a_round_with_two_reviewers_names_both(self):
         changed = record()
         changed["rounds"].append(

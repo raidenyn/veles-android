@@ -162,12 +162,19 @@ def _round(checker, entry):
     return entry
 
 
+def _same_commit(first, second):
+    """Two ids name one commit when one is a prefix of the other."""
+    if not (text(first) and text(second)):
+        return False
+    return first.startswith(second) or second.startswith(first)
+
+
 def _copies_an_earlier_round(checker, entry, entries):
     """A later round reviews a new commit and writes its own report."""
     earlier = [other for other in entries if other["round"] < entry["round"]]
     part = entry["part"]
     label = "round %s %s" % (entry["round"], part)
-    if any(other["part"] == part and other["commit"] == entry["commit"] for other in earlier):
+    if any(other["part"] == part and _same_commit(other["commit"], entry["commit"]) for other in earlier):
         checker.problems.append("%s: the commit is that of an earlier round of %s" % (label, part))
     if any(other["report"] == entry["report"] for other in earlier):
         checker.problems.append("%s: an earlier round already uses the report %s" % (label, entry["report"]))
@@ -187,7 +194,7 @@ def _sorted(values):
 def _names_round(evidence, latest):
     reviewers = " and ".join(dict.fromkeys(str(entry["reviewer"]) for entry in latest))
     return (
-        all(entry["commit"] == evidence.get("commit") for entry in latest)
+        all(_same_commit(entry["commit"], evidence.get("commit")) for entry in latest)
         and evidence.get("reviewer") == reviewers
         and _sorted(evidence.get("reports")) == _sorted([entry["report"] for entry in latest])
     )
