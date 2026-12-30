@@ -27,8 +27,8 @@ export class AutomaticCopies {
     /**
      * One copy that may run; null for a request without a new id, a finite end time and a finite
      * time left. The shorter of the two also counts on the monotonic clock, so a wall clock that
-     * is set back does not extend it: before the request arrived, by more than the request was
-     * under way, or later at all.
+     * is set back does not extend it later, and before the request arrived by no more than the
+     * time since the page read the time left.
      */
     begin(
         copyId: unknown,

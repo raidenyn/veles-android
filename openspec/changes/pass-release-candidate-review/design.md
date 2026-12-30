@@ -76,7 +76,8 @@ the validated reports. `gate-installer` uploads it. `release_assets.py stage` ge
 
 - `veles.clipboard.auto-copy` gets `copyId` (random UUID), `expiresAt` (wall clock, milliseconds) and `remainingMillis`,
   the time that is left when the page sends it. The worker counts the shorter of the two on its monotonic clock, so a wall
-  clock set back before the request arrives adds at most the time the request was under way. A new message `veles.clipboard.cancel` has `copyId` and `token`.
+  clock set back before the request arrives adds at most the time from the page's reading of the time left to the worker's
+  receipt, a pause of the page before it sends included (known limit, owner 2026-12-30). A new message `veles.clipboard.cancel` has `copyId` and `token`.
 - The page keeps the ids of its unanswered copies with their events. When an event leaves the history for any reason, it sends the cancel for that copy.
 - The worker's admission also requires `now < expiresAt` and that `copyId` was not cancelled. It is asked at every existing admission point, the last one directly before the write. The worker forgets an id when its copy ends; a cancel for an unknown id does nothing and is not stored.
 - The write message to the clipboard page still has only the code and the operation id. The worker's approval carries the end
