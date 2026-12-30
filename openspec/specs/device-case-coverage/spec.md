@@ -87,7 +87,7 @@ A check of a device case about what Android does to the app SHALL name a test th
 - **THEN** its process has ended, the held code and its own notification are gone, the notification of the other app stays, and sharing is off until "Start again" is tapped
 
 #### Scenario: Ended process
-- **WHEN** the process of the sharing app crashes
+- **WHEN** the process of the sharing app crashes while the memory level is normal and the app is exempt from the idle limits
 - **THEN** Android starts sharing again in a new process, no code from before is held, and both notifications stay
 
 #### Scenario: Revoked permission
@@ -99,7 +99,7 @@ A check of a device case about what Android does to the app SHALL name a test th
 - **THEN** the code is refused in the first two states and offered in the third
 
 ### Requirement: An emulator test of the app runs outside its process
-An emulator test that ends the app or locks the screen SHALL run outside the app's process and use the installed app. It MUST show the state before the action, so that it cannot pass on a state that was already there. It MUST wait for a named state with a bound and MUST NOT contain a fixed wait. It MUST put back the settings of the emulator that it changes.
+An emulator test that ends the app or locks the screen SHALL run outside the app's process and use the installed app. It MUST show the state before the action, so that it cannot pass on a state that was already there. It MUST wait for a named state with a bound and MUST NOT contain a fixed wait. It MUST tap a switch only after it has read that the switch is not yet in the wanted state. It MUST put back the settings of the emulator that it changes.
 
 #### Scenario: The app ends
 - **WHEN** a test force-stops or crashes the app
@@ -107,7 +107,11 @@ An emulator test that ends the app or locks the screen SHALL run outside the app
 
 #### Scenario: A state does not come
 - **WHEN** the awaited state does not come within its bound
-- **THEN** the test fails and names the state
+- **THEN** the test fails, names the state and prints the last things that Android did with the app's processes and services, without the text of a notification
+
+#### Scenario: The screen changes between two reads
+- **WHEN** the switch for sharing is on, sharing does not run, and "Start again" appears after the setup looked for it
+- **THEN** the setup leaves the switch as it is and taps "Start again"
 
 ### Requirement: The locked phone is tested against its recorded run
 A test on a simulated Android SHALL replay the recorded run of the locked phone through the app's own dependency graph: the recorded lock states, the recorded arrival of the code and the recorded pulls, at their recorded times. Each pull MUST get the recorded result, and the test MUST take the expected results from the record. The clock MUST be the simulated one.
@@ -119,3 +123,18 @@ A test on a simulated Android SHALL replay the recorded run of the locked phone 
 #### Scenario: The phone sleeps until the expiry
 - **WHEN** ten minutes pass in deep sleep after a code arrived
 - **THEN** a pull gets no code
+
+### Requirement: The emulator tests fix the states of Android that decide a restart
+An emulator test that ends the app MUST NOT leave to chance whether Android starts the app's service again. All these tests SHALL run with a normal memory level. The test of the ended process SHALL also exempt the app from the idle limits, for a limited time and in no other test.
+
+#### Scenario: Priorities are computed before the new process has reported
+- **WHEN** Android computes the priorities of all processes after the crash and before the new process of the app has reported
+- **THEN** the test of the ended process still passes
+
+#### Scenario: The emulator is short of memory
+- **WHEN** the tests run right after the emulator was booted
+- **THEN** Android does not put off the restart because of the memory level
+
+#### Scenario: The limits are put back
+- **WHEN** a test has ended, passed or failed
+- **THEN** the memory level is Android's own again and the app is not exempt from the idle limits

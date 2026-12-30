@@ -57,6 +57,7 @@ abstract class SharingPhoneTest {
         val app = phone.app
         // A crash dialog would hold the process until somebody answers it.
         phone.shell("settings put global hide_error_dialogs 1")
+        phone.fixMemoryLevel()
         phone.shell("am force-stop $app")
         listOf("POST_NOTIFICATIONS", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE")
             .forEach { phone.shell("pm grant $app android.permission.$it") }
@@ -74,13 +75,14 @@ abstract class SharingPhoneTest {
     }
 
     /**
-     * The screen offers "Start again" after an earlier test, else the switch. It is tapped once: a
-     * second tap before the screen changed would turn sharing off again.
+     * The screen offers "Start again" after an earlier test, else the switch is off. "Start again" can
+     * appear between two reads, and then the switch is on: a tap on it would turn sharing off. One tap is
+     * enough, and a second one before the screen changed would take it back.
      */
     private fun turnSharingOn() {
         openConnections()
         phone.awaitTrue("sharing is turned on") {
-            phone.tap(START_AGAIN) || (phone.shows("Turn on sharing first") && phone.tap(SHARE_SWITCH))
+            phone.screen.tap(START_AGAIN) || phone.screen.turnOn(SHARE_SWITCH)
         }
         phone.awaitTrue("sharing runs") { phone.sharingRuns() }
     }
@@ -97,6 +99,7 @@ abstract class SharingPhoneTest {
         if (!changed) return
         val restore = if (errorDialogs == "null") "delete global hide_error_dialogs" else "put global hide_error_dialogs $errorDialogs"
         phone.shell("settings $restore")
+        phone.putBackRestartConditions()
         phone.shell("locksettings set-disabled $lockDisabled")
         phone.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
         phone.shell("pm grant ${phone.app} android.permission.BLUETOOTH_CONNECT")
@@ -111,9 +114,9 @@ abstract class SharingPhoneTest {
     protected fun startsOnlyWithATap() {
         phone.awaitTrue("the service is gone") { !phone.hasSharingService() }
         openConnections()
-        phone.awaitTrue("\"$START_AGAIN\" is offered") { phone.shows(START_AGAIN) }
+        phone.awaitTrue("\"$START_AGAIN\" is offered") { phone.screen.shows(START_AGAIN) }
         assertFalse("sharing does not come back by itself", phone.sharingRuns())
-        assertTrue("the tap is taken", phone.tap(START_AGAIN))
+        assertTrue("the tap is taken", phone.screen.tap(START_AGAIN))
         phone.awaitTrue("sharing runs") { phone.sharingRuns() }
         assertTrue(phone.delivery(), "buffered=0" in phone.delivery())
     }
