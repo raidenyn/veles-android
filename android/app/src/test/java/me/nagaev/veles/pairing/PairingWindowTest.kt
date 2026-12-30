@@ -7,6 +7,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.SecureRandom
+import kotlin.concurrent.thread
 
 class PairingWindowTest : PairingTestBase() {
     private var now = 0L
@@ -138,6 +139,35 @@ class PairingWindowTest : PairingTestBase() {
         assertTrue(window.closeExpired(1))
         assertArrayEquals(ByteArray(6), opened.code.copyBytes())
         assertTrue("an earlier access ended it", window.closeExpired(1))
+    }
+
+    @Test
+    fun no_new_window_opens_while_an_expired_one_is_cleared() {
+        val window = PairingWindow({ now })
+        window.open()
+        now = 300_000L
+        var openedDuringClear = true
+
+        window.closeExpired(1) {
+            val opener = thread { window.open() }
+            // Until the opener waits for the window or has ended: no time is involved.
+            while (opener.state != Thread.State.BLOCKED && opener.isAlive) Thread.yield()
+            openedDuringClear = !opener.isAlive
+        }
+
+        assertFalse(openedDuringClear)
+    }
+
+    @Test
+    fun closeExpired_clears_nothing_for_a_replaced_window() {
+        val window = PairingWindow({ now })
+        window.open()
+        now = 300_000L
+        window.open()
+        var cleared = false
+
+        assertFalse(window.closeExpired(1) { cleared = true })
+        assertFalse(cleared)
     }
 
     @Test

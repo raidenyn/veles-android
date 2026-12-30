@@ -86,11 +86,15 @@ class PairingWindow(
 
     /**
      * True when [generation] is the latest window and its deadline ended it, in this call or in
-     * an earlier access. Any other generation is left alone.
+     * an earlier access. Any other generation is left alone. [onClosed] runs before a later
+     * window can open, so that what it clears belongs to this one; it must not take a lock under
+     * which this window is read.
      */
-    fun closeExpired(generation: Int): Boolean = synchronized(lock) {
+    fun closeExpired(generation: Int, onClosed: () -> Unit = {}): Boolean = synchronized(lock) {
         expireIfNeeded(clock())
-        generation == this.generation && end?.expired == true
+        val expired = generation == this.generation && end?.expired == true
+        if (expired) onClosed()
+        expired
     }
 
     /** The state of the latest window; a window at or past 300 s is closed first. */

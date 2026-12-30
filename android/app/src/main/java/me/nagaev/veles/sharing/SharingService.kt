@@ -675,11 +675,12 @@ internal class PairingEndpoint(
                 delay(left)
                 left = remainingMillis(generation)
             }
-            if (window.closeExpired(generation)) {
-                admission.onWindowClosed()
-                SharingRuntime.changed()
-            }
+            closeWindow(generation)
         }
+    }
+
+    private fun closeWindow(generation: Int) {
+        if (window.closeExpired(generation, admission::onWindowClosed)) SharingRuntime.changed()
     }
 
     private fun remainingMillis(generation: Int): Long? = window.snapshot().takeIf { it.generation == generation }?.remainingMillis
