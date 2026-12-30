@@ -23,20 +23,21 @@
      /// A stream of [`AdapterEvent`] which allows the application to identify when the adapter is enabled or disabled.
      #[inline]
      pub async fn events(&self) -> Result<impl Stream<Item = Result<AdapterEvent>> + Send + Unpin + '_> {
-@@ -125,6 +141,19 @@
+@@ -125,6 +141,20 @@
          self.0.connect_device(device).await
      }
  
 +    // VELES PATCH (see VELES-PATCH.md)
 +    /// Issues a connect to the [`Device`] and returns at once. `on_issue` runs directly before the connect is issued,
-+    /// on the CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`. Dropping
-+    /// the returned guard cancels the connection; defuse it once the system reported what became of the connect.
++    /// on the CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`. When it
++    /// returns `false`, no connect is issued and the result is `None`. Dropping the returned guard cancels the
++    /// connection; defuse it once the system reported what became of the connect.
 +    #[cfg(any(target_os = "macos", target_os = "ios"))]
 +    pub fn issue_connect_with<'a>(
 +        &'a self,
 +        device: &'a Device,
-+        on_issue: impl FnOnce() + Send,
-+    ) -> Result<sys::adapter::ConnectGuard<'a>> {
++        on_issue: impl FnOnce() -> bool + Send,
++    ) -> Result<Option<sys::adapter::ConnectGuard<'a>>> {
 +        self.0.issue_connect_with(device, on_issue)
 +    }
 +
@@ -126,34 +127,37 @@
          let protocol = ProtocolObject::from_retained(delegate.clone());
          let central = unsafe {
              let this = CBCentralManager::alloc();
-@@ -293,6 +342,32 @@
+@@ -293,6 +342,35 @@
          unreachable!()
      }
  
 +    // VELES PATCH (see VELES-PATCH.md): issues a connect without waiting for its events. `on_issue` runs on the
-+    // CoreBluetooth queue, directly before the connect is issued. It must not call `bluest`.
++    // CoreBluetooth queue, directly before the connect is issued; `false` from it issues nothing. It must not call
++    // `bluest`.
 +    pub fn issue_connect_with<'a>(
 +        &'a self,
 +        device: &'a Device,
-+        on_issue: impl FnOnce() + Send,
-+    ) -> Result<ConnectGuard<'a>> {
++        on_issue: impl FnOnce() -> bool + Send,
++    ) -> Result<Option<ConnectGuard<'a>>> {
 +        debug!("Connecting to {:?}", device);
 +        // The state is read in the block that issues, so that no state callback can come between the check, the hook
 +        // and the connect.
 +        let issued = self.central.dispatch(move |central| unsafe {
 +            if central.state() != CBManagerState::PoweredOn {
-+                return false;
++                return None;
 +            }
-+            on_issue();
-+            central.connectPeripheral_options(device.0.peripheral.get(), None);
-+            true
++            let wanted = on_issue();
++            if wanted {
++                central.connectPeripheral_options(device.0.peripheral.get(), None);
++            }
++            Some(wanted)
 +        });
-+        if !issued {
++        let Some(issued) = issued else {
 +            return Err(ErrorKind::AdapterUnavailable.into());
-+        }
-+        Ok(ConnectGuard {
++        };
++        Ok(issued.then(|| ConnectGuard {
 +            pending: Some((&self.central, device)),
-+        })
++        }))
 +    }
 +
      /// Disconnects from the [`Device`]

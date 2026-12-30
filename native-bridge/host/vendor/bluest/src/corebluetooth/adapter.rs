@@ -343,29 +343,32 @@ impl AdapterImpl {
     }
 
     // VELES PATCH (see VELES-PATCH.md): issues a connect without waiting for its events. `on_issue` runs on the
-    // CoreBluetooth queue, directly before the connect is issued. It must not call `bluest`.
+    // CoreBluetooth queue, directly before the connect is issued; `false` from it issues nothing. It must not call
+    // `bluest`.
     pub fn issue_connect_with<'a>(
         &'a self,
         device: &'a Device,
-        on_issue: impl FnOnce() + Send,
-    ) -> Result<ConnectGuard<'a>> {
+        on_issue: impl FnOnce() -> bool + Send,
+    ) -> Result<Option<ConnectGuard<'a>>> {
         debug!("Connecting to {:?}", device);
         // The state is read in the block that issues, so that no state callback can come between the check, the hook
         // and the connect.
         let issued = self.central.dispatch(move |central| unsafe {
             if central.state() != CBManagerState::PoweredOn {
-                return false;
+                return None;
             }
-            on_issue();
-            central.connectPeripheral_options(device.0.peripheral.get(), None);
-            true
+            let wanted = on_issue();
+            if wanted {
+                central.connectPeripheral_options(device.0.peripheral.get(), None);
+            }
+            Some(wanted)
         });
-        if !issued {
+        let Some(issued) = issued else {
             return Err(ErrorKind::AdapterUnavailable.into());
-        }
-        Ok(ConnectGuard {
+        };
+        Ok(issued.then(|| ConnectGuard {
             pending: Some((&self.central, device)),
-        })
+        }))
     }
 
     /// Disconnects from the [`Device`]

@@ -305,6 +305,22 @@ impl LinkLedger {
         });
     }
 
+    /// [`Self::mark_issued`], unless the operation was cancelled while the block waited for the
+    /// queue. `false` means that the block must not issue the connect. Only that block may call
+    /// this.
+    pub fn mark_issued_unless(
+        &self,
+        link: &str,
+        mark: &ConnectMark,
+        cancelled: impl FnOnce() -> bool,
+    ) -> bool {
+        if cancelled() {
+            return false;
+        }
+        self.mark_issued(link, mark);
+        true
+    }
+
     /// Drops the record of `link` once the release of the connect of `mark` is confirmed, unless a
     /// newer connect to it was issued. An unset mark forgets nothing.
     pub fn forget(&self, link: &str, mark: &ConnectMark) {
@@ -501,18 +517,20 @@ impl<D: Clone> LinkHold<D> {
 
     /// Keeps the phone and then issues the connect: from the issue on a pending connect may
     /// exist, so the release must have the phone whatever happens next. A `cancelled` operation
-    /// gets `None`: nothing is issued or kept.
+    /// gets `None`: nothing is issued or kept. So does one that `issue` finds cancelled, by
+    /// returning no guard: the phone is then kept with an unset mark, which leaves nothing to
+    /// release.
     pub fn issue<G, E>(
         &mut self,
         device: &D,
         cancelled: bool,
-        issue: impl FnOnce() -> Result<G, E>,
+        issue: impl FnOnce() -> Result<Option<G>, E>,
     ) -> Option<Result<Attempt<G>, E>> {
         if cancelled {
             return None;
         }
         self.device = Some(device.clone());
-        Some(issue().map(Attempt))
+        issue().map(|guard| guard.map(Attempt)).transpose()
     }
 
     /// Takes the connect's result and hands the guard back. A radio that was powered off leaves

@@ -143,14 +143,15 @@ impl Adapter {
 
     // VELES PATCH (see VELES-PATCH.md)
     /// Issues a connect to the [`Device`] and returns at once. `on_issue` runs directly before the connect is issued,
-    /// on the CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`. Dropping
-    /// the returned guard cancels the connection; defuse it once the system reported what became of the connect.
+    /// on the CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`. When it
+    /// returns `false`, no connect is issued and the result is `None`. Dropping the returned guard cancels the
+    /// connection; defuse it once the system reported what became of the connect.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub fn issue_connect_with<'a>(
         &'a self,
         device: &'a Device,
-        on_issue: impl FnOnce() + Send,
-    ) -> Result<sys::adapter::ConnectGuard<'a>> {
+        on_issue: impl FnOnce() -> bool + Send,
+    ) -> Result<Option<sys::adapter::ConnectGuard<'a>>> {
         self.0.issue_connect_with(device, on_issue)
     }
 

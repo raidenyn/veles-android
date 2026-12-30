@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::future::{Future, pending};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
@@ -1021,7 +1021,7 @@ fn issued(ledger: &LinkLedger, hold: &mut LinkHold<&'static str>) -> Attempt<()>
     let mark = hold.mark();
     hold.issue(&PHONE, false, || {
         ledger.mark_issued(PHONE, &mark);
-        Ok::<_, ()>(())
+        Ok::<_, ()>(Some(()))
     })
     .expect("not cancelled")
     .expect("issued")
@@ -1070,11 +1070,31 @@ fn an_end_reported_by_the_link_loop_leaves_nothing_to_release() {
 #[test]
 fn a_cancelled_operation_issues_no_connect() {
     let mut hold = LinkHold::default();
-    let issued = hold.issue(&PHONE, true, || -> Result<(), ()> {
+    let issued = hold.issue(&PHONE, true, || -> Result<Option<()>, ()> {
         panic!("the connect was issued")
     });
     assert!(issued.is_none());
     assert_eq!(kept(&mut hold), None);
+}
+
+/// The issuing block runs on the queue some time after it was submitted; a shutdown can come in
+/// between.
+#[test]
+fn a_cancellation_while_the_connect_is_queued_issues_nothing() {
+    let ledger = LinkLedger::default();
+    let cancelled = AtomicBool::new(false);
+    let mut hold = LinkHold::default();
+    let mark = hold.mark();
+    let issued = hold.issue(&PHONE, cancelled.load(Ordering::SeqCst), || {
+        cancelled.store(true, Ordering::SeqCst);
+        let wanted = ledger.mark_issued_unless("phone", &mark, || cancelled.load(Ordering::SeqCst));
+        Ok::<_, ()>(wanted.then_some(()))
+    });
+    assert!(issued.is_none());
+    assert!(!mark.is_issued());
+    assert_eq!(ledger.links(), 0);
+    // The release has nothing to wait for.
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
 }
 
 #[test]
@@ -1082,7 +1102,7 @@ fn a_connect_that_was_never_issued_leaves_nothing_to_release() {
     let mut hold = LinkHold::default();
     assert_eq!(kept(&mut hold), None);
     assert!(matches!(
-        hold.issue(&PHONE, false, || Err::<(), _>(())),
+        hold.issue(&PHONE, false, || Err::<Option<()>, _>(())),
         Some(Err(()))
     ));
     assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));

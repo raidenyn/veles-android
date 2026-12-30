@@ -7,8 +7,8 @@ dropped, nothing else was edited):
 
 | file | pristine sha256 | patched sha256 |
 |---|---|---|
-| `src/adapter.rs` | `086773301fc7619c85934fc4a3415cb09abe574c2705e7fdd9be50e79896f8ef` | `00d7e1a7efec4bdbf9ab355a064fe0b37086d00cd771b243cc475e6ae64d32ee` |
-| `src/corebluetooth/adapter.rs` | `7d6b69bfbf379c271a17606c1b9e112202258e3eb5c58e565b35b71e4f72ad65` | `b5c47b8a40e3833dc526dd02108dbb68bc0cf0b976cd6891cd99ed3fcdbb02ff` |
+| `src/adapter.rs` | `086773301fc7619c85934fc4a3415cb09abe574c2705e7fdd9be50e79896f8ef` | `3aa5cf2077dadb7244c91caeef9c12a38c67885daea015b7fc406f5e9a562317` |
+| `src/corebluetooth/adapter.rs` | `7d6b69bfbf379c271a17606c1b9e112202258e3eb5c58e565b35b71e4f72ad65` | `bd9ee470c3ea7e1e685181a8a19b27aa58b441c7c26b585fe3720a6ab6e02354` |
 | `src/corebluetooth/characteristic.rs` | `2ddaacaa60daa01c11710851bd165ac593782a4996252be364ca0f14fe9abe5f` | `0d88ea8bbb86c41325bc27990d9c81811881141b9d5a04ce2d40efeb47d5122c` |
 | `src/corebluetooth/delegates.rs` | `7e3da5002612f7c98b60ab106c5aa7a013b72d2c6776db1dddbd39b2efcb1f50` | `453d3dc7195a0527b457bb7063fad166d53abbe919cfbdb0cf057943e0a77169` |
 | `src/lib.rs` | `0d4c00add59b85c956bd5f2c5b90690719a67037568764181fe95c900d172dec` | `b561908bdfc075c61732f41207a0bc42812cbaef723408674ddbbc72c54c0e5d` |
@@ -33,7 +33,8 @@ dropped, nothing else was edited):
    caller takes the result from its own record of the observers. `on_issue` runs inside the queue block that calls
    `connectPeripheral`, directly before the call, so each connect is wholly before or wholly after each state callback.
    The same block reads the state first: when the central is not powered on, neither runs and the call returns
-   `AdapterUnavailable`. Dropping the returned `ConnectGuard` cancels the connection on the CoreBluetooth queue;
+   `AdapterUnavailable`. When `on_issue` returns `false`, the block issues nothing and the call returns `None`: the
+   block can wait behind other work of the queue, so the caller asks there whether the connect is still wanted. Dropping the returned `ConnectGuard` cancels the connection on the CoreBluetooth queue;
    `defuse` leaves it. `connect_device` has its upstream body.
 
 Provenance: the pristine crate is crates.io `bluest 0.6.9`, upstream crate sha256 `a0c911a419028965c201759adadc1b556d1ee50eb2dfcceec3acb765c80e96f6`

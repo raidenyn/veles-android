@@ -541,7 +541,10 @@ async fn connect(
     let attempt = held
         .issue(device, cancel.is_set(), || {
             let mark = Arc::clone(&mark);
-            adapter.issue_connect_with(device, move || ledger().mark_issued(&link, &mark))
+            // The queue block asks again: a cancellation can come while it waits.
+            adapter.issue_connect_with(device, move || {
+                ledger().mark_issued_unless(&link, &mark, || cancel.is_set())
+            })
         })
         .ok_or(Stop::Cancelled)?
         .map_err(|error| Stop::Failed(classify(os_error(error.kind()), "gatt_connect")))?;
