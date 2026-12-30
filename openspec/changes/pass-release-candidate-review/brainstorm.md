@@ -225,3 +225,10 @@ that helper (Recommended)".
 
 Draft pull request #282: the run that builds the installer inputs twice waited for the approval of `native-installer-debug`; it signs nothing
 and uses no secret. Options: approve; do not approve, and the comparison stays not run. Answer: "Approved it".
+
+### 2026-12-30: the Windows compiler moved on
+
+The comparison run of #282 failed on Windows before the build: the runner image `windows-2025-vs2026` 20261213.340 has MSVC 14.52, and
+`native-bridge/installer/config/tools.lock.json` pins 14.51. This branch did not cause it; an installer release from `master` would stop the same
+way. Options: update the three MSVC values here and add the label again; leave the lock, record the Windows comparison as not run and file a
+follow-up. Answer: "Update the lock here (Recommended)".
