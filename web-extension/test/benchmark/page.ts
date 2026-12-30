@@ -25,8 +25,12 @@ function newContext(): Uint8Array {
     return contextOf(random(16), random(16), random(16), CAPS, CAPS);
 }
 
+/** Six digits without modulo bias: a value above the last whole million is drawn again. */
 function newCode(): string {
-    const [value] = crypto.getRandomValues(new Uint32Array(1));
+    const limit = 2 ** 32 - (2 ** 32 % 1_000_000);
+    let value: number;
+    do [value] = crypto.getRandomValues(new Uint32Array(1));
+    while (value >= limit);
     return String(value % 1_000_000).padStart(6, '0');
 }
 
