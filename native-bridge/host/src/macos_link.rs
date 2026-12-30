@@ -500,14 +500,19 @@ impl<D: Clone> LinkHold<D> {
     }
 
     /// Keeps the phone and then issues the connect: from the issue on a pending connect may
-    /// exist, so the release must have the phone whatever happens next.
+    /// exist, so the release must have the phone whatever happens next. A `cancelled` operation
+    /// gets `None`: nothing is issued or kept.
     pub fn issue<G, E>(
         &mut self,
         device: &D,
+        cancelled: bool,
         issue: impl FnOnce() -> Result<G, E>,
-    ) -> Result<Attempt<G>, E> {
+    ) -> Option<Result<Attempt<G>, E>> {
+        if cancelled {
+            return None;
+        }
         self.device = Some(device.clone());
-        issue().map(Attempt)
+        Some(issue().map(Attempt))
     }
 
     /// Takes the connect's result and hands the guard back. A radio that was powered off leaves

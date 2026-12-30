@@ -1019,10 +1019,11 @@ fn an_unset_mark_forgets_nothing() {
 /// Issues a connect to `PHONE` as `macos.rs` does: the queue block marks it.
 fn issued(ledger: &LinkLedger, hold: &mut LinkHold<&'static str>) -> Attempt<()> {
     let mark = hold.mark();
-    hold.issue(&PHONE, || {
+    hold.issue(&PHONE, false, || {
         ledger.mark_issued(PHONE, &mark);
         Ok::<_, ()>(())
     })
+    .expect("not cancelled")
     .expect("issued")
 }
 
@@ -1067,9 +1068,22 @@ fn an_end_reported_by_the_link_loop_leaves_nothing_to_release() {
 }
 
 #[test]
+fn a_cancelled_operation_issues_no_connect() {
+    let mut hold = LinkHold::default();
+    let issued = hold.issue(&PHONE, true, || -> Result<(), ()> {
+        panic!("the connect was issued")
+    });
+    assert!(issued.is_none());
+    assert_eq!(kept(&mut hold), None);
+}
+
+#[test]
 fn a_connect_that_was_never_issued_leaves_nothing_to_release() {
     let mut hold = LinkHold::default();
     assert_eq!(kept(&mut hold), None);
-    assert!(hold.issue(&PHONE, || Err::<(), _>(())).is_err());
+    assert!(matches!(
+        hold.issue(&PHONE, false, || Err::<(), _>(())),
+        Some(Err(()))
+    ));
     assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
 }

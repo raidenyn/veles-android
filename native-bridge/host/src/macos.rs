@@ -539,10 +539,11 @@ async fn connect(
     let mark = held.mark();
     let link = id.to_string();
     let attempt = held
-        .issue(device, || {
+        .issue(device, cancel.is_set(), || {
             let mark = Arc::clone(&mark);
             adapter.issue_connect_with(device, move || ledger().mark_issued(&link, &mark))
         })
+        .ok_or(Stop::Cancelled)?
         .map_err(|error| Stop::Failed(classify(os_error(error.kind()), "gatt_connect")))?;
     let result = tokio::select! {
         biased;
