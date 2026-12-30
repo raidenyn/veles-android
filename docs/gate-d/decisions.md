@@ -1,7 +1,7 @@
 # Gate D: the owner's decisions
 
-The questions that the owner answered on 2026-12-29 while the release candidate review was planned, each with its options and
-the owner's words, copied exactly. `matrix.json` and `findings.json` quote these words. No answer here accepts or rejects
+The questions that the owner answered on 2026-12-29 while the release candidate review was planned, and on 2026-12-30 during
+its second round, each with its options and the owner's words, copied exactly. `matrix.json` and `findings.json` quote these words. No answer here accepts or rejects
 Gate B or Gate D: both stay open until the owner says so.
 
 ## How to split Gate D
@@ -118,3 +118,18 @@ Answer: "Yes, with a warning (Recommended)"
 Reading of this answer: the approval page shows Gate B and Gate D as open, and the release notes say that it is not the stable
 release. A combined release always holds the app too, so the answer also replaces the condition of the design entries for the
 Android app that it is not used or published before Gate B.
+
+## A clock set backwards while a copy request is under way
+
+Date: 2026-12-30. Finding PRIV-05 (medium). A computer clock that is set backwards while the request of an automatic copy is
+under way lets an expired code be copied, by at most the time that message was under way. Options: accept it with one more
+privacy check of the last fix; accept it without one; redesign the copy so that the worker asks the page again before it
+writes.
+
+Answer: "Accept, one more check (Recommended)"
+
+Recorded as a known limit. The sixth privacy review then described it: the limit covers the time from the page's reading of
+the time left to the worker's receipt.
+
+Reading made during this work, not an answer of the owner: that span also holds the moments before the message is sent, which
+the question did not name. The sixth review reported this as a finding of its own (PRIV-13), which stays open.

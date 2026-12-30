@@ -13,11 +13,11 @@
       "case": "Second review of the protocol part",
       "claim": "A second review of the protocol part ends without an open finding",
       "status": "FAIL",
-      "not_shown": "The second round: the findings of the first round have no final outcome yet",
+      "not_shown": "A finished review: finding PROTO-06 has no check by a later round of this part. Cryptanalysis, devices, a real suspend and a real restart",
       "evidence": {
-        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
         "reports": [
-          "docs/evidence/gate-d/review/round-1/protocol.md"
+          "docs/evidence/gate-d/review/round-4/protocol.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -28,12 +28,12 @@
       "platform": "all",
       "case": "Second review of the cryptography part",
       "claim": "A second review of the cryptography part ends without an open finding",
-      "status": "FAIL",
-      "not_shown": "The second round: the findings of the first round have no final outcome yet",
+      "status": "REVIEWED",
+      "not_shown": "Real phones, a real restart, memory erasure and timing on real hardware, and whether the packaged libraries match the source",
       "evidence": {
-        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
         "reports": [
-          "docs/evidence/gate-d/review/round-1/cryptography.md"
+          "docs/evidence/gate-d/review/round-4/cryptography.md"
         ],
         "reviewer": "Claude Opus 5.6"
       }
@@ -44,12 +44,12 @@
       "platform": "all",
       "case": "Second review of the host part",
       "claim": "A second review of the host part ends without an open finding",
-      "status": "FAIL",
-      "not_shown": "The second round: the findings of the first round have no final outcome yet",
+      "status": "REVIEWED",
+      "not_shown": "Real devices, installed Chrome, and the timing of CoreBluetooth and WinRT callbacks",
       "evidence": {
-        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
         "reports": [
-          "docs/evidence/gate-d/review/round-1/host.md"
+          "docs/evidence/gate-d/review/round-4/host.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -60,12 +60,12 @@
       "platform": "all",
       "case": "Second review of the installer part",
       "claim": "A second review of the installer part ends without an open finding",
-      "status": "FAIL",
-      "not_shown": "The second round: the findings of the first round have no final outcome yet",
+      "status": "REVIEWED",
+      "not_shown": "Native Windows and macOS runs, the live supply-chain pipeline, signing, notarization, hosted rebuilds and devices",
       "evidence": {
-        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "commit": "eef7c1c7e073df7605807f7c414fb526f00b614f",
         "reports": [
-          "docs/evidence/gate-d/review/round-1/installer.md"
+          "docs/evidence/gate-d/review/round-5/installer.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -77,11 +77,11 @@
       "case": "Second review of the privacy part",
       "claim": "A second review of the privacy part ends without an open finding",
       "status": "FAIL",
-      "not_shown": "The second round: the findings of the first round have no final outcome yet",
+      "not_shown": "A finished review: finding PRIV-13 is open. Chrome scheduling, a system clipboard, Android instrumentation and real devices",
       "evidence": {
-        "commit": "63d39d6b745d1ab6942964d140e4b497d272be00",
+        "commit": "6e55135e511fda2cb30b97198f2f61675a74acff",
         "reports": [
-          "docs/evidence/gate-d/review/round-1/privacy.md"
+          "docs/evidence/gate-d/review/round-6/privacy.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }

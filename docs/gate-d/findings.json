@@ -34,6 +34,132 @@
       "part": "privacy",
       "reviewer": "GPT-6.2 Sol",
       "report": "docs/evidence/gate-d/review/round-1/privacy.md"
+    },
+    {
+      "round": 2,
+      "commit": "ebc45f5602e8cf626f18e34613cacf34657e6a4a",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-2/protocol.md"
+    },
+    {
+      "round": 2,
+      "commit": "ebc45f5602e8cf626f18e34613cacf34657e6a4a",
+      "part": "cryptography",
+      "reviewer": "Claude Opus 5.6",
+      "report": "docs/evidence/gate-d/review/round-2/cryptography.md"
+    },
+    {
+      "round": 2,
+      "commit": "ebc45f5602e8cf626f18e34613cacf34657e6a4a",
+      "part": "host",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-2/host.md"
+    },
+    {
+      "round": 2,
+      "commit": "ebc45f5602e8cf626f18e34613cacf34657e6a4a",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-2/installer.md"
+    },
+    {
+      "round": 2,
+      "commit": "ebc45f5602e8cf626f18e34613cacf34657e6a4a",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-2/privacy.md"
+    },
+    {
+      "round": 3,
+      "commit": "66294bb712b7d42d66365f6d931e15d37caefc3a",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-3/protocol.md"
+    },
+    {
+      "round": 3,
+      "commit": "66294bb712b7d42d66365f6d931e15d37caefc3a",
+      "part": "cryptography",
+      "reviewer": "Claude Opus 5.6",
+      "report": "docs/evidence/gate-d/review/round-3/cryptography.md"
+    },
+    {
+      "round": 3,
+      "commit": "66294bb712b7d42d66365f6d931e15d37caefc3a",
+      "part": "host",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-3/host.md"
+    },
+    {
+      "round": 3,
+      "commit": "66294bb712b7d42d66365f6d931e15d37caefc3a",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-3/installer.md"
+    },
+    {
+      "round": 3,
+      "commit": "66294bb712b7d42d66365f6d931e15d37caefc3a",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-3/privacy.md"
+    },
+    {
+      "round": 4,
+      "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-4/protocol.md"
+    },
+    {
+      "round": 4,
+      "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+      "part": "cryptography",
+      "reviewer": "Claude Opus 5.6",
+      "report": "docs/evidence/gate-d/review/round-4/cryptography.md"
+    },
+    {
+      "round": 4,
+      "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+      "part": "host",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-4/host.md"
+    },
+    {
+      "round": 4,
+      "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-4/installer.md"
+    },
+    {
+      "round": 4,
+      "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-4/privacy.md"
+    },
+    {
+      "round": 5,
+      "commit": "eef7c1c7e073df7605807f7c414fb526f00b614f",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-5/installer.md"
+    },
+    {
+      "round": 5,
+      "commit": "eef7c1c7e073df7605807f7c414fb526f00b614f",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-5/privacy.md"
+    },
+    {
+      "round": 6,
+      "commit": "6e55135e511fda2cb30b97198f2f61675a74acff",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-6/privacy.md"
     }
   ],
   "findings": [
@@ -43,7 +169,12 @@
       "part": "protocol",
       "round": 1,
       "summary": "A 257th phone makes the trust store fail instead of refusing the pairing",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/trust.test.ts",
+        "web-extension/test/connector/pairing-app.test.ts"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PROTO-02",
@@ -51,7 +182,12 @@
       "part": "protocol",
       "round": 1,
       "summary": "Copies of the pairing code and of Ke stay in memory in both wrappers",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/pairing/core.test.ts",
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingExecutionTest.kt"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PROTO-03",
@@ -59,6 +195,44 @@
       "part": "protocol",
       "round": 1,
       "summary": "An expired pairing window erases its code only at the next access",
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/sharing/SessionHostRoutingTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/sharing/SharingServiceTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingWindowTest.kt"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "PROTO-04",
+      "severity": "low",
+      "part": "protocol",
+      "round": 2,
+      "summary": "An old pairing deadline can clear the admission state of a replacement window",
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingWindowTest.kt"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "PROTO-05",
+      "severity": "low",
+      "part": "protocol",
+      "round": 2,
+      "summary": "The wire contract overstates that a restart of the phone clears the pairing budget",
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingBudgetStoreTest.kt"
+      ],
+      "checked_in": 4
+    },
+    {
+      "id": "PROTO-06",
+      "severity": "low",
+      "part": "protocol",
+      "round": 4,
+      "summary": "The otp-automatic-copy requirement forbids a write that the approval as commit point of a cancellation allows",
       "outcome": "open"
     },
     {
@@ -67,7 +241,13 @@
       "part": "cryptography",
       "round": 1,
       "summary": "Restarting sharing gives 5 new guesses inside the same 300 s",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/sharing/SessionHostRoutingTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingAdmissionTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingBudgetStoreTest.kt"
+      ],
+      "checked_in": 2
     },
     {
       "id": "CRYPTO-02",
@@ -81,12 +261,26 @@
       "recorded_in": "docs/gate-d/decisions.md"
     },
     {
+      "id": "CRYPTO-03",
+      "severity": "low",
+      "part": "cryptography",
+      "round": 3,
+      "summary": "The contract says that single pairing charges are kept, the code keeps all or none (R3-CRYPTO-01)",
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/pairing/PairingBudgetStoreTest.kt"
+      ],
+      "checked_in": 4
+    },
+    {
       "id": "HOST-01",
       "severity": "medium",
       "part": "host",
       "round": 1,
       "summary": "disconnected is sent before the native link is released",
-      "outcome": "open"
+      "outcome": "rejected",
+      "reason": "The connection handle is released, not the native link. This agrees with native-link-release and a test, the connector waits for the link itself, and the contract text now says so",
+      "checked_in": 2
     },
     {
       "id": "HOST-02",
@@ -94,7 +288,11 @@
       "part": "host",
       "round": 1,
       "summary": "Windows: each rejected notification queues one more failure command without a bound",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/host/tests/winrt_traces.rs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "HOST-03",
@@ -102,7 +300,11 @@
       "part": "host",
       "round": 1,
       "summary": "macOS: many discoveries can push a connect result out of the shared 16-slot queue",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/host/tests/macos_link.rs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "HOST-04",
@@ -110,7 +312,11 @@
       "part": "host",
       "round": 1,
       "summary": "macOS: the ledger of links keeps every phone id until the host ends",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/host/tests/macos_link.rs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "HOST-05",
@@ -118,7 +324,35 @@
       "part": "host",
       "round": 1,
       "summary": "A late error answer skips the checks of the port",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/connector/port.test.ts"
+      ],
+      "checked_in": 2
+    },
+    {
+      "id": "HOST-06",
+      "severity": "low",
+      "part": "host",
+      "round": 2,
+      "summary": "macOS loses the kind of a failed native connect",
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/host/tests/macos_link.rs"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "HOST-07",
+      "severity": "low",
+      "part": "host",
+      "round": 2,
+      "summary": "macOS can start a connect after its cancellation is already set",
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/host/tests/macos_link.rs"
+      ],
+      "checked_in": 4
     },
     {
       "id": "INST-01",
@@ -126,7 +360,11 @@
       "part": "installer",
       "round": 1,
       "summary": "The maintenance engine can come from files that changed after the signature check",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/tests/transaction.rs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-02",
@@ -134,7 +372,11 @@
       "part": "installer",
       "round": 1,
       "summary": "Both independent builds come from one job, and the gate trusts its report",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/scripts/test_release_gate.py"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-03",
@@ -142,7 +384,11 @@
       "part": "installer",
       "round": 1,
       "summary": "Windows: repair and uninstall miss a lone manifest or a lone registry value",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/tests/operations.rs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-04",
@@ -150,7 +396,9 @@
       "part": "installer",
       "round": 1,
       "summary": "Windows: the uninstaller starts the installed engine without checking it",
-      "outcome": "open"
+      "outcome": "rejected",
+      "reason": "The uninstaller and the engine lie in one folder that the same user can write, so whoever replaces the engine can replace the check",
+      "checked_in": 2
     },
     {
       "id": "INST-05",
@@ -158,7 +406,11 @@
       "part": "installer",
       "round": 1,
       "summary": "macOS: a linked folder above the registration folder is followed",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/src/platform/native.rs"
+      ],
+      "checked_in": 3
     },
     {
       "id": "INST-06",
@@ -177,7 +429,12 @@
       "part": "installer",
       "round": 1,
       "summary": "The drafted installers are not compared with the hashes that the signing gate checked",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/scripts/test_release_gate.py",
+        "scripts/tests/test_release_assets.py"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-08",
@@ -185,7 +442,11 @@
       "part": "installer",
       "round": 1,
       "summary": "The Cargo build script check skips every normal registry crate",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/install-scripts.test.mjs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-09",
@@ -193,7 +454,11 @@
       "part": "installer",
       "round": 1,
       "summary": "A production package accepts the extension id of another channel",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/scripts/test_assemble_unsigned.py"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-10",
@@ -201,7 +466,9 @@
       "part": "installer",
       "round": 1,
       "summary": "macOS has no cleanup helper outside the installation",
-      "outcome": "open"
+      "outcome": "rejected",
+      "reason": "macOS can delete the file of a running program, and what is left is reported as cleanup_pending, never as success",
+      "checked_in": 2
     },
     {
       "id": "INST-11",
@@ -209,7 +476,11 @@
       "part": "installer",
       "round": 1,
       "summary": "The npm check looks at one install hook per package",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/install-scripts.test.mjs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "INST-12",
@@ -217,7 +488,59 @@
       "part": "installer",
       "round": 1,
       "summary": "The remote code check does not read the extension's package.json and build workflow",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/remote-code.test.mjs"
+      ],
+      "checked_in": 2
+    },
+    {
+      "id": "INST-13",
+      "severity": "medium",
+      "part": "installer",
+      "round": 2,
+      "summary": "Modules of a Cargo build script are not compared with the locked archive",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/install-scripts.test.mjs"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "INST-14",
+      "severity": "low",
+      "part": "installer",
+      "round": 2,
+      "summary": "Windows: a registration with a missing registry value can be reported as usable",
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/tests/operations.rs"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "INST-15",
+      "severity": "medium",
+      "part": "installer",
+      "round": 3,
+      "summary": "macOS: publication and removal change a name without checking that it still is the examined file",
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/src/platform/native.rs"
+      ],
+      "checked_in": 4
+    },
+    {
+      "id": "INST-16",
+      "severity": "low",
+      "part": "installer",
+      "round": 4,
+      "summary": "macOS: a first publication can overwrite a registration created at the same time",
+      "outcome": "fixed",
+      "tests": [
+        "native-bridge/installer/src/platform/native.rs"
+      ],
+      "checked_in": 5
     },
     {
       "id": "PRIV-01",
@@ -225,7 +548,11 @@
       "part": "privacy",
       "round": 1,
       "summary": "The release workflow packages the development extension",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/workflow-contracts.test.mjs"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PRIV-02",
@@ -233,7 +560,11 @@
       "part": "privacy",
       "round": 1,
       "summary": "The Test screen saves the pasted bank message in plain preferences",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/common/RetiredStoresTest.kt"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PRIV-03",
@@ -252,7 +583,14 @@
       "part": "privacy",
       "round": 1,
       "summary": "The Veles notification is less private on the lock screen than the bank's one",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "android/app/src/test/java/me/nagaev/veles/otp/handlers/RegexMessageHandlerTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/otp/handlers/OtpNotificationBuilderTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/otp/handlers/UserNotifierOtpMessageHandlerTest.kt",
+        "android/app/src/test/java/me/nagaev/veles/otp/CopyDataReceiverTest.kt"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PRIV-05",
@@ -260,7 +598,10 @@
       "part": "privacy",
       "round": 1,
       "summary": "An automatic copy that waits can still run after its code expired or its phone was removed",
-      "outcome": "open"
+      "outcome": "owner",
+      "words": "Accept, one more check (Recommended)",
+      "date": "2026-12-30",
+      "recorded_in": "docs/gate-d/decisions.md"
     },
     {
       "id": "PRIV-06",
@@ -268,7 +609,12 @@
       "part": "privacy",
       "round": 1,
       "summary": "Codes stay in session storage when the connector page closes",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/background-services.test.ts",
+        "web-extension/test/background-history-badge.test.ts"
+      ],
+      "checked_in": 3
     },
     {
       "id": "PRIV-07",
@@ -276,7 +622,11 @@
       "part": "privacy",
       "round": 1,
       "summary": "The production page has a clipboard test",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/release-bundle.test.ts"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PRIV-08",
@@ -284,7 +634,12 @@
       "part": "privacy",
       "round": 1,
       "summary": "An empty script runs on all HTTPS pages",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/manifest-guard.test.ts",
+        "web-extension/test/release-bundle.test.ts"
+      ],
+      "checked_in": 2
     },
     {
       "id": "PRIV-09",
@@ -292,6 +647,52 @@
       "part": "privacy",
       "round": 1,
       "summary": "Unused widget libraries add three permissions",
+      "outcome": "fixed",
+      "tests": [
+        "android/app/build.gradle.kts"
+      ],
+      "checked_in": 2
+    },
+    {
+      "id": "PRIV-10",
+      "severity": "low",
+      "part": "privacy",
+      "round": 2,
+      "summary": "The Chrome Web Store text promises deletion when the connector page closes and omits stored data (P2-03)",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/background-history-badge.test.ts"
+      ],
+      "checked_in": 3
+    },
+    {
+      "id": "PRIV-11",
+      "severity": "low",
+      "part": "privacy",
+      "round": 4,
+      "summary": "The clipboard page counts the time of the commit request twice and can refuse a code that is still live",
+      "outcome": "rejected",
+      "reason": "The page cannot know which part of its round trip passed before the worker read the time left, so it charges all of it; the early refusal is on the safe side",
+      "checked_in": 5
+    },
+    {
+      "id": "PRIV-12",
+      "severity": "low",
+      "part": "privacy",
+      "round": 4,
+      "summary": "The approval as commit point of a cancellation and the otp-automatic-copy requirement disagree",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/background-services.test.ts"
+      ],
+      "checked_in": 6
+    },
+    {
+      "id": "PRIV-13",
+      "severity": "low",
+      "part": "privacy",
+      "round": 6,
+      "summary": "The time that a clock set backwards can add counts from the page's reading of the time left, not only from the sending of the request",
       "outcome": "open"
     }
   ]
