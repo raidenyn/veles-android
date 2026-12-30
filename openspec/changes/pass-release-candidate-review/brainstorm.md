@@ -236,3 +236,13 @@ follow-up. Answer: "Update the lock here (Recommended)".
 ### 2026-12-30: the approval of the second comparison run
 
 The run with the updated tool lock waited for the same approval. Answer: "Approved it".
+
+### 2026-12-30: the rest of PRIV-05 (pull request #282)
+
+A computer clock that is set backwards while the request of an automatic copy is under way lets an expired code be copied,
+by at most the time that message was under way. Five review rounds are done and round 5 reports the finding as open. How
+should it be closed: accept it with one more privacy check of the last fix, accept it without one, or redesign the copy so
+that the worker asks the page again before it writes?
+
+Owner's answer (2026-12-30): "Accept, one more check (Recommended)" — record it as a known limit in the owner's words and
+run one extra privacy review, the sixth.
