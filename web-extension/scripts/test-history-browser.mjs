@@ -241,6 +241,7 @@ const sendAutoCopy = (page, token, code) =>
                 copyId: crypto.randomUUID(),
                 // Ahead of its end, so that a refusal comes from the setting or the token.
                 expiresAt: Date.now() + 60_000,
+                remainingMillis: 60_000,
             }),
         { token, code },
     );

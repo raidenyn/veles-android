@@ -353,6 +353,7 @@ async function autoCopy(on: boolean | undefined) {
         code,
         copyId: crypto.randomUUID(),
         expiresAt: r.clock.now + 60_000,
+        remainingMillis: 60_000,
     });
     const message = request();
     const cancel = (copyId: string) => r.send({ type: 'veles.clipboard.cancel', token, copyId });
@@ -512,6 +513,7 @@ describe('a waiting automatic copy in the worker', () => {
     it.each([
         ['no copy id', { copyId: 'x' }],
         ['no end time', { expiresAt: null }],
+        ['no time left', { remainingMillis: null }],
     ])('refuses a request with %s', async (_name, patch) => {
         const r = await autoCopy(true);
 

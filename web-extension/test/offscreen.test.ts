@@ -122,7 +122,7 @@ describe('offscreen worker provenance and execution admission', () => {
             () => worker.wall,
             () => worker.mono,
         );
-        const copy = copies.begin('0b5c8d0e-2f5a-4c3e-9a4b-1d2e3f405162', 11_000);
+        const copy = copies.begin('0b5c8d0e-2f5a-4c3e-9a4b-1d2e3f405162', 11_000, 1_000);
         const r = rig(true, null, null, async () => {
             worker.mono = 999;
             worker.wall = 10_999;

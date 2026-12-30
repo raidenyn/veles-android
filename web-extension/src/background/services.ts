@@ -104,7 +104,12 @@ export function setupBackgroundServices(
     ): Promise<{ ok: boolean }> => {
         const arrived = turnOffs;
         // Registered before the first await, so that a cancel which follows finds it.
-        const copy = copies.begin(value.copyId, value.expiresAt, value.token);
+        const copy = copies.begin(
+            value.copyId,
+            value.expiresAt,
+            value.remainingMillis,
+            value.token,
+        );
         if (copy === null) return { ok: false };
         const admit = async () =>
             (await lifecycle.valid(value.token, sender)) &&
@@ -183,7 +188,7 @@ export function setupBackgroundServices(
             'veles.lifecycle.check': 'token,type',
             'veles.history.changed': 'token,type',
             'veles.lifecycle.end': 'token,type',
-            'veles.clipboard.auto-copy': 'code,copyId,expiresAt,token,type',
+            'veles.clipboard.auto-copy': 'code,copyId,expiresAt,remainingMillis,token,type',
             'veles.clipboard.cancel': 'copyId,token,type',
             'veles.clipboard.commit': 'operationId,type',
         };

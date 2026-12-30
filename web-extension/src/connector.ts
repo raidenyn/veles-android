@@ -3113,6 +3113,8 @@ function automaticCopyPorts(token: string): AutomaticCopyPorts {
                 code,
                 copyId,
                 expiresAt,
+                // A wall clock set back before the request arrives does not add to this.
+                remainingMillis: expiresAt - Date.now(),
             });
             return (result as { ok?: unknown } | null | undefined)?.ok === true;
         },

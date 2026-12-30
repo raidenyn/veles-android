@@ -19,7 +19,7 @@ function rig() {
 describe('the waiting automatic copies of the worker', () => {
     it('admits until the end time, which is itself too late', () => {
         const r = rig();
-        const admit = r.copies.begin(ID, 2_000);
+        const admit = r.copies.begin(ID, 2_000, 1_000);
 
         expect(admit?.live()).toBe(true);
         r.at(2_000);
@@ -28,7 +28,7 @@ describe('the waiting automatic copies of the worker', () => {
 
     it('ends on the monotonic clock when the wall clock is set back', () => {
         const r = rig();
-        const copy = r.copies.begin(ID, 2_000);
+        const copy = r.copies.begin(ID, 2_000, 1_000);
 
         r.at(500);
         r.after(999);
@@ -38,6 +38,21 @@ describe('the waiting automatic copies of the worker', () => {
         expect(copy?.live()).toBe(false);
     });
 
+    it('counts no more than the time left of a request, whatever the wall clock says', () => {
+        const r = rig();
+        r.at(500);
+        const copy = r.copies.begin(ID, 2_000, 1_000);
+
+        r.after(999);
+        expect(copy?.live()).toBe(true);
+        r.after(1_000);
+        expect(copy?.live()).toBe(false);
+    });
+
+    it.each([undefined, Number.NaN, '1000'])('refuses %s as time left', (remaining) => {
+        expect(rig().copies.begin(ID, 2_000, remaining)).toBeNull();
+    });
+
     it.each([
         ['an id that is no UUID', 'not-a-uuid', 2_000],
         ['a missing id', undefined, 2_000],
@@ -45,12 +60,12 @@ describe('the waiting automatic copies of the worker', () => {
         ['an end time without end', ID2, Number.POSITIVE_INFINITY],
         ['a text as end time', ID2, '2000'],
     ])('refuses %s', (_name, id, expiresAt) => {
-        expect(rig().copies.begin(id, expiresAt as number)).toBeNull();
+        expect(rig().copies.begin(id, expiresAt as number, 1_000)).toBeNull();
     });
 
     it('refuses a cancelled copy', () => {
         const { copies } = rig();
-        const admit = copies.begin(ID, 2_000);
+        const admit = copies.begin(ID, 2_000, 1_000);
 
         copies.cancel(ID);
 
@@ -59,7 +74,7 @@ describe('the waiting automatic copies of the worker', () => {
 
     it('takes a cancel only with the token of the copy', () => {
         const { copies } = rig();
-        const admit = copies.begin(ID, 2_000, 'token');
+        const admit = copies.begin(ID, 2_000, 1_000, 'token');
 
         expect(copies.cancel(ID, 'other')).toBe(false);
         expect(admit?.live()).toBe(true);
@@ -72,17 +87,17 @@ describe('the waiting automatic copies of the worker', () => {
 
         copies.cancel(UNKNOWN);
 
-        expect(copies.begin(UNKNOWN, 2_000)?.live()).toBe(true);
+        expect(copies.begin(UNKNOWN, 2_000, 1_000)?.live()).toBe(true);
     });
 
     it('takes an id again only after its copy ended', () => {
         const { copies } = rig();
-        copies.begin(ID, 2_000);
+        copies.begin(ID, 2_000, 1_000);
 
-        expect(copies.begin(ID, 2_000)).toBeNull();
+        expect(copies.begin(ID, 2_000, 1_000)).toBeNull();
         copies.cancel(ID);
         copies.end(ID);
 
-        expect(copies.begin(ID, 2_000)?.live()).toBe(true);
+        expect(copies.begin(ID, 2_000, 1_000)?.live()).toBe(true);
     });
 });

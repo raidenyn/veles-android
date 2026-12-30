@@ -11,6 +11,10 @@ export interface RunningCopy {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
 export class AutomaticCopies {
     /** The running copies by id, each with the token of the page that asked for it. */
     private readonly running = new Map<string, { token: unknown; cancelled: boolean }>();
@@ -21,17 +25,23 @@ export class AutomaticCopies {
     ) {}
 
     /**
-     * One copy that may run; null for a request without a new id and a finite end time. The time
-     * that is left now also counts on the monotonic clock, so a wall clock that is set back
-     * later does not extend it.
+     * One copy that may run; null for a request without a new id, a finite end time and a finite
+     * time left. The shorter of the two also counts on the monotonic clock, so a wall clock that
+     * is set back does not extend it: before the request arrived, by more than the request was
+     * under way, or later at all.
      */
-    begin(copyId: unknown, expiresAt: unknown, token?: unknown): RunningCopy | null {
+    begin(
+        copyId: unknown,
+        expiresAt: unknown,
+        remainingMillis: unknown,
+        token?: unknown,
+    ): RunningCopy | null {
         if (typeof copyId !== 'string' || !UUID.test(copyId) || this.running.has(copyId))
             return null;
-        if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null;
+        if (!isFiniteNumber(expiresAt) || !isFiniteNumber(remainingMillis)) return null;
         const copy = { token, cancelled: false };
         this.running.set(copyId, copy);
-        const monotonicEnd = this.monotonic() + expiresAt - this.now();
+        const monotonicEnd = this.monotonic() + Math.min(expiresAt - this.now(), remainingMillis);
         const remaining = () => Math.min(expiresAt - this.now(), monotonicEnd - this.monotonic());
         return {
             live: () => !copy.cancelled && remaining() > 0,
