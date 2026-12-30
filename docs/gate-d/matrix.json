@@ -12,12 +12,12 @@
       "platform": "all",
       "case": "Second review of the protocol part",
       "claim": "A second review of the protocol part ends without an open finding",
-      "status": "FAIL",
-      "not_shown": "A finished review: finding PROTO-06 has no check by a later round of this part. Cryptanalysis, devices, a real suspend and a real restart",
+      "status": "REVIEWED",
+      "not_shown": "Cryptanalysis, devices, a real suspend and a real restart",
       "evidence": {
-        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+        "commit": "dd661a5ba0d44f5e14fb0c221566079887f1d4d8",
         "reports": [
-          "docs/evidence/gate-d/review/round-4/protocol.md"
+          "docs/evidence/gate-d/review/round-7/protocol.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -76,8 +76,8 @@
       "platform": "all",
       "case": "Second review of the privacy part",
       "claim": "A second review of the privacy part ends without an open finding",
-      "status": "FAIL",
-      "not_shown": "A finished review: finding PRIV-13 is open. Chrome scheduling, a system clipboard, Android instrumentation and real devices",
+      "status": "REVIEWED",
+      "not_shown": "Chrome scheduling, a system clipboard, Android instrumentation and real devices",
       "evidence": {
         "commit": "6e55135e511fda2cb30b97198f2f61675a74acff",
         "reports": [

@@ -131,5 +131,10 @@ Answer: "Accept, one more check (Recommended)"
 Recorded as a known limit. The sixth privacy review then described it: the limit covers the time from the page's reading of
 the time left to the worker's receipt.
 
-Reading made during this work, not an answer of the owner: that span also holds the moments before the message is sent, which
-the question did not name. The sixth review reported this as a finding of its own (PRIV-13), which stays open.
+That span also holds the moments before the message is sent, which the question did not name. The sixth review reported this
+as a finding of its own (PRIV-13).
+
+Date: 2026-12-30. Finding PRIV-13 (low). Accept the wider limit too: it holds any pause of the page between reading the time
+left and sending the request?
+
+Answer: "Accept it (Recommended)"

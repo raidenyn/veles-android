@@ -155,11 +155,32 @@
       "report": "docs/evidence/gate-d/review/round-5/privacy.md"
     },
     {
+      "round": 5,
+      "commit": "2ba1beddddd30480ee08ef9d4d99772d9fe63160",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-5/protocol.md"
+    },
+    {
       "round": 6,
       "commit": "6e55135e511fda2cb30b97198f2f61675a74acff",
       "part": "privacy",
       "reviewer": "GPT-6.2 Sol",
       "report": "docs/evidence/gate-d/review/round-6/privacy.md"
+    },
+    {
+      "round": 6,
+      "commit": "a66e11d5ff5156b75838634cdea743845c7be8f3",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-6/protocol.md"
+    },
+    {
+      "round": 7,
+      "commit": "dd661a5ba0d44f5e14fb0c221566079887f1d4d8",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-7/protocol.md"
     }
   ],
   "findings": [
@@ -233,7 +254,23 @@
       "part": "protocol",
       "round": 4,
       "summary": "The otp-automatic-copy requirement forbids a write that the approval as commit point of a cancellation allows",
-      "outcome": "open"
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/background-services.test.ts"
+      ],
+      "checked_in": 5
+    },
+    {
+      "id": "PROTO-07",
+      "severity": "low",
+      "part": "protocol",
+      "round": 5,
+      "summary": "The expiry requirement and its scenario do not name the accepted limit of a clock set backwards",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/automatic-copies.test.ts"
+      ],
+      "checked_in": 7
     },
     {
       "id": "CRYPTO-01",
@@ -693,7 +730,10 @@
       "part": "privacy",
       "round": 6,
       "summary": "The time that a clock set backwards can add counts from the page's reading of the time left, not only from the sending of the request",
-      "outcome": "open"
+      "outcome": "owner",
+      "words": "Accept it (Recommended)",
+      "date": "2026-12-30",
+      "recorded_in": "docs/gate-d/decisions.md"
     }
   ]
 }
