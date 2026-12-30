@@ -6,7 +6,7 @@ The phone MUST keep at most one pairing window open. Opening it MUST generate a 
 The window MUST last 300 s on a monotonic clock. The code MUST live only in memory, MUST NOT be
 sent, logged, persisted or included in any exception text, and MUST be erased when the window
 closes. The window MUST close by itself at its deadline, also when nothing reads it; while the phone
-sleeps, this MAY happen at the next wake-up. A new window MUST get a new `pairing_id` and a new attempt budget.
+sleeps, this MAY happen when the screen next turns on or the user unlocks. A new window MUST get a new `pairing_id` and a new attempt budget.
 
 #### Scenario: Second window refused
 - **WHEN** a window is open and another open is requested

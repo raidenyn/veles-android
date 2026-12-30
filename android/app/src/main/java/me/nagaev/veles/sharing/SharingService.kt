@@ -112,6 +112,13 @@ internal class SharingService : Service() {
         }
     }
 
+    /** A wake that the user sees; both broadcasts come from system_server, as the Bluetooth one. */
+    private val wakes = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            pairing?.onWake()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     @Suppress("ReturnCount") // Lifecycle prerequisites fail before foreground setup.
@@ -145,6 +152,8 @@ internal class SharingService : Service() {
                 // system_server (uid 1000) sends this protected broadcast, so a non-exported receiver gets
                 // it. Some other Bluetooth broadcasts come from the Bluetooth uid and would not arrive.
                 registerReceiver(bluetoothChanges, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
+                val wake = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+                registerReceiver(wakes, wake, RECEIVER_NOT_EXPORTED)
                 registered = true
                 val transport = BoundTransport()
                 // Exactly one listener: the OTP-06 plaintext echo is instrumentation-only and can
@@ -362,7 +371,10 @@ internal class SharingService : Service() {
         gatt?.close()
         gatt = null
         shutdownSessions()
-        if (registered) unregisterReceiver(bluetoothChanges)
+        if (registered) {
+            unregisterReceiver(bluetoothChanges)
+            unregisterReceiver(wakes)
+        }
         if (SharingState.availability.value in listOf(SharingAvailability.Starting, SharingAvailability.Advertising)) {
             SharingState.update(SharingAvailability.Disabled)
         }
@@ -681,6 +693,18 @@ internal class PairingEndpoint(
 
     private fun closeWindow(generation: Int) {
         if (window.closeExpired(generation, admission::onWindowClosed)) SharingRuntime.changed()
+    }
+
+    /**
+     * The phone woke: a window whose deadline passed while it slept goes now, not when the delay
+     * of the deadline has run.
+     */
+    fun onWake() {
+        val waiting = deadline?.takeIf { it.isActive } ?: return
+        val latest = window.snapshot()
+        if (latest.end?.expired != true) return
+        waiting.cancel()
+        closeWindow(latest.generation)
     }
 
     private fun remainingMillis(generation: Int): Long? = window.snapshot().takeIf { it.generation == generation }?.remainingMillis

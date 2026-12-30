@@ -44,6 +44,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -236,6 +238,21 @@ class SharingServiceTest {
         service.onStartCommand(Intent(app, SharingService::class.java).setAction(SharingService.STOP), 0, 2)
 
         assertNull(control.code())
+    }
+
+    @Test fun screenOnAfterTheDeadlineEndsAWindowThatNothingRead() {
+        val app = singleAdvertisementPhone()
+        startedService()
+        assertTrue(SharingRuntime.live.value!!.pairing.start())
+        shadowOf(Looper.getMainLooper()).idle()
+        val changes = SharingRuntime.changes.value
+
+        // Only the clock moves, as in deep sleep: the delay of the deadline does not run.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(301))
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(changes + 1, SharingRuntime.changes.value)
     }
 
     @Test fun resetDuringStartRefreshesTheIdentity() = runTest {

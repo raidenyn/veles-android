@@ -422,6 +422,41 @@ class SessionHostRoutingTest {
     }
 
     @Test
+    fun a_wake_after_deep_sleep_erases_the_window_at_once() = runTest {
+        var slept = 0L
+        val time = { testScheduler.currentTime + slept }
+        val admission = PairingAdmission(clock = time)
+        val scope = timedScope()
+        val endpoint = endpoint(admission, time, scope)
+        endpoint.control.start()
+        assertEquals(Decision.Allow, admission.paAllowed(CONN))
+        val changes = SharingRuntime.changes.value
+
+        slept = WINDOW_MILLIS
+        endpoint.onWake()
+        endpoint.onWake()
+
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+        assertEquals("the record of the connection is gone", Decision.Allow, admission.paAllowed(CONN))
+        advanceUntilIdle()
+        assertEquals("the job of the deadline is gone", 0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun a_wake_inside_the_window_leaves_it_open() = runTest {
+        val time = { testScheduler.currentTime }
+        val endpoint = endpoint(time = time, scope = timedScope())
+        endpoint.control.start()
+        val changes = SharingRuntime.changes.value
+
+        endpoint.onWake()
+
+        assertTrue(endpoint.window.isOpen())
+        assertEquals(changes, SharingRuntime.changes.value)
+        endpoint.shutdown()
+    }
+
+    @Test
     fun an_old_deadline_leaves_a_new_window_open() = runTest {
         val time = { testScheduler.currentTime }
         val endpoint = endpoint(time = time, scope = timedScope())
