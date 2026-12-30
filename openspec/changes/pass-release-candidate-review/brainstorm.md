@@ -246,3 +246,17 @@ that the worker asks the page again before it writes?
 
 Owner's answer (2026-12-30): "Accept, one more check (Recommended)" — record it as a known limit in the owner's words and
 run one extra privacy review, the sixth.
+
+### 2026-12-30: the pre-dispatch part of the known limit (PRIV-13)
+
+The accepted limit also holds any pause of the page between reading the time left and sending the request. Accept the wider
+limit too?
+
+Owner's answer (2026-12-30): "Accept it (Recommended)".
+
+### 2026-12-30: the expiry wording (PROTO-07)
+
+The spec did not name the accepted limit. The sentence is added; no review round is left to check it. Record the finding as
+covered by the acceptance, or run one more protocol check?
+
+Owner's answer (2026-12-30): "One more check".

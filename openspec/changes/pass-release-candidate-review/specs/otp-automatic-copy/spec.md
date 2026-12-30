@@ -7,6 +7,8 @@ service worker's last approval, directly before the write, is the boundary: the 
 left, and a message that the worker takes after that approval does not stop that write. The end time still holds. The
 clipboard page MUST get only the code, the id of the request and, with the approval, the end time and the time that is left,
 and MUST check both directly before the write, the second on its own monotonic clock. A code that was already written stays in the clipboard.
+One known limit (owner, 2026-12-30): the request holds the time that is left when the page reads it, so a wall clock that is
+set back between that reading and the worker's receipt extends the time by at most that interval.
 
 #### Scenario: Code expires while the copy waits
 - **WHEN** a copy waits for the clipboard page and the lifetime of its event ends
