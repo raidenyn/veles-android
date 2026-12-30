@@ -31,7 +31,7 @@ The extension asks for no access to websites and has no content script.
 
 | Data | Where it is kept | How long |
 |---|---|---|
-| Code, merchant, amount, currency and the phone that sent it | Browser session storage of the extension | Until the code expires (at most ten minutes), you remove the phone, the connection to the installed program ends or the browser closes |
+| Code, merchant, amount, currency, the phone that sent it, the id of the event, when the phone received it and how long the code lives | Browser session storage of the extension | Until the code expires (at most ten minutes), you remove the phone or reset the pairing, the extension cannot read its paired phones, a ready connection to the installed program fails while the connector page is open, or the browser closes. Closing or reloading the connector page keeps codes that have not expired |
 | Identities, names, settings, Bluetooth address hint and last-seen time of the paired phones, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
 | The key of this computer, which cannot be exported | IndexedDB of the extension | Until the extension is removed or you reset the pairing |
 
