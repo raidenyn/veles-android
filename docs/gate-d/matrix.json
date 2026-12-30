@@ -253,7 +253,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -265,7 +265,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -277,7 +277,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -289,7 +289,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -301,7 +301,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the id is still a placeholder, by the owner's decision in docs/gate-d/decisions.md"
+        "reason": "the id is still a placeholder, by the owner's decision in docs/gate-d/decisions.md; follow-up #280"
       }
     },
     {
@@ -313,7 +313,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -325,7 +325,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -337,7 +337,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -349,7 +349,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -361,7 +361,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -373,7 +373,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -385,7 +385,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -397,7 +397,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -409,7 +409,7 @@
       "status": "NOT RUN",
       "not_shown": "On the signed candidate: everything. Known from the feasibility work: the Windows wrapper exception it accepted, and the 250 ms sampling target on the Mac was not met (235 to 282 ms)",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -421,7 +421,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -433,7 +433,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -445,7 +445,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -457,7 +457,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -469,7 +469,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -481,7 +481,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown on a signed candidate",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -493,7 +493,7 @@
       "status": "NOT RUN",
       "not_shown": "On the signed candidate: everything. Known from the feasibility work: the Windows wrapper exception it accepted, and the 250 ms sampling target on the Mac was not met (235 to 282 ms)",
       "evidence": {
-        "reason": "no signed candidate exists yet: the owner builds it from master after the merge"
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
       }
     },
     {
@@ -580,7 +580,7 @@
       "status": "NOT RUN",
       "not_shown": "Five records with their lifetimes and the fixture across a restart; Gate C shows one record expiring",
       "evidence": {
-        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
       }
     },
     {
@@ -592,7 +592,7 @@
       "status": "NOT RUN",
       "not_shown": "The task removal and the arrival on the computer while locked; Gate C shows the phone holding the code back while locked",
       "evidence": {
-        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
       }
     },
     {
@@ -604,7 +604,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run holds a tab in the background for ten minutes",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -649,7 +649,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new connector page connecting the paired phones",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -680,7 +680,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run discards the connector tab",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -692,7 +692,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run freezes the connector tab",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -704,7 +704,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
       "evidence": {
-        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
       }
     },
     {
@@ -732,7 +732,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new bridge serving the paired phones",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -744,7 +744,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -825,7 +825,7 @@
       "status": "NOT RUN",
       "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -837,7 +837,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs show the refusal (\"Update required\") but none shows the recovery with a matching bridge",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -867,7 +867,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run holds a tab in the background for ten minutes",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -879,7 +879,7 @@
       "status": "NOT RUN",
       "not_shown": "The Windows run of the phone's radio showed the phone as connected for about 3 minutes (b4-failed)",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -907,7 +907,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone). A later run, docs/evidence/device-runs/host-killed-during-connect.md, has a clean Windows `smoke` case (a code of each phone reaches the page). It is not cited: the record is in no checksum file, it gives the result only and nothing about a new connector page connecting, and its build is older than b460fcc6, which changed the Windows host",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -938,7 +938,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run discards the connector tab",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -950,7 +950,7 @@
       "status": "NOT RUN",
       "not_shown": "No later run freezes the connector tab",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -962,7 +962,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
       "evidence": {
-        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit"
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
       }
     },
     {
@@ -990,7 +990,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C and #127 runs restarted the bridge with no connect in flight. #277 later fixed a failure of the reconnect after a killed bridge; the run that shows the fix (docs/evidence/device-runs/host-killed-during-connect.md) has no checksum file",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -1002,7 +1002,7 @@
       "status": "NOT RUN",
       "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -1082,7 +1082,7 @@
       "status": "NOT RUN",
       "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
@@ -1094,7 +1094,7 @@
       "status": "NOT RUN",
       "not_shown": "Later runs show the refusal (\"Update required\") but none shows the recovery with a matching bridge",
       "evidence": {
-        "reason": "no later evidence shows this case; it runs on the signed candidate"
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
       }
     },
     {
