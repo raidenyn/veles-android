@@ -106,10 +106,27 @@
       "platform": "all",
       "case": "Pairing benchmark on the minimum and median phone and browsers",
       "claim": "Both phones and both desktop browsers finish each of 100 pairings below the limit",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "PASS",
+      "not_shown": "Phones slower than the OnePlus 6T, which is the minimum, and other browsers and computers. The phones ran the debug app",
       "evidence": {
-        "reason": "the benchmark records of OnePlus 6T, NE2215 and Chrome on the PC and on the Mac, judged by docs/checks/pairing_benchmark.py"
+        "commit": "41693ed9c16947d63455276e537dea3e211f9f37",
+        "paths": [
+          "docs/evidence/gate-d/benchmark/phone-oneplus-6t.json",
+          "docs/evidence/gate-d/benchmark/phone-ne2215.json",
+          "docs/evidence/gate-d/benchmark/browser-windows.json",
+          "docs/evidence/gate-d/benchmark/browser-macos.json"
+        ],
+        "identities": {
+          "app": "debug app of commit e32410e13687064f820c55c22eb560c2686b5544; the records give version unknown and no APK hash",
+          "extension": "benchmark page of commit 41693ed9c16947d63455276e537dea3e211f9f37 with the WASM sha256 6bf480e38708b73ccafa0672a74d2272d917e7cc80d31a2d147abb64e2b85059",
+          "host": "none: the benchmark uses no native host",
+          "os": "Android 15 (SDK 35) on both phones; macOS 26.5.2; the Windows browser reports Windows 19.0.0",
+          "chrome": "Chrome for Testing 159.0.8154.112 on Windows; Google Chrome 159.0.8154.113 on macOS",
+          "adapter": "none: the benchmark uses no Bluetooth"
+        },
+        "clock": "durations only: System.nanoTime on the phones, performance.now() in the browsers",
+        "time": "2026-12-30",
+        "adjudication": "docs/evidence/gate-d/benchmark/README.md"
       }
     },
     {
@@ -133,7 +150,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the release build check of the libraries at the reviewed commit"
+        "reason": "no check shows that the release libraries are stripped or hold no debug entry. rust/scripts/verify-apk-jni.sh checks only the ABI set and the library entries; CI runs it on the debug APK (rust / jni-integration), and on the release APK only in the release build workflows"
       }
     },
     {
@@ -142,10 +159,14 @@
       "platform": "automated",
       "case": "Content security policy of the packaged extension",
       "claim": "The packaged extension runs only its own code under its content security policy",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The signed or published package, and Chrome's own enforcement of the policy",
       "evidence": {
-        "reason": "the bundle check of the packaged production extension"
+        "tests": [
+          "web-extension/test/release-bundle.test.ts",
+          "web-extension/test/manifest-guard.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
       }
     },
     {
@@ -154,10 +175,15 @@
       "platform": "automated",
       "case": "Permissions of the app and of the extension",
       "claim": "The app and the extension ask only for the permissions they use",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "That a feature uses each listed permission is not tested: the two lists are fixed by hand and the checks fail on a difference. The signed candidate",
       "evidence": {
-        "reason": "the merged release manifest and the bundle check of the extension"
+        "tests": [
+          "web-extension/test/release-bundle.test.ts",
+          "web-extension/test/manifest-guard.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "web-extension / unit-tests; android / release-hook-guard"
       }
     },
     {
@@ -166,10 +192,15 @@
       "platform": "automated",
       "case": "No remote code",
       "claim": "No shipped product loads remote code",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The host and the installer are covered by a search for known patterns only, so a download written another way is not found. The app's sources are not searched: its release manifest has no internet permission",
       "evidence": {
-        "reason": "the remote code check at the reviewed commit"
+        "tests": [
+          "verify/check-remote-code.mjs",
+          "web-extension/test/release-bundle.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "supply-chain / build; web-extension / unit-tests; android / release-hook-guard"
       }
     },
     {
@@ -181,7 +212,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the offline checks and the bundle check at the reviewed commit"
+        "reason": "no CI check shows that the native host and the installer use no network. The app (release permission guard) and the extension (release bundle check) are checked; the macOS installer runs spctl, whose assessment can consult the network (platform/macos_trust.rs)"
       }
     },
     {
@@ -193,7 +224,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the SBOM check at the reviewed commit and the Cargo.lock files of the host and the installer"
+        "reason": "the SBOM check (supply-chain / build) covers the extension, protocol, Rust core, scaffold, host and installer, but the Android app and its Gradle dependencies have no SBOM. The host and installer Cargo.lock files hold no Tauri crate"
       }
     },
     {
@@ -205,7 +236,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the licence check at the reviewed commit"
+        "reason": "the licence check (supply-chain / build) covers the npm and Cargo dependencies, but not the Gradle dependencies of the Android app"
       }
     },
     {
@@ -217,7 +248,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the browser run of the packaged extension with a simulated host"
+        "reason": "the recorded runs of the packaged extension with the real host (docs/evidence/device-runs/release-candidate-review.md) used a host that speaks API 1 only, and record no adapter or time of day. A newer API is shown only with a simulated host (web-extension / browser-tests), which is no PASS"
       }
     },
     {
@@ -226,10 +257,15 @@
       "platform": "automated",
       "case": "The packaged extension refuses a host without a common API",
       "claim": "The packaged extension refuses a host without a common API and says to update",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "A real host, the zipped package (the run loads the release build folder, with a test module added to store its phones) and Google Chrome",
       "evidence": {
-        "reason": "the browser run of the packaged extension with a simulated host"
+        "tests": [
+          "web-extension/scripts/test-host-browser.mjs",
+          "web-extension/scripts/host-browser/versions.mjs",
+          "web-extension/test/host-browser/simulated-host.ts"
+        ],
+        "ci_job": "web-extension / browser-tests"
       }
     },
     {
@@ -241,7 +277,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the store texts and the test that compares their permissions with the manifest"
+        "reason": "web-extension/test/store-texts.test.ts compares only the permission table and the headings with the manifest; no test compares the purpose, data and remote code texts with what the extension does"
       }
     },
     {
@@ -301,7 +337,7 @@
       "status": "NOT RUN",
       "not_shown": "Everything: nothing is shown yet",
       "evidence": {
-        "reason": "the id is still a placeholder, by the owner's decision in docs/gate-d/decisions.md; follow-up #280"
+        "reason": "the id is still a placeholder, by the owner's decision in docs/gate-d/decisions.md: the alias VELES_EXTENSION_ID holds the development placeholder; follow-up #280"
       }
     },
     {
