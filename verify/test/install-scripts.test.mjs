@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
@@ -92,16 +92,22 @@ function locked(files, { manifest = '', name = 'fixture' } = {}) {
 // answer unless a test says otherwise.
 const withCargoView = (entry) => {
   const buildScript = entry.buildScript === undefined ? ownView(entry) : entry.buildScript;
-  return { ...entry, buildScript, unpacked: entry.unpacked ?? (entry.folder ? undefined : unpacked(entry, buildScript)) };
+  return { ...entry, buildScript, unpacked: entry.unpacked ?? (entry.folder ? undefined : unpacked(entry)) };
 };
-// The folder that cargo unpacked the archive into, as far as the check reads it: the build script.
-function unpacked({ name, version, bytes }, script, contents) {
+// The folder that cargo unpacked the archive into, with the marker that cargo adds; `changes` replaces
+// or adds files, and a null removes one.
+function unpacked({ name, version, bytes }, changes = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'unpacked-'));
-  if (!script) return folder;
-  mkdirSync(dirname(join(folder, script)), { recursive: true });
-  let written = contents;
-  try { written ??= tarFiles(gunzipSync(bytes)).get(`${name}-${version}/${script}`); } catch { /* the check refuses it */ }
-  writeFileSync(join(folder, script), written ?? '');
+  const files = new Map([['.cargo-ok', '{"v":1}']]);
+  try {
+    for (const [path, contents] of tarFiles(gunzipSync(bytes))) files.set(path.slice(`${name}-${version}/`.length), contents);
+  } catch { /* the check refuses it */ }
+  for (const [path, contents] of Object.entries(changes)) files.set(path, contents);
+  for (const [path, contents] of files) {
+    if (contents === null || path.includes('//') || path.startsWith('./')) continue;
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), contents);
+  }
   return folder;
 }
 function ownView({ name, version, bytes, folder }) {
@@ -210,10 +216,32 @@ test('a script that cargo names otherwise, or a package that cargo does not list
   await assert.rejects(verifyCargoBuildScripts({ archives: [archive], trees: [], policy: cargoPolicy() }), /cargo metadata does not list/);
 });
 
-test('the script that cargo unpacked must hold the bytes that were read', async () => {
-  const archive = locked({ 'build.rs': 'fn main() {}' });
-  await assert.rejects(check({ ...archive, unpacked: unpacked(archive, 'build.rs', DOWNLOAD) }), /unpacked[\s\S]*cargo-policy\.json/);
-  await assert.rejects(check({ ...archive, unpacked: unpacked(archive, null) }), /unpacked[\s\S]*cargo-policy\.json/);
+const moduleCrate = () => locked({ 'build/build.rs': 'mod rustc;\nfn main() {}', 'build/rustc.rs': '', 'src/lib.rs': '' }, { manifest: 'build = "build/build.rs"' });
+const refusedCopy = (archive, changes, path) => assert.rejects(check({ ...archive, unpacked: unpacked(archive, changes) }),
+  (error) => error.message.includes(`fixture@1.0.0: the unpacked ${path} `) && error.message.includes('cargo-policy.json'));
+
+test('the copy that cargo unpacked, with the marker of cargo, is the archive', async () => {
+  await assert.doesNotReject(check(moduleCrate()));
+});
+
+test('every file that cargo unpacked must hold the bytes of the archive', async () => {
+  const archive = moduleCrate();
+  for (const path of ['build/build.rs', 'build/rustc.rs', 'src/lib.rs', 'Cargo.toml']) {
+    await refusedCopy(archive, { [path]: DOWNLOAD }, path);
+    await refusedCopy(archive, { [path]: null }, path);
+  }
+});
+
+test('a file that the archive does not hold is refused', async () => {
+  const archive = moduleCrate();
+  for (const path of ['build/extra.rs', 'src/.cargo-ok']) await refusedCopy(archive, { [path]: DOWNLOAD }, path);
+});
+
+test('a link in the unpacked copy is refused, whatever it points at', async () => {
+  const archive = moduleCrate();
+  const folder = unpacked(archive, { 'build/rustc.rs': null });
+  symlinkSync(join(folder, 'src/lib.rs'), join(folder, 'build/rustc.rs'));
+  await assert.rejects(check({ ...archive, unpacked: folder }), /unpacked build\/rustc\.rs /);
 });
 
 test('the build script that cargo names is its custom-build target', () => {

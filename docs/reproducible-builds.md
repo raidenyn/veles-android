@@ -86,8 +86,10 @@ empty `hooks` needs a `reason`. A new or changed hook fails the check.
 
 Every locked crate of the four Cargo manifests is read from its cached archive, after the archive's
 SHA-256 matched the lock file. The build script is the one `cargo metadata` names, whatever its file
-name, and the file that cargo unpacked must hold the same bytes. A missing archive, a wrong checksum,
-a named script that is missing, or a dependency from a source other than a registry fails. A script
+name. The folder that cargo unpacked must hold exactly the files of the archive, byte for byte, and
+nothing else but cargo's `.cargo-ok`: a build script compiles modules beside it, and cargo compiles the
+library too. A missing archive, a wrong checksum, a changed, missing or added file, a named script that
+is missing, or a dependency from a source other than a registry fails. A script
 that names a web address or a download tool outside comments needs an exception in
 `verify/cargo-build-script-policy.json` (package, version, package checksum, file, SHA-256, reason).
 An exception that nothing uses fails.

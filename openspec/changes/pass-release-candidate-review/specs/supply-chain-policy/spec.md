@@ -9,7 +9,7 @@ or a named script that is missing MUST fail the check. A script that names a web
 - **THEN** the check fails and names crate and file
 
 #### Scenario: Unpacked copy was changed
-- **WHEN** the unpacked copy of a crate differs from its archive
+- **WHEN** the unpacked copy of a crate differs from its archive in any file, a module beside the build script included, or holds a file that the archive does not
 - **THEN** the check fails and names the crate, so that the copy cargo builds is never taken for the checked one
 
 #### Scenario: Comment sign inside a string

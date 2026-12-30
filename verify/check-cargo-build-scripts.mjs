@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, posix, relative } from 'node:path';
+import { basename, dirname, join, posix, relative, sep } from 'node:path';
 
 import { gunzipOne, tarFiles } from './lib/tar.mjs';
 
@@ -107,19 +107,45 @@ export function buildScriptByCargo({ name, manifest_path: manifest, targets }) {
 
 // The script found here must be the one cargo builds: this reader of archives and manifests is not
 // cargo's, and wherever the two differ, the checked bytes are not the ones that run.
-function checkedScript({ identity, script, checksum, buildScript, unpacked, policy }) {
+function checkedScript({ identity, script, buildScript, locked, policy }) {
   if (buildScript === undefined) throw failure(policy, `Cargo package ${identity} that cargo metadata does not list`);
   const found = script?.file ?? null;
   if (found !== buildScript) throw failure(policy, `Cargo build script of ${identity}: cargo names ${buildScript}, the check read ${found}`);
-  if (script && checksum) checkUnpacked({ identity, script, unpacked, policy });
+  if (locked) checkUnpacked({ identity, ...locked, policy });
   return script;
 }
 
-// Cargo compiles the file that it unpacked, so that one must hold the bytes that were read.
-function checkUnpacked({ identity, script, unpacked, policy }) {
-  if (!unpacked || !folderFiles(unpacked).get(script.file)?.equals(script.bytes)) {
-    throw failure(policy, `Cargo build script of ${identity}: the unpacked ${script.file} is not the one in the archive`);
+// The marker that cargo writes beside the files of an archive once it has unpacked them.
+const CARGO_MARKER = '.cargo-ok';
+
+// Everything but the folders below `folder`, by its path there.
+function unpackedEntries(folder) {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => {
+      const full = join(entry.parentPath, entry.name);
+      return { path: relative(folder, full).split(sep).join('/'), full, isFile: entry.isFile() };
+    });
+}
+
+// The first path at which the unpacked folder and the archive's files differ; undefined when none does.
+function unpackedDifference(files, root, folder) {
+  const missing = new Map([...files].filter(([name]) => name.startsWith(`${root}/`)).map(([name, bytes]) => [name.slice(root.length + 1), bytes]));
+  missing.delete(CARGO_MARKER);
+  for (const { path, full, isFile } of unpackedEntries(folder)) {
+    if (path === CARGO_MARKER && isFile) continue;
+    if (!isFile || !missing.get(path)?.equals(readFileSync(full))) return path;
+    missing.delete(path);
   }
+  return missing.keys().next().value;
+}
+
+// Cargo compiles what it unpacked: the build script, the modules of it and the library. So the folder
+// must hold exactly the files of the archive.
+function checkUnpacked({ identity, files, root, unpacked, policy }) {
+  if (!unpacked) throw failure(policy, `Cargo package ${identity}: the unpacked folder is unknown`);
+  const path = unpackedDifference(files, root, unpacked);
+  if (path !== undefined) throw failure(policy, `Cargo package ${identity}: the unpacked ${path} is not as in the archive`);
 }
 
 // The reviewed exception for a script that names a download; undefined for a harmless script.
@@ -135,8 +161,9 @@ function reviewedException({ identity, script, checksum, policy }) {
 function scriptsToCheck({ archives, trees, policy }) {
   const locked = archives.map((archive) => {
     const root = `${archive.name}-${archive.version}`;
-    const script = scriptIn(archiveFiles(archive, policy), root, policy);
-    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script, buildScript: archive.buildScript, unpacked: archive.unpacked };
+    const files = archiveFiles(archive, policy);
+    const script = scriptIn(files, root, policy);
+    return { identity: `${archive.name}@${archive.version}`, checksum: archive.checksum, script, buildScript: archive.buildScript, locked: { files, root, unpacked: archive.unpacked } };
   });
   const own = trees.map(({ name, folder, buildScript }) => ({ identity: name, script: scriptIn(folderFiles(folder), '.', policy), buildScript }));
   return [...locked, ...own].filter((entry) => checkedScript({ ...entry, policy }));
