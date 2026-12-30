@@ -11,7 +11,8 @@ One known limit (owner, 2026-12-30): the request holds the time that is left whe
 set back between that reading and the worker's receipt extends the time by at most that interval.
 
 #### Scenario: Code expires while the copy waits
-- **WHEN** a copy waits for the clipboard page and the lifetime of its event ends
+- **WHEN** a copy waits for the clipboard page and the lifetime of its event ends, with no wall clock set back in the interval
+  of the known limit above
 - **THEN** the clipboard does not change, and no failure is shown
 
 #### Scenario: Phone is removed while the copy waits
