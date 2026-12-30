@@ -26,6 +26,7 @@ function rig(channel?: 'production' | 'development') {
     const titles: string[] = [];
     let alarm!: (value: { name: string }) => void;
     let storedChange!: (changes: Record<string, { newValue?: unknown }>) => void;
+    let sessionChange!: (changes: Record<string, { newValue?: unknown }>) => void;
     const alarms: unknown[] = [];
     const api = {
         runtime: {
@@ -68,6 +69,11 @@ function rig(channel?: 'production' | 'development') {
                 },
             },
             session: {
+                onChanged: {
+                    addListener(fn: typeof sessionChange) {
+                        sessionChange = fn;
+                    },
+                },
                 get: async (key: string) => {
                     sessionReads++;
                     return { [key]: data[key] };
@@ -151,6 +157,7 @@ function rig(channel?: 'production' | 'development') {
         },
         send,
         sender,
+        sessionChanged: (key: string) => sessionChange({ [key]: {} }),
         writes,
         badges,
         titles,
@@ -203,30 +210,58 @@ describe('worker service wiring', () => {
             expect(r.writes.length).toBe(1);
         },
     );
+    const stored = (now: number) => ({
+        version: 1,
+        highestWall: now,
+        entries: [
+            {
+                wallExpiry: now + 600_000,
+                event: {
+                    phoneInstallationId: 'aa'.repeat(16),
+                    eventId: 'bb'.repeat(16),
+                    receiptEpochSeconds: '0',
+                    remainingLifetime: 600,
+                    code: '012345',
+                    merchant: '',
+                    amountMagnitude: '0',
+                    amountScale: 0,
+                    currency: 'THB',
+                },
+            },
+        ],
+    });
+
+    // The page stores a code and then closes or freezes, so that no message follows the write.
+    it.each(['frozen', 'removed', 'still open'])(
+        'sets the removal of a code that a %s page stored without telling',
+        async (transition) => {
+            const r = rig();
+            await r.send({ type: 'veles.lifecycle.activate' });
+            if (transition === 'frozen') r.updated({ frozen: true });
+            if (transition === 'removed') r.removed();
+
+            r.data['veles.history.v1'] = stored(r.clock.now);
+            r.sessionChanged('veles.history.v1');
+
+            await vi.waitFor(() => expect(r.alarms).toEqual([{ when: r.clock.now + 600_000 }]));
+            expect(r.badges).toEqual([]);
+        },
+    );
+
+    it('does not sweep for a change of another stored value', async () => {
+        const r = rig();
+        r.data['veles.history.v1'] = stored(r.clock.now);
+
+        r.sessionChanged('veles.lifecycle');
+        await r.send({ type: 'veles.lifecycle.activate' });
+
+        expect(r.alarms).toEqual([]);
+    });
+
     async function counted() {
         const r = rig();
         const { token } = await r.send({ type: 'veles.lifecycle.activate' });
-        const wallExpiry = Date.now() + 600_000;
-        r.data['veles.history.v1'] = {
-            version: 1,
-            highestWall: Date.now(),
-            entries: [
-                {
-                    wallExpiry,
-                    event: {
-                        phoneInstallationId: 'aa'.repeat(16),
-                        eventId: 'bb'.repeat(16),
-                        receiptEpochSeconds: '0',
-                        remainingLifetime: 600,
-                        code: '012345',
-                        merchant: '',
-                        amountMagnitude: '0',
-                        amountScale: 0,
-                        currency: 'THB',
-                    },
-                },
-            ],
-        };
+        r.data['veles.history.v1'] = stored(r.clock.now);
         expect(await r.send({ type: 'veles.history.changed', token })).toEqual({ ok: true });
         return { ...r, token };
     }

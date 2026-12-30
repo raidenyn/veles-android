@@ -2,9 +2,14 @@ import { LifecycleCoordinator } from './lifecycle';
 import { ClipboardCoordinator } from './clipboard';
 import { AutomaticCopies } from './automatic-copies';
 import { readAutomaticCopy, turnsOff } from '../delivery/copy-setting';
+import { HISTORY_KEY } from '../delivery/history-store';
 import { EXPIRY_ALARM, HistoryBadge, stealingLock, type StealableLocks } from './history-badge';
 
-function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryBadge {
+function createHistoryBadge(
+    api: typeof chrome,
+    locks: StealableLocks,
+    now: () => number,
+): HistoryBadge {
     return new HistoryBadge({
         area: api.storage.session,
         lock: stealingLock(locks, {
@@ -12,7 +17,7 @@ function createHistoryBadge(api: typeof chrome, locks: StealableLocks): HistoryB
             clearTimeout: (handle) =>
                 globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
         }),
-        wall: () => Date.now(),
+        wall: now,
         setBadge: async (text, title) => {
             await Promise.all([api.action.setBadgeText({ text }), api.action.setTitle({ title })]);
         },
@@ -29,7 +34,7 @@ export function setupBackgroundServices(
     channel: 'production' | 'development' = __VELES_CHANNEL__,
     now: () => number = () => Date.now(),
 ): void {
-    const badge = createHistoryBadge(api, locks);
+    const badge = createHistoryBadge(api, locks, now);
     const lifecycle = new LifecycleCoordinator({
         id: api.runtime.id,
         getURL: (path) => api.runtime.getURL(path),
@@ -151,6 +156,11 @@ export function setupBackgroundServices(
     });
     api.alarms.onAlarm.addListener((alarm) => {
         if (alarm.name === EXPIRY_ALARM) void badge.expired().catch(() => undefined);
+    });
+    // The page may close or freeze between a write and its message, so the write itself also
+    // sets the removal alarm.
+    api.storage.session.onChanged.addListener((changes) => {
+        if (HISTORY_KEY in changes) void badge.expired().catch(() => undefined);
     });
     const historyChanged = async (
         token: unknown,
