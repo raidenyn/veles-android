@@ -438,6 +438,15 @@ describe('the end time of a held event', () => {
         expect(history.wallExpiry(event(1, 60))).toBe(clocks.wallValue + 60_000);
     });
 
+    it('comes earlier when the monotonic clock is ahead of the wall clock', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 60));
+        clocks.mono += 40_000;
+        clocks.wallValue += 10_000;
+
+        expect(history.wallExpiry(event(1, 60))).toBe(clocks.wallValue + 20_000);
+    });
+
     it.each(['the monotonic clock', 'the wall clock'])('is gone when %s ends it', (clock) => {
         const { clocks, history, add } = setup();
         add(PHONE_A, event(1, 60));

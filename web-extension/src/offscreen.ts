@@ -1,6 +1,21 @@
 import { copyCode } from './background/clipboard';
 
-export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): void {
+/**
+ * The worker's answer lets the write run. The end time that comes with it is checked here, where the
+ * write happens: the answer may arrive after it. Null stands for a copy without an end time.
+ */
+function mayWrite(result: unknown, now: () => number): boolean {
+    if (typeof result !== 'object' || result === null) return false;
+    const { ok, expiresAt } = result as { ok?: unknown; expiresAt?: unknown };
+    if (ok !== true) return false;
+    return expiresAt === null || (typeof expiresAt === 'number' && now() < expiresAt);
+}
+
+export function setupOffscreen(
+    runtime: typeof chrome.runtime,
+    doc: Document,
+    now: () => number = () => Date.now(),
+): void {
     runtime.onMessage.addListener((message: unknown, sender, respond) => {
         if (
             sender.id !== runtime.id ||
@@ -24,12 +39,8 @@ export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): v
             .sendMessage({ type: 'veles.clipboard.commit', operationId: value.operationId })
             .then(
                 (result: unknown) => {
-                    const admitted =
-                        typeof result === 'object' &&
-                        result !== null &&
-                        (result as { ok?: unknown }).ok === true;
                     respond({
-                        ok: admitted && copyCode(value.code, doc),
+                        ok: mayWrite(result, now) && copyCode(value.code, doc),
                         operationId: value.operationId,
                     });
                 },

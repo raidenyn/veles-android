@@ -38,7 +38,11 @@ export function setupBackgroundServices(
         ended: (tabId) => badge.ended(tabId),
         token: () => crypto.randomUUID(),
     });
-    const admissions = new Map<string, () => Promise<boolean>>();
+    interface Admission {
+        admit: () => Promise<boolean>;
+        expiresAt: number | null;
+    }
+    const admissions = new Map<string, Admission>();
     const clipboard = new ClipboardCoordinator({
         create: async () => {
             // Recover a helper left by a terminated worker; no stale payload is reused.
@@ -49,9 +53,9 @@ export function setupBackgroundServices(
                 justification: 'Copy a one-time code to the clipboard',
             });
         },
-        write: async (code, admit) => {
+        write: async (code, admit, expiresAt) => {
             const operationId = crypto.randomUUID();
-            admissions.set(operationId, admit);
+            admissions.set(operationId, { admit, expiresAt });
             try {
                 const result: unknown = await api.runtime.sendMessage({
                     type: 'veles.clipboard.write',
@@ -102,7 +106,8 @@ export function setupBackgroundServices(
             turnOffs === arrived &&
             live();
         try {
-            return await clipboard.copy(value.code, admit);
+            // `begin` accepted the end time, so it is a finite number.
+            return await clipboard.copy(value.code, admit, value.expiresAt as number);
         } finally {
             copies.end(value.copyId as string);
         }
@@ -117,6 +122,23 @@ export function setupBackgroundServices(
     ): { ok: boolean } => ({
         ok: fromConnector(sender) && copies.cancel(value.copyId, value.token),
     });
+    /** Answers the clipboard page, once. It checks the end time itself, directly before the write. */
+    const commit = async (
+        value: Record<string, unknown>,
+        sender: chrome.runtime.MessageSender,
+    ): Promise<{ ok: boolean; expiresAt?: number | null }> => {
+        if (
+            sender.id !== api.runtime.id ||
+            sender.tab !== undefined ||
+            sender.url !== api.runtime.getURL('offscreen.html') ||
+            typeof value.operationId !== 'string'
+        )
+            return { ok: false };
+        const admission = admissions.get(value.operationId);
+        admissions.delete(value.operationId);
+        if (admission === undefined || !(await admission.admit())) return { ok: false };
+        return { ok: true, expiresAt: admission.expiresAt };
+    };
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
             void lifecycle.invalidate(id).catch(() => undefined);
@@ -163,18 +185,8 @@ export function setupBackgroundServices(
             if (__VELES_CHANNEL__ === 'development' && value.type === 'veles.clipboard.copy')
                 return clipboard.copy(value.code, generation(value.token, sender));
             switch (value.type) {
-                case 'veles.clipboard.commit': {
-                    if (
-                        sender.id !== api.runtime.id ||
-                        sender.tab !== undefined ||
-                        sender.url !== api.runtime.getURL('offscreen.html') ||
-                        typeof value.operationId !== 'string'
-                    )
-                        return { ok: false };
-                    const admit = admissions.get(value.operationId);
-                    admissions.delete(value.operationId);
-                    return { ok: admit !== undefined && (await admit()) };
-                }
+                case 'veles.clipboard.commit':
+                    return commit(value, sender);
                 case 'veles.lifecycle.activate':
                     return { token: await lifecycle.activate(sender) };
                 case 'veles.lifecycle.check':

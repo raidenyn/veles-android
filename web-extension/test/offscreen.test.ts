@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { setupOffscreen } from '../src/offscreen';
 
 describe('offscreen worker provenance and execution admission', () => {
-    function rig(admitted: boolean) {
+    const DEADLINE = 100;
+    function rig(admitted: boolean, expiresAt: unknown = DEADLINE) {
+        const clock = { now: 99 };
+        let approvalTravel = 0;
         let listener!: (
             message: unknown,
             sender: chrome.runtime.MessageSender,
@@ -26,7 +29,10 @@ describe('offscreen worker provenance and execution admission', () => {
                     listener = fn;
                 },
             },
-            sendMessage: async () => ({ ok: admitted }),
+            sendMessage: async () => {
+                clock.now += approvalTravel;
+                return { ok: admitted, expiresAt };
+            },
         };
         setupOffscreen(
             runtime as unknown as typeof chrome.runtime,
@@ -42,6 +48,7 @@ describe('offscreen worker provenance and execution admission', () => {
                     return true;
                 },
             } as unknown as Document,
+            () => clock.now,
         );
         const message = {
             type: 'veles.clipboard.write',
@@ -54,7 +61,8 @@ describe('offscreen worker provenance and execution admission', () => {
             new Promise((resolve) => {
                 if (!listener(value, from, resolve)) resolve(undefined);
             });
-        return { send, message, sender, copies: () => copies, input };
+        const delayApproval = (ms: number) => (approvalTravel = ms);
+        return { send, message, sender, copies: () => copies, input, delayApproval };
     }
     it('does not copy when the worker revokes execution admission', async () => {
         const r = rig(false);
@@ -66,6 +74,25 @@ describe('offscreen worker provenance and execution admission', () => {
         expect(await r.send()).toEqual({ ok: true, operationId: r.message.operationId });
         expect(r.copies()).toBe(1);
         expect(r.input.value).toBe('');
+    });
+    it.each([1, 2])(
+        'does not copy when the approval arrives %i ms later, at the end',
+        async (ms) => {
+            const r = rig(true);
+            r.delayApproval(ms);
+            expect(await r.send()).toEqual({ ok: false, operationId: r.message.operationId });
+            expect(r.copies()).toBe(0);
+        },
+    );
+    it('copies under an approval without an end time, as of the diagnostic copy', async () => {
+        const r = rig(true, null);
+        r.delayApproval(1_000);
+        expect(await r.send()).toEqual({ ok: true, operationId: r.message.operationId });
+    });
+    it.each([false, '200', Number.NaN])('refuses an approval with end time %s', async (end) => {
+        const r = rig(true, end);
+        expect(await r.send()).toEqual({ ok: false, operationId: r.message.operationId });
+        expect(r.copies()).toBe(0);
     });
     it('copies a code with letters exactly as it is', async () => {
         const r = rig(true);

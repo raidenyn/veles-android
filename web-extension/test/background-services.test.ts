@@ -336,6 +336,7 @@ describe('automatic copy in the worker', () => {
         const r = await autoCopy(true);
 
         expect(await r.send(r.message)).toEqual({ ok: true });
+        expect(r.commits).toEqual([{ ok: true, expiresAt: r.message.expiresAt }]);
         expect(r.writes).toHaveLength(1);
         expect(Object.keys(r.writes[0] as object).sort()).toEqual([
             'code',
@@ -433,7 +434,9 @@ describe('a waiting automatic copy in the worker', () => {
     it('writes at most once when the cancel arrives after the commit', async () => {
         const r = await autoCopy(true);
         const sent = r.send(r.message);
-        await vi.waitFor(() => expect(r.commits).toEqual([{ ok: true }]));
+        await vi.waitFor(() =>
+            expect(r.commits).toEqual([{ ok: true, expiresAt: r.message.expiresAt }]),
+        );
 
         await r.cancel(r.message.copyId);
 
@@ -454,7 +457,7 @@ describe('a waiting automatic copy in the worker', () => {
 
         expect(await first).toEqual({ ok: false });
         expect(await second).toEqual({ ok: true });
-        expect(r.commits).toEqual([{ ok: false }, { ok: true }]);
+        expect(r.commits).toEqual([{ ok: false }, { ok: true, expiresAt: other.expiresAt }]);
         expect(r.writes.at(-1)).toMatchObject({ code: '123456' });
     });
 
