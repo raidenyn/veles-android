@@ -59,7 +59,7 @@ class UserNotifierOtpMessageHandlerTest {
     fun testNotificationCreation() {
         handler.onOtpMessageReceived(defaultMessage)
 
-        val notification = awaitNotification(defaultMessage.hashCode())
+        val notification = awaitNotification(defaultMessage.codeHash())
 
         assertEquals(
             "OTP: 123456, Pay: 100 USD",
