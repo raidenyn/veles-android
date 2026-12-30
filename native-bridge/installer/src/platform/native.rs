@@ -1475,6 +1475,25 @@ mod tests {
         }
     }
 
+    /// The moment between the absence check and the rename: the rename itself has to refuse.
+    #[cfg(unix)]
+    #[test]
+    fn a_first_publication_renames_onto_no_entry_that_appeared() {
+        let (_temp, paths, _registration) = published(false);
+        let live = paths.registration_path();
+        let parent = live.parent().unwrap();
+        let folder = open_registration_folder(paths.user_home(), parent, Walk::Create)
+            .unwrap()
+            .unwrap();
+        std::fs::write(parent.join("staged"), b"ours").unwrap();
+        std::fs::write(live, b"foreign").unwrap();
+        let failure = folder
+            .rename_new("staged".as_ref(), live.file_name().unwrap())
+            .unwrap_err();
+        assert_eq!(failure.code, FailureCode::UnsafePath);
+        assert_eq!(std::fs::read(live).unwrap(), b"foreign");
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_exchanged_staging_file_is_neither_published_nor_removed() {

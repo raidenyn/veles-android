@@ -56,6 +56,8 @@ mod flags {
 use flags::{ELOOP, O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDWR};
 
 const O_RDONLY: c_int = 0;
+/// Darwin `RENAME_EXCL`, Linux `RENAME_NOREPLACE`.
+const NO_REPLACE: u32 = if cfg!(target_vendor = "apple") { 4 } else { 1 };
 const ENOTDIR: i32 = 20;
 
 unsafe extern "C" {
@@ -68,6 +70,16 @@ unsafe extern "C" {
         to: *const c_char,
     ) -> c_int;
     fn unlinkat(directory: c_int, path: *const c_char, flags: c_int) -> c_int;
+    /// The rename that fails with `EEXIST` instead of replacing its destination.
+    #[cfg_attr(target_vendor = "apple", link_name = "renameatx_np")]
+    #[cfg_attr(not(target_vendor = "apple"), link_name = "renameat2")]
+    fn rename_no_replace(
+        from_directory: c_int,
+        from: *const c_char,
+        to_directory: c_int,
+        to: *const c_char,
+        flags: u32,
+    ) -> c_int;
     fn fsync(fd: c_int) -> c_int;
 }
 
@@ -262,7 +274,24 @@ impl RegistrationFolder {
         if !self.denotes(staging, staged) {
             return Err(InstallFailure::new(FailureCode::CleanupPending));
         }
-        self.rename(staging, name)
+        match examined {
+            Some(_) => self.rename(staging, name),
+            None => self.rename_new(staging, name),
+        }
+    }
+
+    /// The rename onto a name that was absent: an entry made there since then stays.
+    pub(crate) fn rename_new(&self, from: &OsStr, to: &OsStr) -> InstallResult<()> {
+        let (from, to) = (c_name(from)?, c_name(to)?);
+        let fd = self.0.as_raw_fd();
+        // SAFETY: the descriptor is live and both names are NUL-terminated.
+        if unsafe { rename_no_replace(fd, from.as_ptr(), fd, to.as_ptr(), NO_REPLACE) } == 0 {
+            return Ok(());
+        }
+        match io::Error::last_os_error().kind() {
+            io::ErrorKind::AlreadyExists => Err(unsafe_path()),
+            _ => Err(io_failure()),
+        }
     }
 
     /// Whether the entry `name`, no link followed, is the file that `held` is open on.
