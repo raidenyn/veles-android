@@ -109,7 +109,7 @@ Alternative: the worker looks the event up in session storage. Rejected: the pag
   - `uninstall` without a receipt removes a lone owned value in one step without a journal, because nothing else can be left half done. With a manifest and no receipt it does what it does today.
 
   `read_registration` keeps its meaning for the transaction code.
-- INST-05, macOS only (Windows keeps its check of the parent): `ensure_registration_parent` walks from the home folder to the registration folder one component at a time, refuses links and non-folders, and creates one level at a time. Reading, replacing and removing the manifest run the same walk without creating. The user sees `unsafe_path` and the guidance names the linked folder rule.
+- INST-05, macOS only (Windows keeps its check of the parent): `ensure_registration_parent` walks from the home folder to the registration folder one component at a time, refuses links and non-folders, and creates one level at a time. Reading, replacing and removing the manifest run the same walk (publication with creating) and then work relative to the handle of the final folder (`openat`, `renameat`, `unlinkat`), so a folder above that is exchanged for a link after the walk is not followed. The user sees `unsafe_path` and the guidance names the linked folder rule.
 - INST-09: `check_config` accepts for `production` only the literal alias `production`, for `fixture` only `fixture`. Raw ids are refused in both. The id behind the alias is not judged here; the Gate D row `web-store-id` shows the placeholder.
 
 ### D10. Supply-chain checks (INST-08, INST-11, INST-12)

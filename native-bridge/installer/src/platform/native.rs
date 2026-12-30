@@ -88,13 +88,20 @@ use super::{
     replace_file_checked, state_handle, state_relative, unsafe_path,
     validate_registration_manifest, write_durable_checked,
 };
-use crate::model::{FailureCode, InstallFailure, InstallResult, MAX_DOCUMENT_BYTES, Target};
+#[cfg(any(unix, test))]
+use crate::model::Target;
+use crate::model::{FailureCode, InstallFailure, InstallResult, MAX_DOCUMENT_BYTES};
 use crate::paths::{InstallPaths, STATE_DIR};
 
 // Anchored, no-follow directory handles (Windows / macOS only): validation opens
 // the trusted chain once and every native mutation is performed relative to it.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod anchor;
+
+#[cfg(unix)]
+mod registration_folder;
+#[cfg(unix)]
+use registration_folder::{RegistrationFolder, Walk, open_registration_folder};
 
 /// The OS primitives a native adapter supplies.
 ///
@@ -459,8 +466,12 @@ pub(crate) fn native_read_registration(
     fs: &impl NativeFs,
     paths: &InstallPaths,
 ) -> InstallResult<Option<Registration>> {
-    if paths.target() == Target::MacosArm64 && !walk_macos_folders(paths, Walk::Check)? {
-        return Ok(None);
+    #[cfg(unix)]
+    if paths.target() == Target::MacosArm64 {
+        return match open_macos_folder(paths, Walk::Check)? {
+            Some(folder) => folder.read(manifest_name(paths)?),
+            None => Ok(None),
+        };
     }
     read_registration_with(fs, paths.registration_path())
 }
@@ -496,18 +507,33 @@ pub(crate) fn native_publish_manifest(
     // A publish may replace our own previous manifest (an upgrade), but it must
     // never silently steal a registration another product owns. Check the live
     // manifest before staging anything so a refusal mutates nothing.
-    if let Some(live) = native_read_registration(fs, paths)?
-        && !value.matches_published(&live)
-        && !is_owned_registration_preimage(paths, &live)
-    {
-        return Err(foreign_state());
-    }
+    refuse_foreign(paths, value, native_read_registration(fs, paths)?)?;
     native_ensure_layout(fs, paths)?;
+    #[cfg(unix)]
+    if paths.target() == Target::MacosArm64 {
+        return publish_in_macos_folder(paths, value);
+    }
     ensure_registration_parent(paths)?;
     let live = registration_target(paths)?;
     // Stage next to the live destination: the publishing rename must never cross
     // a volume (the macOS Chrome registration lives outside the install root).
     stage_and_replace(fs, &live, value.manifest(), "installer-new")
+}
+
+/// Refuses a live manifest that another product owns.
+fn refuse_foreign(
+    paths: &InstallPaths,
+    value: &Registration,
+    live: Option<Registration>,
+) -> InstallResult<()> {
+    match live {
+        Some(live)
+            if !value.matches_published(&live) && !is_owned_registration_preimage(paths, &live) =>
+        {
+            Err(foreign_state())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Create the fixed registration directory when Chrome has not created it yet.
@@ -517,13 +543,7 @@ pub(crate) fn native_publish_manifest(
 /// Windows), so it is not part of the private layout. Creating the chain is
 /// bounded to that one fixed path; an existing final directory must be a real
 /// directory, never a link, and no other path is created.
-///
-/// On macOS every folder between the home folder and the registration is walked instead: a link
-/// anywhere above would move the registration out of the user's own folders.
 fn ensure_registration_parent(paths: &InstallPaths) -> InstallResult<()> {
-    if paths.target() == Target::MacosArm64 {
-        return walk_macos_folders(paths, Walk::Create).map(drop);
-    }
     let parent = paths.registration_path().parent().ok_or_else(unsafe_path)?;
     match fs::symlink_metadata(parent) {
         Ok(metadata) => {
@@ -544,63 +564,79 @@ fn ensure_registration_parent(paths: &InstallPaths) -> InstallResult<()> {
     }
 }
 
-/// Whether a walk may make the folders that are missing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Walk {
-    Check,
-    Create,
-}
-
-/// Walks from `home` to `parent` one folder at a time and refuses a link or a non-folder, which
-/// is `UnsafePath`. `home` itself is not checked: the system chooses it. `false` when a folder is
-/// missing in [`Walk::Check`]; [`Walk::Create`] makes the missing ones, private to the user.
-pub(crate) fn walk_registration_folders(
-    home: &Path,
-    parent: &Path,
+/// On macOS every folder between the home folder and the registration is walked: a link anywhere
+/// above would move the registration out of the user's own folders. The manifest is then used
+/// relative to the handle that the walk ends with, never by its path again.
+#[cfg(unix)]
+fn open_macos_folder(
+    paths: &InstallPaths,
     walk: Walk,
-) -> InstallResult<bool> {
-    let below = parent.strip_prefix(home).map_err(|_| unsafe_path())?;
-    let mut path = home.to_owned();
-    for folder in below.components() {
-        path.push(folder);
-        if is_real_folder(&path)? {
-            continue;
-        }
-        if walk == Walk::Check {
-            return Ok(false);
-        }
-        create_private_folder(&path)?;
-    }
-    Ok(true)
-}
-
-fn walk_macos_folders(paths: &InstallPaths, walk: Walk) -> InstallResult<bool> {
+) -> InstallResult<Option<RegistrationFolder>> {
     let parent = paths.registration_path().parent().ok_or_else(unsafe_path)?;
-    walk_registration_folders(paths.user_home(), parent, walk)
+    let folder = open_registration_folder(paths.user_home(), parent, walk)?;
+    #[cfg(test)]
+    after_folder_check();
+    Ok(folder)
 }
 
-/// `false` when nothing is there.
-fn is_real_folder(path: &Path) -> InstallResult<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if is_link_like(&metadata) || !metadata.is_dir() => Err(unsafe_path()),
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(_) => Err(io_failure()),
+#[cfg(unix)]
+fn manifest_name(paths: &InstallPaths) -> InstallResult<&std::ffi::OsStr> {
+    paths
+        .registration_path()
+        .file_name()
+        .ok_or_else(unsafe_path)
+}
+
+/// The ownership check and the write use the same opened folder.
+#[cfg(unix)]
+fn publish_in_macos_folder(paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
+    let folder = open_macos_folder(paths, Walk::Create)?.ok_or_else(io_failure)?;
+    let name = manifest_name(paths)?;
+    refuse_foreign(paths, value, folder.read(name)?)?;
+    let staging = format!(".veles-manifest.{}.installer-new", unique_token());
+    folder.replace(name, staging.as_ref(), value.manifest())
+}
+
+#[cfg(unix)]
+fn remove_from_macos_folder(paths: &InstallPaths, expected: &Registration) -> InstallResult<()> {
+    let Some(folder) = open_macos_folder(paths, Walk::Check)? else {
+        return Ok(());
+    };
+    let name = manifest_name(paths)?;
+    let Some(current) = folder.read(name)? else {
+        return Ok(());
+    };
+    if !expected.matches_published(&current) {
+        return Err(foreign_state());
     }
+    folder.remove(name)
 }
 
-fn create_private_folder(path: &Path) -> InstallResult<()> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    match builder.create(path) {
-        Ok(()) => Ok(()),
-        // Something appeared meanwhile: it has to pass the same check.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            is_real_folder(path).map(drop)
+#[cfg(all(test, unix))]
+type Hook = Box<dyn FnOnce()>;
+
+#[cfg(all(test, unix))]
+thread_local! {
+    static AFTER_FOLDER_CHECK: std::cell::RefCell<Option<(usize, Hook)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The seam of the tests that change the folders between the walk and the use.
+#[cfg(all(test, unix))]
+fn after_folder_check() {
+    let due = AFTER_FOLDER_CHECK.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match slot.as_mut() {
+            Some((0, _)) => slot.take(),
+            Some((skip, _)) => {
+                *skip -= 1;
+                None
+            }
+            None => None,
         }
-        Err(_) => Err(io_failure()),
+    });
+    if let Some((_, hook)) = due {
+        hook();
     }
 }
 
@@ -637,6 +673,10 @@ pub(crate) fn native_remove_manifest(
     paths: &InstallPaths,
     expected: &Registration,
 ) -> InstallResult<()> {
+    #[cfg(unix)]
+    if paths.target() == Target::MacosArm64 {
+        return remove_from_macos_folder(paths, expected);
+    }
     let Some(current) = native_read_registration(fs, paths)? else {
         return Ok(());
     };
@@ -1186,7 +1226,7 @@ mod tests {
     fn walk_refuses(home: &Path, context: &str) {
         for walk in [Walk::Check, Walk::Create] {
             let failure =
-                walk_registration_folders(home, &registration_parent(home), walk).unwrap_err();
+                open_registration_folder(home, &registration_parent(home), walk).unwrap_err();
             assert_eq!(failure.code, FailureCode::UnsafePath, "{context}");
         }
     }
@@ -1225,10 +1265,15 @@ mod tests {
 
         let temp = TempRoot::new("missing");
         let parent = registration_parent(&temp.0);
-        assert!(!walk_registration_folders(&temp.0, &parent, Walk::Check).unwrap());
+        let found = |walk| {
+            open_registration_folder(&temp.0, &parent, walk)
+                .unwrap()
+                .is_some()
+        };
+        assert!(!found(Walk::Check));
         assert!(!temp.0.join("Library").exists());
-        assert!(walk_registration_folders(&temp.0, &parent, Walk::Create).unwrap());
-        assert!(walk_registration_folders(&temp.0, &parent, Walk::Check).unwrap());
+        assert!(found(Walk::Create));
+        assert!(found(Walk::Check));
         let mut path = temp.0.clone();
         for folder in REGISTRATION_FOLDERS {
             path.push(folder);
@@ -1260,5 +1305,114 @@ mod tests {
         .map(|failure| failure.code);
         assert_eq!(codes, [FailureCode::UnsafePath; 3]);
         assert!(tree(&elsewhere.0).is_empty());
+    }
+
+    // ---- a folder exchanged for a link between the check and the use ------------------------------
+
+    /// What another product has at the far end of the link: our own names, so that a followed link
+    /// would pass every content check.
+    #[cfg(unix)]
+    fn exchange_setup(depth: usize) -> (TempRoot, TempRoot, InstallPaths, Registration) {
+        let temp = TempRoot::new("exchange");
+        let home = temp.0.join("home");
+        let paths = layout(&home);
+        let fs = StdNativeFs;
+        native_ensure_layout(&fs, &paths).unwrap();
+        std::fs::create_dir_all(registration_parent(&home)).unwrap();
+        std::fs::create_dir_all(paths.versions().join("1.0.0-a")).unwrap();
+        std::fs::write(paths.versions().join("1.0.0-a/host"), b"host").unwrap();
+        let registration = Registration::new(manifest(&paths, "versions/1.0.0-a/host")).unwrap();
+        let outside = TempRoot::new("exchange-outside");
+        let below = REGISTRATION_FOLDERS[depth + 1..]
+            .iter()
+            .fold(outside.0.clone(), |path, folder| path.join(folder));
+        std::fs::create_dir_all(&below).unwrap();
+        (temp, outside, paths, registration)
+    }
+
+    /// Moves `REGISTRATION_FOLDERS[depth]` aside and links it to `outside`, when the walk after
+    /// `skip` others is done. Returns where the checked manifest is afterwards.
+    #[cfg(unix)]
+    fn exchange_after_check(
+        paths: &InstallPaths,
+        depth: usize,
+        outside: &Path,
+        skip: usize,
+    ) -> PathBuf {
+        let folder = REGISTRATION_FOLDERS[..=depth]
+            .iter()
+            .fold(paths.user_home().to_owned(), |path, name| path.join(name));
+        let aside = folder.with_extension("aside");
+        let moved = aside.join(paths.registration_path().strip_prefix(&folder).unwrap());
+        let outside = outside.to_owned();
+        AFTER_FOLDER_CHECK.with(|hook| {
+            let exchange: Hook = Box::new(move || {
+                std::fs::rename(&folder, &aside).unwrap();
+                std::os::unix::fs::symlink(&outside, &folder).unwrap();
+            });
+            *hook.borrow_mut() = Some((skip, exchange));
+        });
+        moved
+    }
+
+    #[cfg(unix)]
+    fn outside_manifest(outside: &Path, paths: &InstallPaths, depth: usize) -> PathBuf {
+        REGISTRATION_FOLDERS[depth + 1..]
+            .iter()
+            .fold(outside.to_owned(), |path, folder| path.join(folder))
+            .join(paths.registration_path().file_name().unwrap())
+    }
+
+    /// `Library` holds the install root, so the folders from `Google` down are exchanged.
+    #[cfg(unix)]
+    const EXCHANGED: std::ops::Range<usize> = 2..5;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_exchanged_after_the_check_is_not_published_into() {
+        for depth in EXCHANGED {
+            let (_temp, outside, paths, registration) = exchange_setup(depth);
+            let before = tree(&outside.0);
+            // The first walk belongs to the refusal of a foreign registration, the second to
+            // the write.
+            let moved = exchange_after_check(&paths, depth, &outside.0, 1);
+            native_publish_manifest(&StdNativeFs, &paths, &registration).unwrap();
+            assert_eq!(tree(&outside.0), before, "{depth}");
+            assert_eq!(std::fs::read(&moved).unwrap(), registration.manifest());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_exchanged_after_the_check_is_not_read_through() {
+        for depth in EXCHANGED {
+            let (_temp, outside, paths, registration) = exchange_setup(depth);
+            std::fs::write(paths.registration_path(), registration.manifest()).unwrap();
+            std::fs::write(outside_manifest(&outside.0, &paths, depth), b"outside").unwrap();
+            exchange_after_check(&paths, depth, &outside.0, 0);
+            let live = native_read_registration(&StdNativeFs, &paths)
+                .unwrap()
+                .expect("the checked manifest");
+            assert_eq!(live.manifest(), registration.manifest(), "{depth}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_exchanged_after_the_check_is_not_removed_from() {
+        for depth in EXCHANGED {
+            let (_temp, outside, paths, registration) = exchange_setup(depth);
+            std::fs::write(paths.registration_path(), registration.manifest()).unwrap();
+            std::fs::write(
+                outside_manifest(&outside.0, &paths, depth),
+                registration.manifest(),
+            )
+            .unwrap();
+            let before = tree(&outside.0);
+            let moved = exchange_after_check(&paths, depth, &outside.0, 0);
+            native_remove_manifest(&StdNativeFs, &paths, &registration).unwrap();
+            assert_eq!(tree(&outside.0), before, "{depth}");
+            assert!(!moved.exists(), "{depth}");
+        }
     }
 }
