@@ -700,7 +700,7 @@ export class ConnectorApp {
         this.system = deps.system ?? 'other';
         this.automaticCopy = new AutomaticCopy({
             ports: deps.automaticCopy ?? NO_AUTOMATIC_COPY,
-            held: (event) => this.history.wallExpiry(event),
+            held: (event) => this.history.deadline(event),
             newId: () => crypto.randomUUID(),
             onChange: () => this.render(),
             onSaveFailed: (on) => this.showNotice({ kind: 'setting_not_saved', on }),
@@ -3106,7 +3106,7 @@ function automaticCopyPorts(token: string): AutomaticCopyPorts {
     return {
         load: () => readAutomaticCopy(chrome.storage.local),
         save: (on) => writeAutomaticCopy(chrome.storage.local, on),
-        copy: async (code, { copyId, expiresAt }) => {
+        copy: async (code, { copyId, expiresAt, remainingMillis }) => {
             const result: unknown = await chrome.runtime.sendMessage({
                 type: 'veles.clipboard.auto-copy',
                 token,
@@ -3114,7 +3114,7 @@ function automaticCopyPorts(token: string): AutomaticCopyPorts {
                 copyId,
                 expiresAt,
                 // A wall clock set back before the request arrives does not add to this.
-                remainingMillis: expiresAt - Date.now(),
+                remainingMillis,
             });
             return (result as { ok?: unknown } | null | undefined)?.ok === true;
         },

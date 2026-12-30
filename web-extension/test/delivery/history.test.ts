@@ -435,7 +435,10 @@ describe('the end time of a held event', () => {
         const { clocks, history, add } = setup();
         add(PHONE_A, event(1, 60));
 
-        expect(history.wallExpiry(event(1, 60))).toBe(clocks.wallValue + 60_000);
+        expect(history.deadline(event(1, 60))).toEqual({
+            expiresAt: clocks.wallValue + 60_000,
+            remainingMillis: 60_000,
+        });
     });
 
     it('comes earlier when the monotonic clock is ahead of the wall clock', () => {
@@ -444,7 +447,10 @@ describe('the end time of a held event', () => {
         clocks.mono += 40_000;
         clocks.wallValue += 10_000;
 
-        expect(history.wallExpiry(event(1, 60))).toBe(clocks.wallValue + 20_000);
+        expect(history.deadline(event(1, 60))).toEqual({
+            expiresAt: clocks.wallValue + 20_000,
+            remainingMillis: 20_000,
+        });
     });
 
     it.each(['the monotonic clock', 'the wall clock'])('is gone when %s ends it', (clock) => {
@@ -454,7 +460,7 @@ describe('the end time of a held event', () => {
         if (clock === 'the wall clock') clocks.wallValue += 60_000;
         else clocks.mono += 60_000;
 
-        expect(history.wallExpiry(event(1, 60))).toBeNull();
+        expect(history.deadline(event(1, 60))).toBeNull();
     });
 
     it('is gone after the removal of the phone, a clear and newer events', () => {
@@ -469,7 +475,7 @@ describe('the end time of a held event', () => {
         pushedOut.add(PHONE_B, ...[2, 3, 4, 5, 6].map((n) => event(n, 600, PHONE_B)));
 
         for (const each of [removed, cleared, pushedOut]) {
-            expect(each.history.wallExpiry(event(1, 60))).toBeNull();
+            expect(each.history.deadline(event(1, 60))).toBeNull();
         }
     });
 });

@@ -77,7 +77,7 @@ function rig() {
             changes++;
         },
         onSaveFailed: (on) => failedSaves.push(on),
-        held: (event) => (gone.has(event) ? null : 99_000),
+        held: (event) => (gone.has(event) ? null : { expiresAt: 99_000, remainingMillis: 60_000 }),
         newId: () => `copy-${++ids}`,
         setTimeout: (fn, ms) => {
             timers.set(next, { at: now + ms, fn });
@@ -414,7 +414,11 @@ describe('a copy whose code is gone', () => {
         void r.automatic.offer(PHONE);
         await flush();
 
-        expect(r.copies[0]).toMatchObject({ copyId: 'copy-1', expiresAt: 99_000 });
+        expect(r.copies[0]).toMatchObject({
+            copyId: 'copy-1',
+            expiresAt: 99_000,
+            remainingMillis: 60_000,
+        });
     });
 
     it('is not sent when the event is already gone', async () => {

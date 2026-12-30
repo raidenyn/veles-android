@@ -1,6 +1,7 @@
 // Whether a received code is copied by itself, and how the last such copy ended. No DOM and no
 // `chrome`: the app gives the three ports.
 
+import type { EventDeadline } from '../delivery/history';
 import type { OtpEventRecord } from '../delivery/records';
 
 /** A copy that has no answer after this long counts as failed. */
@@ -15,10 +16,8 @@ export interface AutomaticCopyPorts {
     cancel(copyId: string): void;
 }
 
-export interface CopyLimit {
+export interface CopyLimit extends EventDeadline {
     copyId: string;
-    /** Wall clock, milliseconds. */
-    expiresAt: number;
 }
 
 export type AutomaticCopyState = 'loading' | 'off' | 'on';
@@ -36,8 +35,8 @@ export interface AutomaticCopyDeps {
     onSaveFailed(on: boolean): void;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
-    /** The wall time at which the event ends, or null when it is gone. */
-    held(event: OtpEventRecord): number | null;
+    /** When the event ends, or null when it is gone. */
+    held(event: OtpEventRecord): EventDeadline | null;
     newId(): string;
 }
 
@@ -92,11 +91,11 @@ export class AutomaticCopy {
     async offer(event: OtpEventRecord): Promise<void> {
         await this.loading;
         if (this.current !== 'on' || this.disposed) return;
-        const expiresAt = this.deps.held(event);
-        if (expiresAt === null) return;
+        const end = this.deps.held(event);
+        if (end === null) return;
         const copy: OpenCopy = { event };
         this.open.push(copy);
-        const ok = await this.copyInTime(event, expiresAt);
+        const ok = await this.copyInTime(event, end);
         if (!this.open.includes(copy) || this.current !== 'on' || this.disposed) return;
         copy.ok = ok;
         this.publish();
@@ -177,10 +176,10 @@ export class AutomaticCopy {
         }
     }
 
-    private copyInTime(event: OtpEventRecord, expiresAt: number): Promise<boolean> {
+    private copyInTime(event: OtpEventRecord, end: EventDeadline): Promise<boolean> {
         const copyId = this.deps.newId();
         this.unanswered.set(copyId, event);
-        const copy = this.deps.ports.copy(event.code, { copyId, expiresAt });
+        const copy = this.deps.ports.copy(event.code, { copyId, ...end });
         const answered = () => void this.unanswered.delete(copyId);
         copy.then(answered, answered);
         return new Promise<boolean>((resolve) => {

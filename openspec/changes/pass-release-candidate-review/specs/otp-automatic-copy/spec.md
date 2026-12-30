@@ -3,8 +3,8 @@
 ### Requirement: A waiting copy ends with its code
 An automatic copy that waits MUST NOT write to the clipboard after its event expired, or after the event left the page for
 another reason, such as the removal of its phone, a reset, or newer events that pushed it out. For the second case the
-service worker's last approval, directly before the write, is the boundary: an event that leaves after it does not stop that
-write. The end time still holds. The
+service worker's last approval, directly before the write, is the boundary: the page tells the worker about an event that
+left, and a message that the worker takes after that approval does not stop that write. The end time still holds. The
 clipboard page MUST get only the code, the id of the request and, with the approval, the end time and the time that is left,
 and MUST check both directly before the write, the second on its own monotonic clock. A code that was already written stays in the clipboard.
 
@@ -13,11 +13,11 @@ and MUST check both directly before the write, the second on its own monotonic c
 - **THEN** the clipboard does not change, and no failure is shown
 
 #### Scenario: Phone is removed while the copy waits
-- **WHEN** a copy waits and the user removes the phone that sent the code before the service worker approves the write
+- **WHEN** a copy waits and the user removes the phone that sent the code and the service worker hears of it before it approves the write
 - **THEN** the clipboard does not change
 
 #### Scenario: Another code waits too
-- **WHEN** copies of two phones wait and one of the phones is removed before the service worker approves a write
+- **WHEN** copies of two phones wait and one of the phones is removed and the service worker hears of it before it approves a write
 - **THEN** only the code of the other phone is copied
 
 #### Scenario: Request without a deadline
