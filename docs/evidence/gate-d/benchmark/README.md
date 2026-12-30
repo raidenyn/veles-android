@@ -1,6 +1,6 @@
 # Pairing benchmark records
 
-Made on 2026-12-30 from commit `e32410e13687064f820c55c22eb560c2686b5544`, 100 pairings after a warm-up of 10. `docs/checks/pairing_benchmark.py` judges each record: all four pass, with every time below 2 ms.
+Made on 2026-12-30, 100 pairings after a warm-up of 10: the phone records from commit `e32410e13687064f820c55c22eb560c2686b5544`, the browser records from `41693ed9c16947d63455276e537dea3e211f9f37`, whose change is in how the benchmark page draws its code. `docs/checks/pairing_benchmark.py` judges each record: all four pass, with every time below 2 ms.
 
 | Record | Conditions |
 | --- | --- |
