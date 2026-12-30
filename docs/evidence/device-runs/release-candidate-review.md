@@ -96,6 +96,59 @@ CI runs no Windows test with the feature `debug-fixture-trust`, so they ran on t
 
 An update or a rollback to a second version with the installers. Delivery of a code to the packaged production extension. Signed or notarized packages.
 
+## Repeat after the second review
+
+The fixes of the second review changed the host of macOS, the installer, the phone app and the extension. On 2026-12-30 the
+affected device cases and the installer runs were made again from commit `4fbc7085d7197e504ceb64cf263871efd745590e`, with the
+same systems. The phones ran the fixture-signed debug app of that commit (SHA-256 `6a7863934f1f890e305687d69a1032ace28d38487879e38dd058a14d29cf4da9`).
+
+`npm run device-affected -- dbc960e7` chose 17 cases and macOS. A rehearsal passed first; the full run took more than 5
+minutes (about 30 minutes).
+
+| Case | macOS | Seconds |
+| --- | --- | --- |
+| `smoke` | clean | 20 |
+| `kill-host` | clean | 32 |
+| `delivery` | clean | 1 |
+| `radio-search` | clean | 96 |
+| `radio-search-panel` | clean | 106 |
+| `radio-links` | clean | 81 |
+| `radio-links-long` | clean | 260 |
+| `radio-pull` | clean | 57 |
+| `stop-app` | clean | 98 |
+| `pair-again` | clean | 29 |
+| `close-port` | clean | 137 |
+| `close-shutdown` | clean | 167 |
+| `close-tab` | clean | 166 |
+| `close-browser` | clean | 92 |
+| `close-host-killed` | clean (second run) | 137 |
+| `kill-open` | clean (second run) | 142 |
+| `kill-scheduled` | clean (second run) | 162 |
+
+`close-host-killed`, `kill-open` and `kill-scheduled` were not clean in the first run: the Bluetooth service of Android on
+the OnePlus 6T stopped with a system assert (`le_acl_connection.cc:39`) at the end of `close-host-killed`, after that case
+had already waited in vain for the phone, and the phone did not share again by itself. After sharing was turned on again, all
+three were clean and the service did not stop again. The assert is in Android's Bluetooth stack; whether
+something Veles did led to it is not known.
+
+The installers were built and run as above, with a probe extension id.
+
+| File | SHA-256 |
+| --- | --- |
+| Windows `setup.exe` | `286501be99cf228fe410febeb6f0a23ac05c12515541c29afdf5a321b2d6647d` |
+| Windows engine `carrier.exe` | `2fadcb5975e75dfc6a3577d460d46f443f6a71df2e2f80d11539b58d2df67ff4` |
+| macOS disk image | `2e8edf91cc1458976293a6480fa71be34e24dfb16d6d484aca7b102e714343d9` |
+| macOS engine | `543737e48dfeeaa66de9b62e549effec5fc6328129bbe75464a6d7b922290132` |
+
+On both computers install, the connection from Chrome, the removal of the registration half (`damaged`,
+`repair-package-required`), repair and uninstall passed, and a linked `NativeMessagingHosts` folder was refused on the Mac.
+On Windows the steps were run with the installer program's operations and the uninstall command of "Installed apps", not with
+clicks in its window. Native tests: `native_windows` 17 of 17, `native_macos` 8 of 8, Swift tests 20 of 20. In the first
+attempt on the Mac the earlier fixture installation was not moved aside and was updated; it was rebuilt from the kept files,
+with the same contents and new times, and the run was made again.
+
+The packaged production extension and the Windows device cases were not run again.
+
 ## Put back
 
 Both phones share as before and list the same number of computers. The earlier fixture installation of the Mac is back and identical, and the production installation did not change. The test setups, profiles, run folders and tunnels are removed.
