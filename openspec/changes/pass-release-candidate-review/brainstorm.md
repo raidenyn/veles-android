@@ -220,3 +220,8 @@ The installer on the Mac ended with "could not confirm that it is idle": one `ch
 owner's own Chrome, runs from a program file that an app update removed. The installer run of 2026-12-25 met the same fault with the base
 code. Options: end that one process; the owner quits Chrome; record the macOS install, repair and uninstall as not run. Answer: "End only
 that helper (Recommended)".
+
+### 2026-12-30: the approval of the comparison run
+
+Draft pull request #282: the run that builds the installer inputs twice waited for the approval of `native-installer-debug`; it signs nothing
+and uses no secret. Options: approve; do not approve, and the comparison stays not run. Answer: "Approved it".
