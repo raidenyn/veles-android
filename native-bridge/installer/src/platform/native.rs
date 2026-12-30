@@ -469,7 +469,9 @@ pub(crate) fn native_read_registration(
     #[cfg(unix)]
     if paths.target() == Target::MacosArm64 {
         return match open_macos_folder(paths, Walk::Check)? {
-            Some(folder) => folder.read(manifest_name(paths)?),
+            Some(folder) => Ok(folder
+                .read(manifest_name(paths)?)?
+                .map(|examined| examined.registration)),
             None => Ok(None),
         };
     }
@@ -507,7 +509,7 @@ pub(crate) fn native_publish_manifest(
     // A publish may replace our own previous manifest (an upgrade), but it must
     // never silently steal a registration another product owns. Check the live
     // manifest before staging anything so a refusal mutates nothing.
-    refuse_foreign(paths, value, native_read_registration(fs, paths)?)?;
+    refuse_foreign(paths, value, native_read_registration(fs, paths)?.as_ref())?;
     native_ensure_layout(fs, paths)?;
     #[cfg(unix)]
     if paths.target() == Target::MacosArm64 {
@@ -524,11 +526,11 @@ pub(crate) fn native_publish_manifest(
 fn refuse_foreign(
     paths: &InstallPaths,
     value: &Registration,
-    live: Option<Registration>,
+    live: Option<&Registration>,
 ) -> InstallResult<()> {
     match live {
         Some(live)
-            if !value.matches_published(&live) && !is_owned_registration_preimage(paths, &live) =>
+            if !value.matches_published(live) && !is_owned_registration_preimage(paths, live) =>
         {
             Err(foreign_state())
         }
@@ -592,9 +594,10 @@ fn manifest_name(paths: &InstallPaths) -> InstallResult<&std::ffi::OsStr> {
 fn publish_in_macos_folder(paths: &InstallPaths, value: &Registration) -> InstallResult<()> {
     let folder = open_macos_folder(paths, Walk::Create)?.ok_or_else(io_failure)?;
     let name = manifest_name(paths)?;
-    refuse_foreign(paths, value, folder.read(name)?)?;
+    let live = folder.read(name)?;
+    refuse_foreign(paths, value, live.as_ref().map(|live| &live.registration))?;
     let staging = format!(".veles-manifest.{}.installer-new", unique_token());
-    folder.replace(name, staging.as_ref(), value.manifest())
+    folder.replace(name, live.as_ref(), staging.as_ref(), value.manifest())
 }
 
 #[cfg(unix)]
@@ -606,10 +609,10 @@ fn remove_from_macos_folder(paths: &InstallPaths, expected: &Registration) -> In
     let Some(current) = folder.read(name)? else {
         return Ok(());
     };
-    if !expected.matches_published(&current) {
+    if !expected.matches_published(&current.registration) {
         return Err(foreign_state());
     }
-    folder.remove(name)
+    folder.remove(name, &current)
 }
 
 #[cfg(all(test, unix))]
@@ -1414,5 +1417,92 @@ mod tests {
             assert_eq!(tree(&outside.0), before, "{depth}");
             assert!(!moved.exists(), "{depth}");
         }
+    }
+
+    // ---- an entry exchanged between its examination and the mutation of its name --------------------
+
+    /// Puts another file of `bytes` at `path`; it is made beside the old one, so it is another inode.
+    #[cfg(unix)]
+    fn exchange_entry(path: &Path, bytes: &[u8]) {
+        let beside = path.with_extension("other");
+        std::fs::write(&beside, bytes).unwrap();
+        std::fs::rename(&beside, path).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn staging_entry(folder: &Path) -> PathBuf {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.to_string_lossy().ends_with(".installer-new"))
+            .expect("a staged manifest")
+    }
+
+    /// The names in the registration folder.
+    #[cfg(unix)]
+    fn registered(paths: &InstallPaths) -> Vec<(PathBuf, Vec<u8>)> {
+        tree(paths.registration_path().parent().unwrap())
+    }
+
+    /// A published manifest of ours, or none, and what the next publication writes over it.
+    #[cfg(unix)]
+    fn published(before: bool) -> (TempRoot, InstallPaths, Registration) {
+        let (temp, _outside, paths, registration) = exchange_setup(2);
+        if before {
+            native_publish_manifest(&StdNativeFs, &paths, &registration).unwrap();
+        }
+        (temp, paths, registration)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_replaces_no_entry_that_it_did_not_examine() {
+        for before in [true, false] {
+            let (_temp, paths, registration) = published(before);
+            let live = paths.registration_path().to_owned();
+            registration_folder::seam::set({
+                let live = live.clone();
+                move || exchange_entry(&live, b"foreign")
+            });
+            let failure = native_publish_manifest(&StdNativeFs, &paths, &registration).unwrap_err();
+            assert_eq!(failure.code, FailureCode::UnsafePath, "{before}");
+            // The foreign file stays and the staged manifest is gone.
+            assert_eq!(
+                registered(&paths),
+                [(live, b"foreign".to_vec())],
+                "{before}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exchanged_staging_file_is_neither_published_nor_removed() {
+        let (_temp, paths, registration) = published(true);
+        let folder = paths.registration_path().parent().unwrap().to_owned();
+        registration_folder::seam::set(move || exchange_entry(&staging_entry(&folder), b"foreign"));
+        let failure = native_publish_manifest(&StdNativeFs, &paths, &registration).unwrap_err();
+        assert_eq!(failure.code, FailureCode::CleanupPending);
+        assert_eq!(
+            std::fs::read(paths.registration_path()).unwrap(),
+            registration.manifest()
+        );
+        let staging = staging_entry(paths.registration_path().parent().unwrap());
+        assert_eq!(std::fs::read(staging).unwrap(), b"foreign");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removal_unlinks_only_the_examined_manifest() {
+        let (_temp, paths, registration) = published(true);
+        let live = paths.registration_path().to_owned();
+        // The same bytes in another file: only its identity tells them apart.
+        registration_folder::seam::set({
+            let (live, bytes) = (live.clone(), registration.manifest().to_vec());
+            move || exchange_entry(&live, &bytes)
+        });
+        let failure = native_remove_manifest(&StdNativeFs, &paths, &registration).unwrap_err();
+        assert_eq!(failure.code, FailureCode::UnsafePath);
+        assert!(live.exists());
     }
 }

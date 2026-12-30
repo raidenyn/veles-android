@@ -4,6 +4,11 @@
 //! relative to the handle it ends with. A folder above that is exchanged for a link afterwards
 //! therefore changes nothing: no path is resolved a second time.
 //!
+//! A name is mutated only while it still denotes the file that the operation created or examined,
+//! compared by device and inode directly before. The file stays open until then, so its inode
+//! cannot be given to another one. What remains is the moment between the comparison and the
+//! mutation, which no call of the OS closes.
+//!
 //! Compiled for every Unix, so that the portable tests run this code and not a model of it.
 
 use std::ffi::{CString, OsStr, c_char, c_int};
@@ -11,7 +16,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Component, Path};
 
 use super::super::{Registration, foreign_state, io_failure, unsafe_path};
@@ -73,9 +78,37 @@ pub(crate) enum Walk {
     Create,
 }
 
+/// The seam of the tests that change an entry between its examination and the mutation of its name.
+#[cfg(test)]
+pub(super) mod seam {
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static BEFORE_MUTATION: std::cell::RefCell<Option<Hook>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(in super::super) fn set(hook: impl FnOnce() + 'static) {
+        BEFORE_MUTATION.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    pub(super) fn run() {
+        if let Some(hook) = BEFORE_MUTATION.with(|slot| slot.borrow_mut().take()) {
+            hook();
+        }
+    }
+}
+
 /// The opened registration folder.
 #[derive(Debug)]
 pub(crate) struct RegistrationFolder(File);
+
+/// A manifest that was read, and the open file that it was read from.
+#[derive(Debug)]
+pub(crate) struct Examined {
+    pub(crate) registration: Registration,
+    file: File,
+}
 
 fn c_name(name: &OsStr) -> InstallResult<CString> {
     CString::new(name.as_bytes()).map_err(|_| unsafe_path())
@@ -151,9 +184,9 @@ pub(crate) fn open_registration_folder(
 
 impl RegistrationFolder {
     /// The manifest `name`, or `None` when absent. A link or a non-file is foreign.
-    pub(crate) fn read(&self, name: &OsStr) -> InstallResult<Option<Registration>> {
+    pub(crate) fn read(&self, name: &OsStr) -> InstallResult<Option<Examined>> {
         // `O_NONBLOCK`: a pipe at this name must not hold the open.
-        let file = match open_in(&self.0, name, O_RDONLY | O_NONBLOCK) {
+        let mut file = match open_in(&self.0, name, O_RDONLY | O_NONBLOCK) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) if error.raw_os_error() == Some(ELOOP) => return Err(foreign_state()),
@@ -163,17 +196,24 @@ impl RegistrationFolder {
             return Err(foreign_state());
         }
         let mut bytes = Vec::new();
-        file.take(MAX_DOCUMENT_BYTES as u64 + 1)
+        (&mut file)
+            .take(MAX_DOCUMENT_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| io_failure())?;
-        Registration::new(bytes)
-            .map(Some)
-            .map_err(|_| foreign_state())
+        let registration = Registration::new(bytes).map_err(|_| foreign_state())?;
+        Ok(Some(Examined { registration, file }))
     }
 
-    /// Writes `bytes` to the new file `staging`, then renames it onto `name`.
-    pub(crate) fn replace(&self, name: &OsStr, staging: &OsStr, bytes: &[u8]) -> InstallResult<()> {
-        let file = match open_in(&self.0, staging, O_RDWR | O_CREAT | O_EXCL) {
+    /// Writes `bytes` to the new file `staging`, then renames it onto `name`, which must still
+    /// be `examined`: that file, or nothing.
+    pub(crate) fn replace(
+        &self,
+        name: &OsStr,
+        examined: Option<&Examined>,
+        staging: &OsStr,
+        bytes: &[u8],
+    ) -> InstallResult<()> {
+        let mut file = match open_in(&self.0, staging, O_RDWR | O_CREAT | O_EXCL) {
             Ok(file) => file,
             // A fresh one-shot name is occupied: refuse without touching it.
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -181,19 +221,62 @@ impl RegistrationFolder {
             }
             Err(_) => return Err(io_failure()),
         };
-        let published = write_all_back(file, bytes).and_then(|()| self.rename(staging, name));
-        if published.is_err() {
-            // The staged file is ours and unreferenced.
+        let published = write_all_back(&mut file, bytes)
+            .and_then(|()| self.publish(staging, &file, name, examined));
+        // Only the file that this call created is discarded.
+        if published.is_err() && self.denotes(staging, &file) {
             let _ = self.unlink(staging);
         }
         published?;
         self.flush()
     }
 
-    /// Removes the entry `name`; a link there is removed, never followed.
-    pub(crate) fn remove(&self, name: &OsStr) -> InstallResult<()> {
+    /// Removes the examined manifest `name`; another entry there stays.
+    pub(crate) fn remove(&self, name: &OsStr, examined: &Examined) -> InstallResult<()> {
+        #[cfg(test)]
+        seam::run();
+        if !self.denotes(name, &examined.file) {
+            return Err(unsafe_path());
+        }
         self.unlink(name)?;
         self.flush()
+    }
+
+    /// The rename of a publication, with both names compared directly before it.
+    fn publish(
+        &self,
+        staging: &OsStr,
+        staged: &File,
+        name: &OsStr,
+        examined: Option<&Examined>,
+    ) -> InstallResult<()> {
+        #[cfg(test)]
+        seam::run();
+        let unchanged = match examined {
+            Some(examined) => self.denotes(name, &examined.file),
+            None => self.is_absent(name),
+        };
+        if !unchanged {
+            return Err(unsafe_path());
+        }
+        if !self.denotes(staging, staged) {
+            return Err(InstallFailure::new(FailureCode::CleanupPending));
+        }
+        self.rename(staging, name)
+    }
+
+    /// Whether the entry `name`, no link followed, is the file that `held` is open on.
+    fn denotes(&self, name: &OsStr, held: &File) -> bool {
+        let entry = open_in(&self.0, name, O_RDONLY | O_NONBLOCK).and_then(|file| file.metadata());
+        match (entry, held.metadata()) {
+            (Ok(entry), Ok(held)) => (entry.dev(), entry.ino()) == (held.dev(), held.ino()),
+            _ => false,
+        }
+    }
+
+    fn is_absent(&self, name: &OsStr) -> bool {
+        open_in(&self.0, name, O_RDONLY | O_NONBLOCK)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
     }
 
     fn rename(&self, from: &OsStr, to: &OsStr) -> InstallResult<()> {
@@ -225,8 +308,8 @@ impl RegistrationFolder {
 }
 
 /// Writes, flushes and reads the exact bytes back.
-fn write_all_back(mut file: File, bytes: &[u8]) -> InstallResult<()> {
+fn write_all_back(file: &mut File, bytes: &[u8]) -> InstallResult<()> {
     file.write_all(bytes).map_err(|_| io_failure())?;
     file.sync_all().map_err(|_| io_failure())?;
-    read_back(&mut file, bytes).map_err(|_| io_failure())
+    read_back(file, bytes).map_err(|_| io_failure())
 }
