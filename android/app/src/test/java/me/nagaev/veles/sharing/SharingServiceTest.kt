@@ -18,6 +18,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.trust.ActivationStep
@@ -242,7 +243,8 @@ class SharingServiceTest {
 
     @Test fun screenOnAfterTheDeadlineEndsAWindowThatNothingRead() {
         val app = singleAdvertisementPhone()
-        startedService()
+        // Never advanced: the coroutine of the deadline does not run, on this or another thread.
+        startedService { sessionDispatcher = StandardTestDispatcher() }
         assertTrue(SharingRuntime.live.value!!.pairing.start())
         shadowOf(Looper.getMainLooper()).idle()
         val changes = SharingRuntime.changes.value
@@ -476,9 +478,9 @@ class SharingServiceTest {
         return context
     }
 
-    private fun startedService(): SharingService {
+    private fun startedService(configure: SharingService.() -> Unit = {}): SharingService {
         val controller = Robolectric.buildService(SharingService::class.java).create().also { started += it }
-        val service = controller.get()
+        val service = controller.get().apply(configure)
         assertEquals(android.app.Service.START_STICKY, service.onStartCommand(null, 0, 1))
         return service
     }

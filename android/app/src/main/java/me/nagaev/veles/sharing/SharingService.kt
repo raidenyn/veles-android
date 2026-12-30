@@ -22,6 +22,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,10 @@ internal class SharingService : Service() {
     /** The number of distinct authenticated peers the notification shows. */
     @VisibleForTesting
     internal var connected = 0
+
+    /** Where the session coroutines run. A test replaces it, so that no other thread runs them. */
+    @VisibleForTesting
+    internal var sessionDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     /** The user's Stop arrived while the adapter was turning off; `STATE_OFF` finishes it. */
     private var stopRequested = false
@@ -286,7 +291,7 @@ internal class SharingService : Service() {
     private fun newSessionScope(): CoroutineScope {
         lateinit var scope: CoroutineScope
         val failures = CoroutineExceptionHandler { _, failure -> mainHandler.post { sessionFailed(scope, failure) } }
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + failures)
+        scope = CoroutineScope(SupervisorJob() + sessionDispatcher + failures)
         return scope
     }
 
