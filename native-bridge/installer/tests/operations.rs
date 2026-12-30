@@ -7224,6 +7224,25 @@ fn lone_half(fixture: &Fixture, manifest_missing: bool) -> FakePlatform {
     }
 }
 
+/// A missing registry pointer leaves no working connector, whatever the manifest and the files say.
+#[test]
+fn a_missing_pointer_is_never_reported_as_a_usable_installation() {
+    let (fixture, _v1) = halves_fixture(true);
+    let platform = lone_half(&fixture, false);
+    let failure = run_operation(&platform, &fixture.paths, Operation::Repair, None)
+        .expect_err("a repair needs the package");
+    assert!(!failure.prior_usable, "{failure:?}");
+    let report = recover(&platform, &fixture.paths).expect("nothing is pending");
+    assert_eq!(
+        (report.state.as_str(), report.prior_usable, report.failure),
+        (
+            STATE_DAMAGED,
+            false,
+            Some(FailureCode::RepairPackageRequired)
+        )
+    );
+}
+
 #[test]
 fn a_lone_half_is_damaged_and_repair_publishes_the_other() {
     for manifest_missing in [false, true] {

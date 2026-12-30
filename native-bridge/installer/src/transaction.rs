@@ -79,10 +79,10 @@ use crate::paths::{
 use crate::platform::{
     AuthenticatedPackage, CarrierEntry, MAX_CARRIER_BYTES, MAX_CARRIER_ENTRIES, NativeManifest,
     OWNERSHIP_SCHEMA_VERSION, OwnedClaim, OwnedEntry, OwnedKind, OwnershipRecord, PackageSource,
-    PathKind, Platform, Registration, StateDocument, TrustProof, ValidatedPath, WindowsPreimage,
-    assess_host, claim_owned_entries, claim_owned_registration, is_accepted_assessment,
-    package_carrier_name, parse_manifest, read_no_follow, registration_is_owned, require_quiescent,
-    require_quiescent_within,
+    PathKind, Platform, Registration, RegistrationHalf, StateDocument, TrustProof, ValidatedPath,
+    WindowsPreimage, assess_host, claim_owned_entries, claim_owned_registration,
+    is_accepted_assessment, package_carrier_name, parse_manifest, read_no_follow,
+    registration_is_owned, require_quiescent, require_quiescent_within,
 };
 use crate::policy::{
     CarrierContents, authorize_package_policy, effective_policy, is_no_broader_than,
@@ -335,7 +335,8 @@ fn previous_release(
 /// its exact digest and to verify on disk through validated handles (a missing
 /// dependency or an altered executable is damage); the single inventory
 /// executable to be launchable; and, when a live registration is supplied, that
-/// registration to be the committed manifest selecting exactly that executable.
+/// registration to be the committed manifest selecting exactly that executable,
+/// with both of its halves owned.
 /// It performs no OS trust assessment: it never claims a release was newly
 /// security-certified, only that what the committed installation recorded is
 /// still whole.
@@ -409,7 +410,12 @@ fn release_is_usable_inner(
     let handle = ValidatedPath::new(paths, Path::new(&executable_relative), PathKind::File)?;
     platform.check_launch_permissions(&handle, true)?;
     if let Some(live) = live {
-        if live.manifest_digest() != receipt.manifest_sha256 {
+        // Both halves: without its pointer Chrome does not find the manifest.
+        let halves = platform.registration_halves(paths)?;
+        if live.manifest_digest() != receipt.manifest_sha256
+            || halves.manifest != RegistrationHalf::Owned
+            || halves.pointer != RegistrationHalf::Owned
+        {
             return Err(recovery_required());
         }
         let selected = fs::canonicalize(parse_manifest(live.manifest())?.executable()?)
