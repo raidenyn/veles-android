@@ -213,3 +213,10 @@ release notes say that it is not the stable release.
 
 Reading of the last answer: a combined release always holds the app too, so it also replaces the condition of the RFC entries for OTP-14 and
 OTP-15 that the app is not used or published before Gate B.
+
+### 2026-12-30: a leftover process stops the macOS debug installer
+
+The installer on the Mac ended with "could not confirm that it is idle": one `chrome-native-host` helper of another app, started by the
+owner's own Chrome, runs from a program file that an app update removed. The installer run of 2026-12-25 met the same fault with the base
+code. Options: end that one process; the owner quits Chrome; record the macOS install, repair and uninstall as not run. Answer: "End only
+that helper (Recommended)".
