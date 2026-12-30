@@ -232,3 +232,7 @@ The comparison run of #282 failed on Windows before the build: the runner image 
 `native-bridge/installer/config/tools.lock.json` pins 14.51. This branch did not cause it; an installer release from `master` would stop the same
 way. Options: update the three MSVC values here and add the label again; leave the lock, record the Windows comparison as not run and file a
 follow-up. Answer: "Update the lock here (Recommended)".
+
+### 2026-12-30: the approval of the second comparison run
+
+The run with the updated tool lock waited for the same approval. Answer: "Approved it".
