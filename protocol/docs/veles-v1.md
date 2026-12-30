@@ -347,7 +347,9 @@ IDs, never line numbers. Anchors are stable section IDs
     all pairing IDs (phone-side).
   - The rolling budget holds when sharing, Bluetooth or the app is stopped and
     started again; an attempt leaves it after 300 seconds, or with a restart of
-    the phone. A new window has a new `pairing_id` and its own per-ID budget:
+    the phone. When the phone cannot read its boot count, a restart does not
+    reliably clear the budget: saved attempts whose time is not after the
+    current elapsed time are kept until they age out. A new window has a new `pairing_id` and its own per-ID budget:
     the window and its `pairing_id` live in memory and end with the process.
   - Exactly one SPAKE2 operation in flight phone-side; a second concurrent
     pairing execution is rejected generically without consuming an attempt.
