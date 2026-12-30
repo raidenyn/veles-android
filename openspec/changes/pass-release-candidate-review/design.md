@@ -79,7 +79,12 @@ the validated reports. `gate-installer` uploads it. `release_assets.py stage` ge
 - The worker's admission also requires `now < expiresAt` and that `copyId` was not cancelled. It is asked at every existing admission point, the last one directly before the write. The worker forgets an id when its copy ends; a cancel for an unknown id does nothing and is not stored.
 - The write message to the clipboard page still has only the code and the operation id. The worker's approval carries the end
   time (null for the diagnostic copy), and the clipboard page checks it directly before the write, so an approval that arrives
-  late writes nothing. The page sends the earlier of its two clocks as a wall-clock end time (`now + time left`).
+  late writes nothing. The page sends the earlier of its two clocks as a wall-clock end time (`now + time left`). The worker
+  also counts that time on its monotonic clock and answers with what is left; the clipboard page refuses once as much has
+  passed on its own monotonic clock since it asked, so a wall clock that is set back does not extend the code.
+- The approval is the commit point of a cancellation, directly before the write: a cancel that the worker takes after it has
+  answered does not stop that write. An answer in flight cannot be taken back, and another question would only move the same
+  gap. The end time still holds.
 - A cancelled or expired copy is shown as no result, not as a failure: `otp-automatic-copy` asks the user nothing about a code that is gone.
 
 Alternative: the worker looks the event up in session storage. Rejected: the page writes the store after it asks for the copy, so a good copy could be refused.

@@ -1,10 +1,16 @@
 import { describe, it, expect } from 'vitest';
+import { AutomaticCopies } from '../src/background/automatic-copies';
 import { setupOffscreen } from '../src/offscreen';
 
 describe('offscreen worker provenance and execution admission', () => {
     const DEADLINE = 100;
-    function rig(admitted: boolean, expiresAt: unknown = DEADLINE) {
-        const clock = { now: 99 };
+    function rig(
+        admitted: boolean,
+        expiresAt: unknown = DEADLINE,
+        remainingMillis: unknown = expiresAt === null ? null : DEADLINE - 99,
+        approve?: () => Promise<unknown>,
+    ) {
+        const clock = { now: 99, mono: 5_000 };
         let approvalTravel = 0;
         let listener!: (
             message: unknown,
@@ -30,8 +36,10 @@ describe('offscreen worker provenance and execution admission', () => {
                 },
             },
             sendMessage: async () => {
+                if (approve !== undefined) return approve();
                 clock.now += approvalTravel;
-                return { ok: admitted, expiresAt };
+                clock.mono += approvalTravel;
+                return { ok: admitted, expiresAt, remainingMillis };
             },
         };
         setupOffscreen(
@@ -49,6 +57,7 @@ describe('offscreen worker provenance and execution admission', () => {
                 },
             } as unknown as Document,
             () => clock.now,
+            () => clock.mono,
         );
         const message = {
             type: 'veles.clipboard.write',
@@ -62,7 +71,7 @@ describe('offscreen worker provenance and execution admission', () => {
                 if (!listener(value, from, resolve)) resolve(undefined);
             });
         const delayApproval = (ms: number) => (approvalTravel = ms);
-        return { send, message, sender, copies: () => copies, input, delayApproval };
+        return { send, message, sender, copies: () => copies, input, delayApproval, clock };
     }
     it('does not copy when the worker revokes execution admission', async () => {
         const r = rig(false);
@@ -93,6 +102,42 @@ describe('offscreen worker provenance and execution admission', () => {
         const r = rig(true, end);
         expect(await r.send()).toEqual({ ok: false, operationId: r.message.operationId });
         expect(r.copies()).toBe(0);
+    });
+    it.each([false, '1', Number.NaN, null])(
+        'refuses an approval with %s time left',
+        async (left) => {
+            const r = rig(true, DEADLINE, left);
+            expect(await r.send()).toEqual({ ok: false, operationId: r.message.operationId });
+            expect(r.copies()).toBe(0);
+        },
+    );
+    // The wall clock is set back while the approval travels, so only the monotonic time can tell.
+    it.each([
+        [0, true],
+        [1, false],
+        [2, false],
+    ])('counts the time of an approval that travels %i ms on its own clock', async (ms, ok) => {
+        const worker = { wall: 10_000, mono: 0 };
+        const copies = new AutomaticCopies(
+            () => worker.wall,
+            () => worker.mono,
+        );
+        const copy = copies.begin('0b5c8d0e-2f5a-4c3e-9a4b-1d2e3f405162', 11_000);
+        const r = rig(true, null, null, async () => {
+            worker.mono = 999;
+            worker.wall = 10_999;
+            const approval = {
+                ok: copy?.live(),
+                expiresAt: copy?.end.expiresAt,
+                remainingMillis: copy?.end.remaining(),
+            };
+            r.clock.mono += ms;
+            r.clock.now = 10_499 + ms;
+            return approval;
+        });
+
+        expect(await r.send()).toEqual({ ok, operationId: r.message.operationId });
+        expect(r.copies()).toBe(ok ? 1 : 0);
     });
     it('copies a code with letters exactly as it is', async () => {
         const r = rig(true);

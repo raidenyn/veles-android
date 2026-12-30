@@ -3,8 +3,8 @@
 ### Requirement: A waiting copy ends with its code
 An automatic copy that waits MUST NOT write to the clipboard after its event expired, or after the event left the page for
 another reason, such as the removal of its phone, a reset, or newer events that pushed it out. The service worker MUST check this directly before the write. The
-clipboard page MUST get only the code, the id of the request and, with the approval, the end time, and MUST check that
-time directly before the write. A code that was already written stays in the clipboard.
+clipboard page MUST get only the code, the id of the request and, with the approval, the end time and the time that is left,
+and MUST check both directly before the write, the second on its own monotonic clock. A code that was already written stays in the clipboard.
 
 #### Scenario: Code expires while the copy waits
 - **WHEN** a copy waits for the clipboard page and the lifetime of its event ends

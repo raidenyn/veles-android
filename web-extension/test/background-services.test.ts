@@ -135,7 +135,13 @@ function rig(channel?: 'production' | 'development') {
     const locks = {
         request: (_name: string, _options: unknown, callback: () => Promise<unknown>) => callback(),
     };
-    setupBackgroundServices(api as unknown as typeof chrome, locks, channel, () => clock.now);
+    setupBackgroundServices(
+        api as unknown as typeof chrome,
+        locks,
+        channel,
+        () => clock.now,
+        () => 0,
+    );
     const sender = {
         id: 'extension',
         url: 'chrome-extension://extension/connector.html',
@@ -371,7 +377,9 @@ describe('automatic copy in the worker', () => {
         const r = await autoCopy(true);
 
         expect(await r.send(r.message)).toEqual({ ok: true });
-        expect(r.commits).toEqual([{ ok: true, expiresAt: r.message.expiresAt }]);
+        expect(r.commits).toEqual([
+            { ok: true, expiresAt: r.message.expiresAt, remainingMillis: 60_000 },
+        ]);
         expect(r.writes).toHaveLength(1);
         expect(Object.keys(r.writes[0] as object).sort()).toEqual([
             'code',
@@ -470,7 +478,9 @@ describe('a waiting automatic copy in the worker', () => {
         const r = await autoCopy(true);
         const sent = r.send(r.message);
         await vi.waitFor(() =>
-            expect(r.commits).toEqual([{ ok: true, expiresAt: r.message.expiresAt }]),
+            expect(r.commits).toEqual([
+                { ok: true, expiresAt: r.message.expiresAt, remainingMillis: 60_000 },
+            ]),
         );
 
         await r.cancel(r.message.copyId);
@@ -492,7 +502,10 @@ describe('a waiting automatic copy in the worker', () => {
 
         expect(await first).toEqual({ ok: false });
         expect(await second).toEqual({ ok: true });
-        expect(r.commits).toEqual([{ ok: false }, { ok: true, expiresAt: other.expiresAt }]);
+        expect(r.commits).toEqual([
+            { ok: false },
+            { ok: true, expiresAt: other.expiresAt, remainingMillis: 60_000 },
+        ]);
         expect(r.writes.at(-1)).toMatchObject({ code: '123456' });
     });
 

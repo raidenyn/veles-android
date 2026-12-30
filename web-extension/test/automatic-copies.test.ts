@@ -8,8 +8,12 @@ const UNKNOWN = '11111111-2222-4333-8444-555555555555';
 
 function rig() {
     let now = 1_000;
-    const copies = new AutomaticCopies(() => now);
-    return { copies, now: () => now, at: (ms: number) => (now = ms) };
+    let mono = 0;
+    const copies = new AutomaticCopies(
+        () => now,
+        () => mono,
+    );
+    return { copies, at: (ms: number) => (now = ms), after: (ms: number) => (mono = ms) };
 }
 
 describe('the waiting automatic copies of the worker', () => {
@@ -17,9 +21,21 @@ describe('the waiting automatic copies of the worker', () => {
         const r = rig();
         const admit = r.copies.begin(ID, 2_000);
 
-        expect(admit?.()).toBe(true);
+        expect(admit?.live()).toBe(true);
         r.at(2_000);
-        expect(admit?.()).toBe(false);
+        expect(admit?.live()).toBe(false);
+    });
+
+    it('ends on the monotonic clock when the wall clock is set back', () => {
+        const r = rig();
+        const copy = r.copies.begin(ID, 2_000);
+
+        r.at(500);
+        r.after(999);
+        expect(copy?.live()).toBe(true);
+        expect(copy?.end.remaining()).toBe(1);
+        r.after(1_000);
+        expect(copy?.live()).toBe(false);
     });
 
     it.each([
@@ -38,7 +54,7 @@ describe('the waiting automatic copies of the worker', () => {
 
         copies.cancel(ID);
 
-        expect(admit?.()).toBe(false);
+        expect(admit?.live()).toBe(false);
     });
 
     it('takes a cancel only with the token of the copy', () => {
@@ -46,9 +62,9 @@ describe('the waiting automatic copies of the worker', () => {
         const admit = copies.begin(ID, 2_000, 'token');
 
         expect(copies.cancel(ID, 'other')).toBe(false);
-        expect(admit?.()).toBe(true);
+        expect(admit?.live()).toBe(true);
         expect(copies.cancel(ID, 'token')).toBe(true);
-        expect(admit?.()).toBe(false);
+        expect(admit?.live()).toBe(false);
     });
 
     it('stores nothing for the cancel of an unknown id', () => {
@@ -56,7 +72,7 @@ describe('the waiting automatic copies of the worker', () => {
 
         copies.cancel(UNKNOWN);
 
-        expect(copies.begin(UNKNOWN, 2_000)?.()).toBe(true);
+        expect(copies.begin(UNKNOWN, 2_000)?.live()).toBe(true);
     });
 
     it('takes an id again only after its copy ended', () => {
@@ -67,6 +83,6 @@ describe('the waiting automatic copies of the worker', () => {
         copies.cancel(ID);
         copies.end(ID);
 
-        expect(copies.begin(ID, 2_000)?.()).toBe(true);
+        expect(copies.begin(ID, 2_000)?.live()).toBe(true);
     });
 });

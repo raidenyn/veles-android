@@ -1,5 +1,5 @@
 import { LifecycleCoordinator } from './lifecycle';
-import { ClipboardCoordinator } from './clipboard';
+import { ClipboardCoordinator, type CopyEnd } from './clipboard';
 import { AutomaticCopies } from './automatic-copies';
 import { readAutomaticCopy, turnsOff } from '../delivery/copy-setting';
 import { HISTORY_KEY } from '../delivery/history-store';
@@ -33,6 +33,7 @@ export function setupBackgroundServices(
     locks: StealableLocks = navigator.locks as unknown as StealableLocks,
     channel: 'production' | 'development' = __VELES_CHANNEL__,
     now: () => number = () => Date.now(),
+    monotonic: () => number = () => performance.now(),
 ): void {
     const badge = createHistoryBadge(api, locks, now);
     const lifecycle = new LifecycleCoordinator({
@@ -45,7 +46,7 @@ export function setupBackgroundServices(
     });
     interface Admission {
         admit: () => Promise<boolean>;
-        expiresAt: number | null;
+        end: CopyEnd | null;
     }
     const admissions = new Map<string, Admission>();
     const clipboard = new ClipboardCoordinator({
@@ -58,9 +59,9 @@ export function setupBackgroundServices(
                 justification: 'Copy a one-time code to the clipboard',
             });
         },
-        write: async (code, admit, expiresAt) => {
+        write: async (code, admit, end) => {
             const operationId = crypto.randomUUID();
-            admissions.set(operationId, { admit, expiresAt });
+            admissions.set(operationId, { admit, end });
             try {
                 const result: unknown = await api.runtime.sendMessage({
                     type: 'veles.clipboard.write',
@@ -87,7 +88,7 @@ export function setupBackgroundServices(
     api.storage.local.onChanged.addListener((changes) => {
         if (turnsOff(changes)) turnOffs++;
     });
-    const copies = new AutomaticCopies(now);
+    const copies = new AutomaticCopies(now, monotonic);
     const fromConnector = (sender: chrome.runtime.MessageSender): boolean =>
         sender.id === api.runtime.id &&
         sender.url === api.runtime.getURL('connector.html') &&
@@ -103,16 +104,15 @@ export function setupBackgroundServices(
     ): Promise<{ ok: boolean }> => {
         const arrived = turnOffs;
         // Registered before the first await, so that a cancel which follows finds it.
-        const live = copies.begin(value.copyId, value.expiresAt, value.token);
-        if (live === null) return { ok: false };
+        const copy = copies.begin(value.copyId, value.expiresAt, value.token);
+        if (copy === null) return { ok: false };
         const admit = async () =>
             (await lifecycle.valid(value.token, sender)) &&
             (await readAutomaticCopy(api.storage.local)) &&
             turnOffs === arrived &&
-            live();
+            copy.live();
         try {
-            // `begin` accepted the end time, so it is a finite number.
-            return await clipboard.copy(value.code, admit, value.expiresAt as number);
+            return await clipboard.copy(value.code, admit, copy.end);
         } finally {
             copies.end(value.copyId as string);
         }
@@ -131,7 +131,7 @@ export function setupBackgroundServices(
     const commit = async (
         value: Record<string, unknown>,
         sender: chrome.runtime.MessageSender,
-    ): Promise<{ ok: boolean; expiresAt?: number | null }> => {
+    ): Promise<{ ok: boolean; expiresAt?: number | null; remainingMillis?: number | null }> => {
         if (
             sender.id !== api.runtime.id ||
             sender.tab !== undefined ||
@@ -142,7 +142,12 @@ export function setupBackgroundServices(
         const admission = admissions.get(value.operationId);
         admissions.delete(value.operationId);
         if (admission === undefined || !(await admission.admit())) return { ok: false };
-        return { ok: true, expiresAt: admission.expiresAt };
+        const { end } = admission;
+        return {
+            ok: true,
+            expiresAt: end?.expiresAt ?? null,
+            remainingMillis: end?.remaining() ?? null,
+        };
     };
     api.tabs.onUpdated.addListener((id, change) => {
         if (change.frozen === true || change.discarded === true)
