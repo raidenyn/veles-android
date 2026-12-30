@@ -100,8 +100,8 @@ use crate::closejoin::{
 use crate::fragment::LinkCapacity;
 use crate::ingress::BackendEvents;
 use crate::macos_link::{
-    Clock, ConnectMark, ConnectResult, Flow, LinkHold, LinkLedger, Notification, OsLink, Preopen,
-    ReleaseBudgets, drain_preopen, loss_terminal, on_update, release, spawn_isolated,
+    Clock, ConnectMark, Flow, LinkHold, LinkLedger, Notification, OsLink, Preopen, ReleaseBudgets,
+    drain_preopen, loss_terminal, on_update, release, spawn_isolated,
 };
 use crate::macos_map::{
     Authorization, BatchCheck, BoundedSet, OsError, capacity_failure, check_before_batch, classify,
@@ -172,7 +172,13 @@ async fn shared_adapter() -> Result<Adapter, Failure> {
                         ledger().record_loss();
                     }
                 },
-                |id| ledger().record_end(&id.to_string()),
+                |id, failure| {
+                    let link = id.to_string();
+                    match failure {
+                        Some(kind) => ledger().record_connect_failure(&link, os_error(kind)),
+                        None => ledger().record_end(&link),
+                    }
+                },
                 |id| ledger().record_connect(&id.to_string()),
             )
         })
@@ -181,8 +187,8 @@ async fn shared_adapter() -> Result<Adapter, Failure> {
         .ok_or(Failure::new("no_adapter", false))
 }
 
-fn os_error(error: &bluest::Error) -> OsError {
-    match error.kind() {
+fn os_error(kind: ErrorKind) -> OsError {
+    match kind {
         ErrorKind::AdapterUnavailable => OsError::AdapterUnavailable,
         ErrorKind::NotAuthorized => OsError::NotAuthorized,
         ErrorKind::NotSupported => OsError::NotSupported,
@@ -252,7 +258,7 @@ async fn bounded<T>(
         _ = cancel.cancelled() => Err(Stop::Cancelled),
         result = tokio::time::timeout_at(deadline, future) => match result {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(error)) => Err(Stop::Failed(classify(os_error(&error), stage))),
+            Ok(Err(error)) => Err(Stop::Failed(classify(os_error(error.kind()), stage))),
             Err(_) => Err(Stop::Failed(classify(OsError::Timeout, stage))),
         },
     }
@@ -388,7 +394,7 @@ async fn scan_body(
         _ = cancel.cancelled() => return Ok(()),
         powered = tokio::time::timeout_at(deadline, adapter.wait_available()) => match powered {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(classify(os_error(&error), "scan_start")),
+            Ok(Err(error)) => return Err(classify(os_error(error.kind()), "scan_start")),
             Err(_) => return Err(unavailable_timeout(authorization())),
         },
     }
@@ -398,7 +404,7 @@ async fn scan_body(
         _ = cancel.cancelled() => return Ok(()),
         stream = adapter.scan(&services) => match stream {
             Ok(stream) => stream,
-            Err(error) => return Err(classify(os_error(&error), "scan_start")),
+            Err(error) => return Err(classify(os_error(error.kind()), "scan_start")),
         },
     };
     *stopped_stream = true;
@@ -537,7 +543,7 @@ async fn connect(
             let mark = Arc::clone(&mark);
             adapter.issue_connect_with(device, move || ledger().mark_issued(&link, &mark))
         })
-        .map_err(|error| Stop::Failed(classify(os_error(&error), "gatt_connect")))?;
+        .map_err(|error| Stop::Failed(classify(os_error(error.kind()), "gatt_connect")))?;
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(Stop::Cancelled),
@@ -547,17 +553,7 @@ async fn connect(
         return Err(Stop::Failed(classify(OsError::Timeout, "gatt_connect")));
     };
     held.completed(attempt, result).defuse();
-    match result {
-        ConnectResult::Connected => Ok(()),
-        ConnectResult::Ended => Err(Stop::Failed(classify(
-            OsError::ConnectionFailed,
-            "gatt_connect",
-        ))),
-        ConnectResult::RadioOff => Err(Stop::Failed(classify(
-            OsError::AdapterUnavailable,
-            "gatt_connect",
-        ))),
-    }
+    result.outcome().map_err(Stop::Failed)
 }
 
 /// Connects, discovers the Veles service/write/notify characteristics and proves the link
@@ -721,7 +717,7 @@ async fn write_batch(write: &Characteristic, frames: &[Payload]) -> Result<(), F
             .await
         {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(classify(os_error(&error), "write")),
+            Ok(Err(error)) => return Err(classify(os_error(error.kind()), "write")),
             Err(_) => return Err(Failure::new("write_timeout", true)),
         }
     }

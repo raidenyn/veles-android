@@ -9,6 +9,7 @@ use tracing::{debug, warn};
 
 use super::dispatch::Dispatched;
 use super::DeviceId;
+use crate::error::ErrorKind;
 use crate::{AdvertisementData, BluetoothUuidExt, ConnectionEvent, Uuid};
 
 #[derive(Clone)]
@@ -124,11 +125,11 @@ pub enum PeripheralEvent {
 }
 
 // VELES PATCH (see VELES-PATCH.md): `on_state` is told of each state callback, `true` for powered-on; `on_end` of each
-// disconnect and failed-connect callback; `on_connect` of each connected callback. All run on the CoreBluetooth queue
+// disconnect and failed-connect callback, with the error kind of a failed connect; `on_connect` of each connected callback. All run on the CoreBluetooth queue
 // and must not call `bluest`.
 pub(crate) struct Observers {
     pub on_state: Option<Box<dyn Fn(bool) + Send + Sync>>,
-    pub on_end: Option<Box<dyn Fn(DeviceId) + Send + Sync>>,
+    pub on_end: Option<Box<dyn Fn(DeviceId, Option<ErrorKind>) + Send + Sync>>,
     pub on_connect: Option<Box<dyn Fn(DeviceId) + Send + Sync>>,
 }
 
@@ -144,19 +145,21 @@ impl std::fmt::Debug for Observers {
 
 impl Observers {
     // VELES PATCH (see VELES-PATCH.md): the identifier as `DeviceImpl::id` builds it, read on the queue.
-    fn end(&self, peripheral: &CBPeripheral) {
-        Self::tell(&self.on_end, peripheral);
+    fn end(&self, peripheral: &CBPeripheral, failure: Option<ErrorKind>) {
+        if let Some(on_end) = &self.on_end {
+            on_end(Self::id(peripheral), failure);
+        }
     }
 
     fn connect(&self, peripheral: &CBPeripheral) {
-        Self::tell(&self.on_connect, peripheral);
+        if let Some(on_connect) = &self.on_connect {
+            on_connect(Self::id(peripheral));
+        }
     }
 
-    fn tell(observer: &Option<Box<dyn Fn(DeviceId) + Send + Sync>>, peripheral: &CBPeripheral) {
-        if let Some(observer) = observer {
-            let identifier = unsafe { peripheral.identifier() };
-            observer(DeviceId(Uuid::from_bluetooth_bytes(&identifier.as_bytes()[..])));
-        }
+    fn id(peripheral: &CBPeripheral) -> DeviceId {
+        let identifier = unsafe { peripheral.identifier() };
+        DeviceId(Uuid::from_bluetooth_bytes(&identifier.as_bytes()[..]))
     }
 }
 
@@ -215,7 +218,7 @@ define_class!(
             error: Option<&NSError>,
         ) {
             // VELES PATCH (see VELES-PATCH.md): ahead of every broadcast.
-            self.ivars().observers.end(peripheral);
+            self.ivars().observers.end(peripheral, None);
             unsafe {
                 let sender = &self.ivars().sender;
                 if let Some(delegate) = peripheral
@@ -286,7 +289,8 @@ define_class!(
         #[unsafe(method(centralManager:didFailToConnectPeripheral:error:))]
         fn did_fail_to_connect(&self, _central: &CBCentralManager, peripheral: &CBPeripheral, error: Option<&NSError>) {
             // VELES PATCH (see VELES-PATCH.md): ahead of the broadcast.
-            self.ivars().observers.end(peripheral);
+            let failure = error.map(|e| crate::Error::from_nserror(e.retain()).kind());
+            self.ivars().observers.end(peripheral, failure);
             let _ = self.ivars().sender.try_broadcast(CentralEvent::ConnectFailed {
                 peripheral: unsafe { Dispatched::retain(peripheral) },
                 error: error.map(|e| e.retain()),

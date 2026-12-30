@@ -13,7 +13,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use veles_ble_host::admission::{AdmissionGate, STAGED_DATA_EVENTS_MAX};
-use veles_ble_host::backend::BackendEvent;
+use veles_ble_host::backend::{BackendEvent, Failure};
 use veles_ble_host::buffer::Payload;
 use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
@@ -23,6 +23,7 @@ use veles_ble_host::macos_link::{
     LinkLedger, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, held_kind, on_update,
     release, spawn_isolated,
 };
+use veles_ble_host::macos_map::OsError;
 
 const CONN: u64 = 5;
 const PHONE: &str = "phone-a";
@@ -856,7 +857,10 @@ fn an_end_wins_over_an_earlier_connect() {
     ledger.mark_issued(PHONE, &mark);
     ledger.record_connect(PHONE);
     ledger.record_end(PHONE);
-    assert_eq!(result_of(&ledger, &mark), Poll::Ready(ConnectResult::Ended));
+    assert_eq!(
+        result_of(&ledger, &mark),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
 }
 
 #[test]
@@ -912,6 +916,47 @@ fn an_unissued_mark_stays_pending() {
     assert_eq!(result_of(&ledger, &mark), Poll::Pending);
 }
 
+#[test]
+fn a_failed_connect_keeps_its_error_kind() {
+    for (error, code, retryable) in [
+        (OsError::Timeout, "setup_timeout", true),
+        (OsError::NotSupported, "le_unsupported", false),
+        (OsError::ConnectionFailed, "gatt_connect", true),
+        (OsError::Other, "gatt_connect", true),
+    ] {
+        let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+        ledger.mark_issued(PHONE, &mark);
+        ledger.record_connect_failure(PHONE, error);
+        let Poll::Ready(result) = result_of(&ledger, &mark) else {
+            panic!("no result for {error:?}");
+        };
+        assert_eq!(result.outcome(), Err(Failure::new(code, retryable)));
+    }
+}
+
+#[test]
+fn a_successful_and_a_radio_off_result_have_their_outcomes() {
+    assert_eq!(ConnectResult::Connected.outcome(), Ok(()));
+    assert_eq!(
+        ConnectResult::RadioOff.outcome(),
+        Err(Failure::new("radio_off", true))
+    );
+}
+
+#[test]
+fn a_failure_of_an_earlier_connect_is_not_carried_over() {
+    let ledger = LinkLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &first);
+    ledger.record_connect_failure(PHONE, OsError::NotSupported);
+    ledger.mark_issued(PHONE, &second);
+    ledger.record_end(PHONE);
+    assert_eq!(
+        result_of(&ledger, &second),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
+}
+
 // ---- forgotten links ----------------------------------------------------------------------------------------
 
 #[test]
@@ -935,7 +980,10 @@ fn a_newer_connect_keeps_the_record() {
     ledger.forget(PHONE, &a);
     assert_eq!(ledger.links(), 1);
     ledger.record_end(PHONE);
-    assert_eq!(result_of(&ledger, &b), Poll::Ready(ConnectResult::Ended));
+    assert_eq!(
+        result_of(&ledger, &b),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
 }
 
 #[test]
@@ -986,7 +1034,7 @@ fn kept(hold: &mut LinkHold<&'static str>) -> Option<(&'static str, Held)> {
 fn a_completed_connect_keeps_the_phone_for_the_release() {
     for (result, held) in [
         (ConnectResult::Connected, Held::Established),
-        (ConnectResult::Ended, Held::Nothing),
+        (ConnectResult::Ended(OsError::Timeout), Held::Nothing),
         (ConnectResult::RadioOff, Held::PendingConnect),
     ] {
         let ledger = LinkLedger::default();

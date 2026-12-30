@@ -91,7 +91,7 @@ impl AdapterImpl {
     // VELES PATCH (see VELES-PATCH.md)
     pub async fn with_observers(
         on_state: impl Fn(bool) + Send + Sync + 'static,
-        on_end: impl Fn(DeviceId) + Send + Sync + 'static,
+        on_end: impl Fn(DeviceId, Option<ErrorKind>) + Send + Sync + 'static,
         on_connect: impl Fn(DeviceId) + Send + Sync + 'static,
     ) -> Option<Self> {
         Self::create(Observers {

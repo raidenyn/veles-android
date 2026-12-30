@@ -31,6 +31,7 @@ use std::time::Duration;
 use crate::admission::{AdmissionGate, Push, STAGED_DATA_EVENTS_MAX};
 use crate::backend::{BackendEvent, Failure, Token};
 use crate::buffer::Payload;
+use crate::macos_map::{OsError, classify};
 
 /// One item of a link's notification stream.
 #[derive(Debug, PartialEq, Eq)]
@@ -152,6 +153,8 @@ struct LinkCounts {
     ends: u64,
     /// The newest connect issued to the link.
     issue: u64,
+    /// The error kind of a failed connect since that issue.
+    failure: Option<OsError>,
 }
 
 /// One connect as it was when it was issued: its phone and the counts.
@@ -192,7 +195,9 @@ impl LedgerState {
         if self.losses > at.losses {
             Some(ConnectResult::RadioOff)
         } else if now.ends > at.counts.ends {
-            Some(ConnectResult::Ended)
+            Some(ConnectResult::Ended(
+                now.failure.unwrap_or(OsError::ConnectionFailed),
+            ))
         } else {
             (now.connects > at.counts.connects).then_some(ConnectResult::Connected)
         }
@@ -254,11 +259,22 @@ impl LinkLedger {
         });
     }
 
-    /// Only the CoreBluetooth callbacks that end one link (a disconnect, a failed connect) may
-    /// call this: it is the native completion that releases every connect to `link` marked before
+    /// Only the CoreBluetooth callbacks that end one link (a disconnect, a failed connect through
+    /// [`LinkLedger::record_connect_failure`]) may call this: it is the native completion that releases every connect to `link` marked before
     /// it. A link that never had a connect issued is ignored.
     pub fn record_end(&self, link: &str) {
         self.record(|state| state.count(link, |counts| counts.ends += 1));
+    }
+
+    /// Only the CoreBluetooth failed-connect callback may call this: [`LinkLedger::record_end`]
+    /// that also keeps the kind of the error for the connect's result.
+    pub fn record_connect_failure(&self, link: &str, error: OsError) {
+        self.record(|state| {
+            state.count(link, |counts| {
+                counts.ends += 1;
+                counts.failure = Some(error);
+            })
+        });
     }
 
     /// Only the CoreBluetooth connected callback may call this. A link that never had a connect
@@ -279,6 +295,7 @@ impl LinkLedger {
         let issue = state.issues;
         let entry = state.links.entry(link.to_owned()).or_default();
         entry.issue = issue;
+        entry.failure = None;
         let counts = *entry;
         let _ = mark.0.set(Issued {
             link: link.to_owned(),
@@ -367,9 +384,21 @@ impl Drop for EndedSince<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectResult {
     Connected,
-    /// The connect failed or the link already ended.
-    Ended,
+    /// The connect failed or the link already ended, with the kind of the failure.
+    Ended(OsError),
     RadioOff,
+}
+
+impl ConnectResult {
+    /// The connect's success, or the bounded failure that the phone's `connect` is answered with.
+    pub fn outcome(self) -> Result<(), Failure> {
+        let error = match self {
+            Self::Connected => return Ok(()),
+            Self::Ended(error) => error,
+            Self::RadioOff => OsError::AdapterUnavailable,
+        };
+        Err(classify(error, "gatt_connect"))
+    }
 }
 
 /// The future of [`LinkLedger::connected_since`]. Dropping it removes its waiter.
@@ -486,7 +515,7 @@ impl<D: Clone> LinkHold<D> {
     pub fn completed<G>(&mut self, attempt: Attempt<G>, result: ConnectResult) -> G {
         match result {
             ConnectResult::Connected => self.connected = true,
-            ConnectResult::Ended => self.os_ended = true,
+            ConnectResult::Ended(_) => self.os_ended = true,
             ConnectResult::RadioOff => {}
         }
         attempt.0
