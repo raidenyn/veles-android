@@ -115,9 +115,11 @@
                   "docs/dev/specs/otp-automatic-copy",
                   "docs/dev/specs/multi-peer-isolation",
                   "docs/dev/specs/chrome-connector-page",
+                  "docs/dev/specs/extension-release-package",
                   "docs/dev/specs/native-bridge-acceptance",
                   "docs/dev/specs/native-host-launch",
-                  "docs/dev/specs/native-link-release"
+                  "docs/dev/specs/native-link-release",
+                  "docs/dev/specs/installer-package-trust"
                 ]
               },
               {
@@ -138,9 +140,16 @@
                 ]
               },
               {
+                "group": "Gate D",
+                "pages": [
+                  "docs/dev/specs/gate-d-evidence-matrix"
+                ]
+              },
+              {
                 "group": "Build, CI and release",
                 "pages": [
                   "docs/dev/specs/ci-pipeline",
+                  "docs/dev/specs/supply-chain-policy",
                   "docs/dev/specs/component-versioning",
                   "docs/dev/specs/release-publishing",
                   "docs/dev/specs/pr-last-green-selection",

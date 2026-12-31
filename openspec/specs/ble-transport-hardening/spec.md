@@ -66,6 +66,10 @@ The build MUST provide a check that fails when the merged release manifest reque
 - **WHEN** the application or a library adds a permission, such as `BLUETOOTH_SCAN` or `ACCESS_FINE_LOCATION`, to the merged release manifest
 - **THEN** the check fails and names the permission
 
+#### Scenario: Libraries that nothing uses
+- **WHEN** the recorded list is read
+- **THEN** it holds none of `WAKE_LOCK`, `ACCESS_NETWORK_STATE` and `RECEIVE_BOOT_COMPLETED`
+
 ### Requirement: Private connected-device service in release
 The same check MUST fail when the sharing service in the merged release manifest is exported, when its foreground type is not exactly `connectedDevice`, or when another service declares a foreground type.
 
