@@ -78,7 +78,7 @@ On both computers: the pairing succeeds, the phone's row says "Connected", also 
 
 ## Native tests
 
-CI runs no Windows test with the feature `debug-fixture-trust`, so they ran on the Windows computer.
+At the time of this run CI ran no Windows test with the feature `debug-fixture-trust`, so they ran on the Windows computer. Since `c2146f11` CI runs them (note of 2026-12-31).
 
 | Test | Result |
 | --- | --- |

@@ -127,6 +127,7 @@ Source: criteria
 - The benchmark was not repeated after the review fixes: no code on the measured path changed.
 - Verify found the review rows outdated under D12 after the D13 checks; rounds 8 to 12 closed that.
 - The history browser test and the clipboard step of the host browser test fail on the development container; CI runs both.
+- Head review, round 1: one low finding (the device-run record and the pull request still said that CI runs no Windows test with the fixture trust), fixed.
 
 ## Open Questions
 
