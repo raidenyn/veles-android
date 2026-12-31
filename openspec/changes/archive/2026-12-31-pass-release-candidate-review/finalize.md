@@ -10,9 +10,9 @@
 ## Branch state
 - **Branch**: `feat/103-otp-21-pass-release-candidate-security-p`
 - **Base branch**: `master`
-- **Final state**: `pending`
-- **PR URL**: `pending`
-- **Archive**: `pending`
+- **Final state**: `pr-updated`
+- **PR URL**: `https://github.com/raidenyn/veles-android/pull/282`
+- **Archive**: `openspec/changes/archive/2026-12-31-pass-release-candidate-review/`, specs synced: yes
 
 ## Workspace
 - **Worktree**: `/home/dev/.t3/worktrees/veles-android/feat-103-otp-21-pass-re-5b0a4a2c4c01e6d5`
