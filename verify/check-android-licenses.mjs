@@ -46,6 +46,14 @@ export function licenceProblems(bom, policy, allowed) {
   ];
 }
 
+// A declaration that adds to the release app in a form that this check cannot compare with the list,
+// such as a local JAR or a project.
+function unreadDeclarations(build) {
+  const release = /^\s*(?:add\(\s*)?"?(?:release)?(?:[Ii]mplementation|[Aa]pi|[Rr]untimeOnly)\b.*$/gm;
+  return (build.match(release) ?? []).map((line) => line.trim())
+    .filter((line) => !/^implementation\((?:libs\.[\w.]+|composeBom)\)$/.test(line));
+}
+
 // `group:artifact` of every `implementation(libs.…)` of the app.
 async function declaredModules(root) {
   const catalog = await readFile(join(root, 'android', 'gradle', 'libs.versions.toml'), 'utf8');
@@ -54,6 +62,8 @@ async function declaredModules(root) {
     modules.set(alias.replaceAll('-', '.'), table ?? short);
   }
   const build = await readFile(join(root, 'android', 'app', 'build.gradle.kts'), 'utf8');
+  const unread = unreadDeclarations(build);
+  if (unread.length > 0) throw mismatch(`dependency declarations that the check cannot read: ${unread.join('; ')}`);
   return [...build.matchAll(/^\s+implementation\(libs\.([\w.]+)\)/gm)].map(([, alias]) => {
     if (!modules.has(alias)) throw mismatch(`libs.${alias} is not a library of libs.versions.toml`);
     return modules.get(alias);

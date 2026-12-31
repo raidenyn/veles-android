@@ -54,6 +54,27 @@ const OTHER_STORES: [string, RegExp][] = [
     ['the cache', /\bcaches\.(open|match)\b/],
 ];
 
+/** Each `veles.` name of the package: storage keys and message names, reviewed against the data table. */
+const NAMES = new Set(
+    [
+        'clipboard.auto-copy clipboard.cancel clipboard.commit clipboard.write',
+        'connector.claim connector.claim-result connector.focus connector.focus-result',
+        'connector.owner connector.owner-here connector.owner-probe connector.owner-query',
+        'connector.ping connector.pong connector.release connector.tabId',
+        'history.badge-owner history.changed history.expiry history.v1',
+        'lifecycle. lifecycle.activate lifecycle.check lifecycle.end',
+        'pending-owner. settings.v1 trust.v1',
+    ]
+        .join(' ')
+        .split(' ')
+        .map((name) => `veles.${name}`),
+);
+
+const unreviewed = (release: Release): string[] =>
+    [...new Set(release.code.match(/(?<=["'`])veles\.[\w.-]*/g))]
+        .filter((name) => !NAMES.has(name))
+        .map((name) => `not reviewed: ${name}`);
+
 const network = (release: Release): string[] => releaseProblems(release.folder);
 
 export const STATEMENTS: Record<string, Proof> = {
@@ -200,7 +221,10 @@ export function coverageProblems(text: string): string[] {
 }
 
 export function releaseStatementProblems(release: Release): string[] {
-    return Object.entries(STATEMENTS).flatMap(([statement, proof]) =>
-        (proof.release?.(release) ?? []).map((problem) => `${problem} (${statement})`),
-    );
+    return [
+        ...unreviewed(release),
+        ...Object.entries(STATEMENTS).flatMap(([statement, proof]) =>
+            (proof.release?.(release) ?? []).map((problem) => `${problem} (${statement})`),
+        ),
+    ];
 }

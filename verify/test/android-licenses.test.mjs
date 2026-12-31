@@ -61,6 +61,23 @@ test('the list holds every library that the app declares for a release', async (
   assert.deepEqual(await directDependencyProblems(root, { components: [] }), ['androidx.core:core-ktx is declared but not in the list']);
 });
 
+for (const line of [
+  'implementation(files("libs/a.jar"))',
+  'implementation(fileTree("libs"))',
+  'implementation(project(":other"))',
+  'releaseImplementation(libs.androidx.core.ktx)',
+  'runtimeOnly("com.example:lib:1")',
+  'api(libs.androidx.core.ktx)',
+  '"implementation"(libs.androidx.core.ktx)',
+  'add("implementation", files("a.aar"))',
+]) {
+  test(`${line} fails the check`, async (t) => {
+    const root = await fixture(t);
+    await writeFile(join(root, 'android', 'app', 'build.gradle.kts'), `dependencies {\n    ${line}\n}\n`);
+    await assert.rejects(directDependencyProblems(root, { components: [] }), /cannot read/);
+  });
+}
+
 test('the app build file still declares libraries that this check can read', async () => {
   const problems = await directDependencyProblems(repository, { components: [] });
   assert.ok(problems.length > 20, `${problems.length}`);

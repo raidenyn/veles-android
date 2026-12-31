@@ -25,12 +25,13 @@ const DENIED_CRATES = new Set([
 ]);
 
 const CALLS = [
-  ['a network socket', /\b(?:Tcp(?:Stream|Listener|Socket)|UdpSocket|AF_INET6?|PF_INET6?|WSAStartup|getaddrinfo)\b|\bstd::net\b|\bstd::\{[^}]*(?<!unix::)\bnet::/],
-  ['a Windows network API', /Win32[:_]+Networking|Networking_Sockets|Web_Http|\b(?:WinHttp\w*|WinInet|InternetOpen\w*|URLDownloadTo\w+|ws2_32)\b/i],
+  ['a network socket', /\b(?:Tcp(?:Stream|Listener|Socket)|UdpSocket|AF_INET6?|PF_INET6?|WSAStartup|getaddrinfo)\b|\bstd::net\b|\bstd::\{[^;]*(?<!unix::)\bnet::/],
+  ['a Windows network API', /Win32[:_]+Networking|Networking_Sockets|Web_Http|\bWeb::Http\b|\bNetworking::(?:Sockets|WinSock|WinHttp|WinInet|BackgroundTransfer)\b|\bWin32::\{[^;]*\bNetworking::|\b(?:WinHttp\w*|WinInet|InternetOpen\w*|URLDownloadTo\w+|ws2_32)\b/i],
   ['a network framework', /\bimport\s+(?:Network|CFNetwork|WebKit)\b|\b(?:URLSession|NSURLSession|NSURLConnection|NWConnection|NWListener|CFSocket\w*|CFStreamCreatePairWithSocket\w*)\b/],
   ['a URL load', /\bURL\(\s*string\s*:|\bNSURL\(\s*string\s*:/],
   ['an installer download plugin', /\b(?:inetc|NSISdl|NScurl|nsisdl)::/i],
-  ['a download tool', /(?:Command::new\(\s*"|\bExec\w*\s+['"`]*)(?:curl|wget|bitsadmin|certutil)\b|\b(?:Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer)\b/i],
+  // By name, or by a path that ends in the name.
+  ['a download tool', /["'`][^"'`\n]*[\\/](?:curl|wget|bitsadmin|certutil)(?:\.exe)?["'`]|(?:Command::new\(\s*"|\bExec\w*\s+['"`]*)(?:curl|wget|bitsadmin|certutil)\b|\b(?:Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer)\b/i],
 ];
 
 async function filesUnder(root, path) {
@@ -45,8 +46,24 @@ async function lockProblems(root, lockfile) {
   return packages.filter(({ name }) => DENIED_CRATES.has(name)).map(({ name }) => `${lockfile}: denied crate ${name}`);
 }
 
+// A `use` statement that rustfmt split over lines is read as one line, numbered where it starts.
+function joinUses(lines) {
+  const joined = [...lines];
+  for (let start = 0; start < lines.length; start += 1) {
+    if (!/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*$/.test(lines[start])) continue;
+    let end = start;
+    while (end + 1 < lines.length && !lines[end].includes(';')) {
+      end += 1;
+      joined[start] += ` ${lines[end].trim()}`;
+      joined[end] = '';
+    }
+    start = end;
+  }
+  return joined;
+}
+
 async function sourceProblems(root, path) {
-  const lines = (await readFile(join(root, path), 'utf8')).split('\n');
+  const lines = joinUses((await readFile(join(root, path), 'utf8')).split('\n'));
   return lines.flatMap((line, index) => CALLS.filter(([, pattern]) => pattern.test(line)).map(([name]) => `${path}:${index + 1}: ${name}`));
 }
 

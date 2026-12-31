@@ -38,6 +38,7 @@ describe('Chrome Web Store statements and the release package', () => {
     });
 
     it.each([
+        ["chrome.storage.local.set({ 'veles.usage.v1': 1 })", 'not reviewed: veles.usage.v1'],
         ['chrome.storage.sync.set({})', 'used: synchronised storage'],
         ["localStorage.setItem('a', 'b')", 'used: web storage'],
         ["document.cookie = 'a'", 'used: cookies'],

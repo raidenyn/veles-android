@@ -247,7 +247,7 @@
       "case": "Software bill of materials of the shipped products",
       "claim": "Each shipped product has a software bill of materials; the shipped host and installer hold no Tauri crate (their Cargo.lock files)",
       "status": "AUTOMATED",
-      "not_shown": "The Android list has no lock file to compare with: it is only checked to hold each library that the app declares. The SwiftPM frontend and NSIS have no SBOM: their check allows no external Swift package and one pinned NSIS archive. Gradle plugins, the platform and standard libraries and the signed candidate",
+      "not_shown": "The Android list has no lock file to compare with: it is only checked to hold each library that the app declares, and a declaration that the check cannot read fails it. The SwiftPM frontend and NSIS have no SBOM: their check allows no external Swift package and one pinned NSIS archive. Gradle plugins, the platform and standard libraries and the signed candidate",
       "evidence": {
         "tests": [
           "verify/verify-sboms.mjs",
@@ -316,7 +316,7 @@
       "case": "Chrome Web Store texts",
       "claim": "The Chrome Web Store texts match what the extension does and asks for",
       "status": "AUTOMATED",
-      "not_shown": "The purpose section, and the listing and privacy form that will be typed into the store. How long data is kept is tied to existing tests by their titles. That the operating system's clipboard behaves as said, and the Bluetooth transport, which the host does",
+      "not_shown": "The purpose section, and the listing and privacy form that will be typed into the store. How long data is kept is tied to existing tests by their titles. That the operating system's clipboard behaves as said, and the Bluetooth transport, which the host does. A stored name without the veles. prefix or built from parts, and a new IndexedDB store, are not found",
       "evidence": {
         "tests": [
           "web-extension/test/store-texts.ts",
