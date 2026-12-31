@@ -32,10 +32,11 @@ async function newerBridge(stage) {
 async function keptInSessionOnly(page, value) {
     // The page shows a code before it has stored it.
     await page.waitForFunction(
-        async (received) =>
-            JSON.stringify(await chrome.storage.session.get('veles.history.v1')).includes(
-                `"code":"${received}"`,
-            ),
+        async (received) => {
+            const stored = await chrome.storage.session.get('veles.history.v1');
+            const entries = stored['veles.history.v1']?.entries ?? [];
+            return entries.some((entry) => entry.event?.code === received);
+        },
         value,
         { timeout: BOUND },
     );
