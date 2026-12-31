@@ -17,7 +17,7 @@
         "device-setup": "node test/device-matrix/setup.ts",
         "device-matrix": "node test/device-matrix/run.ts",
         "test:browser": "node scripts/test-browser.mjs && node scripts/test-history-browser.mjs && node scripts/test-host-browser.mjs",
-        "test:bundle": "VELES_RELEASE_CHANNEL=production vite build --outDir ../build/web-extension-release && vitest run test/bundle.test.ts test/release-bundle.test.ts",
+        "test:bundle": "VELES_RELEASE_CHANNEL=production vite build --outDir ../build/web-extension-release && vitest run test/bundle.test.ts test/release-bundle.test.ts test/store-texts-release.test.ts",
         "build": "vite build",
         "package": "vite build && node scripts/package.mjs",
         "package:release": "node scripts/package-release.mjs",

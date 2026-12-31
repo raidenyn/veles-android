@@ -4,8 +4,8 @@ description: "What the store listing of the extension says about its purpose, pe
 ---
 
 These are the texts for the Chrome Web Store listing and its privacy form. The extension is not published yet and has no
-store item ID: the builds in this repository use a placeholder ID. A test compares the permission table with the extension
-manifest.
+store item ID: the builds in this repository use a placeholder ID. Tests compare the statements about permissions, data
+and code with the packaged extension and with what it stores.
 
 ## Purpose
 
@@ -32,7 +32,7 @@ The extension asks for no access to websites and has no content script.
 | Data | Where it is kept | How long |
 |---|---|---|
 | Code, merchant, amount, currency, the phone that sent it, the id of the event, when the phone received it and how long the code lives | Browser session storage of the extension | Until the code expires (at most ten minutes), you remove the phone or reset the pairing, the extension cannot read its paired phones, a ready connection to the installed program fails while the connector page is open, or the browser closes. Closing or reloading the connector page keeps codes that have not expired |
-| Identities, names, settings, Bluetooth address hint and last-seen time of the paired phones, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
+| Identities, names, device type, pairing state and time, Bluetooth address hint and last-seen time of the paired phones, the id and public key of this computer, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |
 | The key of this computer, which cannot be exported | IndexedDB of the extension | Until the extension is removed or you reset the pairing |
 
 Nothing goes over the internet: the extension makes no network request and has no analytics. The codes come from your
