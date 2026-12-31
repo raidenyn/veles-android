@@ -1,9 +1,9 @@
 // The part "Versions": the released extension against a bridge that only speaks a newer API, and
 // against one that speaks it and the present one. The extension folder is the release build.
-/* global document */
+/* global chrome, document */
 import assert from 'node:assert/strict';
 
-import { code, shows } from './stage.mjs';
+import { BOUND, code, shows } from './stage.mjs';
 
 const UPDATE = /Update the .* or this extension/;
 
@@ -28,6 +28,22 @@ async function newerBridge(stage) {
     return page;
 }
 
+/** Which area of the released extension holds a received code, as the store texts say. */
+async function keptInSessionOnly(page, value) {
+    // The page shows a code before it has stored it.
+    await page.waitForFunction(
+        async (received) =>
+            JSON.stringify(await chrome.storage.session.get('veles.history.v1')).includes(received),
+        value,
+        { timeout: BOUND },
+    );
+    const local = await page.evaluate(async () =>
+        JSON.stringify(await chrome.storage.local.get(null)),
+    );
+    assert.doesNotMatch(local, new RegExp(`${value}|veles\\.history`));
+    console.log('ok: a received code is kept in session storage and not in local storage');
+}
+
 /** A bridge that also speaks a newer version works with the common one. */
 async function commonVersion(stage, page) {
     stage.hostVersions = '1,2';
@@ -39,6 +55,7 @@ async function commonVersion(stage, page) {
     await shows(page, code('135790'));
     assert.equal(await page.evaluate(() => document.querySelector('#synthetic-copy-button')), null);
     console.log('ok: a bridge with a newer version too uses the common one');
+    await keptInSessionOnly(page, '135790');
 }
 
 export async function versions(stage) {

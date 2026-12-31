@@ -116,17 +116,6 @@ async function checkCopy(toolbar, host) {
     console.log('ok: a refused copy says so and leaves the clipboard alone');
 }
 
-/** Which area of the real extension holds a received code, as the store texts say. */
-async function checkStorageArea({ page }) {
-    const [session, local] = await page.evaluate(async () => [
-        JSON.stringify((await chrome.storage.session.get('veles.history.v1'))['veles.history.v1']),
-        JSON.stringify(await chrome.storage.local.get(null)),
-    ]);
-    assert.match(session, /"665544"/);
-    assert.doesNotMatch(local, /665544|veles\.history/);
-    console.log('ok: a received code is kept in session storage and not in local storage');
-}
-
 /** That no phone is connected then is checked with an injected clock, by a unit test. */
 async function checkDamagedStore(stage) {
     const context = await stage.launch();
@@ -147,7 +136,6 @@ export async function toolbar(stage) {
     const devtools = await context.browser().newBrowserCDPSession();
     const parts = { devtools, stage, blank, page, context };
     await checkToolbar(parts, host);
-    await checkStorageArea(parts);
     await checkCopy(parts, host);
     await context.close();
     await checkDamagedStore(stage);

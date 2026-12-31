@@ -122,7 +122,7 @@ export const STATEMENTS: Record<string, Proof> = {
                 ['connector/codes.test.ts', 'keeps them when the port never became ready'],
                 ['connector/codes.test.ts', 'keeps them in the area when the page ends'],
                 [
-                    '../scripts/host-browser/toolbar.mjs',
+                    '../scripts/host-browser/versions.mjs',
                     'ok: a received code is kept in session storage and not in local storage',
                 ],
             ],
