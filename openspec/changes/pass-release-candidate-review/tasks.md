@@ -74,6 +74,6 @@ The pages in `docs/dev/specs/` and the entries in `docs.json` for the new capabi
   run (design D13).
 - [ ] 9.9 CI checks the release native libraries, the absence of a network client in the host and the installer, and the
   store texts (design D13).
-- [ ] 9.7 Every matrix row that this change can show has its proof; the rest says `NOT RUN` with the follow-up issue; both decisions are `OPEN`; the validator passes.
+- [x] 9.7 Every matrix row that this change can show has its proof; the rest says `NOT RUN` with the follow-up issue; both decisions are `OPEN`; the validator passes.
 
 After the last task: when the apply-completed lifecycle action for `openspec/schemas/superspec/entrypoints/apply-completed.md` is configured, follow it; otherwise follow the `apply:` block of `openspec/schemas/superspec/schema.yaml`, write the receipt as its `artifacts[id=apply].instruction` says, then verify.

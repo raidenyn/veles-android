@@ -135,10 +135,25 @@
       "platform": "automated",
       "case": "Independent rebuild of the installer inputs gives the same bytes",
       "claim": "Two builds on separate computers give the same installer inputs",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "PASS",
+      "not_shown": "Signed packages, the rebuild report of a release, and installer inputs changed after the compared commit",
       "evidence": {
-        "reason": "the comparison run of the pull request and the rebuild report of the release"
+        "commit": "81275d30d793b1e39b3dbd63ab47536d02621713",
+        "paths": [
+          "docs/evidence/gate-d/rebuild/windows.json",
+          "docs/evidence/gate-d/rebuild/macos.json"
+        ],
+        "identities": {
+          "app": "none: the installer inputs hold no Android app",
+          "extension": "none: the installer inputs hold no extension",
+          "host": "built from the compared commit; the reports give one hash of the inputs per platform",
+          "os": "GitHub-hosted Windows x86_64 and macOS arm64 runners",
+          "chrome": "none: no browser runs",
+          "adapter": "none: no Bluetooth is used"
+        },
+        "clock": "none: file bytes are compared",
+        "time": "2026-12-30",
+        "adjudication": "docs/evidence/gate-d/rebuild/README.md"
       }
     },
     {
