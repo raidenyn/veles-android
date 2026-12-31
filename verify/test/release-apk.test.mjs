@@ -19,7 +19,7 @@ function strings(names) {
 }
 
 // A shared library with a dynamic symbol table of `exports` and the further, empty `sections`.
-function elf({ wide = true, exports = CORE, sections = [] } = {}) {
+function elf({ wide = true, exports = CORE, sections = [], machine = wide ? 62 : 40 } = {}) {
   const [header, entry, symbol] = wide ? [64, 64, 24] : [52, 40, 16];
   const dynstr = strings(exports);
   const symbols = Buffer.alloc(symbol * (exports.length + 1));
@@ -50,6 +50,7 @@ function elf({ wide = true, exports = CORE, sections = [] } = {}) {
   head.write('\x7fELF', 'latin1');
   head[4] = wide ? 2 : 1;
   head[5] = 1;
+  head.writeUInt16LE(machine, 0x12);
   word(head, offset, wide ? 0x28 : 0x20);
   head.writeUInt16LE(entry, wide ? 0x3a : 0x2e);
   head.writeUInt16LE(names.length + 1, wide ? 0x3c : 0x30);
@@ -85,7 +86,7 @@ function zip(files, deflate = false) {
   return Buffer.concat([...locals, central, end]);
 }
 
-const good = () => Object.fromEntries(ABIS.map((abi) => [`lib/${abi}/libveles_crypto.so`, elf({ wide: abi !== 'armeabi-v7a' })]));
+const good = () => Object.fromEntries(ABIS.map((abi) => [`lib/${abi}/libveles_crypto.so`, elf({ wide: abi !== 'armeabi-v7a', ...(abi === 'arm64-v8a' ? { machine: 183 } : {}) })]));
 const problemsWith = (change) => apkProblems(zip({ ...good(), ...change }));
 const PATH = 'lib/x86_64/libveles_crypto.so';
 
@@ -122,4 +123,12 @@ test('a debug entry, an unexpected entry and a lost entry are found', () => {
 test('a library that cannot be read fails instead of passing', () => {
   assert.deepEqual(problemsWith({ [PATH]: Buffer.from('not a library') }), [`${PATH}: not a little-endian ELF file`]);
   assert.throws(() => apkProblems(Buffer.from('not an apk')), /not a zip file/);
+});
+
+test('a library of another architecture under an ABI folder is found', () => {
+  const problems = apkProblems(zip(Object.fromEntries(ABIS.map((abi) => [`lib/${abi}/libveles_crypto.so`, elf({ wide: abi !== 'armeabi-v7a', machine: 62 })]))));
+  assert.deepEqual(problems, [
+    'lib/arm64-v8a/libveles_crypto.so: is built for another architecture (64-bit, machine 62)',
+    'lib/armeabi-v7a/libveles_crypto.so: is built for another architecture (32-bit, machine 62)',
+  ]);
 });

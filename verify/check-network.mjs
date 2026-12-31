@@ -25,7 +25,7 @@ const DENIED_CRATES = new Set([
 ]);
 
 const CALLS = [
-  ['a network socket', /\b(?:Tcp(?:Stream|Listener|Socket)|UdpSocket|AF_INET6?|PF_INET6?|WSAStartup|getaddrinfo)\b|\bstd::net\b|\bstd::\{[^;]*(?<!unix::(?:\{[^{};]*)?)\bnet::/],
+  ['a network socket', /\b(?:Tcp(?:Stream|Listener|Socket)|UdpSocket|AF_INET6?|PF_INET6?|WSAStartup|getaddrinfo)\b|\bDomain::(?:IPV4|IPV6|for_address)\b|\bstd::net\b|\bstd::\{[^;]*(?<!unix::(?:\{[^{};]*)?)\bnet::/],
   ['a Windows network API', /Win32[:_]+Networking|Networking_Sockets|Web_Http|\bWeb::Http\b|\bNetworking::(?:Sockets|WinSock|WinHttp|WinInet|BackgroundTransfer)\b|\bWin32::\{[^;]*\bNetworking::|\bNetworking::\{[^;]*\b(?:Sockets|BackgroundTransfer)\b|\bWeb::\{[^;]*\bHttp\b|\b(?:WinHttp\w*|WinInet|InternetOpen\w*|URLDownloadTo\w+|ws2_32)\b/i],
   ['a network framework', /\bimport\s+(?:Network|CFNetwork|WebKit)\b|\b(?:URLSession|NSURLSession|NSURLConnection|NWConnection|NWListener|CFSocket\w*|CFStreamCreatePairWithSocket\w*)\b/],
   ['a URL load', /\bURL\(\s*string\s*:|\bNSURL\(\s*string\s*:/],

@@ -169,6 +169,10 @@ describe('the data table and what the extension stores', () => {
         const saved = serializeHistory({ highestWall: 1, entries: [{ event, wallExpiry: 2 }] });
         const [entry] = (saved as { entries: { event: object }[] }).entries;
 
+        // Bookkeeping around the event, with nothing of a code in it.
+        expect(Object.keys(saved as object).sort()).toEqual(['entries', 'highestWall', 'version']);
+        expect(Object.keys(entry).sort()).toEqual(['event', 'wallExpiry']);
+
         expect(Object.keys(entry.event).sort()).toEqual(stored(CODE_ROW));
         expect(unnamed(rowOf('Code, '), CODE_ROW)).toEqual([]);
         expect(MAX_LIFETIME_SECONDS).toBe(10 * 60);

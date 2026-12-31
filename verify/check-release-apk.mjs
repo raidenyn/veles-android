@@ -7,6 +7,8 @@ import { nativeEntries, readElf } from './lib/apk-native.mjs';
 import { error, mismatch } from './lib/checksum-manifest.mjs';
 
 export const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
+// The word size and `e_machine` that a library under each folder must have.
+const MACHINES = { 'arm64-v8a': [64, 183], 'armeabi-v7a': [32, 40], x86_64: [64, 62] };
 const CORE = 'libveles_crypto.so';
 // The entries that the release core exports to Java, and no other.
 const CORE_ENTRIES = ['pairingCommand', 'reverseBytes'].map((name) => `Java_me_nagaev_veles_crypto_VelesCrypto_${name}`);
@@ -33,10 +35,16 @@ function entryProblems(name, exports) {
   ];
 }
 
+function machineProblems(name, bits, machine) {
+  const expected = MACHINES[name.split('/')[1]];
+  if (!expected || (expected[0] === bits && expected[1] === machine)) return [];
+  return [`${name}: is built for another architecture (${bits}-bit, machine ${machine})`];
+}
+
 function libraryProblems(name, bytes) {
   try {
-    const { sections, exports } = readElf(bytes);
-    return [...sections.filter(isDebugSection).map((section) => `${name}: holds the section ${section}`), ...entryProblems(name, exports)];
+    const { bits, machine, sections, exports } = readElf(bytes);
+    return [...machineProblems(name, bits, machine), ...sections.filter(isDebugSection).map((section) => `${name}: holds the section ${section}`), ...entryProblems(name, exports)];
   } catch (caught) {
     return [`${name}: ${caught.message}`];
   }

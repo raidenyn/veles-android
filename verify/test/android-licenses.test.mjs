@@ -1,6 +1,6 @@
 // D.sbom and D.licences for the Android app: what fails when the list or the policy is broken.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -84,4 +84,11 @@ test('the app build file still declares libraries that this check can read', asy
   const problems = await directDependencyProblems(repository, { components: [] });
   assert.ok(problems.length > 20, `${problems.length}`);
   assert.ok(problems.includes('com.google.dagger:hilt-android is declared but not in the list'));
+});
+
+// The task itself needs a Gradle build, which these tests do not run.
+test('the SBOM task refuses an unresolved dependency and a POM with a DTD', async () => {
+  const build = await readFile(join(repository, 'android', 'app', 'build.gradle.kts'), 'utf8');
+  assert.match(build, /check\(unresolved\.isEmpty\(\)\)/);
+  assert.ok(build.includes('features/disallow-doctype-decl", true)'));
 });

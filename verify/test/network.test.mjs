@@ -62,6 +62,7 @@ const CALLS = [
   ['native-bridge/installer/src/a.rs', 'use windows::Web::{Http::HttpClient, Http::Headers::X};'],
   ['native-bridge/installer/windows/installer.nsi', `nsExec::ExecToLog '$SYSDIR\\curl.exe -L -o a u'`],
   ['native-bridge/installer/macos/Sources/a.swift', 'p.arguments = ["-c", "/usr/bin/curl -fsSL u"]'],
+  ['native-bridge/host/src/a.rs', 'let s = Socket::new(Domain::IPV4, Type::STREAM, None)?;'],
   ['native-bridge/installer/macos/Sources/a.swift', 'URLSession.shared.dataTask(with: u)'],
   ['native-bridge/installer/macos/Sources/a.swift', 'import Network'],
   ['native-bridge/installer/macos/Sources/a.swift', 'let u = URL(string: address)'],

@@ -63,7 +63,7 @@ function exported(elf, layout, at) {
   return (binding === 1 || binding === 2) && elf.readUInt16LE(at + layout.shndx) !== 0;
 }
 
-/** The section names and exported symbols of one library. */
+/** The class, machine, section names and exported symbols of one library. */
 export function readElf(elf) {
   const layout = elf.toString('latin1', 0, 4) === '\x7fELF' && elf[5] === 1 ? LAYOUT[elf[4]] : undefined;
   if (!layout) throw mismatch('not a little-endian ELF file');
@@ -75,5 +75,5 @@ export function readElf(elf) {
   for (let at = symbols.offset; at < symbols.offset + symbols.size; at += layout.symbol) {
     if (exported(elf, layout, at)) exports.push(text(elf, strings.offset + elf.readUInt32LE(at)));
   }
-  return { sections: sections.map((section) => section.name), exports };
+  return { bits: elf[4] * 32, machine: elf.readUInt16LE(0x12), sections: sections.map((section) => section.name), exports };
 }

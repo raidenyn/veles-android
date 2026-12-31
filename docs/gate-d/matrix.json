@@ -321,9 +321,10 @@
         "tests": [
           "web-extension/test/store-texts.ts",
           "web-extension/test/store-texts.test.ts",
-          "web-extension/test/store-texts-release.test.ts"
+          "web-extension/test/store-texts-release.test.ts",
+        "web-extension/scripts/host-browser/toolbar.mjs"
         ],
-        "ci_job": "web-extension / unit-tests"
+        "ci_job": "web-extension / unit-tests; web-extension / browser-tests"
       }
     },
     {

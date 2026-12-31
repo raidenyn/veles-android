@@ -2,6 +2,7 @@ import com.android.build.api.artifact.SingleArtifact
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import java.io.File
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -424,7 +425,10 @@ fun childText(parent: org.w3c.dom.Element, tag: String): String? = childElement(
 
 fun pomOf(coordinates: String): org.w3c.dom.Element {
     val pom = configurations.detachedConfiguration(dependencies.create("$coordinates@pom")).singleFile
-    return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom).documentElement
+    // A POM comes from a repository: no DTD, so nothing outside the file is read.
+    val factory = DocumentBuilderFactory.newInstance()
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    return factory.newDocumentBuilder().parse(pom).documentElement
 }
 
 /** The licences of the POM, or of the nearest parent POM that declares some. */
@@ -458,6 +462,8 @@ tasks.register("releaseSbom") {
     val output = layout.settingsDirectory.file("../build/sbom/android.cdx.json").asFile
     doLast {
         val graph = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+        val unresolved = graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>()
+        check(unresolved.isEmpty()) { "releaseSbom: unresolved: ${unresolved.joinToString { it.attempted.displayName }}" }
         val modules = graph.allComponents
             .mapNotNull { component -> (component.id as? ModuleComponentIdentifier)?.let { it to component } }
             .sortedBy { (id, _) -> mavenPurl(id) }

@@ -121,6 +121,10 @@ export const STATEMENTS: Record<string, Proof> = {
                 ['connector/codes.test.ts', 'clears them after %s of a ready port'],
                 ['connector/codes.test.ts', 'keeps them when the port never became ready'],
                 ['connector/codes.test.ts', 'keeps them in the area when the page ends'],
+                [
+                    '../scripts/host-browser/toolbar.mjs',
+                    'ok: a received code is kept in session storage and not in local storage',
+                ],
             ],
         },
     '| Identities, names, device type, pairing state and time, Bluetooth address hint and last-seen time of the paired phones, the id and public key of this computer, and the automatic copy setting | Local extension storage, not synchronised | Until you remove the phone or the extension |':
