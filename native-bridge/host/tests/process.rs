@@ -13,7 +13,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -138,12 +138,22 @@ fn read_loop(pipe: impl Read + Send + 'static, into: Collected) -> ReaderOutput 
     }
 }
 
+/// Every spawn of this binary goes through here, one at a time. macOS has no `pipe2`: std
+/// creates a pipe and marks it close-on-exec afterwards, so a child spawned by another test in
+/// between inherits the ends and keeps them open. A leaked stdin write end then hides the EOF
+/// from its child.
+fn spawn_exclusive(command: &mut Command) -> Child {
+    static SPAWN: Mutex<()> = Mutex::new(());
+    let _one_at_a_time = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
+    command.spawn().expect("spawn child")
+}
+
 fn base_child(mut command: Command) -> ChildRun {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().expect("spawn host child");
+    let mut child = spawn_exclusive(&mut command);
     let stdout = child.stdout.take().expect("child stdout piped");
     let stderr = child.stderr.take().expect("child stderr piped");
     ChildRun {
@@ -498,7 +508,8 @@ fn driver_is_excluded_from_production_builds() {
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let target_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("production-exclusion");
     let build = |extra: &[&str]| {
-        Command::new(&cargo)
+        let mut command = Command::new(&cargo);
+        command
             .args([
                 "build",
                 "--locked",
@@ -509,7 +520,11 @@ fn driver_is_excluded_from_production_builds() {
             .arg("--target-dir")
             .arg(&target_dir)
             .args(extra)
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        spawn_exclusive(&mut command)
+            .wait_with_output()
             .expect("run cargo build")
     };
 
@@ -782,7 +797,42 @@ fn broken_stdout_terminates_clean_bounded() {
     // No stdout reader, from before the child exists, so that its first delivery fails and the
     // writer notice terminates the process clean. Closing the read end after the spawn raced
     // the child, which could answer both requests first and then wait on the open stdin.
-    let mut run = spawn_driver_without_stdout_reader();
+    let (reader, stdout) = broken_stdout();
+    drop(reader);
+    assert_clean_exit_on_broken_stdout(stdout);
+}
+
+/// Dropping the reader is not enough to break a pipe: any child that another test spawned at
+/// the wrong moment holds a copy of the read end (see [`spawn_exclusive`]), and the writes then
+/// succeed. The held reader here stands for that copy.
+#[cfg(unix)]
+#[test]
+fn broken_stdout_stays_broken_while_a_copy_of_the_read_end_is_open() {
+    let (reader, stdout) = broken_stdout();
+    assert_clean_exit_on_broken_stdout(stdout);
+    drop(reader);
+}
+
+/// A child stdout that refuses every write, and its read end. On Unix the refusal is a
+/// shut-down socket direction: a property of the socket, whoever holds descriptors of it.
+#[cfg(unix)]
+fn broken_stdout() -> (std::os::unix::net::UnixStream, Stdio) {
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().expect("stdout socket");
+    writer
+        .shutdown(std::net::Shutdown::Write)
+        .expect("shut the stdout direction down");
+    (reader, Stdio::from(std::os::fd::OwnedFd::from(writer)))
+}
+
+/// Windows handles are not inheritable unless a spawn asks for them, so a pipe is enough.
+#[cfg(windows)]
+fn broken_stdout() -> (std::io::PipeReader, Stdio) {
+    let (reader, writer) = std::io::pipe().expect("stdout pipe");
+    (reader, Stdio::from(writer))
+}
+
+fn assert_clean_exit_on_broken_stdout(stdout: Stdio) {
+    let mut run = spawn_driver_with_stdout(stdout);
     write_frames(
         &mut run,
         &[hello_frame(&[1]), unknown_handle_frame("probe")],
@@ -795,17 +845,14 @@ fn broken_stdout_terminates_clean_bounded() {
     assert_eq!(stderr, "");
 }
 
-/// The driver with a stdout pipe whose read end is closed before the spawn.
-fn spawn_driver_without_stdout_reader() -> ChildRun {
-    let (reader, writer) = std::io::pipe().expect("stdout pipe");
-    drop(reader);
-    let mut child = Command::new(driver_path())
+fn spawn_driver_with_stdout(stdout: Stdio) -> ChildRun {
+    let mut command = Command::new(driver_path());
+    command
         .arg(DEVELOPMENT_ORIGIN)
         .stdin(Stdio::piped())
-        .stdout(writer)
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn host child");
+        .stdout(stdout)
+        .stderr(Stdio::piped());
+    let mut child = spawn_exclusive(&mut command);
     let stderr = child.stderr.take().expect("child stderr piped");
     ChildRun {
         stdout: None,
