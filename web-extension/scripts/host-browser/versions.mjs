@@ -33,7 +33,9 @@ async function keptInSessionOnly(page, value) {
     // The page shows a code before it has stored it.
     await page.waitForFunction(
         async (received) =>
-            JSON.stringify(await chrome.storage.session.get('veles.history.v1')).includes(received),
+            JSON.stringify(await chrome.storage.session.get('veles.history.v1')).includes(
+                `"code":"${received}"`,
+            ),
         value,
         { timeout: BOUND },
     );
