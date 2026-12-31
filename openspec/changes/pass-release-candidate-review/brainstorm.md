@@ -123,6 +123,10 @@ Source: criteria
 - INST-02 costs two more hosted builds in each installer release.
 - Reviewer: claude-opus-5-6 for apply reviews, head review (owner instruction: "Use claudeAgent/claude-opus-5-6#medium for review.")
 - Apply: one worker per group also for group 1, and each worker commits its own paths per task, not the main session. A task review covers one group.
+- The second and later review rounds of GPT-6.2 Sol ran through OpenCode, because the Codex provider was disabled.
+- The benchmark was not repeated after the review fixes: no code on the measured path changed.
+- Verify found the review rows outdated under D12 after the D13 checks; rounds 8 to 12 closed that.
+- The history browser test and the clipboard step of the host browser test fail on the development container; CI runs both.
 
 ## Open Questions
 
