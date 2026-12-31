@@ -25,6 +25,8 @@ generate_cargo() {
 }
 
 generate_npm web-extension web-extension.cdx.json
+# The Android app: Gradle lists releaseRuntimeClasspath itself (android/app/build.gradle.kts).
+"$root/android/gradlew" -p "$root/android" -q :app:releaseSbom
 generate_npm protocol protocol.cdx.json
 generate_cargo rust/Cargo.toml rust/veles-crypto rust.cdx.json
 generate_cargo native-bridge/src-tauri/Cargo.toml native-bridge/src-tauri native-bridge.cdx.json

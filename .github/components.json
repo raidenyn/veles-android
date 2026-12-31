@@ -102,6 +102,9 @@
         "protocol/"
       ],
       "ci-paths": [
+        "verify/check-release-apk.mjs",
+        "verify/lib/apk-native.mjs",
+        "verify/lib/checksum-manifest.mjs",
         ".githooks/install-hooks.gradle.kts",
         "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/locked/"
       ],
@@ -305,6 +308,14 @@
     "supply-chain": {
       "release": false,
       "paths": [
+        "verify/android-license-policy.json",
+        "verify/check-android-licenses.mjs",
+        "verify/check-network.mjs",
+        "android/app/build.gradle.kts",
+        "android/build.gradle.kts",
+        "android/settings.gradle.kts",
+        "android/gradle.properties",
+        "android/gradle/libs.versions.toml",
         "verify/lib/",
         "verify/cargo-build-script-policy.json",
         "verify/cargo-tools.toml",
@@ -380,6 +391,10 @@
         "gradle.properties"
       ],
       "ci-paths": [
+        "verify/check-android-licenses.mjs",
+        "verify/check-network.mjs",
+        "verify/check-release-apk.mjs",
+        "verify/android-license-policy.json",
         "verify/check-root-aliases.sh",
         "native-bridge/installer/scripts/test_build_contract.py",
         ".agents/harness/",
@@ -417,6 +432,9 @@
     "complexity": {
       "release": false,
       "paths": [
+        "verify/check-android-licenses.mjs",
+        "verify/check-network.mjs",
+        "verify/check-release-apk.mjs",
         "android/",
         "web-extension/",
         "rust/",

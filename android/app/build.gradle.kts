@@ -1,4 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import java.io.File
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -407,6 +410,83 @@ tasks.register("releaseHookGuard") {
 
 tasks.matching { it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach {
     dependsOn(gradle.includedBuild("rust").task(":rustJni"))
+}
+
+// The CycloneDX list of what a release ships from Maven, with the licences that the POMs declare.
+// verify/check-android-licenses.mjs judges it in the supply-chain run.
+fun childElement(parent: org.w3c.dom.Element, tag: String): org.w3c.dom.Element? =
+    (0 until parent.childNodes.length)
+        .map { parent.childNodes.item(it) }
+        .filterIsInstance<org.w3c.dom.Element>()
+        .firstOrNull { it.tagName == tag }
+
+fun childText(parent: org.w3c.dom.Element, tag: String): String? = childElement(parent, tag)?.textContent?.trim()
+
+fun pomOf(coordinates: String): org.w3c.dom.Element {
+    val pom = configurations.detachedConfiguration(dependencies.create("$coordinates@pom")).singleFile
+    return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom).documentElement
+}
+
+/** The licences of the POM, or of the nearest parent POM that declares some. */
+fun licencesOf(coordinates: String): List<Map<String, Any>> {
+    val pom = pomOf(coordinates)
+    val declared = childElement(pom, "licenses")?.getElementsByTagName("license")
+    if (declared != null && declared.length > 0) {
+        return (0 until declared.length).map { index ->
+            val licence = declared.item(index) as org.w3c.dom.Element
+            val fields = listOf("name", "url").mapNotNull { tag -> childText(licence, tag)?.let { tag to it } }
+            mapOf("license" to fields.toMap())
+        }
+    }
+    val parent = childElement(pom, "parent") ?: return emptyList()
+    return licencesOf(listOf("groupId", "artifactId", "version").joinToString(":") { childText(parent, it).orEmpty() })
+}
+
+fun mavenPurl(id: ModuleComponentIdentifier) = "pkg:maven/${id.group}/${id.module}@${id.version}"
+
+fun dependsOn(component: ResolvedComponentResult): List<String> =
+    component.dependencies
+        .filterIsInstance<ResolvedDependencyResult>()
+        .mapNotNull { it.selected.id as? ModuleComponentIdentifier }
+        .map(::mavenPurl)
+        .distinct()
+        .sorted()
+
+tasks.register("releaseSbom") {
+    group = "verification"
+    description = "Writes build/sbom/android.cdx.json from releaseRuntimeClasspath."
+    val output = layout.settingsDirectory.file("../build/sbom/android.cdx.json").asFile
+    doLast {
+        val graph = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+        val modules = graph.allComponents
+            .mapNotNull { component -> (component.id as? ModuleComponentIdentifier)?.let { it to component } }
+            .sortedBy { (id, _) -> mavenPurl(id) }
+        check(modules.isNotEmpty()) { "releaseSbom: releaseRuntimeClasspath resolved no module" }
+        val root = "veles-android"
+        val bom = mapOf(
+            "bomFormat" to "CycloneDX",
+            "specVersion" to "1.5",
+            "version" to 1,
+            "metadata" to mapOf(
+                "component" to mapOf("type" to "application", "name" to root, "version" to "release", "bom-ref" to root),
+            ),
+            "components" to modules.map { (id, _) ->
+                mapOf(
+                    "type" to "library",
+                    "group" to id.group,
+                    "name" to id.module,
+                    "version" to id.version,
+                    "purl" to mavenPurl(id),
+                    "bom-ref" to mavenPurl(id),
+                    "licenses" to licencesOf("${id.group}:${id.module}:${id.version}"),
+                )
+            },
+            "dependencies" to listOf(mapOf("ref" to root, "dependsOn" to dependsOn(graph.root))) +
+                modules.map { (id, component) -> mapOf("ref" to mavenPurl(id), "dependsOn" to dependsOn(component)) },
+        )
+        output.parentFile.mkdirs()
+        output.writeText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(bom)) + "\n")
+    }
 }
 
 dependencies {

@@ -435,7 +435,7 @@ test('Rust workflow packages rust-jni-wasm without a reference rebuild', async (
   assert.doesNotMatch(source, /secrets:/, 'Rust workflow must not accept signing secrets');
 });
 
-test('supply-chain workflow enforces reports before uploading exactly six SBOMs', async () => {
+test('supply-chain workflow enforces reports before uploading exactly seven SBOMs', async () => {
   const source = await workflow('build-supply-chain.yml');
   assertReusableWorkflow(source, 'build-supply-chain.yml');
   assert.match(source, /actions\/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38[\s\S]*?node-version:\s*['"]26\.8\.1['"]/, 'Supply-chain workflow must use Node 26.8.1');
@@ -446,6 +446,7 @@ test('supply-chain workflow enforces reports before uploading exactly six SBOMs'
   assert.match(source, /artifact-name:[\s\S]*?default:\s*supply-chain-reports/, 'Supply-chain artifact name must default to the neutral supply-chain-reports');
   assertExactUploadPaths(source, 'build-supply-chain.yml', [
     'build/sbom/web-extension.cdx.json',
+    'build/sbom/android.cdx.json',
     'build/sbom/protocol.cdx.json',
     'build/sbom/rust.cdx.json',
     'build/sbom/native-bridge.cdx.json',
@@ -453,10 +454,12 @@ test('supply-chain workflow enforces reports before uploading exactly six SBOMs'
     'build/sbom/native-installer.cdx.json',
     'build/verification/supply-chain/npm-licenses.txt',
     'build/verification/supply-chain/cargo-licenses.txt',
+    'build/verification/supply-chain/android-licenses.txt',
     'build/verification/supply-chain/npm-install-scripts.txt',
     'build/verification/supply-chain/cargo-build-scripts.txt',
     'build/verification/supply-chain/vendored-patches.txt',
     'build/verification/supply-chain/remote-code.txt',
+    'build/verification/supply-chain/network.txt',
   ]);
   assert.doesNotMatch(source, /secrets:/, 'Supply-chain workflow must not accept signing secrets');
 });
@@ -4227,4 +4230,33 @@ test('every Java setup tries Azul Zulu first and Temurin only when Zulu fails', 
     pairs += found;
   }
   assert.ok(pairs > 0, 'the workflows must set up Java');
+});
+
+// Gate D rows D.sbom, D.licences, D.abi and D.network: CI runs each check and its tests.
+test('CI runs the Android licence, release APK and network checks and their tests', async () => {
+  const script = await readFile(new URL('verify/verify-supply-chain.sh', root), 'utf8');
+  for (const check of ['check-android-licenses.mjs', 'check-network.mjs']) assert.match(script, new RegExp(`^node verify/${check}$`, 'm'));
+  assert.match(await readFile(new URL('verify/generate-sboms.sh', root), 'utf8'), /^"\$root\/android\/gradlew" .* :app:releaseSbom$/m);
+  const tests = ['android-licenses', 'release-apk', 'network'].map((name) => `verify/test/${name}.test.mjs`);
+  const tooling = executedShellCommands(await workflow('check-tooling.yml'));
+  assert.ok(tooling.includes(`node --test ${tests.join(' ')}`), 'tooling must run the tests of the checks');
+  const apk = 'node verify/check-release-apk.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk';
+  for (const name of ['check-android.yml', 'build-android.yml']) {
+    const source = await workflow(name);
+    assert.ok(executedShellCommands(source).some((run) => run.includes(apk)), `${name} must check the release APK`);
+    // `import.meta.main` needs this Node; an older one would run nothing and pass.
+    assert.ok(source.indexOf("node-version: '26.8.1'") < source.indexOf(apk) && source.includes("node-version: '26.8.1'"), `${name} must set up Node before the check`);
+  }
+});
+
+test('a Tauri crate in the lock file of the host or the installer is found', async (t) => {
+  const { tauriCrates } = await import(new URL('verify/verify-sboms.mjs', root));
+  assert.deepEqual(await tauriCrates(repository), []);
+  const copy = mkdtempSync(join(tmpdir(), 'veles-tauri-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  for (const [folder, name] of [['host', 'serde'], ['installer', 'tauri-utils']]) {
+    mkdirSync(join(copy, 'native-bridge', folder), { recursive: true });
+    writeFileSync(join(copy, 'native-bridge', folder, 'Cargo.lock'), `[[package]]\nname = "${name}"\nversion = "1.0.0"\n`);
+  }
+  assert.deepEqual(await tauriCrates(copy), [`${join('native-bridge', 'installer', 'Cargo.lock')} holds the Tauri crate tauri-utils`]);
 });

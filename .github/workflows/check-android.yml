@@ -130,6 +130,11 @@ jobs:
           key: rust-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/toolchain-tools.toml', 'rust/Cargo.lock') }}
       - run: ./gradlew :app:releaseHookGuard
         working-directory: android
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.8.1'
+      - name: Check the native libraries of the release APK
+        run: node verify/check-release-apk.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk
 
   instrumented-tests:
     name: instrumented-tests

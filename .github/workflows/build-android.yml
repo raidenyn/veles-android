@@ -76,6 +76,11 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$APK"
           rust/scripts/verify-apk-jni.sh "$APK"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.8.1'
+      - name: Check the native libraries of the release APK
+        run: node verify/check-release-apk.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk
       # Stage the actual release APK (unsigned), the R8
       # mapping, and a SHA256SUMS manifest over both, and upload them as one
       # directory artifact. sha256sum emits the records APK-first, which is

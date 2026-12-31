@@ -39,7 +39,9 @@ verify/generate-sboms.sh || env_fail "SBOM generation failed (are cargo-cycloned
 # propagate them directly; do not re-map them.
 node verify/verify-sboms.mjs
 node verify/check-npm-licenses.mjs
+node verify/check-android-licenses.mjs
 node verify/check-npm-install-scripts.mjs
 node verify/check-cargo-build-scripts.mjs
 node verify/check-vendored-patches.mjs
 node verify/check-remote-code.mjs
+node verify/check-network.mjs
