@@ -49,7 +49,7 @@ export function licenceProblems(bom, policy, allowed) {
 // A declaration that adds to the release app in a form that this check cannot compare with the list,
 // such as a local JAR or a project.
 function unreadDeclarations(build) {
-  const release = /^\s*(?:add\(\s*)?"?(?:release)?(?:[Ii]mplementation|[Aa]pi|[Rr]untimeOnly)\b.*$/gm;
+  const release = /(?<=(?:^|[{;])[ \t]*)(?:add\(\s*)?"?(?:(?:release)?(?:[Ii]mplementation|[Aa]pi|[Rr]untimeOnly)|coreLibraryDesugaring)\b.*$/gm;
   return (build.match(release) ?? []).map((line) => line.trim())
     .filter((line) => !/^implementation\((?:libs\.[\w.]+|composeBom)\)$/.test(line));
 }

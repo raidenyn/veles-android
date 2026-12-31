@@ -26,6 +26,11 @@ test('the host and the installer of this repository have no network client', asy
   assert.deepEqual(await networkProblems(repository), []);
 });
 
+test('a split group of local Unix sockets is no problem', async (t) => {
+  const text = 'use std::{\n    io,\n    os::unix::{fs::PermissionsExt, net::UnixStream},\n};\n';
+  assert.deepEqual(await networkProblems(await fixture(t, { 'native-bridge/host/src/a.rs': text })), []);
+});
+
 test('a harmless tree has no problem', async (t) => {
   assert.deepEqual(await networkProblems(await fixture(t)), []);
 });
@@ -52,6 +57,11 @@ const CALLS = [
   ['native-bridge/installer/src/a.rs', 'Command::new("/usr/bin/curl")'],
   ['native-bridge/installer/macos/Sources/a.swift', 'process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")'],
   ['native-bridge/installer/windows/installer.nsi', `ExecWait '"$SYSDIR\\curl.exe" u'`],
+  ['native-bridge/installer/src/a.rs', 'use windows::Networking::{HostName, Sockets::StreamSocket};'],
+  ['native-bridge/installer/src/a.rs', 'use windows::{\n    core::HSTRING,\n    Networking::{HostName, Sockets::StreamSocket},\n};'],
+  ['native-bridge/installer/src/a.rs', 'use windows::Web::{Http::HttpClient, Http::Headers::X};'],
+  ['native-bridge/installer/windows/installer.nsi', `nsExec::ExecToLog '$SYSDIR\\curl.exe -L -o a u'`],
+  ['native-bridge/installer/macos/Sources/a.swift', 'p.arguments = ["-c", "/usr/bin/curl -fsSL u"]'],
   ['native-bridge/installer/macos/Sources/a.swift', 'URLSession.shared.dataTask(with: u)'],
   ['native-bridge/installer/macos/Sources/a.swift', 'import Network'],
   ['native-bridge/installer/macos/Sources/a.swift', 'let u = URL(string: address)'],

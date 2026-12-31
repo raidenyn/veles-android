@@ -70,6 +70,8 @@ for (const line of [
   'api(libs.androidx.core.ktx)',
   '"implementation"(libs.androidx.core.ktx)',
   'add("implementation", files("a.aar"))',
+  'coreLibraryDesugaring(libs.androidx.core.ktx)',
+  'constraints { implementation(files("a.jar")) }',
 ]) {
   test(`${line} fails the check`, async (t) => {
     const root = await fixture(t);
