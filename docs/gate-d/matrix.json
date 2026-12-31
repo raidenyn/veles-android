@@ -15,9 +15,9 @@
       "status": "REVIEWED",
       "not_shown": "Cryptanalysis, devices, a real suspend and a real restart",
       "evidence": {
-        "commit": "dd661a5ba0d44f5e14fb0c221566079887f1d4d8",
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
         "reports": [
-          "docs/evidence/gate-d/review/round-7/protocol.md"
+          "docs/evidence/gate-d/review/round-8/protocol.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -31,9 +31,9 @@
       "status": "REVIEWED",
       "not_shown": "Real phones, a real restart, memory erasure and timing on real hardware, and whether the packaged libraries match the source",
       "evidence": {
-        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
         "reports": [
-          "docs/evidence/gate-d/review/round-4/cryptography.md"
+          "docs/evidence/gate-d/review/round-8/cryptography.md"
         ],
         "reviewer": "Claude Opus 5.6"
       }
@@ -47,9 +47,9 @@
       "status": "REVIEWED",
       "not_shown": "Real devices, installed Chrome, and the timing of CoreBluetooth and WinRT callbacks",
       "evidence": {
-        "commit": "23f520e55579203b5c90bae92cac68efbef02ca6",
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
         "reports": [
-          "docs/evidence/gate-d/review/round-4/host.md"
+          "docs/evidence/gate-d/review/round-8/host.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -63,9 +63,9 @@
       "status": "REVIEWED",
       "not_shown": "Native Windows and macOS runs, the live supply-chain pipeline, signing, notarization, hosted rebuilds and devices",
       "evidence": {
-        "commit": "eef7c1c7e073df7605807f7c414fb526f00b614f",
+        "commit": "2b61f22b700e741619562a841ca3438e9243f72e",
         "reports": [
-          "docs/evidence/gate-d/review/round-5/installer.md"
+          "docs/evidence/gate-d/review/round-9/installer.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -79,9 +79,9 @@
       "status": "REVIEWED",
       "not_shown": "Chrome scheduling, a system clipboard, Android instrumentation and real devices",
       "evidence": {
-        "commit": "6e55135e511fda2cb30b97198f2f61675a74acff",
+        "commit": "8ffc96731d0ca7250a90513bbe5d6d5a2f91933b",
         "reports": [
-          "docs/evidence/gate-d/review/round-6/privacy.md"
+          "docs/evidence/gate-d/review/round-12/privacy.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -322,7 +322,7 @@
           "web-extension/test/store-texts.ts",
           "web-extension/test/store-texts.test.ts",
           "web-extension/test/store-texts-release.test.ts",
-        "web-extension/scripts/host-browser/versions.mjs"
+          "web-extension/scripts/host-browser/versions.mjs"
         ],
         "ci_job": "web-extension / unit-tests; web-extension / browser-tests"
       }

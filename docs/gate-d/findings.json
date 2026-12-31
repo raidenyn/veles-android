@@ -181,6 +181,76 @@
       "part": "protocol",
       "reviewer": "GPT-6.2 Sol",
       "report": "docs/evidence/gate-d/review/round-7/protocol.md"
+    },
+    {
+      "round": 8,
+      "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+      "part": "protocol",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-8/protocol.md"
+    },
+    {
+      "round": 8,
+      "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+      "part": "cryptography",
+      "reviewer": "Claude Opus 5.6",
+      "report": "docs/evidence/gate-d/review/round-8/cryptography.md"
+    },
+    {
+      "round": 8,
+      "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+      "part": "host",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-8/host.md"
+    },
+    {
+      "round": 8,
+      "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-8/installer.md"
+    },
+    {
+      "round": 8,
+      "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-8/privacy.md"
+    },
+    {
+      "round": 9,
+      "commit": "2b61f22b700e741619562a841ca3438e9243f72e",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-9/installer.md"
+    },
+    {
+      "round": 9,
+      "commit": "2b61f22b700e741619562a841ca3438e9243f72e",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-9/privacy.md"
+    },
+    {
+      "round": 10,
+      "commit": "e57b488c480b5110253c557bc5f593a9c375ca81",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-10/privacy.md"
+    },
+    {
+      "round": 11,
+      "commit": "a9063aaaea4c75436630cf119060ca7945d7877b",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-11/privacy.md"
+    },
+    {
+      "round": 12,
+      "commit": "8ffc96731d0ca7250a90513bbe5d6d5a2f91933b",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-12/privacy.md"
     }
   ],
   "findings": [
@@ -734,6 +804,114 @@
       "words": "Accept it (Recommended)",
       "date": "2026-12-30",
       "recorded_in": "docs/gate-d/decisions.md"
+    },
+    {
+      "id": "INST-17",
+      "severity": "medium",
+      "part": "installer",
+      "round": 8,
+      "summary": "The release APK check did not compare the architecture of a library with its ABI folder",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/release-apk.test.mjs"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "INST-18",
+      "severity": "medium",
+      "part": "installer",
+      "round": 8,
+      "summary": "The Android SBOM task dropped unresolved transitive dependencies without a failure",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/android-licenses.test.mjs"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "INST-19",
+      "severity": "medium",
+      "part": "installer",
+      "round": 8,
+      "summary": "The Android SBOM task parsed POM files of repositories with DTDs allowed",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/android-licenses.test.mjs"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "INST-20",
+      "severity": "low",
+      "part": "installer",
+      "round": 8,
+      "summary": "The network check missed an IP socket made with socket2",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/network.test.mjs"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "PRIV-14",
+      "severity": "medium",
+      "part": "privacy",
+      "round": 8,
+      "summary": "No check tied the stored code history to session storage",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/scripts/host-browser/versions.mjs"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "PRIV-15",
+      "severity": "low",
+      "part": "privacy",
+      "round": 8,
+      "summary": "The stored-field check covered the event and not the fields around it",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/test/store-texts.test.ts"
+      ],
+      "checked_in": 9
+    },
+    {
+      "id": "PRIV-16",
+      "severity": "low",
+      "part": "privacy",
+      "round": 9,
+      "summary": "The storage-area check could read before the history was written",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/scripts/host-browser/versions.mjs"
+      ],
+      "checked_in": 10
+    },
+    {
+      "id": "PRIV-17",
+      "severity": "low",
+      "part": "privacy",
+      "round": 9,
+      "summary": "The storage-area check ran on the development build only",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/scripts/host-browser/versions.mjs"
+      ],
+      "checked_in": 10
+    },
+    {
+      "id": "PRIV-18",
+      "severity": "low",
+      "part": "privacy",
+      "round": 10,
+      "summary": "The storage-area check accepted the digits of the code elsewhere in the stored history",
+      "outcome": "fixed",
+      "tests": [
+        "web-extension/scripts/host-browser/versions.mjs"
+      ],
+      "checked_in": 12
     }
   ]
 }

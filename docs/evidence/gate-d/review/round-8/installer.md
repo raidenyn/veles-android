@@ -1,0 +1,16 @@
+# Gate D round 8 — installer and supply chain
+
+Reviewed `c5e49ed8659b699512616cd1d8d5ea72906320cd` against `eef7c1c7e073df7605807f7c414fb526f00b614f`.
+
+Installer runtime code is unchanged from the previous review. The release adds generation and licence validation of the Android Maven SBOM, host/installer network and Tauri checks, APK native library validation, and store-text checks, with CI paths, tests, and report upload changes. See `round8-privacy.md` for the separate D.store-texts findings.
+
+## New findings
+
+- **Medium — D.abi checks directory labels without checking the library's architecture.** `verify/check-release-apk.mjs:14–20,36–39` checks the ABI names from the ZIP paths; `verify/lib/apk-native.mjs:66–78` reads ELF class only to select a layout and never checks `e_machine` against the path. A staging mix-up that copies the x86-64 library into the arm64 directory can therefore pass while the app fails to load JNI on arm64. Changing only the arm64 core library's machine field to x86-64 in an in-memory copy of the local unsigned APK returned zero problems. Compare the actual ELF machine and class with the expected pair for each ABI.
+- **Medium — The Android SBOM quietly drops unresolved transitive dependencies.** `android/app/build.gradle.kts:447–464` keeps only resolved edges and module components, and `verify/check-android-licenses.mjs:71–74` independently checks only direct declarations. If a repository is missing a transitive Maven version while the directly declared modules still resolve, Gradle's resolution graph can expose that edge as an unresolved result. The report can still be published with no component or licence for that edge, even though the same release runtime classpath cannot be built. Fail on unresolved edges before writing the BOM.
+- **Medium — Android SBOM generation parses third-party XML with default entity resolution.** `android/app/build.gradle.kts:425–427` hands Maven POM files to a default JAXP DOM parser. A dependency update that brings in a POM with an external DTD can make the licence job attempt to resolve a resource outside the configured artifact repositories, or hang on that lookup. POM licence parsing does not need DTDs or external entities; disable both.
+- **Low — The network guard misses ordinary IP socket use through `socket2`.** `verify/check-network.mjs:20–28` explicitly relies on source patterns for `socket2`, since it is already locked via other dependencies, but the pattern list does not match that crate's IP socket API. If a host contributor reuses the already-locked crate for an IP socket, the package-name check has no new forbidden crate to reject and the source check misses it. Cover the IP-family API in the scanner's regression fixtures.
+
+Verification: 140 offline Node tests passed across the new verifier, SBOM, and workflow-contract suites. The checker passed on the existing unsigned APK (nine libraries), and the existing Android SBOM passed the licence and direct-declaration checks (147 components). The APK and SBOM were not regenerated. No hosted CI, fresh Maven resolution, signed artifacts, notarization, or installer platform runs were reviewed.
+
+Verdict: 0 critical, 0 high, 3 medium, 1 low
