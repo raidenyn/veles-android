@@ -323,6 +323,7 @@
         "verify/check-cargo-build-scripts.mjs",
         "verify/check-npm-install-scripts.mjs",
         "verify/check-npm-licenses.mjs",
+        "verify/check-release-apk.mjs",
         "verify/check-remote-code.mjs",
         "verify/check-root-aliases.sh",
         "verify/check-vendored-patches.mjs",
