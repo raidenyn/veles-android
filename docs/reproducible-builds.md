@@ -56,7 +56,7 @@ declares no external dependency, and NSIS is the only build-tool archive, pinned
 ## Supply-chain check
 
 `verify/verify-supply-chain.sh` generates and validates the SBOMs, checks licences, npm install
-hooks, Cargo build scripts, the vendored patches and remote code. `build-supply-chain.yml` runs it in
+hooks, Cargo build scripts, the vendored patches, remote code and the absence of a network client. `build-supply-chain.yml` runs it in
 CI and before a release, and uploads the artifact `supply-chain-reports`. It is a policy check, not a
 rebuild.
 
@@ -67,6 +67,8 @@ rebuild.
    `verify/node_modules/.bin/` with `cyclonedx-npm` and `license-checker-rseidelsohn`.
 3. **Cargo verification tools:** `./gradlew installCargoDeny` (`verify/generate-sboms.sh` installs
    `cargo-cyclonedx` itself). Both land under `build/verify-tools/`, pinned in `verify/cargo-tools.toml`.
+
+4. **The Android SDK** (`ANDROID_HOME`): Gradle lists the app's release dependencies (`:app:releaseSbom`).
 
 `rust/rust-toolchain.toml` must be active, because `generate-sboms.sh` calls Gradle.
 
@@ -102,6 +104,27 @@ download piped into a shell, a remote CSP script source, Tauri updater wiring an
 executable download. A workflow loses only its comment lines, and the `npx`, piped-download, updater
 and floating-download rules also read it as written, so a comment that names one is refused too.
 
+### Android licences
+
+`:app:releaseSbom` writes the CycloneDX list of `releaseRuntimeClasspath`, with the licences that each
+POM (or its parent POM) declares. `verify/check-android-licenses.mjs` fails a component with no licence,
+with a licence name that `verify/android-license-policy.json` does not map, or with a licence that
+`licenses.toml` does not allow, and a library that `android/app/build.gradle.kts` declares but the list
+lacks. A new name or an exception is a reviewed entry of that file.
+
+### Network
+
+`verify/check-network.mjs` refuses a network client crate in the lock files of the host and the
+installer, and a socket, network API, URL load or download tool in their shipped sources. It searches
+for known patterns. What the operating system does when it assesses a package is not covered. The app
+has the release permission guard and the extension the release bundle check.
+
+### Release APK
+
+CI runs `node verify/check-release-apk.mjs <apk>` on the release APK (`android / release-hook-guard`,
+and the release build): native libraries only for `arm64-v8a`, `armeabi-v7a` and `x86_64`, each in all
+three, no symbol table or debug section, and no exported entry of the conformance build of the Rust core.
+
 ### Policy files
 
 | File | Scope |
@@ -110,6 +133,7 @@ and floating-download rules also read it as written, so a comment that names one
 | `.license-policy.json` | npm policy used by the license wrapper |
 | `verify/install-script-policy.json` | reviewed npm install hooks |
 | `verify/cargo-build-script-policy.json` | reviewed cargo build-script exceptions |
+| `verify/android-license-policy.json` | reviewed licence names and exceptions of the Android app |
 | `verify/cargo-tools.toml` | pins `cargo-cyclonedx` and `cargo-deny` |
 | `verify/package.json` + `verify/package-lock.json` | pins the npm verification tools |
 
@@ -125,6 +149,7 @@ and floating-download rules also read it as written, so a comment that names one
 |---|---|
 | `build/sbom/web-extension.cdx.json`, `protocol.cdx.json` | CycloneDX SBOMs of the npm trees. The extension ZIP also bundles the `veles-crypto` WASM crate, which `rust.cdx.json` covers |
 | `build/sbom/rust.cdx.json`, `native-bridge.cdx.json`, `native-host.cdx.json`, `native-installer.cdx.json` | CycloneDX SBOMs of the Cargo workspaces |
+| `build/sbom/android.cdx.json` | CycloneDX list of the Android app's Maven dependencies |
 | `build/verification/supply-chain/*.txt` | one report per check |
 
 ## Clean contract

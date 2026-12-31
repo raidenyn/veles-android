@@ -147,10 +147,14 @@
       "platform": "automated",
       "case": "Release native libraries and their ABIs",
       "claim": "The release libraries are stripped, for the supported ABIs, and hold no debug entry",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The signed candidate. The debug controls of the Kotlin code are the release hook guard's part; here only the exported entries of the native libraries are read",
       "evidence": {
-        "reason": "no check shows that the release libraries are stripped or hold no debug entry. rust/scripts/verify-apk-jni.sh checks only the ABI set and the library entries; CI runs it on the debug APK (rust / jni-integration), and on the release APK only in the release build workflows"
+        "tests": [
+          "verify/check-release-apk.mjs",
+          "verify/test/release-apk.test.mjs"
+        ],
+        "ci_job": "android / release-hook-guard; tooling / unit-tests"
       }
     },
     {
@@ -209,10 +213,16 @@
       "platform": "automated",
       "case": "No network use",
       "claim": "No shipped product uses the network",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The assessment that the operating system makes of a package (spctl on macOS, signature and reputation checks on Windows), which can use the network. The host and the installer are searched for known patterns and a list of client crates only; the sources of their dependencies, except the vendored bluest, are not searched, and mio and socket2 are in the lock file through tokio and the Linux crates",
       "evidence": {
-        "reason": "no CI check shows that the native host and the installer use no network. The app (release permission guard) and the extension (release bundle check) are checked; the macOS installer runs spctl, whose assessment can consult the network (platform/macos_trust.rs)"
+        "tests": [
+          "verify/check-network.mjs",
+          "verify/test/network.test.mjs",
+          "web-extension/test/release-bundle.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests; web-extension / unit-tests; android / release-hook-guard"
       }
     },
     {
@@ -221,10 +231,16 @@
       "platform": "automated",
       "case": "Software bill of materials of the shipped products",
       "claim": "Each shipped product has a software bill of materials; the shipped host and installer hold no Tauri crate (their Cargo.lock files)",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The Android list has no lock file to compare with: it is only checked to hold each library that the app declares. The SwiftPM frontend and NSIS have no SBOM: their check allows no external Swift package and one pinned NSIS archive. Gradle plugins, the platform and standard libraries and the signed candidate",
       "evidence": {
-        "reason": "the SBOM check (supply-chain / build) covers the extension, protocol, Rust core, scaffold, host and installer, but the Android app and its Gradle dependencies have no SBOM. The host and installer Cargo.lock files hold no Tauri crate"
+        "tests": [
+          "verify/verify-sboms.mjs",
+          "verify/check-android-licenses.mjs",
+          "verify/test/android-licenses.test.mjs",
+          "verify/test/workflow-contracts.test.mjs"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests"
       }
     },
     {
@@ -233,10 +249,15 @@
       "platform": "automated",
       "case": "Licences of the shipped products",
       "claim": "Each shipped dependency has an allowed licence",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The licences are the ones that the packages declare (POM, package.json, Cargo.toml), not the files inside them, and no notice or attribution duty is checked. The NSIS stub, the platform and standard libraries. The npm and Cargo checks have no test of their own in CI",
       "evidence": {
-        "reason": "the licence check (supply-chain / build) covers the npm and Cargo dependencies, but not the Gradle dependencies of the Android app"
+        "tests": [
+          "verify/check-android-licenses.mjs",
+          "verify/check-npm-licenses.mjs",
+          "verify/test/android-licenses.test.mjs"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests"
       }
     },
     {
@@ -245,10 +266,15 @@
       "platform": "automated",
       "case": "The packaged extension works with a host that speaks a newer API too",
       "claim": "The packaged extension talks to a host that also speaks a newer API",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "A real host that speaks a newer API (none exists), so this is no PASS. The zipped package (the run loads the release build folder, with a test module added to store its phones) and Google Chrome",
       "evidence": {
-        "reason": "the recorded runs of the packaged extension with the real host (docs/evidence/device-runs/release-candidate-review.md) used a host that speaks API 1 only, and record no adapter or time of day. A newer API is shown only with a simulated host (web-extension / browser-tests), which is no PASS"
+        "tests": [
+          "web-extension/scripts/test-host-browser.mjs",
+          "web-extension/scripts/host-browser/versions.mjs",
+          "web-extension/test/host-browser/simulated-host.ts"
+        ],
+        "ci_job": "web-extension / browser-tests"
       }
     },
     {
@@ -274,10 +300,15 @@
       "platform": "all",
       "case": "Chrome Web Store texts",
       "claim": "The Chrome Web Store texts match what the extension does and asks for",
-      "status": "NOT RUN",
-      "not_shown": "Everything: nothing is shown yet",
+      "status": "AUTOMATED",
+      "not_shown": "The purpose section, and the listing and privacy form that will be typed into the store. How long data is kept is tied to existing tests by their titles. That the operating system's clipboard behaves as said, and the Bluetooth transport, which the host does",
       "evidence": {
-        "reason": "web-extension/test/store-texts.test.ts compares only the permission table and the headings with the manifest; no test compares the purpose, data and remote code texts with what the extension does"
+        "tests": [
+          "web-extension/test/store-texts.ts",
+          "web-extension/test/store-texts.test.ts",
+          "web-extension/test/store-texts-release.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
       }
     },
     {
