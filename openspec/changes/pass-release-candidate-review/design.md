@@ -158,3 +158,21 @@ A later commit that touches a reviewed area makes its row outdated: only documen
 ## Open Questions
 
 None.
+
+### D13. The checks behind five matrix rows (owner, 2026-12-31)
+
+Each row becomes `AUTOMATED` only with a check that CI runs and that fails when the claim is broken.
+
+- `D.sbom`, `D.licences`: a CycloneDX list of the Android app's `releaseRuntimeClasspath` is written to
+  `build/sbom/android.cdx.json` by the supply-chain run, and its licences are judged by the same policy as the other
+  products (`licenses.toml`). A component without a licence or with an unknown name fails; a mapping or exception is an
+  explicit reviewed entry.
+- `D.abi`: a check reads the release APK in CI: native libraries only for `arm64-v8a`, `armeabi-v7a` and `x86_64`, each
+  of them in all three, no symbol table or debug section, and no exported entry of the debug-only controls.
+- `D.network`: a check fails when the host or the installer gains a network client: a denied crate in their lockfiles, or a
+  socket or URL-loading call in their sources, the Swift and Windows installer sources included. The assessment that the
+  operating system makes of a package is outside the claim and is named in `not_shown`.
+- `D.store-texts`: a test ties each statement of the Chrome Web Store texts about permissions, data and remote code to
+  what the packaged extension declares and stores.
+- `D.api-compatible` is `AUTOMATED` with the browser run against the simulated host that speaks API 1 and 2, not `PASS`:
+  no real host speaks a newer API.

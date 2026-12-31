@@ -260,3 +260,11 @@ The spec did not name the accepted limit. The sentence is added; no review round
 covered by the acceptance, or run one more protocol check?
 
 Owner's answer (2026-12-30): "One more check".
+
+### 2026-12-31: five matrix rows without a proof
+
+`D.network` (host and installer unchecked), `D.sbom` and `D.licences` (no list and no licence check for the Android app's
+Gradle dependencies), `D.abi` (nothing checks the release libraries) and `D.store-texts` (only the permission list is
+tested) cannot be proven with the checks that exist. File a follow-up issue, or build the checks in this pull request?
+
+Owner's answer (2026-12-31): "Build the checks here".
