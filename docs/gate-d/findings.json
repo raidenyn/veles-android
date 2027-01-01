@@ -251,6 +251,34 @@
       "part": "privacy",
       "reviewer": "GPT-6.2 Sol",
       "report": "docs/evidence/gate-d/review/round-12/privacy.md"
+    },
+    {
+      "round": 13,
+      "commit": "0c50792c7484ec506f59406f66f15f82027c9641",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-13/installer.md"
+    },
+    {
+      "round": 13,
+      "commit": "0c50792c7484ec506f59406f66f15f82027c9641",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-13/privacy.md"
+    },
+    {
+      "round": 14,
+      "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
+      "part": "installer",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-14/installer.md"
+    },
+    {
+      "round": 14,
+      "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
+      "part": "privacy",
+      "reviewer": "GPT-6.2 Sol",
+      "report": "docs/evidence/gate-d/review/round-14/privacy.md"
     }
   ],
   "findings": [
@@ -912,6 +940,30 @@
         "web-extension/scripts/host-browser/versions.mjs"
       ],
       "checked_in": 12
+    },
+    {
+      "id": "INST-21",
+      "severity": "low",
+      "part": "installer",
+      "round": 13,
+      "summary": "The requested-commit guard of the web extension build could pass when git failed and no commit was requested",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/workflow-contracts.test.mjs"
+      ],
+      "checked_in": 14
+    },
+    {
+      "id": "INST-22",
+      "severity": "low",
+      "part": "installer",
+      "round": 13,
+      "summary": "The workflow contract test accepted a requested-commit guard that could not fail",
+      "outcome": "fixed",
+      "tests": [
+        "verify/test/workflow-contracts.test.mjs"
+      ],
+      "checked_in": 14
     }
   ]
 }

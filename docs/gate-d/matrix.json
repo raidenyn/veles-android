@@ -63,9 +63,9 @@
       "status": "REVIEWED",
       "not_shown": "Native Windows and macOS runs, the live supply-chain pipeline, signing, notarization, hosted rebuilds and devices",
       "evidence": {
-        "commit": "2b61f22b700e741619562a841ca3438e9243f72e",
+        "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
         "reports": [
-          "docs/evidence/gate-d/review/round-9/installer.md"
+          "docs/evidence/gate-d/review/round-14/installer.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
@@ -79,9 +79,9 @@
       "status": "REVIEWED",
       "not_shown": "Chrome scheduling, a system clipboard, Android instrumentation and real devices",
       "evidence": {
-        "commit": "8ffc96731d0ca7250a90513bbe5d6d5a2f91933b",
+        "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
         "reports": [
-          "docs/evidence/gate-d/review/round-12/privacy.md"
+          "docs/evidence/gate-d/review/round-14/privacy.md"
         ],
         "reviewer": "GPT-6.2 Sol"
       }
