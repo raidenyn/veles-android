@@ -273,3 +273,7 @@ Gradle dependencies), `D.abi` (nothing checks the release libraries) and `D.stor
 tested) cannot be proven with the checks that exist. File a follow-up issue, or build the checks in this pull request?
 
 Owner's answer (2026-12-31): "Build the checks here".
+
+### 2027-01-01: CodeQL alerts block PR #282
+
+PR #282 has every required check green, but the code scanning rule appears to block it: CodeQL reports `.github/workflows/build-web-extension.yml:57` and `verify/verify-sboms.mjs:27` as new, and both are open on master. Dismiss them, or fix them in this pull request?
