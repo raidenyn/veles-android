@@ -370,7 +370,12 @@ test('web extension workflow packages the extension after its ordinary checks', 
   assert.doesNotMatch(source, /run:[^\n]*inputs\.version/, 'Web workflow must not interpolate the version input into a shell command');
   assert.match(source, /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s*with:\n\s*ref:[^\n]*\n\s*fetch-depth:\s*0/, 'Web workflow must fetch full history so git describe sees component tags');
   assert.match(source, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/, 'Web workflow must check out the event commit, not an input ref');
-  assert.match(source, /REQUESTED_SHA: \$\{\{ inputs\.commit-sha \}\}\n\s*run: test "\$\(git rev-parse HEAD\)" = "\$REQUESTED_SHA"/, 'Web workflow must fail unless it built the requested commit');
+  // The whole step, up to the next one: no condition, no ignored failure, nothing appended to the command.
+  const guard = /\n      - name: Require the requested commit\n        env:\n          REQUESTED_SHA: \$\{\{ inputs\.commit-sha \}\}\n        run: \|\n          head=\$\(git rev-parse HEAD\)\n          test "\$head" = "\$REQUESTED_SHA"\n      - /;
+  assert.match(source, guard, 'Web workflow must fail unless it built the requested commit');
+  const ignored = source.replace('test "$head" = "$REQUESTED_SHA"', 'test "$head" = "$REQUESTED_SHA" || true');
+  assert.notEqual(ignored, source);
+  assert.doesNotMatch(ignored, guard, 'a guard that cannot fail must be rejected');
   assert.doesNotMatch(source, /verify\/verify-web\.sh/, 'Web workflow must not run the reference verifier automatically');
   assert.match(source, /artifact-name:[\s\S]*?default:\s*web-extension/, 'Web artifact name must default to the neutral web-extension');
   assertExactUploadPaths(source, 'build-web-extension.yml', [

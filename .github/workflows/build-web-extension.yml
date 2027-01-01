@@ -31,7 +31,9 @@ jobs:
       - name: Require the requested commit
         env:
           REQUESTED_SHA: ${{ inputs.commit-sha }}
-        run: test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
+        run: |
+          head=$(git rev-parse HEAD)
+          test "$head" = "$REQUESTED_SHA"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26.8.1'
