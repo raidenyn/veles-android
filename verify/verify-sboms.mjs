@@ -24,7 +24,7 @@ export async function deriveLockComponents(lockfile, ecosystem) {
   if (ecosystem === 'npm') {
     const lock = JSON.parse(text);
     return Object.entries(lock.packages ?? {}).filter(([path, entry]) => path.startsWith('node_modules/') && entry.version)
-      .map(([path, entry]) => `pkg:npm/${path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length).replace('@', '%40')}@${entry.version}`);
+      .map(([path, entry]) => `pkg:npm/${path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length).replaceAll('@', '%40')}@${entry.version}`);
   }
   return parseCargoLock(text).map(cargoPurl);
 }
