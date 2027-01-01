@@ -1,0 +1,1202 @@
+{
+  "decision": "OPEN",
+  "decision_reference": null,
+  "gate_b": {
+    "decision": "OPEN",
+    "decision_reference": null
+  },
+  "rows": [
+    {
+      "id": "D.review.protocol",
+      "area": "Review",
+      "platform": "all",
+      "case": "Second review of the protocol part",
+      "claim": "A second review of the protocol part ends without an open finding",
+      "status": "REVIEWED",
+      "not_shown": "Cryptanalysis, devices, a real suspend and a real restart",
+      "evidence": {
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+        "reports": [
+          "docs/evidence/gate-d/review/round-8/protocol.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
+      }
+    },
+    {
+      "id": "D.review.cryptography",
+      "area": "Review",
+      "platform": "all",
+      "case": "Second review of the cryptography part",
+      "claim": "A second review of the cryptography part ends without an open finding",
+      "status": "REVIEWED",
+      "not_shown": "Real phones, a real restart, memory erasure and timing on real hardware, and whether the packaged libraries match the source",
+      "evidence": {
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+        "reports": [
+          "docs/evidence/gate-d/review/round-8/cryptography.md"
+        ],
+        "reviewer": "Claude Opus 5.6"
+      }
+    },
+    {
+      "id": "D.review.host",
+      "area": "Review",
+      "platform": "all",
+      "case": "Second review of the host part",
+      "claim": "A second review of the host part ends without an open finding",
+      "status": "REVIEWED",
+      "not_shown": "Real devices, installed Chrome, and the timing of CoreBluetooth and WinRT callbacks",
+      "evidence": {
+        "commit": "c5e49ed8659b699512616cd1d8d5ea72906320cd",
+        "reports": [
+          "docs/evidence/gate-d/review/round-8/host.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
+      }
+    },
+    {
+      "id": "D.review.installer",
+      "area": "Review",
+      "platform": "all",
+      "case": "Second review of the installer part",
+      "claim": "A second review of the installer part ends without an open finding",
+      "status": "REVIEWED",
+      "not_shown": "Native Windows and macOS runs, the live supply-chain pipeline, signing, notarization, hosted rebuilds and devices",
+      "evidence": {
+        "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
+        "reports": [
+          "docs/evidence/gate-d/review/round-14/installer.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
+      }
+    },
+    {
+      "id": "D.review.privacy",
+      "area": "Review",
+      "platform": "all",
+      "case": "Second review of the privacy part",
+      "claim": "A second review of the privacy part ends without an open finding",
+      "status": "REVIEWED",
+      "not_shown": "Chrome scheduling, a system clipboard, Android instrumentation and real devices",
+      "evidence": {
+        "commit": "9ab041a7f0c56f6e2a874e08eb4ac468207a0bfa",
+        "reports": [
+          "docs/evidence/gate-d/review/round-14/privacy.md"
+        ],
+        "reviewer": "GPT-6.2 Sol"
+      }
+    },
+    {
+      "id": "D.review.independence",
+      "area": "Review",
+      "platform": "all",
+      "case": "Independence of the reviewers",
+      "claim": "The reviewers are AI models and no external auditors. GPT-6.3 Astra declined the protocol and cryptography part and the native host part, and its installer report is no review result. GPT-6.2 Sol declined the analysis of the SPAKE2 profile, the password transform, the reconnect and record protection and the guessing limits; Claude Opus 5.6 did it. Claude models wrote much of the code that a Claude model reviewed",
+      "status": "EXCEPTION",
+      "not_shown": "A professional external audit",
+      "evidence": {
+        "words": "Independent AI models (Recommended)",
+        "date": "2026-12-29",
+        "recorded_in": "docs/gate-d/decisions.md"
+      }
+    },
+    {
+      "id": "D.benchmark",
+      "area": "Performance",
+      "platform": "all",
+      "case": "Pairing benchmark on the minimum and median phone and browsers",
+      "claim": "Both phones and both desktop browsers finish each of 100 pairings below the limit",
+      "status": "PASS",
+      "not_shown": "Phones slower than the OnePlus 6T, which is the minimum, and other browsers and computers. The phones ran the debug app",
+      "evidence": {
+        "commit": "41693ed9c16947d63455276e537dea3e211f9f37",
+        "paths": [
+          "docs/evidence/gate-d/benchmark/phone-oneplus-6t.json",
+          "docs/evidence/gate-d/benchmark/phone-ne2215.json",
+          "docs/evidence/gate-d/benchmark/browser-windows.json",
+          "docs/evidence/gate-d/benchmark/browser-macos.json"
+        ],
+        "identities": {
+          "app": "debug app of commit e32410e13687064f820c55c22eb560c2686b5544; the records give version unknown and no APK hash",
+          "extension": "benchmark page of commit 41693ed9c16947d63455276e537dea3e211f9f37 with the WASM sha256 6bf480e38708b73ccafa0672a74d2272d917e7cc80d31a2d147abb64e2b85059",
+          "host": "none: the benchmark uses no native host",
+          "os": "Android 15 (SDK 35) on both phones; macOS 26.5.2; the Windows browser reports Windows 19.0.0",
+          "chrome": "Chrome for Testing 159.0.8154.112 on Windows; Google Chrome 159.0.8154.113 on macOS",
+          "adapter": "none: the benchmark uses no Bluetooth"
+        },
+        "clock": "durations only: System.nanoTime on the phones, performance.now() in the browsers",
+        "time": "2026-12-30",
+        "adjudication": "docs/evidence/gate-d/benchmark/README.md"
+      }
+    },
+    {
+      "id": "D.rebuild",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Independent rebuild of the installer inputs gives the same bytes",
+      "claim": "Two builds on separate computers give the same installer inputs",
+      "status": "PASS",
+      "not_shown": "Signed packages, the rebuild report of a release, and installer inputs changed after the compared commit",
+      "evidence": {
+        "commit": "81275d30d793b1e39b3dbd63ab47536d02621713",
+        "paths": [
+          "docs/evidence/gate-d/rebuild/windows.json",
+          "docs/evidence/gate-d/rebuild/macos.json"
+        ],
+        "identities": {
+          "app": "none: the installer inputs hold no Android app",
+          "extension": "none: the installer inputs hold no extension",
+          "host": "built from the compared commit; the reports give one hash of the inputs per platform",
+          "os": "GitHub-hosted Windows x86_64 and macOS arm64 runners",
+          "chrome": "none: no browser runs",
+          "adapter": "none: no Bluetooth is used"
+        },
+        "clock": "none: file bytes are compared",
+        "time": "2026-12-30",
+        "adjudication": "docs/evidence/gate-d/rebuild/README.md"
+      }
+    },
+    {
+      "id": "D.abi",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Release native libraries and their ABIs",
+      "claim": "The release libraries are stripped, for the supported ABIs, and hold no debug entry",
+      "status": "AUTOMATED",
+      "not_shown": "The signed candidate. The debug controls of the Kotlin code are the release hook guard's part; here only the exported entries of the native libraries are read",
+      "evidence": {
+        "tests": [
+          "verify/check-release-apk.mjs",
+          "verify/test/release-apk.test.mjs"
+        ],
+        "ci_job": "android / release-hook-guard; tooling / unit-tests"
+      }
+    },
+    {
+      "id": "D.csp",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Content security policy of the packaged extension",
+      "claim": "The packaged extension runs only its own code under its content security policy",
+      "status": "AUTOMATED",
+      "not_shown": "The signed or published package, and Chrome's own enforcement of the policy",
+      "evidence": {
+        "tests": [
+          "web-extension/test/release-bundle.test.ts",
+          "web-extension/test/manifest-guard.test.ts"
+        ],
+        "ci_job": "web-extension / unit-tests"
+      }
+    },
+    {
+      "id": "D.permissions",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Permissions of the app and of the extension",
+      "claim": "The app and the extension ask only for the permissions they use",
+      "status": "AUTOMATED",
+      "not_shown": "That a feature uses each listed permission is not tested: the two lists are fixed by hand and the checks fail on a difference. The signed candidate",
+      "evidence": {
+        "tests": [
+          "web-extension/test/release-bundle.test.ts",
+          "web-extension/test/manifest-guard.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "web-extension / unit-tests; android / release-hook-guard"
+      }
+    },
+    {
+      "id": "D.local-code",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "No remote code",
+      "claim": "No shipped product loads remote code",
+      "status": "AUTOMATED",
+      "not_shown": "The host and the installer are covered by a search for known patterns only, so a download written another way is not found. The app's sources are not searched: its release manifest has no internet permission",
+      "evidence": {
+        "tests": [
+          "verify/check-remote-code.mjs",
+          "web-extension/test/release-bundle.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "supply-chain / build; web-extension / unit-tests; android / release-hook-guard"
+      }
+    },
+    {
+      "id": "D.network",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "No network use",
+      "claim": "No shipped product uses the network",
+      "status": "AUTOMATED",
+      "not_shown": "The assessment that the operating system makes of a package (spctl on macOS, signature and reputation checks on Windows), which can use the network. The host and the installer are searched for known patterns and a list of client crates only; the sources of their dependencies, except the vendored bluest, are not searched, and mio and socket2 are in the lock file through tokio and the Linux crates",
+      "evidence": {
+        "tests": [
+          "verify/check-network.mjs",
+          "verify/test/network.test.mjs",
+          "web-extension/test/release-bundle.test.ts",
+          "android/app/build.gradle.kts"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests; web-extension / unit-tests; android / release-hook-guard"
+      }
+    },
+    {
+      "id": "D.sbom",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Software bill of materials of the shipped products",
+      "claim": "Each shipped product has a software bill of materials; the shipped host and installer hold no Tauri crate (their Cargo.lock files)",
+      "status": "AUTOMATED",
+      "not_shown": "The Android list has no lock file to compare with: it is only checked to hold each library that the app declares, and a declaration that the check cannot read fails it. The SwiftPM frontend and NSIS have no SBOM: their check allows no external Swift package and one pinned NSIS archive. Gradle plugins, the platform and standard libraries and the signed candidate",
+      "evidence": {
+        "tests": [
+          "verify/verify-sboms.mjs",
+          "verify/check-android-licenses.mjs",
+          "verify/test/android-licenses.test.mjs",
+          "verify/test/workflow-contracts.test.mjs"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests"
+      }
+    },
+    {
+      "id": "D.licences",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "Licences of the shipped products",
+      "claim": "Each shipped dependency has an allowed licence",
+      "status": "AUTOMATED",
+      "not_shown": "The licences are the ones that the packages declare (POM, package.json, Cargo.toml), not the files inside them, and no notice or attribution duty is checked. The NSIS stub, the platform and standard libraries. The npm and Cargo checks have no test of their own in CI",
+      "evidence": {
+        "tests": [
+          "verify/check-android-licenses.mjs",
+          "verify/check-npm-licenses.mjs",
+          "verify/test/android-licenses.test.mjs"
+        ],
+        "ci_job": "supply-chain / build; tooling / unit-tests"
+      }
+    },
+    {
+      "id": "D.api-compatible",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "The packaged extension works with a host that speaks a newer API too",
+      "claim": "The packaged extension talks to a host that also speaks a newer API",
+      "status": "AUTOMATED",
+      "not_shown": "A real host that speaks a newer API (none exists), so this is no PASS. The zipped package (the run loads the release build folder, with a test module added to store its phones) and Google Chrome",
+      "evidence": {
+        "tests": [
+          "web-extension/scripts/test-host-browser.mjs",
+          "web-extension/scripts/host-browser/versions.mjs",
+          "web-extension/test/host-browser/simulated-host.ts"
+        ],
+        "ci_job": "web-extension / browser-tests"
+      }
+    },
+    {
+      "id": "D.api-incompatible",
+      "area": "Build and supply chain",
+      "platform": "automated",
+      "case": "The packaged extension refuses a host without a common API",
+      "claim": "The packaged extension refuses a host without a common API and says to update",
+      "status": "AUTOMATED",
+      "not_shown": "A real host, the zipped package (the run loads the release build folder, with a test module added to store its phones) and Google Chrome",
+      "evidence": {
+        "tests": [
+          "web-extension/scripts/test-host-browser.mjs",
+          "web-extension/scripts/host-browser/versions.mjs",
+          "web-extension/test/host-browser/simulated-host.ts"
+        ],
+        "ci_job": "web-extension / browser-tests"
+      }
+    },
+    {
+      "id": "D.store-texts",
+      "area": "Build and supply chain",
+      "platform": "all",
+      "case": "Chrome Web Store texts",
+      "claim": "The Chrome Web Store texts match what the extension does and asks for",
+      "status": "AUTOMATED",
+      "not_shown": "The purpose section, and the listing and privacy form that will be typed into the store. How long data is kept is tied to existing tests by their titles. That the operating system's clipboard behaves as said, and the Bluetooth transport, which the host does. A stored name without the veles. prefix or built from parts, and a new IndexedDB store, are not found",
+      "evidence": {
+        "tests": [
+          "web-extension/test/store-texts.ts",
+          "web-extension/test/store-texts.test.ts",
+          "web-extension/test/store-texts-release.test.ts",
+          "web-extension/scripts/host-browser/versions.mjs"
+        ],
+        "ci_job": "web-extension / unit-tests; web-extension / browser-tests"
+      }
+    },
+    {
+      "id": "D.candidate.signature",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Signatures of the candidate packages",
+      "claim": "Each candidate package has the expected signature",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.correspondence",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Candidate packages correspond to the reviewed source",
+      "claim": "Each candidate package corresponds to the reviewed source",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.hashes",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Hashes of the candidate files",
+      "claim": "The hashes of the candidate files are recorded and match the published files",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.provenance",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Provenance of the candidate files",
+      "claim": "Each candidate file has provenance that names the reviewed commit",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.web-store-id",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Chrome Web Store id of the candidate",
+      "claim": "The candidate carries the real Chrome Web Store id",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "the id is still a placeholder, by the owner's decision in docs/gate-d/decisions.md: the alias VELES_EXTENSION_ID holds the development placeholder; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.platforms",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Covered operating system versions and architectures",
+      "claim": "The covered system versions and architectures are named and tested",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.accounts",
+      "area": "Signed candidate",
+      "platform": "all",
+      "case": "Standard, non-admin accounts",
+      "claim": "Standard, non-admin accounts can install, use and remove the product",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown yet",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.install",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "Installation on Windows",
+      "claim": "The signed installer installs the product",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.repair",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "Repair on Windows",
+      "claim": "The signed installer repairs a damaged installation",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.upgrade",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "Upgrade on Windows",
+      "claim": "An upgrade keeps the pairing and replaces every file",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.rollback",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "Rollback on Windows",
+      "claim": "A rollback restores the earlier version",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.uninstall",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "Uninstallation on Windows",
+      "claim": "Uninstallation removes the registration and every file",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.authorization",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "System prompts and refusals on Windows",
+      "claim": "The system prompts and refusals of an installation and of the Bluetooth permission behave as documented",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.windows.hygiene",
+      "area": "Signed candidate",
+      "platform": "windows",
+      "case": "No extra window or endpoint, nothing left after exit, recovery on Windows",
+      "claim": "No window and no extra listening endpoint, nothing left after the exit, and recovery after teardown, radio off and a revoked permission, also of launcher and wrapper",
+      "status": "NOT RUN",
+      "not_shown": "On the signed candidate: everything. Known from the feasibility work: the Windows wrapper exception it accepted, and the 250 ms sampling target on the Mac was not met (235 to 282 ms)",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.install",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "Installation on macOS",
+      "claim": "The signed installer installs the product",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.repair",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "Repair on macOS",
+      "claim": "The signed installer repairs a damaged installation",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.upgrade",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "Upgrade on macOS",
+      "claim": "An upgrade keeps the pairing and replaces every file",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.rollback",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "Rollback on macOS",
+      "claim": "A rollback restores the earlier version",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.uninstall",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "Uninstallation on macOS",
+      "claim": "Uninstallation removes the registration and every file",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.authorization",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "System prompts and refusals on macOS",
+      "claim": "The system prompts and refusals of an installation and of the Bluetooth permission behave as documented",
+      "status": "NOT RUN",
+      "not_shown": "Everything: nothing is shown on a signed candidate",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.candidate.macos.hygiene",
+      "area": "Signed candidate",
+      "platform": "macos",
+      "case": "No extra window or endpoint, nothing left after exit, recovery on macOS",
+      "claim": "No window and no extra listening endpoint, nothing left after the exit, and recovery after teardown, radio off and a revoked permission, also of launcher and wrapper",
+      "status": "NOT RUN",
+      "not_shown": "On the signed candidate: everything. Known from the feasibility work: the Windows wrapper exception it accepted, and the 250 ms sampling target on the Mac was not met (235 to 282 ms)",
+      "evidence": {
+        "reason": "no signed candidate exists yet: the owner builds it from master after the merge; follow-up #280"
+      }
+    },
+    {
+      "id": "D.trust.notarization",
+      "area": "Trust",
+      "platform": "all",
+      "case": "Apple notarization",
+      "claim": "Not met: the macOS packages are not notarized",
+      "status": "EXCEPTION",
+      "not_shown": "Notarization by Apple",
+      "evidence": {
+        "words": "Self-signed, as exception (Recommended)",
+        "date": "2026-12-29",
+        "recorded_in": "docs/gate-d/decisions.md"
+      }
+    },
+    {
+      "id": "D.trust.stapling",
+      "area": "Trust",
+      "platform": "all",
+      "case": "Stapled notarization ticket",
+      "claim": "Not met: no notarization ticket is stapled",
+      "status": "EXCEPTION",
+      "not_shown": "A stapled ticket and an offline Gatekeeper check",
+      "evidence": {
+        "words": "Self-signed, as exception (Recommended)",
+        "date": "2026-12-29",
+        "recorded_in": "docs/gate-d/decisions.md"
+      }
+    },
+    {
+      "id": "D.trust.public-trust",
+      "area": "Trust",
+      "platform": "all",
+      "case": "Publicly trusted signatures",
+      "claim": "Not met: the signatures are self-signed, so Gatekeeper and Windows do not trust them",
+      "status": "EXCEPTION",
+      "not_shown": "Public trust",
+      "evidence": {
+        "words": "Self-signed, as exception (Recommended)",
+        "date": "2026-12-29",
+        "recorded_in": "docs/gate-d/decisions.md"
+      }
+    },
+    {
+      "id": "D.gate-c",
+      "area": "Earlier gates",
+      "platform": "all",
+      "case": "Gate C",
+      "claim": "Gate C was accepted on its own matrix",
+      "status": "REUSED",
+      "not_shown": "The changes made after the Gate C runs; its rows name their own limits",
+      "evidence": {
+        "paths": [
+          "docs/gate-c/matrix.json"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Gate C was accepted at its frozen commit. Later changes (#262 after that commit, #270, #275, #276, #277 and this change's fixes) fix faults and carry their own tests; they were not judged under Gate C. Not run again after these changes"
+      }
+    },
+    {
+      "id": "D.multi-peer",
+      "area": "Earlier gates",
+      "platform": "all",
+      "case": "Several phones and computers",
+      "claim": "Faults and revocation of one peer leave the others",
+      "status": "REUSED",
+      "not_shown": "Recovery without a user action where the adjudication says PARTIAL; macOS with two Chrome profiles; a real ninth client; that a removed computer which keeps its keys is refused; behaviour of the queues under load",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md",
+          "docs/evidence/otp19-multi-peer/88e8cca/adjudication.md"
+        ],
+        "commit": "d777bc8",
+        "unchanged": "Since d777bc8: #245, #246 and #247 (restructuring), #254, #256, #258, #260, #261 (recovery), #262 (limits and hardening), #270, #275, #276, #277 and this change's fixes. Separate links, keys and records per peer are kept by automated tests. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.android.A.fixture-retention-expiry",
+      "area": "Gate B",
+      "platform": "phone",
+      "case": "android.A.fixture-retention-expiry",
+      "claim": "Seeded records expire one after the other and are gone from the next pull",
+      "status": "NOT RUN",
+      "not_shown": "Five records with their lifetimes and the fixture across a restart; Gate C shows one record expiring",
+      "evidence": {
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
+      }
+    },
+    {
+      "id": "B.android.A.locked-phone-20min",
+      "area": "Gate B",
+      "platform": "phone",
+      "case": "android.A.locked-phone-20min",
+      "claim": "A code arrives at minute 19 to 21 on the computer from a locked phone whose app task was removed",
+      "status": "NOT RUN",
+      "not_shown": "The task removal and the arrival on the computer while locked; Gate C shows the phone holding the code back while locked",
+      "evidence": {
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.background-delivery",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.background-delivery",
+      "claim": "A code arrives and is copied after ten minutes in a background tab",
+      "status": "NOT RUN",
+      "not_shown": "No later run holds a tab in the background for ten minutes",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.bluetooth-interruption",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.bluetooth-interruption",
+      "claim": "The phone's Bluetooth off and on: the pull is interrupted and a new session follows",
+      "status": "REUSED",
+      "not_shown": "A reconnect without a user action: Start again had to be pressed on the phone. The status text of the page and whether the page connected by itself are not recorded; fresh keys are inferred from the new session",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run, among others: #262 after its frozen commit (Bluetooth start and close), #270 and fd289c12 and 78d6c9da in the sharing service (#270 also in the launch check of host.rs), #276 and #277 in the connector's reconnect, 35836e7d and 70afe882 in the macOS connect handling. They keep the path of this case: the link ends and a new session is opened. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.connector-closure",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.connector-closure",
+      "claim": "Closing the connector page closes the port, ends the bridge and releases the links",
+      "status": "REUSED",
+      "not_shown": "The badge and the old port's generation, and that no queued event is replayed",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "unchanged": "Since this run, among others: #270, #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.connector-restart",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.connector-restart",
+      "claim": "A new connector page connects to the paired phones again",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new connector page connecting the paired phones",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.extension-search",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.extension-search",
+      "claim": "The extension's own search finds the phone",
+      "status": "REUSED",
+      "not_shown": "A search of an unpaired phone outside a pairing, the list on screen and its clearing",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/stale-address/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/stale-address/judgement.json",
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "The second search is the pairing search of d777bc8. Since these runs #276 changed which found device a reconnect search tries, and 35836e7d and 70afe882 the macOS connect handling; the scan and its results in the page and the bridge are as before. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.forced-discard",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.forced-discard",
+      "claim": "A discarded connector page loses its codes and its port, and pulls the live ones again",
+      "status": "NOT RUN",
+      "not_shown": "No later run discards the connector tab",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.forced-freeze",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.forced-freeze",
+      "claim": "A frozen connector page loses its codes and its port, and pulls the live ones again",
+      "status": "NOT RUN",
+      "not_shown": "No later run freezes the connector tab",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.hint-reconnect-fresh-keys",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.hint-reconnect-fresh-keys",
+      "claim": "A reconnect from the remembered phone needs no code and uses fresh keys",
+      "status": "NOT RUN",
+      "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
+      "evidence": {
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.host-closure",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.host-closure",
+      "claim": "When the bridge process ends, the page notices and the links end",
+      "status": "REUSED",
+      "not_shown": "The page's text at the end and that no offscreen helper stays",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/macos.md"
+        ],
+        "commit": "273add6",
+        "unchanged": "Since this run, among others: #270, #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.host-restart",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.host-restart",
+      "claim": "After the bridge process ends, a new one serves the paired phones",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone) and 35836e7d changed how every macOS connect is issued. No later run shows a new bridge serving the paired phones",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.offscreen-copy",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.offscreen-copy",
+      "claim": "A copy made through the offscreen helper reaches the operating system clipboard",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.A.protected-pull",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.protected-pull",
+      "claim": "A pull over the protected session brings the codes",
+      "status": "REUSED",
+      "not_shown": "Five seeded records, the acknowledgements and the same ids in the next pull, and the rejection of a damaged record on a device. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.push",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.push",
+      "claim": "A new code is pushed to the page over the protected session",
+      "status": "REUSED",
+      "not_shown": "The acknowledgement codes, a scheduled push and the eviction after five records. The older regression/macos.txt also holds local temporary paths of the computer that ran it",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/macos.txt"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.revocation",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.revocation",
+      "claim": "A computer that the phone removed gets no more codes, and the other computer goes on",
+      "status": "REUSED",
+      "not_shown": "The retained record of the computer after the removal",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/adjudication.md",
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "The second run is d777bc8. Since the Gate C run: #262 after its frozen commit (a removal that is still being answered), #270, fd289c12 and 78d6c9da in the sharing service and 82326ed7 in the page's trust store. None lets a removed computer open a session. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.A.spake2-pairing",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.A.spake2-pairing",
+      "claim": "Pairing with the code of the phone ends with a matching fingerprint and a computer that gets codes",
+      "status": "REUSED",
+      "not_shown": "The transcript prefixes, both record states and the session classes. Which values were compared on both sides is not logged: the log has only \"fingerprint matches\"",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-2/actions.log",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/phone-cases.md"
+        ],
+        "commit": "d777bc8",
+        "unchanged": "Since d777bc8 the pairing code changed: #245, #262 (limits, erasure, error handling, the SPAKE2 transcript buffer), and this change's 42ec85f1 and 23a26096 (erased buffers), fd289c12 (guess limit), 78d6c9da (window expiry) and 82326ed7 (full trust store). The exchanged messages and the transcript bytes are the same, and the second file records a pairing at the Gate C commit 7707b4f1. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.macos.AB.two-phone-lifecycle",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.AB.two-phone-lifecycle",
+      "claim": "Two phones keep their own links and codes through the radio loss, the app's end and the removal of one of them",
+      "status": "NOT RUN",
+      "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.none.host-incompatible-recovery",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.none.host-incompatible-recovery",
+      "claim": "A bridge without a common API is refused, and the page works again with a matching one",
+      "status": "NOT RUN",
+      "not_shown": "Later runs show the refusal (\"Update required\") but none shows the recovery with a matching bridge",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.macos.none.host-missing-recovery",
+      "area": "Gate B",
+      "platform": "macos",
+      "case": "macos.none.host-missing-recovery",
+      "claim": "Without a registered bridge the page says so, and works again after the registration returns",
+      "status": "REUSED",
+      "not_shown": "A Chrome restart: the recovery used Retry. A signed or installed bridge; other system, adapter and Chrome versions",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/macos/bridge-removed/judgement.json"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run: #277, #276, 6750f95e, 5d874c36 and f3644e9e changed reconnects, copies and late errors in the page. None changes how it reports a missing bridge or retries. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.background-delivery",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.background-delivery",
+      "claim": "A code arrives and is copied after ten minutes in a background tab",
+      "status": "NOT RUN",
+      "not_shown": "No later run holds a tab in the background for ten minutes",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.bluetooth-interruption",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.bluetooth-interruption",
+      "claim": "The phone's Bluetooth off and on: the page shows the lost link and connects again",
+      "status": "NOT RUN",
+      "not_shown": "The Windows run of the phone's radio showed the phone as connected for about 3 minutes (b4-failed)",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.connector-closure",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.connector-closure",
+      "claim": "Closing the connector page closes the port, ends the bridge and releases the links",
+      "status": "REUSED",
+      "not_shown": "The badge and the old port's generation, and that no queued event is replayed",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "unchanged": "Since this run, among others: #270, #258 (one connector page), #260 and #261 (macOS radio and setup recovery), #262 (limits, lifecycle and port checks), #276, #277, b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that closing the tab closes the port and that the bridge then exits. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.connector-restart",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.connector-restart",
+      "claim": "A new connector page connects to the paired phones again",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs ran before #277 changed how the connector recovers its phones (recoverPhone). A later run, docs/evidence/device-runs/host-killed-during-connect.md, has a clean Windows `smoke` case (a code of each phone reaches the page). It is not cited: the record is in no checksum file, it gives the result only and nothing about a new connector page connecting, and its build is older than b460fcc6, which changed the Windows host",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.extension-search",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.extension-search",
+      "claim": "The extension's own search finds the phone",
+      "status": "REUSED",
+      "not_shown": "A search of an unpaired phone outside a pairing, the list on screen and its clearing",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/stale-address/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/stale-address/judgement.json",
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "The second search is the pairing search of d777bc8. Since these runs #276 changed which found device a reconnect search tries, and 35836e7d and 70afe882 the macOS connect handling; the scan and its results in the page and the bridge are as before. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.forced-discard",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.forced-discard",
+      "claim": "A discarded connector page loses its codes and its port, and pulls the live ones again",
+      "status": "NOT RUN",
+      "not_shown": "No later run discards the connector tab",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.forced-freeze",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.forced-freeze",
+      "claim": "A frozen connector page loses its codes and its port, and pulls the live ones again",
+      "status": "NOT RUN",
+      "not_shown": "No later run freezes the connector tab",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.hint-reconnect-fresh-keys",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.hint-reconnect-fresh-keys",
+      "claim": "A reconnect from the remembered phone needs no code and uses fresh keys",
+      "status": "NOT RUN",
+      "not_shown": "Later runs reconnect without a code, but none records that the keys are new",
+      "evidence": {
+        "reason": "no later evidence shows this case; it needs the debug app and the development extension built from the candidate's commit; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.host-closure",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.host-closure",
+      "claim": "When the bridge process ends, the page notices and the links end",
+      "status": "REUSED",
+      "not_shown": "The page's text at the end and that no offscreen helper stays",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp07-follow-up/273add6/windows.md"
+        ],
+        "commit": "273add6",
+        "unchanged": "Since this run, among others: #270, #258, #260, #261, #262 (port checks), #277 (reconnect after a killed bridge), b460fcc6, 35836e7d, 70afe882 and f3644e9e. None changes that the page notices the ended bridge; the new connection after it is the host-restart row. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.host-restart",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.host-restart",
+      "claim": "After the bridge process ends, a new one serves the paired phones",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C and #127 runs restarted the bridge with no connect in flight. #277 later fixed a failure of the reconnect after a killed bridge; the run that shows the fix (docs/evidence/device-runs/host-killed-during-connect.md) has no checksum file",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.offscreen-copy",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.offscreen-copy",
+      "claim": "A copy made through the offscreen helper reaches the operating system clipboard",
+      "status": "NOT RUN",
+      "not_shown": "The Gate C runs copied through the offscreen helper, but 6750f95e changed the automatic copy's request and admission and 5d874c36 the worker's messages after them",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.A.protected-pull",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.protected-pull",
+      "claim": "A pull over the protected session brings the codes",
+      "status": "REUSED",
+      "not_shown": "Five seeded records, the acknowledgements and the same ids in the next pull, and the rejection of a damaged record on a device",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.push",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.push",
+      "claim": "A new code is pushed to the page over the protected session",
+      "status": "REUSED",
+      "not_shown": "The acknowledgement codes, a scheduled push and the eviction after five records",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/regression/windows.txt"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run, among others: #262 after its frozen commit (session ending and key erasure in SessionHost, Bluetooth start and close), #270 and this change's pairing fixes (fd289c12, 78d6c9da, 23a26096) in the sharing service (#270 also in the launch check of host.rs), #275 and 45012cbf in the buffer and notification handlers, #276 and #277 in the connector's reconnect and sessions, f3644e9e in its handling of bridge errors, 6750f95e in the copy path, and 35836e7d, 70afe882 and b460fcc6 in the bridge's connect handling. The record format, the phone's session code and the page's session engine are unchanged, so a pull answer and a push travel as in the run. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.revocation",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.revocation",
+      "claim": "A computer that the phone removed gets no more codes, and the other computer goes on",
+      "status": "REUSED",
+      "not_shown": "A computer that keeps its own record and is refused on reconnect. A removal from the computer's page is another case",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log",
+          "docs/evidence/otp19-multi-peer/d777bc8/adjudication.md"
+        ],
+        "commit": "d777bc8",
+        "unchanged": "Since d777bc8, among others: #254 (the phone ends the link when sharing stops), #256, #258 and #262 (the phone now answers a removal before it closes the link; trust store checks), #270, fd289c12 and 78d6c9da in the sharing service, and this change's 82326ed7. The removal on the phone still ends the session and the codes to that computer. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.A.spake2-pairing",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.A.spake2-pairing",
+      "claim": "Pairing with the code of the phone ends with a matching fingerprint and a computer that gets codes",
+      "status": "REUSED",
+      "not_shown": "The transcript prefixes, both record states and the session classes. Which values were compared on both sides is not logged: the log has only \"fingerprint matches\"",
+      "evidence": {
+        "paths": [
+          "docs/evidence/otp19-multi-peer/d777bc8/a8-revoked/run-1/actions.log",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/rerun.md"
+        ],
+        "commit": "d777bc8",
+        "unchanged": "Since d777bc8 the pairing code changed: #245, #262 (limits, erasure, error handling, the SPAKE2 transcript buffer), and this change's 42ec85f1 and 23a26096 (erased buffers), fd289c12 (guess limit), 78d6c9da (window expiry) and 82326ed7 (full trust store). The exchanged messages and the transcript bytes are the same, and the second file records a pairing at the Gate C commit 7707b4f1. Not run again after these changes"
+      }
+    },
+    {
+      "id": "B.windows.AB.two-phone-lifecycle",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.AB.two-phone-lifecycle",
+      "claim": "Two phones keep their own links and codes through the radio loss, the app's end and the removal of one of them",
+      "status": "NOT RUN",
+      "not_shown": "The d777bc8 runs show two independent phones (b1) and the removal of one from the computer's page (b7); the adjudication rates the radio loss (b4) and the app's end (b6) PARTIAL: the phone had to be chosen again and Start again pressed on it, and Windows showed the lost phone as connected for about 3 minutes. Reconnect code changed since (#256, #261, #276, #277)",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.none.host-incompatible-recovery",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.none.host-incompatible-recovery",
+      "claim": "A bridge without a common API is refused, and the page works again with a matching one",
+      "status": "NOT RUN",
+      "not_shown": "Later runs show the refusal (\"Update required\") but none shows the recovery with a matching bridge",
+      "evidence": {
+        "reason": "no later evidence shows this case; it runs on the signed candidate; follow-up #280"
+      }
+    },
+    {
+      "id": "B.windows.none.host-missing-recovery",
+      "area": "Gate B",
+      "platform": "windows",
+      "case": "windows.none.host-missing-recovery",
+      "claim": "Without a registered bridge the page says so, and works again after the registration returns",
+      "status": "REUSED",
+      "not_shown": "A Chrome restart: the recovery used Retry. A signed or installed bridge; other system, adapter and Chrome versions",
+      "evidence": {
+        "paths": [
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers.md",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/log.jsonl",
+          "docs/evidence/gate-c/7707b4f131b477c084bce02d0acbb4189cecf519/computers/windows/bridge-removed/judgement.json"
+        ],
+        "commit": "7707b4f131b477c084bce02d0acbb4189cecf519",
+        "unchanged": "Since this run: #277, #276, 6750f95e, 5d874c36 and f3644e9e changed reconnects, copies and late errors in the page. None changes how it reports a missing bridge or retries. Not run again after these changes"
+      }
+    }
+  ]
+}

@@ -59,6 +59,9 @@ const PIPED_DOWNLOAD = /(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/;
 function executableText(path, text) {
   if (path.endsWith('.json')) return text;
   if (path.endsWith('.sh')) return text.replace(/#[^\n]*/g, '');
+  // A workflow loses its comment lines only. Telling a trailing `#` from one in a string needs the YAML
+  // and the shell read in full; and as JavaScript, the `//` of an address would hide the rest of its line.
+  if (path.endsWith('.yml')) return text.replace(/^[ \t]*#.*$/gm, '');
   return codeWithoutStringsAndComments(text);
 }
 
@@ -73,13 +76,16 @@ function executedCommands(text) {
 // Why the policy rejects the file, or null. The first matching rule names the reason.
 function forbiddenReason(path, text) {
   const executable = executableText(path, text);
-  if (/\bnpx\b/.test(executable)) return 'npx is forbidden';
-  if ([executable, ...executedCommands(text)].some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
+  // A workflow is searched as written: in a string that spans lines a `#` starts no comment.
+  const written = path.endsWith('.yml') ? text : executable;
+  if (/\bnpx\b/.test(written)) return 'npx is forbidden';
+  const codes = [written, ...executedCommands(text)];
+  if (codes.some((code) => PIPED_DOWNLOAD.test(code))) return 'shell-pipe download is forbidden';
   if (/content_security_policy[^\n]*https?:\/\//i.test(executable) || /script-src[^;"']*https?:\/\//i.test(executable)) {
     return 'remote CSP script source is forbidden';
   }
-  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(executable)) return 'Tauri updater wiring is forbidden';
-  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(executable)) {
+  if (/"updater"\s*:|tauri-plugin-updater|plugins\s*\.\s*updater/i.test(written)) return 'Tauri updater wiring is forbidden';
+  if (/(?:curl|wget)\s+https?:\/\/[^\s]+(?:latest|releases\/download\/[^/]+\/[^\s]*\.(?:sh|exe|msi))/i.test(written)) {
     return 'floating executable download is forbidden';
   }
   return null;
@@ -118,6 +124,9 @@ export const REMOTE_CODE_SCOPES = [
   'native-bridge/installer/macos/Package.swift', 'native-bridge/installer/macos/Sources', 'native-bridge/installer/Cargo.toml',
   '.github/workflows/build-native-windows.yml', '.github/workflows/build-native-macos.yml',
   '.github/workflows/publish-release.yml',
+  // The other workflows that the publisher calls, what they run, and the comparison of installer builds.
+  '.github/workflows/build-supply-chain.yml', '.github/workflows/build-android.yml', '.github/workflows/build-web-extension.yml',
+  '.github/workflows/compare-installer-builds.yml', 'web-extension/package.json',
   // Component-tree CI, the PR title check, the release/commit tooling and the commit hook.
   '.github/workflows/ci.yml', '.github/workflows/pr-title.yml',
   '.github/workflows/check-native-host.yml', '.github/workflows/check-installer.yml',

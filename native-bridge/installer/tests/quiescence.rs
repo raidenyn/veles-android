@@ -308,6 +308,13 @@ impl Platform for ScriptedPlatform {
         self.inner.read_registration(paths)
     }
 
+    fn registration_halves(
+        &self,
+        paths: &InstallPaths,
+    ) -> InstallResult<veles_bridge_installer::RegistrationHalves> {
+        self.inner.registration_halves(paths)
+    }
+
     fn publish_registration(
         &self,
         paths: &InstallPaths,
@@ -352,6 +359,14 @@ impl Platform for ScriptedPlatform {
         expected: &ReleaseDescriptor,
     ) -> InstallResult<veles_bridge_installer::HostAssessment> {
         self.inner.verify_host(root, executable, expected)
+    }
+
+    fn verify_retained(
+        &self,
+        source: &veles_bridge_installer::PackageSource,
+        expected: &ReleaseDescriptor,
+    ) -> InstallResult<TrustProof> {
+        self.inner.verify_retained(source, expected)
     }
 
     fn verify_trust(

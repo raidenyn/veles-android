@@ -9,8 +9,9 @@
 
     <!--
         OTP-12 Gate B: the scheduled synthetic push holds a partial wake lock for the delay, so
-        the debug build declares WAKE_LOCK. It is not a release-guard string (a library may merge
-        it into release), and no fixture class, action or tag exists outside this debug source set.
+        the debug build declares WAKE_LOCK. The release permission list does not have it, so a
+        release manifest that gets it fails releasePermissionGuard. No fixture class, action or tag
+        exists outside this debug source set.
     -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

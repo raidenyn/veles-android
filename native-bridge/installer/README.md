@@ -22,6 +22,10 @@ cd native-bridge/installer && cargo test --locked
 python3 -m unittest discover -s native-bridge/installer/scripts -p 'test_*.py'   # from repo root
 ```
 
+On Windows `./gradlew bridgeInstallerTest` also runs `tests/native_windows.rs` with the
+`debug-fixture-trust` feature: repair and uninstall through the engine need it, because the test
+package is unsigned.
+
 Native steps (NSIS, `signtool`, Swift/Xcode, `codesign`, notarization, the physical matrix) do
 not run on Linux; they are reported as NOT RUN / BLOCKED, never as passes.
 

@@ -429,3 +429,53 @@ describe('OtpHistory reads for copying', () => {
         expect(history.isLive(anchor, event)).toBe(false);
     });
 });
+
+describe('the end time of a held event', () => {
+    it('is the wall expiry while the event is held and live', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 60));
+
+        expect(history.deadline(event(1, 60))).toEqual({
+            expiresAt: clocks.wallValue + 60_000,
+            remainingMillis: 60_000,
+        });
+    });
+
+    it('comes earlier when the monotonic clock is ahead of the wall clock', () => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 60));
+        clocks.mono += 40_000;
+        clocks.wallValue += 10_000;
+
+        expect(history.deadline(event(1, 60))).toEqual({
+            expiresAt: clocks.wallValue + 20_000,
+            remainingMillis: 20_000,
+        });
+    });
+
+    it.each(['the monotonic clock', 'the wall clock'])('is gone when %s ends it', (clock) => {
+        const { clocks, history, add } = setup();
+        add(PHONE_A, event(1, 60));
+
+        if (clock === 'the wall clock') clocks.wallValue += 60_000;
+        else clocks.mono += 60_000;
+
+        expect(history.deadline(event(1, 60))).toBeNull();
+    });
+
+    it('is gone after the removal of the phone, a clear and newer events', () => {
+        const removed = setup();
+        removed.add(PHONE_A, event(1, 60));
+        removed.history.removePhone(PHONE_A);
+        const cleared = setup();
+        cleared.add(PHONE_A, event(1, 60));
+        cleared.history.clear();
+        const pushedOut = setup();
+        pushedOut.add(PHONE_A, event(1, 60));
+        pushedOut.add(PHONE_B, ...[2, 3, 4, 5, 6].map((n) => event(n, 600, PHONE_B)));
+
+        for (const each of [removed, cleared, pushedOut]) {
+            expect(each.history.deadline(event(1, 60))).toBeNull();
+        }
+    });
+});

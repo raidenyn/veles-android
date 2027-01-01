@@ -651,3 +651,80 @@ fn an_unsigned_well_formed_bundle_is_denied_as_carrier_and_as_host() {
         .expect_err("an unsigned host bundle is not trusted");
     assert_eq!(host_failure.code, FailureCode::TrustDenied);
 }
+
+/// The folders between the home folder and the manifest.
+const REGISTRATION_FOLDERS: [&str; 5] = [
+    "Library",
+    "Application Support",
+    "Google",
+    "Chrome",
+    "NativeMessagingHosts",
+];
+
+fn published_host(platform: &MacosPlatform, paths: &InstallPaths) -> Registration {
+    let directory =
+        ValidatedPath::new_directory(paths, Path::new("versions/1.0.0-aaaa")).expect("version dir");
+    platform.create_directory(&directory).expect("version dir");
+    let executable =
+        ValidatedPath::new_file(paths, Path::new("versions/1.0.0-aaaa/host")).expect("host handle");
+    platform
+        .write_durable(&executable, b"host-image")
+        .expect("host image");
+    registration(paths, "versions/1.0.0-aaaa/host")
+}
+
+#[test]
+fn a_linked_folder_above_the_registration_is_refused_by_every_step() {
+    for depth in 0..REGISTRATION_FOLDERS.len() {
+        let temp = TempRoot::new("linked-registration");
+        let paths = macos_paths(&temp);
+        let platform = MacosPlatform::new();
+        let _lock = platform.lock(&paths).expect("lock");
+        let ours = published_host(&platform, &paths);
+        let elsewhere = TempRoot::new("linked-target");
+        let parent = REGISTRATION_FOLDERS[..depth]
+            .iter()
+            .fold(paths.user_home().to_owned(), |path, folder| {
+                path.join(folder)
+            });
+        // `Library` holds the install root, so it is moved aside and linked back.
+        let link = parent.join(REGISTRATION_FOLDERS[depth]);
+        fs::create_dir_all(&parent).expect("folders above");
+        if link.exists() {
+            fs::rename(&link, elsewhere.path().join("moved")).expect("move aside");
+            symlink(elsewhere.path().join("moved"), &link).expect("link");
+        } else {
+            symlink(elsewhere.path(), &link).expect("link");
+        }
+        let folder = REGISTRATION_FOLDERS[depth];
+        for failure in [
+            platform.publish_manifest(&paths, &ours).map(|_| ()),
+            platform.read_registration(&paths).map(|_| ()),
+            platform.remove_registration(&paths, &ours),
+        ] {
+            assert_eq!(
+                failure.expect_err("a link is never followed").code,
+                FailureCode::UnsafePath,
+                "{folder}"
+            );
+        }
+        assert!(!paths.registration_path().exists(), "{folder}");
+    }
+}
+
+#[test]
+fn missing_chrome_folders_are_created_on_publish_and_read_as_absent() {
+    let temp = TempRoot::new("missing-registration");
+    let paths = macos_paths(&temp);
+    let platform = MacosPlatform::new();
+    let _lock = platform.lock(&paths).expect("lock");
+    let ours = published_host(&platform, &paths);
+    assert!(
+        platform
+            .read_registration(&paths)
+            .expect("nothing registered")
+            .is_none()
+    );
+    platform.publish_manifest(&paths, &ours).expect("manifest");
+    assert!(platform.read_registration(&paths).expect("read").is_some());
+}

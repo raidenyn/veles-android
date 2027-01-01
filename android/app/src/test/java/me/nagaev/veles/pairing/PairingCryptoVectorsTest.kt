@@ -51,12 +51,12 @@ class PairingCryptoVectorsTest : PairingTestBase() {
         // length, so it can never start an execution with it.
         val truncated = hex(deviation.str("value"))
         assertEquals(16, truncated.size)
-        assertThrows(PairingCoreException::class.java) { core.start(Role.CLIENT, code, truncated) }
+        assertThrows(PairingCoreException::class.java) { core.start(Role.CLIENT, code.copyOf(), truncated) }
 
         val base = contextOf(deviation.str("negates"))
         val mismatched = base.copyOf().also { hex(deviation.str("value")).copyInto(it, CONTEXT_PREFIX_BYTES + 6) }
-        val phone = core.start(Role.PHONE, code, base)
-        val client = core.start(Role.CLIENT, code, mismatched)
+        val phone = core.start(Role.PHONE, code.copyOf(), base)
+        val client = core.start(Role.CLIENT, code.copyOf(), mismatched)
 
         PairingExecution(core, phone.handle).use { phoneSide ->
             PairingExecution(core, client.handle).use { clientSide ->
@@ -109,8 +109,8 @@ class PairingCryptoVectorsTest : PairingTestBase() {
         val base = fixture("veles-neg-role-mismatch").obj("input").obj("deviation").str("negates")
         val context = contextOf(base)
         val code = fixture(base).obj("input").str("code").toByteArray(Charsets.US_ASCII)
-        val first = core.start(Role.PHONE, code, context)
-        val second = core.start(Role.PHONE, code, context)
+        val first = core.start(Role.PHONE, code.copyOf(), context)
+        val second = core.start(Role.PHONE, code.copyOf(), context)
 
         PairingExecution(core, first.handle).use { firstSide ->
             PairingExecution(core, second.handle).use { secondSide ->
@@ -136,8 +136,8 @@ class PairingCryptoVectorsTest : PairingTestBase() {
         // policy of the phone machine (OTP2-CRY-002, Task 5), not a core failure.
         // The wire contract is what makes the swap visible: the phone's B side
         // returns no confirmation at exchange and the client's A side does.
-        val phone = core.start(Role.CLIENT, code, context)
-        val client = core.start(Role.PHONE, code, context)
+        val phone = core.start(Role.CLIENT, code.copyOf(), context)
+        val client = core.start(Role.PHONE, code.copyOf(), context)
 
         PairingExecution(core, phone.handle).use { phoneSide ->
             PairingExecution(core, client.handle).use { clientSide ->
@@ -189,8 +189,8 @@ class PairingCryptoVectorsTest : PairingTestBase() {
 
     private fun roundTrip(code: String, context: ByteArray) {
         val codeBytes = code.toByteArray(Charsets.US_ASCII)
-        val phone = core.start(Role.PHONE, codeBytes, context)
-        val client = core.start(Role.CLIENT, codeBytes, context)
+        val phone = core.start(Role.PHONE, codeBytes.copyOf(), context)
+        val client = core.start(Role.CLIENT, codeBytes.copyOf(), context)
         assertEquals(POINT_BYTES, phone.point.size)
         assertEquals(POINT_BYTES, client.point.size)
 

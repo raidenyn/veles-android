@@ -123,12 +123,13 @@ describe('connector page view', () => {
             'announcer',
             'diagnostics',
             'diagnostics-list',
-            'synthetic-copy-button',
         ];
         const at = ids.map((id) => HTML.indexOf(`id="${id}"`));
         expect(ids.filter((_id, n) => at[n] < 0)).toEqual([]);
         expect(at).toEqual([...at].sort((a, b) => a - b));
         expect(HTML).not.toContain('connection-list');
+        // The clipboard test belongs to the development build, which creates it by script.
+        expect(HTML).not.toContain('id="synthetic-copy');
     });
 
     it('links to the releases of the bridge without giving the page away', () => {

@@ -557,12 +557,15 @@ fn the_launcher_mode_refuses_a_missing_or_malformed_frame() {
         .env_clear()
         .spawn()
         .expect("runs");
-    child
+    // The child may refuse and exit before it reads, which breaks the pipe; that is a refusal too.
+    let written = child
         .stdin
         .take()
         .expect("stdin")
-        .write_all(b"{\"not\":\"a launch frame\"}")
-        .expect("write");
+        .write_all(b"{\"not\":\"a launch frame\"}");
+    if let Err(error) = written {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write");
+    }
     let output = child.wait_with_output().expect("exits");
     assert_ne!(output.status.code(), Some(EXIT_COMPLETE));
     assert!(output.stdout.is_empty());

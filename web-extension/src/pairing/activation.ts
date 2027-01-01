@@ -193,7 +193,11 @@ class SessionActivation implements ApplicationHandler {
         throw new SessionReject();
     }
 
-    /** Deletes only this peer's incomplete record; an active-family mirror is never touched. */
+    /**
+     * Deletes only this peer's incomplete record: `pending`, or `active_activation_pending`, where
+     * this computer is active and the phone has not confirmed that it is. An `active` record is
+     * never touched.
+     */
     async #eraseIncomplete(): Promise<void> {
         try {
             const peers = await this.#trust.peers();

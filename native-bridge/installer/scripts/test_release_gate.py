@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -1888,6 +1889,7 @@ class VerifyInputsTests(unittest.TestCase):
         values = dict(
             platform=pipeline.platform, tree=pipeline.a, provenance=pipeline.provenance, ab_report=pipeline.ab_report,
             descriptor_path=pipeline.descriptor, env=ci_env(pipeline.platform), expected_commit=COMMIT,
+            second_tree=pipeline.second, second_provenance=pipeline.second_provenance,
             recipe=pipeline.recipe, output=root / "verified", reports=root / "rep",
         )  # fmt: skip
         values.update(changes)
@@ -1982,6 +1984,114 @@ class VerifyInputsTests(unittest.TestCase):
         done = self.verify(root, pipeline)
         self.assertEqual((done.ok, done.code), (False, "input-mismatch"))
         self.assertFalse((root / "verified").exists())
+
+
+    def restate(self, tree: Path, provenance: Path, **changes) -> str:
+        """Rewrite ``provenance`` so that it describes ``tree`` as it is now; returns the inventory digest."""
+        digest = gate.package_inputs.build_inventory(tree)["inventory_sha256"]
+        record = json.loads(provenance.read_text()) | {"a_inventory_sha256": digest, "b_inventory_sha256": digest} | changes
+        provenance.write_bytes(gate.canonical_json(record))
+        return digest
+
+    def rebuild_report(self, root: Path, platform: str = "windows") -> dict:
+        return json.loads((root / "rep" / f"rebuild-{TARGET[platform]}.json").read_text())
+
+    def assertRefused(self, root: Path, done, code: str, *needles: str) -> None:
+        self.assertEqual((done.ok, done.code), (False, code), done.detail)
+        for needle in needles:
+            self.assertIn(needle, done.detail)
+        self.assertFalse((root / "verified").exists(), "no signable input")
+
+    def test_two_equal_builds_pass_with_a_report_of_the_comparison(self) -> None:
+        for platform in ("windows", "macos"):
+            with self.subTest(platform=platform):
+                root, pipeline = self.setup(platform)
+                done = self.verify(root, pipeline)
+                self.assertTrue(done.ok, done.detail)
+                digest = gate.package_inputs.build_inventory(pipeline.a)["inventory_sha256"]
+                self.assertEqual(
+                    self.rebuild_report(root, platform),
+                    {"schema": 1, "target": TARGET[platform], "verdict": "PASS", "differences": [], "input_hashes": {"first": digest, "second": digest}},
+                )
+                self.assertEqual(done.fragment["rebuild_report"], f"rebuild-{TARGET[platform]}.json")
+
+    def test_a_second_build_that_differs_is_refused_and_names_the_path(self) -> None:
+        payload = "package/payload/veles-native-host.exe"
+
+        def change_byte(tree):
+            (tree / payload).write_bytes((tree / payload).read_bytes()[:-1] + b"?")
+
+        def change_mode(tree):
+            (tree / payload).chmod(0o644 if (tree / payload).stat().st_mode & 0o111 else 0o755)
+
+        def add_file(tree):
+            (tree / "package/extra.txt").write_bytes(b"extra")
+
+        for name, path, mutate in (
+            ("content", payload, change_byte),
+            ("executable bit", payload, change_mode),
+            ("extra file", "package/extra.txt", add_file),
+        ):
+            with self.subTest(name):
+                root, pipeline = self.setup()
+                mutate(pipeline.second)
+                self.restate(pipeline.second, pipeline.second_provenance)
+                self.assertRefused(root, self.verify(root, pipeline), "rebuild-mismatch", path)
+                self.assertEqual(self.rebuild_report(root)["verdict"], "FAIL")
+        with self.subTest("missing empty folder"):
+            root, pipeline = self.setup()
+            (pipeline.a / "package/empty").mkdir()
+            digest = self.restate(pipeline.a, pipeline.provenance)
+            pipeline.ab_report.write_bytes(gate.canonical_json({"schema": 1, "verdict": "PASS", "differences": [], "input_hashes": {"first": digest, "second": digest}}))
+            self.assertRefused(root, self.verify(root, pipeline), "rebuild-mismatch", "package/empty")
+
+    def test_a_second_build_that_is_missing_is_refused(self) -> None:
+        for name in ("second", "second_provenance"):
+            with self.subTest(name):
+                root, pipeline = self.setup()
+                path = getattr(pipeline, name)
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                self.assertRefused(root, self.verify(root, pipeline), "rebuild-missing", "second build")
+
+    def test_the_second_provenance_is_checked_like_the_first(self) -> None:
+        unlocked = tool_observation("windows") | {"tools": {}}
+        for name, code, changes in (
+            ("another commit", "rebuild-mismatch", {"source_commit": OTHER_COMMIT}),
+            ("another descriptor", "rebuild-mismatch", {"descriptor_digest": "9" * 64}),
+            ("an unlocked tool", "tools-unverified", {"tool_observation": unlocked}),
+            ("another inventory than its tree", "rebuild-mismatch", {"a_inventory_sha256": "9" * 64}),
+        ):
+            with self.subTest(name):
+                root, pipeline = self.setup()
+                record = json.loads(pipeline.second_provenance.read_text()) | changes
+                pipeline.second_provenance.write_bytes(gate.canonical_json(record))
+                self.assertRefused(root, self.verify(root, pipeline), code, "second build")
+
+    def test_builds_without_files_are_never_equal(self) -> None:
+        empty = gate.package_inputs.build_inventory(Path(tempfile.mkdtemp(prefix="gate-empty-", dir=self.setup()[0])))
+        self.assertEqual(gate.compare_trees(empty, empty, "windows-x86_64")["verdict"], "FAIL")
+
+    def test_compare_builds_command_reports_each_difference(self) -> None:
+        root, pipeline = self.setup()
+
+        def compare() -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [sys.executable, "-I", str(HERE / "release_gate.py"), "compare-builds", "--platform", "windows",
+                 "--first", str(pipeline.a), "--second", str(pipeline.second), "--output", str(root / "report.json")],
+                capture_output=True, text=True,
+            )  # fmt: skip
+
+        self.assertEqual(compare().returncode, 0)
+        self.assertEqual(json.loads((root / "report.json").read_text())["verdict"], "PASS")
+        (pipeline.second / "package/extra.txt").write_bytes(b"extra")
+        done = compare()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("only_in_second package/extra.txt", done.stderr)
+        self.assertEqual(json.loads((root / "report.json").read_text())["verdict"], "FAIL")
+        shutil.rmtree(pipeline.second)
+        done = compare()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("BLOCKED", done.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -2120,6 +2230,11 @@ class Pipeline:
         # the chosen build A. The gate re-reads it instead of downloading a second external run.
         self.ab_report = root / platform / "report-ab.json"
         self.ab_report.write_bytes(gate.canonical_json({"schema": 1, "verdict": "PASS" if first == second else "FAIL", "differences": [], "input_hashes": {"first": first, "second": second}}))
+        # The second job builds the same commit again on its own runner: its own tree, its own provenance.
+        self.second = root / platform / "second-tree"
+        shutil.copytree(self.a, self.second, symlinks=True)
+        self.second_provenance = root / platform / "second-provenance.json"
+        shutil.copy2(self.provenance, self.second_provenance)
         self.recipe = gate.recipe_digest(gate.INSTALLER_DIR, platform)
         self.reports_root = root / platform / "reports"
         self.failed: str | None = None
@@ -2132,7 +2247,7 @@ class Pipeline:
         env_ci = ci_env(p) | ({"NSIS_PATH": "/fake/makensis.exe"} if p == "windows" else {})
         verified = gate.verify_unsigned_inputs(
             platform=p, tree=self.a, provenance=self.provenance, ab_report=self.ab_report, descriptor_path=self.descriptor, env=ci_env(p),
-            expected_commit=COMMIT, recipe=self.recipe, output=root / "verified", reports=root / "rep-verify",
+            second_tree=self.second, second_provenance=self.second_provenance, expected_commit=COMMIT, recipe=self.recipe, output=root / "verified", reports=root / "rep-verify",
         )  # fmt: skip
         if not verified.ok:
             self.failed = f"verify-inputs: {verified.code} {verified.detail}"
@@ -2445,6 +2560,47 @@ class ValidateBundleTests(unittest.TestCase):
         for needle in needles:
             self.assertIn(needle, text)
         return errors
+
+    def test_the_rebuild_report_is_required_to_be_a_pass_over_the_first_build(self) -> None:
+        rel = "reports/rebuild-windows-x86_64.json"
+        self.assertEqual(self.report("windows-x86_64")["unsigned"]["rebuild_report"], rel)
+        for name, mutate in (
+            ("verdict", lambda r: r.update(verdict="FAIL")),
+            ("differences", lambda r: r.update(differences=[{"code": "content", "path": "x"}])),
+            ("other inventories", lambda r: r["input_hashes"].update(first="9" * 64, second="9" * 64)),
+            ("another target", lambda r: r.update(target="macos-arm64")),
+        ):
+            with self.subTest(name):
+                shutil.rmtree(self.bundle)
+                shutil.copytree(self.golden, self.bundle)
+                edit_report(self.bundle, rel, mutate)
+                self.assertBlocked("rebuild report")
+        with self.subTest("not indexed"):
+            shutil.rmtree(self.bundle)
+            shutil.copytree(self.golden, self.bundle)
+            edit_evidence(self.bundle, lambda e: e["files"].pop(rel))
+            self.assertBlocked("rebuild report")
+        with self.subTest("not named"):
+            shutil.rmtree(self.bundle)
+            shutil.copytree(self.golden, self.bundle)
+            edit_report(self.bundle, "reports/windows-x86_64.json", lambda r: r["unsigned"].pop("rebuild_report"))
+            self.assertBlocked("rebuild report")
+
+    def cli_validate(self, approved: Path, commit: str = COMMIT) -> int:
+        with mock.patch.object(sys, "stdout", io.StringIO()):
+            return gate.main(["validate", "--bundle", str(self.bundle), "--commit", commit, "--platform", "both", "--approved-containers", str(approved)])
+
+    def test_validate_hands_over_the_hashes_of_the_checked_containers(self) -> None:
+        approved = self.work / "approved.json"
+        self.assertEqual(self.cli_validate(approved), 0)
+        checked = {platform: self.report(TARGET[platform])["containers"][0]["post_sign_sha256"] for platform in ("windows", "macos")}
+        self.assertEqual(json.loads(approved.read_text()), {"schema": 1, "commit": COMMIT, "containers": checked})
+
+    def test_validate_leaves_no_hashes_after_an_error(self) -> None:
+        approved = self.work / "approved.json"
+        approved.write_text("an older run's file")
+        self.assertEqual(self.cli_validate(approved, OTHER_COMMIT), 1)
+        self.assertFalse(approved.exists())
 
     def test_complete_pipeline_bundle_is_eligible(self) -> None:
         self.assertEqual(self.validate(), [])
@@ -2898,7 +3054,7 @@ def run_blocks(job: str) -> str:
 
 SIGN_JOBS = ("sign-windows", "sign-macos")
 ANDROID_SIGN_JOB = "sign-android"
-INSTALLER_JOBS = ("build-windows", "build-macos", "verify-windows", "verify-macos", *SIGN_JOBS, "gate-installer")
+INSTALLER_JOBS = ("build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", *SIGN_JOBS, "gate-installer")
 PUBLISH_JOBS = {
     "guard", "plan", "supply-chain", "build-android", ANDROID_SIGN_JOB, "build-web-extension",
     *INSTALLER_JOBS, "carry", "ready", "draft", "publish",
@@ -3049,11 +3205,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(self._needs("plan"), {"guard"})
         for platform in ("windows", "macos"):
             self.assertEqual(self._needs(f"build-{platform}"), {"guard", "plan"})
-            self.assertEqual(self._needs(f"verify-{platform}"), {"guard", "plan", f"build-{platform}"})
+            self.assertEqual(self._needs(f"rebuild-{platform}"), {"guard", "plan"})
+            self.assertEqual(self._needs(f"verify-{platform}"), {"guard", "plan", f"build-{platform}", f"rebuild-{platform}"})
             self.assertEqual(self._needs(f"sign-{platform}"), {"guard", "plan", f"verify-{platform}"})
         self.assertEqual(
             self._needs("gate-installer"),
-            {"guard", "plan", "build-windows", "build-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"},
+            {"guard", "plan", "build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"},
         )
         self.assertEqual(set(self.jobs), PUBLISH_JOBS)
         self.assertNotIn("environment:", self.jobs["gate-installer"])

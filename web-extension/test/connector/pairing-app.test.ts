@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initPairingCore } from '../../src/pairing/core';
 import { PairingFrameType, encodePairingFrame } from '../../src/pairing/frames';
-import { bytes } from '../../src/trust/model';
+import { TrustError, bytes } from '../../src/trust/model';
 import { PACKAGE_BYTES, PhonePeer } from '../pairing/enrollment-harness';
 import { TestPhone, hexOf } from '../session/client-harness';
 import {
@@ -33,6 +33,7 @@ import {
 } from './session-harness';
 import { RELEASE_DELAY_MS } from '../../src/connector/reconnect';
 import { impostor } from './search-harness';
+import { events, open as connectPhone, takeAck } from '../delivery/connector-fixture';
 
 const CODE = '000042';
 const FIRST_PAIR_HANDLE = 'c0000000000000f1';
@@ -482,6 +483,37 @@ describe('pairing that fails', () => {
         await exchangeToIdentity(fixture, peer);
         await flush();
         await expectFailed(fixture);
+    });
+});
+
+describe('a phone that the full trust store refuses', () => {
+    it('leaves the session and the shown code of another phone', async () => {
+        const fixture = await started();
+        const side = await connectPhone(fixture);
+        await answerPull(fixture, side, { body: events(fixture.peerId, 1) });
+        await takeAck(fixture, side, 2n);
+        const shown = fixture.view.last.codeCards;
+        const stored = await fixture.trust.peers();
+        // The repository's refusal for a full store (test/trust.test.ts).
+        const refusal = vi
+            .spyOn(fixture.trust.repository, 'addPending')
+            .mockRejectedValue(new TrustError());
+        const { peer } = await newPhone();
+        const before = port(fixture).posted.length;
+        await submit(fixture);
+        await exchangeToIdentity(fixture, peer);
+        await release(fixture, before);
+
+        expect(refusal).toHaveBeenCalled();
+        expect(step(fixture)).toBe('failed');
+        expect(await fixture.trust.peers()).toEqual(stored);
+        expect(fixture.view.last.codeCards.map((card) => card.key)).toEqual(
+            shown.map((card) => card.key),
+        );
+        expect(shown).toHaveLength(1);
+        const [connection, ...others] = fixture.view.last.connections;
+        expect(connection).toMatchObject({ handle: HANDLE_CONNECTION });
+        expect(others.every((each) => each.handle !== HANDLE_CONNECTION)).toBe(true);
     });
 });
 

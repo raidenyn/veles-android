@@ -34,11 +34,14 @@ async function until(what, check, limitMs = 15_000) {
 async function prepareExtension() {
     await cp(join(root, 'dist'), extension, { recursive: true });
     const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
-    // Only the isolated test copy points its content script at the local HTTP fixture.
-    manifest.content_scripts[0].matches = ['http://127.0.0.1/*'];
+    // The product has no content script. Only this test copy adds one of its own, for the local
+    // HTTP fixture, to show what a script in a page may read.
+    manifest.content_scripts = [
+        { matches: ['http://127.0.0.1/*'], js: ['isolation.js'], run_at: 'document_idle' },
+    ];
     await writeFile(join(extension, 'manifest.json'), JSON.stringify(manifest));
     await writeFile(
-        join(extension, 'content.js'),
+        join(extension, 'isolation.js'),
         `
         (async () => {
             let outcome = 'allowed';
@@ -231,7 +234,15 @@ async function pageToken(worker, page) {
 
 const sendAutoCopy = (page, token, code) =>
     page.evaluate(
-        (value) => chrome.runtime.sendMessage({ type: 'veles.clipboard.auto-copy', ...value }),
+        (value) =>
+            chrome.runtime.sendMessage({
+                type: 'veles.clipboard.auto-copy',
+                ...value,
+                copyId: crypto.randomUUID(),
+                // Ahead of its end, so that a refusal comes from the setting or the token.
+                expiresAt: Date.now() + 60_000,
+                remainingMillis: 60_000,
+            }),
         { token, code },
     );
 

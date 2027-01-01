@@ -94,7 +94,8 @@ use windows::core::{GUID, IInspectable, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
 
 use crate::admission::{
-    AdmissionGate, Push, link_contention_terminal, link_panic_terminal, scan_panic_terminal,
+    AdmissionGate, FailLatch, Push, link_contention_terminal, link_panic_terminal,
+    scan_panic_terminal,
 };
 use crate::backend::{Backend, BackendEvent, Discovered, Failure, NormalizedTarget, Target, Token};
 use crate::buffer::Payload;
@@ -520,6 +521,8 @@ struct LinkShared {
     cleanup: Arc<CleanupOutcome>,
     cancel: Arc<AtomicBool>,
     lost: AtomicBool,
+    /// One `Command::Fail` per link, however many callbacks are rejected.
+    failing: FailLatch,
     /// The capacity last handed to the core (`Connected` or `CapacityChanged`).
     announced_mtu: AtomicUsize,
 }
@@ -538,7 +541,7 @@ impl LinkShared {
 
     /// Wakes the worker (never blocks) when a callback could not be admitted in order.
     fn note(&self, pushed: Push) {
-        if pushed == Push::Failed {
+        if pushed == Push::Failed && self.failing.first() {
             let _ = self.wake.send(Command::Fail);
         }
     }
@@ -1061,6 +1064,7 @@ impl Backend for WinrtBackend {
             cleanup,
             cancel: Arc::clone(&cancel),
             lost: AtomicBool::new(false),
+            failing: FailLatch::default(),
             announced_mtu: AtomicUsize::new(0),
         });
         let spawned = thread::Builder::new()

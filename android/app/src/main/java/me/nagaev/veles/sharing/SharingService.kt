@@ -22,6 +22,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.nagaev.veles.BuildConfig
@@ -37,11 +39,11 @@ import me.nagaev.veles.pairing.ActivationEngine
 import me.nagaev.veles.pairing.PairingAdmission
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.PairingCore
-import me.nagaev.veles.pairing.PairingLimits
 import me.nagaev.veles.pairing.PairingWindow
 import me.nagaev.veles.pairing.PhonePairingMachine
 import me.nagaev.veles.pairing.ProofRegistry
 import me.nagaev.veles.pairing.VelesPairingCore
+import me.nagaev.veles.pairing.di.PairingAdmissionEntryPoint
 import me.nagaev.veles.permissions.PermissionsActivity
 import me.nagaev.veles.session.BuildSessionExtensions
 import me.nagaev.veles.session.DeliveryRecords
@@ -85,6 +87,10 @@ internal class SharingService : Service() {
     @VisibleForTesting
     internal var connected = 0
 
+    /** Where the session coroutines run. A test replaces it, so that no other thread runs them. */
+    @VisibleForTesting
+    internal var sessionDispatcher: CoroutineDispatcher = Dispatchers.Default
+
     /** The user's Stop arrived while the adapter was turning off; `STATE_OFF` finishes it. */
     private var stopRequested = false
 
@@ -108,6 +114,13 @@ internal class SharingService : Service() {
                 BluetoothAdapter.STATE_OFF -> fail(if (stopRequested) SharingAvailability.Disabled else SharingAvailability.BluetoothOff)
                 else -> SharingState.prerequisite(context)?.let(::fail)
             }
+        }
+    }
+
+    /** A wake that the user sees; both broadcasts come from system_server, as the Bluetooth one. */
+    private val wakes = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            pairing?.onWake()
         }
     }
 
@@ -144,6 +157,8 @@ internal class SharingService : Service() {
                 // system_server (uid 1000) sends this protected broadcast, so a non-exported receiver gets
                 // it. Some other Bluetooth broadcasts come from the Bluetooth uid and would not arrive.
                 registerReceiver(bluetoothChanges, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
+                val wake = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+                registerReceiver(wakes, wake, RECEIVER_NOT_EXPORTED)
                 registered = true
                 val transport = BoundTransport()
                 // Exactly one listener: the OTP-06 plaintext echo is instrumentation-only and can
@@ -211,11 +226,14 @@ internal class SharingService : Service() {
             activation,
             BuildSessionExtensions.applicationHandler(this, delivery.handler),
         )
-        // One window and one admission for the service; the native core is resolved only
+        // One window for the service and one admission for the process; the native core is resolved only
         // when a pairing_request actually starts an execution.
         val pairing = PairingEndpoint(
             trust = trust,
             proofs = proofs,
+            admission = EntryPointAccessors.fromApplication(applicationContext, PairingAdmissionEntryPoint::class.java)
+                .pairingAdmission(),
+            scope = scope,
             onPairFingerprint = BuildSessionExtensions::publishPairFingerprint,
         )
         val host = SessionHost(
@@ -273,7 +291,7 @@ internal class SharingService : Service() {
     private fun newSessionScope(): CoroutineScope {
         lateinit var scope: CoroutineScope
         val failures = CoroutineExceptionHandler { _, failure -> mainHandler.post { sessionFailed(scope, failure) } }
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + failures)
+        scope = CoroutineScope(SupervisorJob() + sessionDispatcher + failures)
         return scope
     }
 
@@ -358,7 +376,10 @@ internal class SharingService : Service() {
         gatt?.close()
         gatt = null
         shutdownSessions()
-        if (registered) unregisterReceiver(bluetoothChanges)
+        if (registered) {
+            unregisterReceiver(bluetoothChanges)
+            unregisterReceiver(wakes)
+        }
         if (SharingState.availability.value in listOf(SharingAvailability.Starting, SharingAvailability.Advertising)) {
             SharingState.update(SharingAvailability.Disabled)
         }
@@ -612,8 +633,8 @@ private class LateRemovalOperations : RemovalOperations {
 }
 
 /**
- * The production pairing endpoint: one window and one admission for the whole service,
- * and one core resolved lazily on the first `pairing_request` that survives admission.
+ * The production pairing endpoint: one window for the whole service, the process-wide
+ * admission, and one core resolved lazily on the first `pairing_request` that survives admission.
  *
  * Constructing this object never touches `VelesCrypto`: the window and the admission are
  * pure state, and the core is only reached when a machine calls `start`. That keeps a
@@ -624,17 +645,23 @@ internal class PairingEndpoint(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val trust: InstallationTrustRepository,
     private val proofs: ProofRegistry,
+    private val admission: PairingAdmission,
     coreFactory: () -> PairingCore = { VelesPairingCore() },
+    private val scope: CoroutineScope,
     private val onPairFingerprint: (String) -> Unit = {},
 ) {
-    private val limits = PairingLimits()
     private val core: PairingCore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { coreFactory() }
-    private val admission = PairingAdmission(limits, clock)
-
     internal val window = PairingWindow(clock)
 
     /** The phases the UI shows for [window]. */
-    internal val control = PairingControl(window, clock)
+    internal val control = PairingControl(window, clock) { opened ->
+        // The counters of an earlier window, also of one that was cancelled, go with it.
+        admission.onWindowClosed()
+        closeAtDeadline(opened.generation)
+    }
+
+    /** Waits for the deadline of the latest window that [control] opened. */
+    private var deadline: Job? = null
 
     /** One connection's machine; [conn] is the process-unique generation serial. */
     fun connection(conn: Long): PairingConnection = PhonePairingMachine(
@@ -644,7 +671,7 @@ internal class PairingEndpoint(
         trust = trust,
         coreProvider = { core },
         clock = clock,
-        limits = limits,
+        limits = admission.limits,
         proofs = proofs,
         onPairFingerprint = { fingerprint ->
             control.onFingerprint(fingerprint)
@@ -653,6 +680,45 @@ internal class PairingEndpoint(
         },
     )
 
+    /**
+     * Erases the code when the window of [generation] is over, also when nothing reads it. A
+     * delay does not run while the phone sleeps deeply, so the time that is left is read again.
+     */
+    private fun closeAtDeadline(generation: Int) {
+        deadline?.cancel()
+        deadline = scope.launch {
+            var left = remainingMillis(generation)
+            while (left != null) {
+                delay(left)
+                left = remainingMillis(generation)
+            }
+            closeWindow(generation)
+        }
+    }
+
+    private fun closeWindow(generation: Int) {
+        if (window.closeExpired(generation, admission::onWindowClosed)) SharingRuntime.changed()
+    }
+
+    /**
+     * The phone woke: a window whose deadline passed while it slept goes now, not when the delay
+     * of the deadline has run.
+     */
+    fun onWake() {
+        val waiting = deadline?.takeIf { it.isActive } ?: return
+        val latest = window.snapshot()
+        if (latest.end?.expired != true) return
+        waiting.cancel()
+        closeWindow(latest.generation)
+    }
+
+    private fun remainingMillis(generation: Int): Long? = window.snapshot().takeIf { it.generation == generation }?.remainingMillis
+
     /** Erases the pairing code and the pairing id; live executions are closed by the host. */
-    fun shutdown() = window.cancel()
+    fun shutdown() {
+        deadline?.cancel()
+        deadline = null
+        window.cancel()
+        admission.onWindowClosed()
+    }
 }

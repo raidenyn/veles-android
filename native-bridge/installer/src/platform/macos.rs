@@ -84,9 +84,9 @@ use super::native::{
 use super::{
     CarrierEntry, HostAssessment, HostState, ImageClass, InstallLock, OwnedEntry, OwnedImages,
     PACKAGE_MACOS_CARRIER, PackageKind, PackageSource, PathKind, Platform, ProcessIdentity,
-    ProcessImage, ProcessObservation, ProcessScope, ProcessTable, Registration,
+    ProcessImage, ProcessObservation, ProcessScope, ProcessTable, Registration, RegistrationHalves,
     TRUST_ASSESSMENT_MACOS_GATEKEEPER, TRUST_ASSESSMENT_MACOS_SELF_SIGNED, TrustProof,
-    ValidatedPath, inspect_host_processes, path_is_within,
+    ValidatedPath, file_registration_halves, inspect_host_processes, path_is_within,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -406,6 +406,11 @@ impl Platform for MacosPlatform {
     /// [`WindowsPreimage`](super::WindowsPreimage) to capture.
     fn read_registration(&self, paths: &InstallPaths) -> InstallResult<Option<Registration>> {
         native_read_registration(self, paths)
+    }
+
+    /// macOS has no pointer apart from the manifest file.
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves> {
+        file_registration_halves(paths, native_read_registration(self, paths))
     }
 
     /// Publication step two on macOS is the ordered verification of step one:

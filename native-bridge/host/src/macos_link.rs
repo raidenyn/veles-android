@@ -24,13 +24,14 @@
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::pin::{Pin, pin};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::admission::{AdmissionGate, Push, STAGED_DATA_EVENTS_MAX};
 use crate::backend::{BackendEvent, Failure, Token};
 use crate::buffer::Payload;
+use crate::macos_map::{OsError, classify};
 
 /// One item of a link's notification stream.
 #[derive(Debug, PartialEq, Eq)]
@@ -128,8 +129,8 @@ pub fn drain_preopen(
 
 // ---- link ends and power losses ---------------------------------------------------------------------
 
-/// Counts the state callbacks below powered-on and the link ends the OS reported for each phone,
-/// and wakes whoever waits for the next one. One per process, like the central manager.
+/// Counts the state callbacks below powered-on, and the connects and link ends the OS reported for
+/// each phone, and wakes whoever waits for the next one. One per process, like the central manager.
 #[derive(Debug, Default)]
 pub struct LinkLedger {
     state: Mutex<LedgerState>,
@@ -138,13 +139,25 @@ pub struct LinkLedger {
 #[derive(Debug, Default)]
 struct LedgerState {
     losses: u64,
-    /// Ends per link. A link is known from its first issued connect.
-    ends: HashMap<String, u64>,
+    /// Counts per link. A link is known from its first issued connect.
+    links: HashMap<String, LinkCounts>,
+    /// Numbers the issued connects; it never restarts, so a forgotten link's numbers stay unique.
+    issues: u64,
     next_waiter: u64,
     waiting: Vec<(u64, Waker)>,
 }
 
-/// One connect as it was when it was issued: its phone and the two counts.
+#[derive(Clone, Copy, Debug, Default)]
+struct LinkCounts {
+    connects: u64,
+    ends: u64,
+    /// The newest connect issued to the link.
+    issue: u64,
+    /// The error kind of a failed connect since that issue.
+    failure: Option<OsError>,
+}
+
+/// One connect as it was when it was issued: its phone and the counts.
 #[derive(Debug, Default)]
 pub struct ConnectMark(OnceLock<Issued>);
 
@@ -152,7 +165,8 @@ pub struct ConnectMark(OnceLock<Issued>);
 struct Issued {
     link: String,
     losses: u64,
-    ends: u64,
+    counts: LinkCounts,
+    issue: u64,
 }
 
 impl ConnectMark {
@@ -162,15 +176,57 @@ impl ConnectMark {
 }
 
 impl LedgerState {
-    fn ends(&self, link: &str) -> u64 {
-        self.ends.get(link).copied().unwrap_or(0)
+    fn counts(&self, link: &str) -> LinkCounts {
+        self.links.get(link).copied().unwrap_or_default()
     }
 
     /// Whether the OS reported a loss, or an end of its phone, after `mark` was set.
     fn ended(&self, mark: &ConnectMark) -> bool {
-        mark.0
-            .get()
-            .is_some_and(|at| self.losses > at.losses || self.ends(&at.link) > at.ends)
+        mark.0.get().is_some_and(|at| {
+            self.losses > at.losses || self.counts(&at.link).ends > at.counts.ends
+        })
+    }
+
+    /// What became of the connect of `mark`, when anything was recorded after it was set. A loss
+    /// outranks an end, and an end outranks the connect it follows.
+    fn connect_result(&self, mark: &ConnectMark) -> Option<ConnectResult> {
+        let at = mark.0.get()?;
+        let now = self.counts(&at.link);
+        if self.losses > at.losses {
+            Some(ConnectResult::RadioOff)
+        } else if now.ends > at.counts.ends {
+            Some(ConnectResult::Ended(
+                now.failure.unwrap_or(OsError::ConnectionFailed),
+            ))
+        } else {
+            (now.connects > at.counts.connects).then_some(ConnectResult::Connected)
+        }
+    }
+
+    /// Ready with what `found` sees; else keeps one waiter under `id` for the next record.
+    fn wait_for<T>(
+        &mut self,
+        id: &mut Option<u64>,
+        cx: &Context<'_>,
+        found: impl FnOnce(&Self) -> Option<T>,
+    ) -> Poll<T> {
+        if let Some(value) = found(self) {
+            return Poll::Ready(value);
+        }
+        let id = *id.get_or_insert_with(|| {
+            self.next_waiter += 1;
+            self.next_waiter
+        });
+        match self.waiting.iter_mut().find(|(other, _)| *other == id) {
+            Some((_, waker)) => waker.clone_from(cx.waker()),
+            None => self.waiting.push((id, cx.waker().clone())),
+        }
+        Poll::Pending
+    }
+
+    /// Records one more callback of a known link; `false` for a link without an issued connect.
+    fn count(&mut self, link: &str, add: impl FnOnce(&mut LinkCounts)) -> bool {
+        self.links.get_mut(link).map(add).is_some()
     }
 }
 
@@ -203,18 +259,28 @@ impl LinkLedger {
         });
     }
 
-    /// Only the CoreBluetooth callbacks that end one link (a disconnect, a failed connect) may
-    /// call this: it is the native completion that releases every connect to `link` marked before
+    /// Only the CoreBluetooth callbacks that end one link (a disconnect, a failed connect through
+    /// [`LinkLedger::record_connect_failure`]) may call this: it is the native completion that releases every connect to `link` marked before
     /// it. A link that never had a connect issued is ignored.
     pub fn record_end(&self, link: &str) {
+        self.record(|state| state.count(link, |counts| counts.ends += 1));
+    }
+
+    /// Only the CoreBluetooth failed-connect callback may call this: [`LinkLedger::record_end`]
+    /// that also keeps the kind of the error for the connect's result.
+    pub fn record_connect_failure(&self, link: &str, error: OsError) {
         self.record(|state| {
-            let ends = state.ends.get_mut(link);
-            let known = ends.is_some();
-            if let Some(ends) = ends {
-                *ends += 1;
-            }
-            known
+            state.count(link, |counts| {
+                counts.ends += 1;
+                counts.failure = Some(error);
+            })
         });
+    }
+
+    /// Only the CoreBluetooth connected callback may call this. A link that never had a connect
+    /// issued is ignored.
+    pub fn record_connect(&self, link: &str) {
+        self.record(|state| state.count(link, |counts| counts.connects += 1));
     }
 
     /// Only the CoreBluetooth queue block that issues the connect may call this, so that each
@@ -222,12 +288,54 @@ impl LinkLedger {
     /// counts.
     pub fn mark_issued(&self, link: &str, mark: &ConnectMark) {
         let mut state = self.state();
-        let ends = *state.ends.entry(link.to_owned()).or_default();
+        if mark.is_issued() {
+            return;
+        }
+        state.issues += 1;
+        let issue = state.issues;
+        let entry = state.links.entry(link.to_owned()).or_default();
+        entry.issue = issue;
+        entry.failure = None;
+        let counts = *entry;
         let _ = mark.0.set(Issued {
             link: link.to_owned(),
             losses: state.losses,
-            ends,
+            counts,
+            issue,
         });
+    }
+
+    /// [`Self::mark_issued`], unless the operation was cancelled while the block waited for the
+    /// queue. `false` means that the block must not issue the connect. Only that block may call
+    /// this.
+    pub fn mark_issued_unless(
+        &self,
+        link: &str,
+        mark: &ConnectMark,
+        cancelled: impl FnOnce() -> bool,
+    ) -> bool {
+        if cancelled() {
+            return false;
+        }
+        self.mark_issued(link, mark);
+        true
+    }
+
+    /// Drops the record of `link` once the release of the connect of `mark` is confirmed, unless a
+    /// newer connect to it was issued. An unset mark forgets nothing.
+    pub fn forget(&self, link: &str, mark: &ConnectMark) {
+        let Some(at) = mark.0.get() else {
+            return;
+        };
+        let mut state = self.state();
+        if state.counts(link).issue == at.issue {
+            state.links.remove(link);
+        }
+    }
+
+    /// Number of links with a record.
+    pub fn links(&self) -> usize {
+        self.state().links.len()
     }
 
     /// Ready once a loss, or an end of its phone, was recorded after `mark` was set; never for an
@@ -237,6 +345,22 @@ impl LinkLedger {
             ledger: self,
             mark,
             id: None,
+        }
+    }
+
+    /// Ready with the first of a loss, an end of its phone, or its connect, recorded after `mark`
+    /// was set; never for an unset mark.
+    pub fn connected_since<'a>(&'a self, mark: &'a ConnectMark) -> ConnectedSince<'a> {
+        ConnectedSince {
+            ledger: self,
+            mark,
+            id: None,
+        }
+    }
+
+    fn forget_waiter(&self, id: Option<u64>) {
+        if let Some(id) = id {
+            self.state().waiting.retain(|(other, _)| *other != id);
         }
     }
 
@@ -259,31 +383,63 @@ impl Future for EndedSince<'_> {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let ledger = self.ledger;
-        let mut state = ledger.state();
-        if state.ended(self.mark) {
-            return Poll::Ready(());
-        }
-        let id = *self.id.get_or_insert_with(|| {
-            state.next_waiter += 1;
-            state.next_waiter
-        });
-        match state.waiting.iter_mut().find(|(other, _)| *other == id) {
-            Some((_, waker)) => waker.clone_from(cx.waker()),
-            None => state.waiting.push((id, cx.waker().clone())),
-        }
-        Poll::Pending
+        let (ledger, mark) = (self.ledger, self.mark);
+        ledger
+            .state()
+            .wait_for(&mut self.id, cx, |state| state.ended(mark).then_some(()))
     }
 }
 
 impl Drop for EndedSince<'_> {
     fn drop(&mut self) {
-        if let Some(id) = self.id {
-            self.ledger
-                .state()
-                .waiting
-                .retain(|(other, _)| *other != id);
-        }
+        self.ledger.forget_waiter(self.id);
+    }
+}
+
+/// What became of one connect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectResult {
+    Connected,
+    /// The connect failed or the link already ended, with the kind of the failure.
+    Ended(OsError),
+    RadioOff,
+}
+
+impl ConnectResult {
+    /// The connect's success, or the bounded failure that the phone's `connect` is answered with.
+    pub fn outcome(self) -> Result<(), Failure> {
+        let error = match self {
+            Self::Connected => return Ok(()),
+            Self::Ended(error) => error,
+            Self::RadioOff => OsError::AdapterUnavailable,
+        };
+        Err(classify(error, "gatt_connect"))
+    }
+}
+
+/// The future of [`LinkLedger::connected_since`]. Dropping it removes its waiter.
+#[derive(Debug)]
+#[must_use = "does nothing unless polled"]
+pub struct ConnectedSince<'a> {
+    ledger: &'a LinkLedger,
+    mark: &'a ConnectMark,
+    id: Option<u64>,
+}
+
+impl Future for ConnectedSince<'_> {
+    type Output = ConnectResult;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<ConnectResult> {
+        let (ledger, mark) = (self.ledger, self.mark);
+        ledger
+            .state()
+            .wait_for(&mut self.id, cx, |state| state.connect_result(mark))
+    }
+}
+
+impl Drop for ConnectedSince<'_> {
+    fn drop(&mut self) {
+        self.ledger.forget_waiter(self.id);
     }
 }
 
@@ -318,6 +474,87 @@ pub fn held_kind(acquired: bool, os_ended: bool, connected: bool, issued: bool) 
         Held::PendingConnect
     } else {
         Held::Nothing
+    }
+}
+
+/// What one link worker holds of its phone, from the connect's issue to the release. Its fields
+/// change only through the steps below, so a connect cannot complete without the phone it is for.
+#[derive(Debug)]
+pub struct LinkHold<D> {
+    device: Option<D>,
+    /// The connect succeeded: the OS connection is established and must be disconnected.
+    connected: bool,
+    /// The OS itself reported the end: `didFailToConnect` for the connect, or the peripheral
+    /// delegate's `didDisconnectPeripheral` for the link. An authoritative native completion —
+    /// nothing is left to release. Never set from a state poll or from our own cancel.
+    os_ended: bool,
+    /// Set by the queue block that issued the connect; a reported end of the phone or a power
+    /// loss after it releases the link.
+    mark: Arc<ConnectMark>,
+}
+
+/// An issued connect that has no result yet. `G` cancels it when dropped.
+#[derive(Debug)]
+#[must_use = "dropping it cancels the connect"]
+pub struct Attempt<G>(G);
+
+impl<D> Default for LinkHold<D> {
+    fn default() -> Self {
+        Self {
+            device: None,
+            connected: false,
+            os_ended: false,
+            mark: Arc::default(),
+        }
+    }
+}
+
+impl<D: Clone> LinkHold<D> {
+    /// The mark that the issuing queue block sets.
+    pub fn mark(&self) -> Arc<ConnectMark> {
+        Arc::clone(&self.mark)
+    }
+
+    /// Keeps the phone and then issues the connect: from the issue on a pending connect may
+    /// exist, so the release must have the phone whatever happens next. A `cancelled` operation
+    /// gets `None`: nothing is issued or kept. So does one that `issue` finds cancelled, by
+    /// returning no guard: the phone is then kept with an unset mark, which leaves nothing to
+    /// release.
+    pub fn issue<G, E>(
+        &mut self,
+        device: &D,
+        cancelled: bool,
+        issue: impl FnOnce() -> Result<Option<G>, E>,
+    ) -> Option<Result<Attempt<G>, E>> {
+        if cancelled {
+            return None;
+        }
+        self.device = Some(device.clone());
+        issue().map(|guard| guard.map(Attempt)).transpose()
+    }
+
+    /// Takes the connect's result and hands the guard back. A radio that was powered off leaves
+    /// the connect pending: the ledger's record of that loss releases it.
+    pub fn completed<G>(&mut self, attempt: Attempt<G>, result: ConnectResult) -> G {
+        match result {
+            ConnectResult::Connected => self.connected = true,
+            ConnectResult::Ended(_) => self.os_ended = true,
+            ConnectResult::RadioOff => {}
+        }
+        attempt.0
+    }
+
+    /// Notes whether a link event was the OS reporting the end.
+    pub fn saw_os_end(&mut self, ended: bool) {
+        self.os_ended |= ended;
+    }
+
+    /// Hands out the phone to release, what is held of it and the connect's mark; `None` when no
+    /// phone was acquired.
+    pub fn take(&mut self) -> Option<(D, Held, Arc<ConnectMark>)> {
+        let device = self.device.take()?;
+        let held = held_kind(true, self.os_ended, self.connected, self.mark.is_issued());
+        Some((device, held, self.mark()))
     }
 }
 

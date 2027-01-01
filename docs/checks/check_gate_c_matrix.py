@@ -1,8 +1,7 @@
 """Gate C evidence matrix validator (OTP-20), design D11.
 
-`validate(matrix, root)` checks `docs/gate-c/matrix.json` against the required rows, the proof that
-each status needs, the existence and checksums of cited evidence, the privacy of the new evidence
-folder and the rules of the decision. It only reads: it never writes a status or the decision.
+`validate(matrix, root)` checks `docs/gate-c/matrix.json` against the required rows of Gate C with
+the rules of `evidence_matrix`. It only reads: it never writes a status or the decision.
 
 Stdlib only; Python 3.8 compatible; run from the repository root with
 ``python3 docs/checks/check_gate_c_matrix.py`` and discovered by
@@ -10,40 +9,16 @@ Stdlib only; Python 3.8 compatible; run from the repository root with
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import os
-import re
 import sys
+
+import evidence_matrix
+from evidence_matrix import STATUSES  # noqa: F401  (part of this module's interface)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_MATRIX = os.path.join(ROOT, "docs", "gate-c", "matrix.json")
-CHECKED_EVIDENCE = "docs/evidence/"
 NEW_EVIDENCE = "docs/evidence/gate-c"
-
-DECISIONS = ("OPEN", "ACCEPTED", "REJECTED")
-STATUSES = ("NOT RUN", "PASS", "FAIL", "REUSED", "AUTOMATED", "EXCEPTION")
 PLATFORMS = ("phone", "windows", "macos", "automated", "all")
-ROW_TEXT = ("id", "area", "platform", "case", "claim", "status", "not_shown")
-VERDICT_FIELDS = ("commit", "paths", "identities", "clock", "time", "adjudication")
-EVIDENCE_FIELDS = {
-    "NOT RUN": ("reason",),
-    "PASS": VERDICT_FIELDS,
-    "FAIL": VERDICT_FIELDS,
-    "REUSED": ("paths", "commit"),
-    "AUTOMATED": ("tests", "ci_job"),
-    "EXCEPTION": ("words", "date", "recorded_in"),
-}
-OPTIONAL_FIELDS = {"PASS": ("simulated",), "FAIL": ("simulated",), "REUSED": ("unchanged", "covered_by")}
-LIST_FIELDS = ("paths", "tests")
-IDENTITIES = ("app", "extension", "host", "os", "chrome", "adapter")
-QUOTE_FIELDS = EVIDENCE_FIELDS["EXCEPTION"]
-DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-COMMIT = re.compile(r"[0-9a-f]{7,40}")
-ADDRESS = re.compile(
-    r"(?<![0-9a-f])(?<![0-9a-f]{2}[:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-f])(?![:-][0-9a-f]{2})",
-    re.IGNORECASE,
-)
 
 
 def _rows(prefix, cases):
@@ -167,233 +142,18 @@ def _required():
 
 
 REQUIRED_ROWS = _required()
-
-
-def _text(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _field_problems(label, found, required, optional=()):
-    problems = ["%s: missing field %s" % (label, name) for name in required if name not in found]
-    problems.extend("%s: unknown field %s" % (label, name) for name in found if name not in required + optional)
-    return problems
-
-
-def _inside(path):
-    """A repository-relative path without a way out."""
-    if not _text(path) or path.startswith("/") or "\\" in path:
-        return False
-    return not {"", ".", ".."} & set(path.rstrip("/").split("/"))
-
-
-def _local(root, path):
-    return os.path.join(root, *path.rstrip("/").split("/"))
-
-
-def _sums_folder(root, path):
-    """The nearest folder of `path` under the evidence that has a checksum file, or None."""
-    folder = path.rstrip("/")
-    while folder.startswith(CHECKED_EVIDENCE):
-        if os.path.isfile(_local(root, folder + "/SHA256SUMS")):
-            return folder
-        folder = folder.rsplit("/", 1)[0]
-    return None
-
-
-def _digest(path):
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
-
-
-def _listed(root, folder):
-    """The names of the checksum file of `folder`, and what does not match them."""
-    names, problems = set(), []
-    with open(_local(root, folder + "/SHA256SUMS"), encoding="utf-8") as handle:
-        entries = [line.rstrip("\n").split(None, 1) for line in handle if line.strip() and not line.startswith("#")]
-    for digest, name in entries:
-        name = name.lstrip("*")
-        name = name[2:] if name.startswith("./") else name
-        names.add(name)
-        target = _local(root, folder + "/" + name)
-        if not os.path.isfile(target) or _digest(target) != digest:
-            problems.append("%s/%s does not match SHA256SUMS" % (folder, name))
-    return names, problems
-
-
-class _Checker:
-    def __init__(self, root, ids):
-        self.root = root
-        self.ids = ids
-        self.sums = {}
-        self.problems = []
-
-    def cited(self, label, path):
-        """`path` must exist, and evidence must be covered by a matching checksum file."""
-        if not _inside(path) or not os.path.exists(_local(self.root, path)):
-            self.problems.append("%s: no such repository file: %s" % (label, path))
-        elif path.startswith(CHECKED_EVIDENCE):
-            self.checksum(label, path)
-
-    def checksum(self, label, path):
-        folder = _sums_folder(self.root, path)
-        if folder is None:
-            self.problems.append("%s: no SHA256SUMS covers %s" % (label, path))
-            return
-        if folder not in self.sums:
-            self.sums[folder], found = _listed(self.root, folder)
-            self.problems.extend(found)
-        name = path[len(folder) + 1:]
-        if os.path.isfile(_local(self.root, path)) and name not in self.sums[folder]:
-            self.problems.append("%s: not listed in %s/SHA256SUMS: %s" % (label, folder, path))
-
-    def quote(self, label, reference):
-        """The owner's words, their date and the file that records them."""
-        problems = _field_problems(label, reference, QUOTE_FIELDS)
-        if problems:
-            self.problems.extend(problems)
-            return
-        words, date, record = (reference[name] for name in QUOTE_FIELDS)
-        if not _text(words) or not _text(date) or not DATE.fullmatch(date):
-            self.problems.append("%s: needs the owner's words and their date" % label)
-        elif not _inside(record) or not os.path.isfile(_local(self.root, record)):
-            self.problems.append("%s: no such repository file: %s" % (label, record))
-        else:
-            with open(_local(self.root, record), encoding="utf-8") as handle:
-                if words not in handle.read():
-                    self.problems.append("%s: the words are not in %s" % (label, record))
-
-    def value(self, label, name, value):
-        """One evidence field, by its name."""
-        if name in LIST_FIELDS:
-            if not isinstance(value, list) or not value:
-                self.problems.append("%s: %s must be a list" % (label, name))
-                return
-            for path in value:
-                self.cited(label, path)
-        elif name == "identities":
-            self.identities(label, value)
-        elif name == "adjudication":
-            self.cited(label, value)
-        elif name == "commit":
-            if not _text(value) or not COMMIT.fullmatch(value):
-                self.problems.append("%s: commit is not a commit id" % label)
-        elif name != "simulated" and not _text(value):
-            self.problems.append("%s: %s is empty" % (label, name))
-
-    def identities(self, label, value):
-        found = value if isinstance(value, dict) else {}
-        missing = [name for name in IDENTITIES if not _text(found.get(name))]
-        if missing:
-            self.problems.append("%s: identities lack %s" % (label, ", ".join(missing)))
-
-    def reused(self, label, row_id, evidence):
-        if ("unchanged" in evidence) == ("covered_by" in evidence):
-            self.problems.append("%s: needs either unchanged or covered_by" % label)
-        elif "covered_by" in evidence and (evidence["covered_by"] == row_id or evidence["covered_by"] not in self.ids):
-            self.problems.append("%s: covered_by names no other row" % label)
-
-    def evidence(self, label, row_id, status, evidence):
-        if not isinstance(evidence, dict):
-            self.problems.append("%s: evidence must be an object" % label)
-            return
-        required = EVIDENCE_FIELDS[status]
-        found = _field_problems(label, evidence, required, OPTIONAL_FIELDS.get(status, ()))
-        if found:
-            self.problems.extend(found)
-            return
-        if status == "EXCEPTION":
-            self.quote(label, evidence)
-            return
-        for name, value in evidence.items():
-            if name != "covered_by":
-                self.value(label, name, value)
-        if status == "REUSED":
-            self.reused(label, row_id, evidence)
-        if status == "PASS" and evidence.get("simulated"):
-            self.problems.append("%s: a simulated result is no PASS" % label)
-
-    def row(self, row):
-        label = str(row.get("id"))
-        found = _field_problems(label, row, ROW_TEXT + ("evidence",))
-        found.extend("%s: %s is empty" % (label, name) for name in ROW_TEXT if name in row and not _text(row[name]))
-        if not found:
-            found = self.vocabulary(label, row)
-        if found:
-            self.problems.extend(found)
-            return
-        self.evidence(label, row["id"], row["status"], row["evidence"])
-
-    def vocabulary(self, label, row):
-        found = []
-        if row["status"] not in STATUSES:
-            found.append("%s: unknown status %s" % (label, row["status"]))
-        if row["platform"] not in PLATFORMS:
-            found.append("%s: unknown platform %s" % (label, row["platform"]))
-        if REQUIRED_ROWS.get(row["id"], row["case"]) != row["case"]:
-            found.append("%s: the case differs from the required case" % label)
-        return found
-
-    def decision(self, matrix, rows):
-        decision, reference = matrix["decision"], matrix["decision_reference"]
-        if decision not in DECISIONS:
-            self.problems.append("unknown decision: %s" % decision)
-        elif decision == "OPEN":
-            if reference is not None:
-                self.problems.append("decision_reference belongs to a decision; this one is OPEN")
-        elif not isinstance(reference, dict):
-            self.problems.append("decision_reference must quote the owner")
-        else:
-            self.quote("decision_reference", reference)
-        unfinished = [str(row.get("id")) for row in rows if row.get("status") in ("NOT RUN", "FAIL")]
-        if decision == "ACCEPTED" and unfinished:
-            self.problems.append("ACCEPTED with rows that did not pass: %s" % ", ".join(unfinished))
-
-
-def _address_problems(root):
-    problems = []
-    for folder, _, names in os.walk(_local(root, NEW_EVIDENCE)):
-        for name in sorted(names):
-            path = os.path.join(folder, name)
-            with open(path, "rb") as handle:
-                data = handle.read()
-            if b"\0" not in data and ADDRESS.search(data.decode("utf-8", "replace")):
-                problems.append("a Bluetooth address is in %s" % os.path.relpath(path, root))
-    return problems
+SPEC = evidence_matrix.Spec("Gate C", REQUIRED_ROWS, PLATFORMS, NEW_EVIDENCE)
 
 
 def validate(matrix, root):
     """Every problem of the matrix; empty means valid."""
-    top = ("decision", "decision_reference", "rows")
-    found = _field_problems("matrix", matrix, top)
-    rows = matrix.get("rows")
-    if found or not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        return found or ["rows must be a list of objects"]
-    ids = [str(row.get("id")) for row in rows]
-    checker = _Checker(root, set(ids))
-    checker.problems.extend("missing required row: %s" % name for name in REQUIRED_ROWS if name not in ids)
-    checker.problems.extend("row %s is there more than once" % name for name in sorted(set(ids)) if ids.count(name) > 1)
-    for row in rows:
-        checker.row(row)
-    checker.decision(matrix, rows)
-    return checker.problems + _address_problems(root)
+    return evidence_matrix.validate(matrix, root, SPEC)
 
 
 def main(argv=None):
     arguments = sys.argv[1:] if argv is None else argv
     path = arguments[0] if arguments else DEFAULT_MATRIX
-    try:
-        with open(path, encoding="utf-8") as handle:
-            matrix = json.load(handle)
-        problems = validate(matrix, ROOT) if isinstance(matrix, dict) else ["the matrix must be an object"]
-    except (OSError, ValueError) as error:
-        problems = ["cannot read the matrix: %s" % type(error).__name__]
-    for problem in problems:
-        print("error %s" % problem)
-    if not problems:
-        counts = {status: sum(row["status"] == status for row in matrix["rows"]) for status in STATUSES}
-        summary = ", ".join("%d %s" % (counts[status], status) for status in STATUSES)
-        print("Gate C matrix: valid, decision %s (%s)" % (matrix["decision"], summary))
-    return 1 if problems else 0
+    return evidence_matrix.run(path, ROOT, SPEC, validate)
 
 
 if __name__ == "__main__":

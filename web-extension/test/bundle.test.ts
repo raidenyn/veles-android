@@ -1,23 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { buildExtensionManifest } from '../src/manifest';
-
-function walk(dir: string, base = ''): string[] {
-    return readdirSync(dir).flatMap((entry) => {
-        const path = join(dir, entry);
-        const rel = base ? `${base}/${entry}` : entry;
-        return statSync(path).isDirectory() ? walk(path, rel) : [rel];
-    });
-}
-
-/** UTF-16LE decoded as text so probe strings cannot hide behind the wider encoding. */
-function utf16leText(bytes: Uint8Array): string {
-    return Buffer.from(bytes).toString('utf16le');
-}
+import { releaseProblems, walk } from './release-bundle';
 
 const DIST = join(__dirname, '..', 'dist');
-const GUARD = join(__dirname, '..', '..', 'build', 'web-extension-guard');
 
 describe('dist/ contents (post-build artifact)', () => {
     it('contains exactly the expected file set', () => {
@@ -52,6 +39,8 @@ describe('dist/ contents (post-build artifact)', () => {
             'probe',
             'repository',
             'storage',
+            // The clipboard test of the diagnostics, a development-only dynamic import.
+            'synthetic-copy',
         ];
         for (const base of chunkBases) {
             const matches = files.filter((file) =>
@@ -72,7 +61,6 @@ describe('dist/ contents (post-build artifact)', () => {
         ).toEqual([
             'background.js',
             'connector.html',
-            'content.js',
             'manifest.json',
             'offscreen.html',
             'offscreen.js',
@@ -137,120 +125,17 @@ describe('dist/ contents (post-build artifact)', () => {
         expect(connector).not.toContain('__velesConnectorHarness');
         expect(connector).not.toContain('SimulatedNativePort');
     });
-});
 
-// OTP-09 D5 release guard: the guard build is the production-channel artifact
-// (`VELES_GUARD_BUILD=1`, output `build/web-extension-guard/`). It must contain
-// no debug hook global, synthetic probe marker or debug readout test id. The
-// `dist/` assertions above stay on the ordinary development build.
-describe('guard bundle excludes the debug probe', () => {
-    const FORBIDDEN = [
-        'velesDebug',
-        'Veles synthetic',
-        'veles-debug-readout',
-        // The development-only multi-event pull (OTP-12 D9). The literal marker is embedded in
-        // the dev probe chunk; the guard build must never carry it.
-        'veles-debug-pullAll',
-        // The record trace of the development probe: hashes of protected records.
-        'veles-debug-trace',
-        // OTP-10 pairing panel surface (D5). The panel chunk is a dynamic import behind
-        // the build-time `__VELES_CHANNEL__` guard, so the production build folds it
-        // away entirely; these strings prove a regression would be caught.
-        'veles-pairing-debug',
-        'Veles pairing debug',
-        'Pairing code',
-        'Start pairing',
-        'Cancel pairing',
-        'Clear incomplete record',
-        'Phone to pair',
-        // OTP-11 D9 peer-management surface. Same rule: the panel chunk is tree-shaken out
-        // of the production build, and these strings prove a regression is caught.
-        'Known peers',
-        'Peer fingerprint:',
-        'full session open',
-        'recovery session open: disconnect and reconnect for mutual removal',
-        'no live session',
-        'disconnect and reconnect for a full session',
-        'Revoke peer',
-        'Mutual remove',
-        'Peer revoked',
-        'Revoke failed: trust store unavailable',
-        'Peer removed on both devices',
-        'No open full session: only local removal is possible. Nothing was deleted.',
-        'No response: the other device may keep its record',
-        'Mutual remove failed',
-        'Reset identity',
-        'Reset is destructive: it deletes every trusted peer and this extension identity.',
-        'Reset not confirmed: nothing was deleted',
-        'Identity reset; pair again to create new trust',
-        'Reset failed: trust store unavailable',
-        'Peers unavailable: trust store unreadable',
-        'Trust:',
-    ];
-
-    it('is a production-channel build with the expected inventory shape', () => {
-        expect(statSync(GUARD).isDirectory()).toBe(true);
-        const manifest = JSON.parse(readFileSync(join(GUARD, 'manifest.json'), 'utf8'));
-        expect(manifest.manifest_version).toBe(3);
-        expect(walk(GUARD)).toContain('background.js');
+    // The control of the release checks (test/release-bundle.test.ts): they find debug code.
+    it('holds the debug code that the release check refuses', () => {
+        expect(releaseProblems(DIST)).toContainEqual(expect.stringContaining('velesDebug'));
     });
 
-    it('offers pairing on the production page', () => {
-        const texts = walk(GUARD).filter((file) => /\.(html|js)$/.test(file));
-        const offering = texts.filter((file) =>
-            readFileSync(join(GUARD, file), 'utf8').includes('Pair a phone'),
-        );
-        expect(offering).toContain('connector.html');
-    });
-
-    it('contains none of the debug hook or synthetic probe strings', () => {
-        const files = walk(GUARD);
-        const hits: string[] = [];
-        for (const file of files) {
-            const bytes = readFileSync(join(GUARD, file));
-            const utf8 = bytes.toString('utf8');
-            const utf16 = utf16leText(bytes);
-            for (const needle of FORBIDDEN) {
-                if (utf8.includes(needle) || utf16.includes(needle))
-                    hits.push(`${file}: ${needle}`);
-            }
-        }
-        expect(hits).toEqual([]);
-    });
-
-    it('panel_absent_from_production_bundle', () => {
-        const files = walk(GUARD);
-        // A tree-shaken dynamic import leaves no chunk behind.
-        expect(files.filter((file) => /pairing-panel/.test(file))).toEqual([]);
-        const leaks: string[] = [];
-        for (const file of files) {
-            const bytes = readFileSync(join(GUARD, file));
-            const utf8 = bytes.toString('utf8');
-            const utf16 = utf16leText(bytes);
-            for (const needle of FORBIDDEN) {
-                if (utf8.includes(needle) || utf16.includes(needle))
-                    leaks.push(`${file}: ${needle}`);
-            }
-        }
-        expect(leaks).toEqual([]);
-    });
-
-    it('production_bundle_has_no_pullAll_marker', () => {
+    it('holds the pullAll marker of the development probe', () => {
         // OTP-12 D9: `pullAll()` exists only in the development probe. Its literal marker must
-        // reach the development probe chunk (a string literal survives minification) and must
-        // never appear in the production guard build.
-        const marker = 'veles-debug-pullAll';
+        // survive minification there; the release check refuses it.
         const probeChunks = walk(DIST).filter((file) => /^chunks\/probe-[^/]+\.js$/.test(file));
         expect(probeChunks).toHaveLength(1);
-        expect(readFileSync(join(DIST, probeChunks[0]), 'utf8')).toContain(marker);
-
-        const hits: string[] = [];
-        for (const file of walk(GUARD)) {
-            const bytes = readFileSync(join(GUARD, file));
-            if (bytes.toString('utf8').includes(marker) || utf16leText(bytes).includes(marker)) {
-                hits.push(file);
-            }
-        }
-        expect(hits).toEqual([]);
+        expect(readFileSync(join(DIST, probeChunks[0]), 'utf8')).toContain('veles-debug-pullAll');
     });
 });

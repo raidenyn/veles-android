@@ -54,7 +54,7 @@ class DesktopSharingTest {
     }
 
     private fun attach(peers: PeerOperations = FakePeers(), cancel: () -> Job = { Job().apply { complete() } }): PairingControl {
-        val control = PairingControl(PairingWindow({ 0L })) { 0L }
+        val control = PairingControl(PairingWindow({ 0L }), { 0L }) {}
         SharingRuntime.attach(SharingRuntime.Live(peers, control, cancel))
         return control
     }

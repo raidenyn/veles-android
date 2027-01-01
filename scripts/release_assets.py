@@ -171,12 +171,34 @@ def _write_staged(plan: dict, out: Path, sources: Dict[str, Path], entries: dict
     return digests
 
 
+def _platform_of(name: str) -> str:
+    return "windows" if name.endswith(".exe") else "macos"
+
+
+def _check_approved(plan: dict, approved: Optional[dict], sources: Dict[str, Path]) -> None:
+    """A new installer is staged only with the bytes that the installer gate checked."""
+    if (plan["components"].get("installer") or {}).get("action") != "RELEASE":
+        if approved is not None:
+            raise AssetError("installer is CARRY but the gate's container hashes were given")
+        return
+    if approved is None:
+        raise AssetError("installer is RELEASE but the gate's container hashes were not given")
+    if approved.get("schema") != 1 or not plan.get("commit") or approved.get("commit") != plan.get("commit"):
+        raise AssetError("installer: the gate's container hashes are not for commit %s" % plan.get("commit"))
+    containers = approved.get("containers") or {}
+    for name in expected_assets("installer", plan["components"]["installer"]["next"]):
+        source = sources[name]
+        if sha256_file(source) != containers.get(_platform_of(name)):
+            raise AssetError("installer: %s is not the file that the gate checked" % source.name)
+
+
 def stage(
     plan: dict,
     inputs: Dict[str, Path],
     carried: Path,
     out: Path,
     previous_manifest: Optional[dict] = None,
+    approved: Optional[dict] = None,
 ) -> Dict[str, str]:
     """Copy new (RELEASE) and carried (CARRY) assets into `out` under their release names, then write
     release-manifest.json and SHA256SUMS. Returns {asset name: sha256} for every staged file."""
@@ -196,6 +218,7 @@ def stage(
             raise AssetError("%s: unknown action %r" % (component, info["action"]))
         sources.update(chosen)
         entries[component] = {"version": version, "names": list(chosen)}
+    _check_approved(plan, approved, sources)
     return _write_staged(plan, out, sources, entries)
 
 
@@ -229,7 +252,8 @@ def _parse_inputs(items: List[str]) -> Dict[str, Path]:
 def _stage_command(args) -> None:
     inputs = _parse_inputs(args.input)
     previous = _read_json(args.manifest_json) if args.manifest_json else None
-    digests = stage(_read_json(args.plan_json), inputs, Path(args.carried), Path(args.out), previous or None)
+    approved = _read_json(args.approved_containers) if args.approved_containers else None
+    digests = stage(_read_json(args.plan_json), inputs, Path(args.carried), Path(args.out), previous or None, approved)
     text = json.dumps(digests, indent=2, sort_keys=True) + "\n"
     if args.digests_out:
         Path(args.digests_out).write_text(text, encoding="utf-8")
@@ -252,6 +276,7 @@ def main(argv=None) -> int:
     st.add_argument("--carried", required=True)
     st.add_argument("--manifest-json", help="previous release-manifest.json (re-verifies carried digests)")
     st.add_argument("--out", required=True)
+    st.add_argument("--approved-containers", help="the installer gate's hashes; required for a new installer")
     st.add_argument("--digests-out", help="write {name: sha256} JSON for verify-draft")
     draft = sub.add_parser("verify-draft", help="verify downloaded draft assets against recorded digests")
     draft.add_argument("--expected-json", required=True)

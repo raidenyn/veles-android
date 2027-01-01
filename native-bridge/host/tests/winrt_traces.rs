@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use veles_ble_host::admission::{AdmissionGate, FailLatch, Push, link_contention_terminal};
 use veles_ble_host::backend::{Backend, BackendEvent, NormalizedTarget, Target, Token};
 use veles_ble_host::buffer::Payload;
 use veles_ble_host::closejoin::ReleaseGate;
@@ -441,4 +442,97 @@ fn model_adapter_releases_every_stopped_scan_so_the_two_scan_cap_never_sticks() 
         rig.pump(); // the model's ScanReleased
         rig.drain();
     }
+}
+
+/// The Windows adapter's `LinkShared::note` without the WinRT calls: the worker is woken only
+/// for the first rejected push of a link.
+fn note(latch: &FailLatch, pushed: Push, wake: &std::sync::mpsc::Sender<Token>, conn: Token) {
+    if pushed == Push::Failed && latch.first() {
+        wake.send(conn).unwrap();
+    }
+}
+
+fn fragment_of(conn: Token, tag: u8) -> BackendEvent {
+    BackendEvent::Fragment {
+        conn,
+        bytes: Payload::new(vec![tag]),
+    }
+}
+
+fn opened(conn: Token) -> BackendEvent {
+    BackendEvent::Connected {
+        conn,
+        capacity: LinkCapacity::AttMtu(517),
+        platform_hint: None,
+    }
+}
+
+fn received(receiver: &BackendReceiver) -> Vec<BackendEvent> {
+    let mut events = Vec::new();
+    while let BackendPop::Event(event) = receiver.pop_event(Some(Duration::ZERO)) {
+        events.push(event);
+    }
+    events
+}
+
+#[test]
+fn a_flood_at_a_pending_link_queues_one_failure_and_ends_it_once() {
+    let (events, receiver) = BackendEvents::new();
+    receiver.reserve_connection(1).unwrap();
+    receiver.reserve_connection(2).unwrap();
+    let (flooded, quiet) = (
+        AdmissionGate::new(events.clone()),
+        AdmissionGate::new(events),
+    );
+    let latch = FailLatch::default();
+    let (wake, commands) = std::sync::mpsc::channel();
+    for _ in 0..10_000 {
+        note(&latch, flooded.push(fragment_of(1, 1)), &wake, 1);
+    }
+    assert_eq!(commands.try_iter().count(), 1);
+    assert!(flooded.open(opened(1), Some(BackendEvent::LinkLost { conn: 1 })));
+    // The worker's handling of the one signal adds no second terminal.
+    flooded.terminate(|announced| link_contention_terminal(1, announced));
+    assert!(quiet.open(opened(2), Some(BackendEvent::LinkLost { conn: 2 })));
+    assert_eq!(quiet.push(fragment_of(2, 7)), Push::Accepted);
+    // The receiver interleaves links, so each link's own order is compared.
+    let (second, first): (Vec<_>, Vec<_>) = received(&receiver).into_iter().partition(|event| {
+        matches!(
+            event,
+            BackendEvent::Connected { conn: 2, .. } | BackendEvent::Fragment { conn: 2, .. }
+        )
+    });
+    assert_eq!(first, [opened(1), BackendEvent::LinkLost { conn: 1 }]);
+    assert_eq!(second, [opened(2), fragment_of(2, 7)]);
+}
+
+#[test]
+fn a_dropped_loss_is_the_one_signal_and_the_link_still_ends_once() {
+    let (events, receiver) = BackendEvents::new();
+    receiver.reserve_connection(1).unwrap();
+    let gate = AdmissionGate::new(events);
+    let latch = FailLatch::default();
+    let (wake, commands) = std::sync::mpsc::channel();
+    for _ in 0..veles_ble_host::admission::STAGED_CONTROL_EVENTS_MAX {
+        assert_eq!(
+            gate.push(BackendEvent::CapacityChanged {
+                conn: 1,
+                capacity: LinkCapacity::AttMtu(185),
+            }),
+            Push::Accepted
+        );
+    }
+    // `report_lost` resets its `lost` flag after a failed push, so a later callback reports again.
+    for _ in 0..3 {
+        let pushed = gate.push(BackendEvent::LinkLost { conn: 1 });
+        assert_eq!(pushed, Push::Failed);
+        note(&latch, pushed, &wake, 1);
+    }
+    assert_eq!(commands.try_iter().count(), 1);
+    assert!(gate.open(opened(1), Some(BackendEvent::LinkLost { conn: 1 })));
+    gate.terminate(|announced| link_contention_terminal(1, announced));
+    assert_eq!(
+        received(&receiver),
+        [opened(1), BackendEvent::LinkLost { conn: 1 }]
+    );
 }

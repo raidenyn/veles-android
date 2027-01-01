@@ -15,8 +15,8 @@ COMPONENT_JOBS = {
     "android": ["build-android", "sign-android"],
     "web-extension": ["build-web-extension"],
     "installer": [
-        "build-windows", "verify-windows", "sign-windows",
-        "build-macos", "verify-macos", "sign-macos", "gate-installer",
+        "build-windows", "rebuild-windows", "verify-windows", "sign-windows",
+        "build-macos", "rebuild-macos", "verify-macos", "sign-macos", "gate-installer",
     ],
 }
 ALWAYS = ["guard", "plan", "supply-chain", "carry"]

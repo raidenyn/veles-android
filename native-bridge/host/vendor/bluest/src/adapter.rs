@@ -35,14 +35,16 @@ impl Adapter {
 
     // VELES PATCH (see VELES-PATCH.md)
     /// Like [`default`][Self::default], but `on_state` is told of each state callback of the central, with `true` for
-    /// powered-on, and `on_end` of each disconnect and failed-connect callback, with that device, before any event is
-    /// broadcast. Both run on the CoreBluetooth queue and must not call `bluest`.
+    /// powered-on, `on_end` of each disconnect and failed-connect callback (with the kind of a failed connect's error), and `on_connect` of each connected
+    /// callback, with that device, before any event is broadcast. All run on the CoreBluetooth queue and must not call
+    /// `bluest`.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub async fn with_observers(
         on_state: impl Fn(bool) + Send + Sync + 'static,
-        on_end: impl Fn(DeviceId) + Send + Sync + 'static,
+        on_end: impl Fn(DeviceId, Option<crate::error::ErrorKind>) + Send + Sync + 'static,
+        on_connect: impl Fn(DeviceId) + Send + Sync + 'static,
     ) -> Option<Self> {
-        sys::adapter::AdapterImpl::with_observers(on_state, on_end)
+        sys::adapter::AdapterImpl::with_observers(on_state, on_end, on_connect)
             .await
             .map(Adapter)
     }
@@ -140,11 +142,17 @@ impl Adapter {
     }
 
     // VELES PATCH (see VELES-PATCH.md)
-    /// Like [`connect_device`][Self::connect_device], but `on_issue` runs directly before the connect is issued, on the
-    /// CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`.
+    /// Issues a connect to the [`Device`] and returns at once. `on_issue` runs directly before the connect is issued,
+    /// on the CoreBluetooth queue, and only if the central is powered on there. It must not call `bluest`. When it
+    /// returns `false`, no connect is issued and the result is `None`. Dropping the returned guard cancels the
+    /// connection; defuse it once the system reported what became of the connect.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    pub async fn connect_device_with(&self, device: &Device, on_issue: impl FnOnce() + Send) -> Result<()> {
-        self.0.connect_device_with(device, on_issue).await
+    pub fn issue_connect_with<'a>(
+        &'a self,
+        device: &'a Device,
+        on_issue: impl FnOnce() -> bool + Send,
+    ) -> Result<Option<sys::adapter::ConnectGuard<'a>>> {
+        self.0.issue_connect_with(device, on_issue)
     }
 
     /// Disconnects from the [`Device`]

@@ -17,7 +17,7 @@ stay in browser-session storage until they expire, and an alarm removes them.
 Document freeze/pagehide also invalidates locally before closing transport.
 Resume reloads the connector and negotiates a fresh host without replaying sends.
 
-The Diagnostics disclosure offers **Copy synthetic code** and **Arm one
+In a development build only, the Diagnostics disclosure offers **Copy synthetic code** and **Arm one
 background copy**. The latter copies fixed synthetic code `012345` once on the
 next raw native message; it never interprets or copies that message's contents.
 

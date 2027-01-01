@@ -873,7 +873,7 @@ class EnrollmentScenarioTest : PairingTestBase() {
         fun acceptOffer(offer: Offer, code: ByteArray) {
             val ctx = contextOf(offer.pairingId, offer.phoneNonce, clientNonce, offer.caps, caps)
             context = ctx
-            val started = core.start(Role.CLIENT, code, ctx)
+            val started = core.start(Role.CLIENT, code.copyOf(), ctx)
             val current = PairingExecution(core, started.handle)
             execution = current
             point = started.point

@@ -1,10 +1,16 @@
 package me.nagaev.veles.sharing
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import me.nagaev.veles.pairing.Decision
 import me.nagaev.veles.pairing.Outgoing
+import me.nagaev.veles.pairing.PairingAdmission
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.PairingFrameType
 import me.nagaev.veles.pairing.PairingFrames
@@ -210,7 +216,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun malformed_pairing_first_frames_spend_the_pairing_budget() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // `0x02`-`0x05` first frames are unambiguous pairing traffic and count as malformed.
@@ -242,7 +248,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun one_byte_0x03_first_frame_counts_as_a_malformed_pairing_connection() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // A single-byte `pairing_client_point`: no envelope, but still `0x03` pairing traffic.
@@ -273,7 +279,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun no_window_pairing_request_rejected_generically() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
         val gen = ConnectionGeneration("aa", 1)
 
@@ -294,7 +300,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun reconnect_malformed_does_not_use_pairing_budget() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
 
         // Malformed *reconnect* traffic: a truncated reconnect_hello on each generation.
@@ -319,7 +325,7 @@ class SessionHostRoutingTest {
 
     @Test
     fun shutdown_erases_window_and_closes_handle() = runTest {
-        val endpoint = PairingEndpoint({ clock.now }, NoTrust, ProofRegistry(), { core })
+        val endpoint = endpoint()
         val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
         endpoint.window.open()
         val gen = ConnectionGeneration("aa", 1)
@@ -336,6 +342,181 @@ class SessionHostRoutingTest {
         assertFalse("service shutdown closes the window", endpoint.window.isOpen())
         assertTrue("the pairing id is erased", endpoint.window.pairingId.isEmpty())
     }
+
+    @Test
+    fun a_second_endpoint_keeps_the_rolling_attempt_budget() = runTest {
+        val admission = admission()
+        val first = endpoint(admission)
+        first.window.open()
+        repeat(ROLLING_ATTEMPTS) {
+            assertEquals(Decision.Allow, admission.chargeAttempt(first.window.pairingId))
+        }
+        first.shutdown()
+
+        val second = endpoint(admission)
+        val host = host(pairing = { gen -> second.connection(gen.serial) })
+        second.window.open()
+        val gen = ConnectionGeneration("aa", 1)
+        deliver(host, gen, requestFrame())
+        deliver(host, gen, PairingFrames.encode(PairingFrameType.PB, TestIdentity.generate().publicKey))
+
+        assertEquals("0f0000", hex(wire.sent.filter { it.gen == gen }.last().bytes))
+        host.shutdown()
+        second.shutdown()
+    }
+
+    @Test
+    fun a_second_endpoint_offers_a_fresh_pa_to_its_first_connection() = runTest {
+        val admission = admission()
+        for (endpoint in listOf(endpoint(admission), endpoint(admission))) {
+            val host = host(pairing = { gen -> endpoint.connection(gen.serial) })
+            endpoint.window.open()
+            val gen = ConnectionGeneration("aa", 1)
+
+            deliver(host, gen, requestFrame())
+
+            assertEquals(OFFER, wire.sent.last { it.gen == gen }.bytes[0].toInt() and U8_MASK)
+            wire.sent.clear()
+            host.shutdown()
+            endpoint.shutdown()
+        }
+    }
+
+    @Test
+    fun the_window_closes_at_its_deadline_without_any_access() = runTest {
+        val time = { testScheduler.currentTime }
+        val admission = PairingAdmission(clock = time)
+        val endpoint = endpoint(admission, time, timedScope())
+        assertTrue(endpoint.control.start())
+        assertEquals(Decision.Allow, admission.paAllowed(CONN))
+        assertEquals(Decision.Reject, admission.paAllowed(CONN))
+        val changes = SharingRuntime.changes.value
+
+        advanceTimeBy(WINDOW_MILLIS - 1)
+        runCurrent()
+        assertEquals(changes, SharingRuntime.changes.value)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+        assertEquals("the record of the connection is gone", Decision.Allow, admission.paAllowed(CONN))
+    }
+
+    @Test
+    fun a_clock_that_lags_makes_the_job_wait_again() = runTest {
+        var lag = 0L
+        val time = { testScheduler.currentTime - lag }
+        val admission = PairingAdmission(clock = time)
+        val endpoint = endpoint(admission, time, timedScope())
+        endpoint.control.start()
+        val changes = SharingRuntime.changes.value
+
+        lag = SLEEP_MILLIS
+        advanceTimeBy(WINDOW_MILLIS)
+        runCurrent()
+        assertEquals("the deadline has not passed on the clock", changes, SharingRuntime.changes.value)
+
+        advanceTimeBy(SLEEP_MILLIS)
+        runCurrent()
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+    }
+
+    @Test
+    fun a_wake_after_deep_sleep_erases_the_window_at_once() = runTest {
+        var slept = 0L
+        val time = { testScheduler.currentTime + slept }
+        val admission = PairingAdmission(clock = time)
+        val scope = timedScope()
+        val endpoint = endpoint(admission, time, scope)
+        endpoint.control.start()
+        assertEquals(Decision.Allow, admission.paAllowed(CONN))
+        val changes = SharingRuntime.changes.value
+
+        slept = WINDOW_MILLIS
+        endpoint.onWake()
+        endpoint.onWake()
+
+        assertEquals(changes + 1, SharingRuntime.changes.value)
+        assertEquals("the record of the connection is gone", Decision.Allow, admission.paAllowed(CONN))
+        advanceUntilIdle()
+        assertEquals("the job of the deadline is gone", 0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun a_wake_inside_the_window_leaves_it_open() = runTest {
+        val time = { testScheduler.currentTime }
+        val endpoint = endpoint(time = time, scope = timedScope())
+        endpoint.control.start()
+        val changes = SharingRuntime.changes.value
+
+        endpoint.onWake()
+
+        assertTrue(endpoint.window.isOpen())
+        assertEquals(changes, SharingRuntime.changes.value)
+        endpoint.shutdown()
+    }
+
+    @Test
+    fun an_old_deadline_leaves_a_new_window_open() = runTest {
+        val time = { testScheduler.currentTime }
+        val endpoint = endpoint(time = time, scope = timedScope())
+        endpoint.control.start()
+        advanceTimeBy(SLEEP_MILLIS)
+        endpoint.control.cancel()
+        endpoint.control.start()
+        val code = endpoint.control.code()
+
+        advanceTimeBy(WINDOW_MILLIS - SLEEP_MILLIS)
+        runCurrent()
+
+        assertTrue(endpoint.window.isOpen())
+        assertEquals(code, endpoint.control.code())
+        endpoint.shutdown()
+    }
+
+    @Test
+    fun shutdown_leaves_no_job_waiting_for_the_window() = runTest {
+        val scope = timedScope()
+        val endpoint = endpoint(time = { testScheduler.currentTime }, scope = scope)
+        endpoint.control.start()
+        runCurrent()
+
+        endpoint.shutdown()
+        advanceUntilIdle()
+
+        assertEquals("nothing waited for the deadline", 0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun a_new_window_drops_the_counters_of_the_cancelled_one() = runTest {
+        val admission = admission()
+        val endpoint = endpoint(admission = admission, time = { testScheduler.currentTime }, scope = timedScope())
+        endpoint.control.start()
+        val cancelled = endpoint.window.pairingId
+        admission.chargeAttempt(cancelled)
+        endpoint.control.cancel()
+
+        endpoint.control.start()
+
+        assertEquals(0, admission.attemptsChargedForTest(cancelled))
+    }
+
+    private fun TestScope.endpoint(
+        admission: PairingAdmission = admission(),
+        time: () -> Long = { clock.now },
+        scope: CoroutineScope = backgroundScope,
+    ) = PairingEndpoint(
+        clock = time,
+        trust = NoTrust,
+        proofs = ProofRegistry(),
+        admission = admission,
+        coreFactory = { core },
+        scope = scope,
+    )
+
+    private fun TestScope.timedScope() = CoroutineScope(StandardTestDispatcher(testScheduler))
+
+    private fun admission() = PairingAdmission(clock = { clock.now })
 
     private fun requestFrame(): ByteArray {
         val caps = byteArrayOf(0x01)
@@ -384,6 +565,10 @@ class SessionHostRoutingTest {
     }
 
     private companion object {
+        const val ROLLING_ATTEMPTS = 5
+        const val WINDOW_MILLIS = 300_000L
+        const val SLEEP_MILLIS = 10_000L
+        const val CONN = 7_000L
         const val U8_MASK = 0xFF
         const val HELLO = 0x06
         const val SIGNATURE = 0x07

@@ -19,10 +19,21 @@ export class FakeElement {
     textWrites = 0;
     private text = '';
 
+    private readonly clicks: (() => void)[] = [];
+
     constructor(
         readonly tagName: string,
         private readonly owner?: FakeDocument,
     ) {}
+
+    addEventListener(_type: 'click', listener: () => void): void {
+        this.clicks.push(listener);
+    }
+
+    /** Runs the listeners of the element itself; the page's own are the document's. */
+    click(): void {
+        for (const listener of this.clicks) listener();
+    }
 
     get textContent(): string {
         return this.text;

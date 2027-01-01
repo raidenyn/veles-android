@@ -127,8 +127,9 @@ use super::{
     CarrierEntry, HostAssessment, HostState, ImageClass, InstallLock, MAX_MANIFEST_PATH_BYTES,
     OwnedEntry, OwnedImages, PACKAGE_WINDOWS_CARRIER, PackageKind, PackageSource, PathKind,
     Platform, ProcessIdentity, ProcessImage, ProcessObservation, ProcessScope, ProcessTable,
-    Registration, TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE, TrustProof, ValidatedPath,
-    WindowsPreimage, inspect_host_processes, path_is_within,
+    Registration, RegistrationHalf, RegistrationHalves, TRUST_ASSESSMENT_WINDOWS_AUTHENTICODE,
+    TrustProof, ValidatedPath, WindowsPreimage, inspect_host_processes, manifest_half,
+    path_is_within,
 };
 use crate::cleanup::RemoveOutcome;
 use crate::model::{Digest, FailureCode, InstallFailure, InstallResult, ReleaseDescriptor, Target};
@@ -335,6 +336,16 @@ impl WindowsPlatform {
         }
         write_scope_value(&self.scope.key_for(paths), value)
     }
+
+    /// Test-only: delete the test scope's value and key, as a person or a cleaner tool would.
+    /// Refuses unless the scope is a test subtree.
+    #[doc(hidden)]
+    pub fn delete_registry_value_for_tests(&self, paths: &InstallPaths) -> InstallResult<()> {
+        if !self.scope.is_test() {
+            return Err(unsafe_path());
+        }
+        delete_scope_key(&self.scope.key_for(paths))
+    }
 }
 
 impl Platform for WindowsPlatform {
@@ -439,6 +450,21 @@ impl Platform for WindowsPlatform {
         Ok(Some(live.with_windows_preimage(WindowsPreimage::new(
             key, previous,
         )?)))
+    }
+
+    /// The manifest file and the HKCU default value, each on its own: either may be missing or
+    /// held by another product without the other.
+    fn registration_halves(&self, paths: &InstallPaths) -> InstallResult<RegistrationHalves> {
+        let manifest = manifest_half(paths, native_read_registration(self, paths))?;
+        let path = paths.registration_path().to_str().ok_or_else(unsafe_path)?;
+        let pointer = match read_scope_value(&self.scope.key_for(paths), RegistryView::Default) {
+            Ok(None) => RegistrationHalf::Absent,
+            Ok(Some(value)) if same_windows_value(&value, path) => RegistrationHalf::Owned,
+            Ok(Some(_)) => RegistrationHalf::Foreign,
+            Err(failure) if failure.code == FailureCode::ForeignState => RegistrationHalf::Foreign,
+            Err(failure) => return Err(failure),
+        };
+        Ok(RegistrationHalves { manifest, pointer })
     }
 
     /// Publication step two: re-read the live manifest, then write the fixed HKCU

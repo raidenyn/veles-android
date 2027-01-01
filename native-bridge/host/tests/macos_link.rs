@@ -8,20 +8,22 @@
 use std::collections::VecDeque;
 use std::future::{Future, pending};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use veles_ble_host::admission::{AdmissionGate, STAGED_DATA_EVENTS_MAX};
-use veles_ble_host::backend::BackendEvent;
+use veles_ble_host::backend::{BackendEvent, Failure};
 use veles_ble_host::buffer::Payload;
 use veles_ble_host::closejoin::{ReleaseGate, spawn_release_coordinator};
 use veles_ble_host::fragment::LinkCapacity;
 use veles_ble_host::ingress::{BackendEvents, BackendPop, BackendReceiver};
 use veles_ble_host::macos_link::{
-    Clock, ConnectMark, EndedSince, Flow, Held, LinkLedger, Notification, OsLink, Preopen,
-    ReleaseBudgets, drain_preopen, held_kind, on_update, release, spawn_isolated,
+    Attempt, Clock, ConnectMark, ConnectResult, ConnectedSince, EndedSince, Flow, Held, LinkHold,
+    LinkLedger, Notification, OsLink, Preopen, ReleaseBudgets, drain_preopen, held_kind, on_update,
+    release, spawn_isolated,
 };
+use veles_ble_host::macos_map::OsError;
 
 const CONN: u64 = 5;
 const PHONE: &str = "phone-a";
@@ -807,4 +809,301 @@ async fn two_links_of_one_central_are_both_announced() {
         let _ = gate.finish_with(released);
         assert!(gate.request());
     }
+}
+
+// ---- connect results ----------------------------------------------------------------------------------------
+
+fn poll_connect(future: &mut ConnectedSince<'_>) -> Poll<ConnectResult> {
+    let (_wakes, waker) = counting();
+    std::pin::Pin::new(future).poll(&mut Context::from_waker(&waker))
+}
+
+fn result_of(ledger: &LinkLedger, mark: &ConnectMark) -> Poll<ConnectResult> {
+    poll_connect(&mut ledger.connected_since(mark))
+}
+
+#[test]
+fn a_connect_after_the_issue_is_the_result() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let (wakes, waker) = counting();
+    let mut wait = ledger.connected_since(&mark);
+    let mut context = Context::from_waker(&waker);
+    assert_eq!(
+        std::pin::Pin::new(&mut wait).poll(&mut context),
+        Poll::Pending
+    );
+    ledger.record_connect(PHONE);
+    assert_eq!(woken(&wakes), 1);
+    assert_eq!(
+        poll_connect(&mut wait),
+        Poll::Ready(ConnectResult::Connected)
+    );
+}
+
+#[test]
+fn a_connect_before_the_issue_never_counts() {
+    let ledger = LinkLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &first);
+    ledger.record_connect(PHONE);
+    ledger.mark_issued(PHONE, &second);
+    assert_eq!(result_of(&ledger, &second), Poll::Pending);
+}
+
+#[test]
+fn an_end_wins_over_an_earlier_connect() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    assert_eq!(
+        result_of(&ledger, &mark),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
+}
+
+#[test]
+fn a_loss_wins_over_an_end_and_a_connect() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    ledger.record_loss();
+    assert_eq!(
+        result_of(&ledger, &mark),
+        Poll::Ready(ConnectResult::RadioOff)
+    );
+}
+
+#[test]
+fn a_thousand_other_links_change_nothing() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let mut wait = ledger.connected_since(&mark);
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    for n in 0..1000 {
+        let (link, other) = (format!("other-{n}"), ConnectMark::default());
+        ledger.mark_issued(&link, &other);
+        ledger.record_connect(&link);
+        ledger.record_end(&link);
+    }
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    ledger.record_connect(PHONE);
+    assert_eq!(
+        poll_connect(&mut wait),
+        Poll::Ready(ConnectResult::Connected)
+    );
+}
+
+#[test]
+fn a_dropped_connect_wait_leaves_no_waiter() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &mark);
+    let mut wait = ledger.connected_since(&mark);
+    assert_eq!(poll_connect(&mut wait), Poll::Pending);
+    assert_eq!(ledger.waiting(), 1);
+    drop(wait);
+    assert_eq!(ledger.waiting(), 0);
+}
+
+#[test]
+fn an_unissued_mark_stays_pending() {
+    let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+    ledger.record_connect(PHONE);
+    ledger.record_end(PHONE);
+    ledger.record_loss();
+    assert_eq!(result_of(&ledger, &mark), Poll::Pending);
+}
+
+#[test]
+fn a_failed_connect_keeps_its_error_kind() {
+    for (error, code, retryable) in [
+        (OsError::Timeout, "setup_timeout", true),
+        (OsError::NotSupported, "le_unsupported", false),
+        (OsError::ConnectionFailed, "gatt_connect", true),
+        (OsError::Other, "gatt_connect", true),
+    ] {
+        let (ledger, mark) = (LinkLedger::default(), ConnectMark::default());
+        ledger.mark_issued(PHONE, &mark);
+        ledger.record_connect_failure(PHONE, error);
+        let Poll::Ready(result) = result_of(&ledger, &mark) else {
+            panic!("no result for {error:?}");
+        };
+        assert_eq!(result.outcome(), Err(Failure::new(code, retryable)));
+    }
+}
+
+#[test]
+fn a_successful_and_a_radio_off_result_have_their_outcomes() {
+    assert_eq!(ConnectResult::Connected.outcome(), Ok(()));
+    assert_eq!(
+        ConnectResult::RadioOff.outcome(),
+        Err(Failure::new("radio_off", true))
+    );
+}
+
+#[test]
+fn a_failure_of_an_earlier_connect_is_not_carried_over() {
+    let ledger = LinkLedger::default();
+    let (first, second) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &first);
+    ledger.record_connect_failure(PHONE, OsError::NotSupported);
+    ledger.mark_issued(PHONE, &second);
+    ledger.record_end(PHONE);
+    assert_eq!(
+        result_of(&ledger, &second),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
+}
+
+// ---- forgotten links ----------------------------------------------------------------------------------------
+
+#[test]
+fn released_links_leave_no_record() {
+    let ledger = LinkLedger::default();
+    for n in 0..1500 {
+        let (link, mark) = (format!("phone-{n}"), ConnectMark::default());
+        ledger.mark_issued(&link, &mark);
+        ledger.record_end(&link);
+        ledger.forget(&link, &mark);
+    }
+    assert_eq!(ledger.links(), 0);
+}
+
+#[test]
+fn a_newer_connect_keeps_the_record() {
+    let ledger = LinkLedger::default();
+    let (a, b) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &a);
+    ledger.mark_issued(PHONE, &b);
+    ledger.forget(PHONE, &a);
+    assert_eq!(ledger.links(), 1);
+    ledger.record_end(PHONE);
+    assert_eq!(
+        result_of(&ledger, &b),
+        Poll::Ready(ConnectResult::Ended(OsError::ConnectionFailed))
+    );
+}
+
+#[test]
+fn an_end_of_a_forgotten_link_is_ignored() {
+    let ledger = LinkLedger::default();
+    let mark = ConnectMark::default();
+    ledger.mark_issued(PHONE, &mark);
+    ledger.forget(PHONE, &mark);
+    ledger.record_end(PHONE);
+    assert_eq!(ledger.links(), 0);
+}
+
+#[test]
+fn a_link_forgotten_and_connected_again_is_not_released_by_the_old_mark() {
+    let ledger = LinkLedger::default();
+    let (a, b) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &a);
+    ledger.forget(PHONE, &a);
+    ledger.mark_issued(PHONE, &b);
+    ledger.forget(PHONE, &a);
+    assert_eq!(ledger.links(), 1);
+}
+
+#[test]
+fn an_unset_mark_forgets_nothing() {
+    let ledger = LinkLedger::default();
+    let (set, unset) = (ConnectMark::default(), ConnectMark::default());
+    ledger.mark_issued(PHONE, &set);
+    ledger.forget(PHONE, &unset);
+    assert_eq!(ledger.links(), 1);
+}
+
+/// Issues a connect to `PHONE` as `macos.rs` does: the queue block marks it.
+fn issued(ledger: &LinkLedger, hold: &mut LinkHold<&'static str>) -> Attempt<()> {
+    let mark = hold.mark();
+    hold.issue(&PHONE, false, || {
+        ledger.mark_issued(PHONE, &mark);
+        Ok::<_, ()>(Some(()))
+    })
+    .expect("not cancelled")
+    .expect("issued")
+}
+
+fn kept(hold: &mut LinkHold<&'static str>) -> Option<(&'static str, Held)> {
+    hold.take().map(|(device, held, _)| (device, held))
+}
+
+#[test]
+fn a_completed_connect_keeps_the_phone_for_the_release() {
+    for (result, held) in [
+        (ConnectResult::Connected, Held::Established),
+        (ConnectResult::Ended(OsError::Timeout), Held::Nothing),
+        (ConnectResult::RadioOff, Held::PendingConnect),
+    ] {
+        let ledger = LinkLedger::default();
+        let mut hold = LinkHold::default();
+        let attempt = issued(&ledger, &mut hold);
+        hold.completed(attempt, result);
+        assert_eq!(kept(&mut hold), Some((PHONE, held)), "{result:?}");
+        assert_eq!(kept(&mut hold), None, "handed out once");
+    }
+}
+
+#[test]
+fn an_unanswered_connect_keeps_the_phone_as_pending() {
+    let ledger = LinkLedger::default();
+    let mut hold = LinkHold::default();
+    drop(issued(&ledger, &mut hold));
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::PendingConnect)));
+}
+
+#[test]
+fn an_end_reported_by_the_link_loop_leaves_nothing_to_release() {
+    let ledger = LinkLedger::default();
+    let mut hold = LinkHold::default();
+    let attempt = issued(&ledger, &mut hold);
+    hold.completed(attempt, ConnectResult::Connected);
+    hold.saw_os_end(false);
+    hold.saw_os_end(true);
+    hold.saw_os_end(false);
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
+}
+
+#[test]
+fn a_cancelled_operation_issues_no_connect() {
+    let mut hold = LinkHold::default();
+    let issued = hold.issue(&PHONE, true, || -> Result<Option<()>, ()> {
+        panic!("the connect was issued")
+    });
+    assert!(issued.is_none());
+    assert_eq!(kept(&mut hold), None);
+}
+
+/// The issuing block runs on the queue some time after it was submitted; a shutdown can come in
+/// between.
+#[test]
+fn a_cancellation_while_the_connect_is_queued_issues_nothing() {
+    let ledger = LinkLedger::default();
+    let cancelled = AtomicBool::new(false);
+    let mut hold = LinkHold::default();
+    let mark = hold.mark();
+    let issued = hold.issue(&PHONE, cancelled.load(Ordering::SeqCst), || {
+        cancelled.store(true, Ordering::SeqCst);
+        let wanted = ledger.mark_issued_unless("phone", &mark, || cancelled.load(Ordering::SeqCst));
+        Ok::<_, ()>(wanted.then_some(()))
+    });
+    assert!(issued.is_none());
+    assert!(!mark.is_issued());
+    assert_eq!(ledger.links(), 0);
+    // The release has nothing to wait for.
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
+}
+
+#[test]
+fn a_connect_that_was_never_issued_leaves_nothing_to_release() {
+    let mut hold = LinkHold::default();
+    assert_eq!(kept(&mut hold), None);
+    assert!(matches!(
+        hold.issue(&PHONE, false, || Err::<Option<()>, _>(())),
+        Some(Err(()))
+    ));
+    assert_eq!(kept(&mut hold), Some((PHONE, Held::Nothing)));
 }

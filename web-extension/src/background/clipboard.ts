@@ -1,8 +1,16 @@
 import { isOtpCode } from '../delivery/event-bounds';
 
+/** When the code of a copy ends, for the context that writes it. */
+export interface CopyEnd {
+    /** Wall clock, milliseconds. */
+    expiresAt: number;
+    /** What is left now, on the shorter of the wall clock and a monotonic clock. */
+    remaining(): number;
+}
+
 export interface ClipboardApi {
     create(): Promise<void>;
-    write(code: string, admit: () => Promise<boolean>): Promise<boolean>;
+    write(code: string, admit: () => Promise<boolean>, end: CopyEnd | null): Promise<boolean>;
     close(): Promise<void>;
 }
 
@@ -11,8 +19,15 @@ export class ClipboardCoordinator {
     private pending = 0;
     constructor(private readonly api: ClipboardApi) {}
 
-    /** [authorize] is asked before the helper exists, before the write, at admission and after it. */
-    copy(code: unknown, authorize: () => Promise<boolean>): Promise<{ ok: boolean }> {
+    /**
+     * [authorize] is asked before the helper exists, before the write, at admission and after it.
+     * [end] goes to the writer with the admission; null for a copy without an end time.
+     */
+    copy(
+        code: unknown,
+        authorize: () => Promise<boolean>,
+        end: CopyEnd | null = null,
+    ): Promise<{ ok: boolean }> {
         if (!isOtpCode(code) || this.pending >= 16) {
             return Promise.resolve({ ok: false });
         }
@@ -25,7 +40,7 @@ export class ClipboardCoordinator {
                     if (!(await authorize())) return { ok: false };
                     attempted = true;
                     await this.api.create();
-                    if (await authorize()) ok = await this.api.write(code, authorize);
+                    if (await authorize()) ok = await this.api.write(code, authorize, end);
                     // A revoked result cannot update current UI/status.
                     ok = ok && (await authorize());
                 } catch {

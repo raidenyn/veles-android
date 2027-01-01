@@ -61,7 +61,7 @@ What each check runs:
 | `native-host / compile (windows, macos)` | `bridgeHostBuild`; uploads the CI artifacts `native-host-windows` (exe + `SHA256SUMS`) and `native-host-macos` (mode-preserving tar + `.sha256`). These are uploaded on every run of this node, an intentional exception to "no label, no component artifact": they are check artifacts, never release assets |
 | `installer / lint` | `bridgeInstallerFormat`, `bridgeInstallerLint` (Linux) |
 | `installer / unit-tests (linux)` | `bridgeInstallerTest` |
-| `installer / unit-tests (windows, macos)` | `bridgeInstallerFormat bridgeInstallerLint bridgeInstallerTest` |
+| `installer / unit-tests (windows, macos)` | `bridgeInstallerFormat bridgeInstallerLint bridgeInstallerTest`; on Windows the last one also runs `tests/native_windows.rs` with the debug fixture trust |
 | `installer / scripts-tests` | `bridgeInstallerScriptsTest` (all installer Python suites, including its `test_build_contract.py`) |
 | `bridge-scaffold / lint` | `bridgeFormat`, `bridgeLint`, `bridgeTypecheck`, `bridgeRustFormat`, `bridgeRustLint` |
 | `bridge-scaffold / unit-tests` | `bridgeNpmTest`, `bridgeRustTest` |
@@ -82,6 +82,17 @@ Each command that ran in CI before the split runs in exactly one check workflow.
 suite (`verify/test/workflow-contracts.test.mjs`) holds that inventory and fails if a command is lost or
 duplicated. CI checks never upload a release APK or an extension zip: those come only from label-driven PR
 builds and changed-only master builds in `release-build.yml`; signed products come only from `publish-release.yml` (`docs/releasing.md`).
+
+## Builds that a label asks for
+
+Labelled pull requests build artifacts outside the checks above: `build-android` and
+`build-web-extension` (`release-build.yml`), `build-windows-installer` and `build-macos-installer`
+(`build-pr-installers.yml`), and `compare-installer-builds` (`compare-installer-builds.yml`).
+
+`compare-installer-builds` builds the unsigned installer inputs of the pull request's head twice for
+each platform, on separate runners, and compares them ([releasing](releasing.md#two-builds-of-the-installer-inputs)).
+It starts only when the label is added, on a draft too, and after an approval of the secret-free
+`native-installer-debug` environment. It is no required check, and a later push does not repeat it.
 
 ## Node selection
 

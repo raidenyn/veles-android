@@ -78,7 +78,7 @@ export class HistoryBadge {
         return this.queued(() => this.changedPass(tabId, admit));
     }
 
-    /** The clean-up alarm. */
+    /** The clean-up alarm, and a change of the stored codes. */
     expired(): Promise<void> {
         return this.queued(() => this.expiredPass());
     }

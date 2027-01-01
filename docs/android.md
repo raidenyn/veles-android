@@ -170,7 +170,7 @@ entirely in-app:
 | `permissions/viewmodal/` | `PermissionsViewModel` (StateFlow MVVM), `PermissionsState`, `PermissionsActions`, `SensitiveNotificationsUiState` |
 | `permissions/ui/` | `VelesPermissionsApp` (NavHost), `PermissionsScreen`, `SensitiveNotificationsCard`, sub-components |
 | `testing/` | `TestNotificationSender`, `TestScreen`, `TestViewModel`, `TestState` |
-| `common/` | `NotificationStatePreferences`, `TestResultFlow`, `TestInputPreferences`, `VelesLinks`, UI theme, `TestTags` |
+| `common/` | `NotificationStatePreferences`, `TestResultFlow`, `RetiredStores`, `VelesLinks`, UI theme, `TestTags` |
 
 ### Navigation
 

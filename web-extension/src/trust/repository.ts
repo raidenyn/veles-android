@@ -18,6 +18,8 @@ import {
 
 /** `pending_record_expiry_seconds`. */
 export const PENDING_EXPIRY_MS = 86_400_000;
+/** The most phones the store holds, pending records included. */
+const MAX_PEERS = 256;
 
 export { TrustError, TrustStoreError, TrustUnavailableError } from './model';
 
@@ -73,6 +75,8 @@ export class ChromeTrustRepository {
                     ]),
                 );
                 requireTrust(!s.peers.some((p) => p.installationId === candidate.installationId));
+                // A full store refuses this phone; it is not a damaged store.
+                requireTrust(s.peers.length < MAX_PEERS);
                 const peer: TrustedPeer = {
                     ...candidate,
                     // The fingerprint is computed from caller-supplied hex, and the resulting
@@ -252,7 +256,7 @@ export class ChromeTrustRepository {
                     phase = 'peer';
                     const result = await operation(snapshot);
                     phase = 'store';
-                    requireTrust(snapshot.peers.length <= 256);
+                    requireTrust(snapshot.peers.length <= MAX_PEERS);
                     for (const peer of snapshot.peers)
                         await this.validatePeer(peer, snapshot.identity);
                     // The caller's generation fence and the revocation mark run after every
@@ -301,7 +305,7 @@ export class ChromeTrustRepository {
             raw.identity.installationId === identity.installationId &&
                 raw.identity.publicKey === identity.publicKey,
         );
-        requireTrust(Array.isArray(raw.peers) && raw.peers.length <= 256);
+        requireTrust(Array.isArray(raw.peers) && raw.peers.length <= MAX_PEERS);
         const snapshot = raw as unknown as TrustSnapshot;
         for (const peer of snapshot.peers) await this.validatePeer(peer, snapshot.identity);
         requireTrust(

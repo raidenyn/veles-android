@@ -360,11 +360,22 @@ test('web extension workflow packages the extension after its ordinary checks', 
   assertReusableWorkflow(source, 'build-web-extension.yml');
   assert.match(source, /actions\/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38[\s\S]*?node-version:\s*['"]26\.8\.1['"]/, 'Web workflow must use Node 26.8.1');
   assert.match(source, /npm ci --ignore-scripts/, 'Web workflow must disable install scripts');
-  assert.match(source, /npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package/, 'Web workflow must retain its format/lint/typecheck/test/bundle checks and package');
+  assert.match(source, /npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package:release/, 'Web workflow must retain its format/lint/typecheck/test/bundle checks and package');
   assert.match(source, /version:\s*\n\s*required:\s*false\s*\n\s*type:\s*string\s*\n\s*default:\s*''/, 'Web workflow must take an optional string version input defaulting to empty');
-  assert.match(source, /npm run package\n\s*working-directory: web-extension\n\s*env:\n\s*VELES_EXTENSION_VERSION:\s*\$\{\{ inputs\.version \}\}/, 'Web workflow must map the version input to VELES_EXTENSION_VERSION via env');
+  const released = /npm run package:release\n\s*working-directory: web-extension\n\s*env:\n\s*VELES_EXTENSION_VERSION:\s*\$\{\{ inputs\.version \}\}/;
+  assert.match(source, released, 'Web workflow must release the production build and map the version input via env');
+  const development = source.replace('npm run package:release', 'npm run package');
+  assert.notEqual(development, source);
+  assert.doesNotMatch(development, released, 'the development package must be rejected');
   assert.doesNotMatch(source, /run:[^\n]*inputs\.version/, 'Web workflow must not interpolate the version input into a shell command');
   assert.match(source, /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s*with:\n\s*ref:[^\n]*\n\s*fetch-depth:\s*0/, 'Web workflow must fetch full history so git describe sees component tags');
+  assert.match(source, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/, 'Web workflow must check out the event commit, not an input ref');
+  // The whole step, up to the next one: no condition, no ignored failure, nothing appended to the command.
+  const guard = /\n      - name: Require the requested commit\n        env:\n          REQUESTED_SHA: \$\{\{ inputs\.commit-sha \}\}\n        run: \|\n          head=\$\(git rev-parse HEAD\)\n          test "\$head" = "\$REQUESTED_SHA"\n      - /;
+  assert.match(source, guard, 'Web workflow must fail unless it built the requested commit');
+  const ignored = source.replace('test "$head" = "$REQUESTED_SHA"', 'test "$head" = "$REQUESTED_SHA" || true');
+  assert.notEqual(ignored, source);
+  assert.doesNotMatch(ignored, guard, 'a guard that cannot fail must be rejected');
   assert.doesNotMatch(source, /verify\/verify-web\.sh/, 'Web workflow must not run the reference verifier automatically');
   assert.match(source, /artifact-name:[\s\S]*?default:\s*web-extension/, 'Web artifact name must default to the neutral web-extension');
   assertExactUploadPaths(source, 'build-web-extension.yml', [
@@ -431,7 +442,7 @@ test('Rust workflow packages rust-jni-wasm without a reference rebuild', async (
   assert.doesNotMatch(source, /secrets:/, 'Rust workflow must not accept signing secrets');
 });
 
-test('supply-chain workflow enforces reports before uploading exactly six SBOMs', async () => {
+test('supply-chain workflow enforces reports before uploading exactly seven SBOMs', async () => {
   const source = await workflow('build-supply-chain.yml');
   assertReusableWorkflow(source, 'build-supply-chain.yml');
   assert.match(source, /actions\/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38[\s\S]*?node-version:\s*['"]26\.8\.1['"]/, 'Supply-chain workflow must use Node 26.8.1');
@@ -442,6 +453,7 @@ test('supply-chain workflow enforces reports before uploading exactly six SBOMs'
   assert.match(source, /artifact-name:[\s\S]*?default:\s*supply-chain-reports/, 'Supply-chain artifact name must default to the neutral supply-chain-reports');
   assertExactUploadPaths(source, 'build-supply-chain.yml', [
     'build/sbom/web-extension.cdx.json',
+    'build/sbom/android.cdx.json',
     'build/sbom/protocol.cdx.json',
     'build/sbom/rust.cdx.json',
     'build/sbom/native-bridge.cdx.json',
@@ -449,10 +461,12 @@ test('supply-chain workflow enforces reports before uploading exactly six SBOMs'
     'build/sbom/native-installer.cdx.json',
     'build/verification/supply-chain/npm-licenses.txt',
     'build/verification/supply-chain/cargo-licenses.txt',
+    'build/verification/supply-chain/android-licenses.txt',
     'build/verification/supply-chain/npm-install-scripts.txt',
     'build/verification/supply-chain/cargo-build-scripts.txt',
     'build/verification/supply-chain/vendored-patches.txt',
     'build/verification/supply-chain/remote-code.txt',
+    'build/verification/supply-chain/network.txt',
   ]);
   assert.doesNotMatch(source, /secrets:/, 'Supply-chain workflow must not accept signing secrets');
 });
@@ -551,9 +565,13 @@ function assertInstallerProducer(source, platform) {
   for (const step of [release, debug]) {
     assert.match(step, /name:\s*\$\{\{ inputs\.artifact-name \}\}/, `${name} must publish the caller-selected artifact name`);
     assert.match(step, /if-no-files-found:\s*error/, `${name} uploads must fail on missing files`);
-    assert.match(step, /retention-days:\s*\d+/, `${name} uploads must be retention-bounded`);
     assert.doesNotMatch(step, /path:[^\n]*\*|^\s+build\/[^\n]*veles-native-host(?:\.exe)?\s*$/m, `${name} uploads must name exact files, never globs or bare executables whose exec bit upload drops`);
   }
+  assert.match(release, /^\s+retention-days: \$\{\{ inputs\.retention-days \}\}$/m, `${name} release upload must take the caller's retention`);
+  assert.match(debug, /^\s+retention-days: \d+$/m, `${name} debug upload must be retention-bounded`);
+  assert.match(source, /\n      retention-days:\n        required: false\n        type: number\n        default: \d+\n/, `${name} must bound the default retention with a number`);
+  assert.match(source, /\n      isolated:\n        required: false\n        type: boolean\n        default: false\n/, `${name} must declare the isolated input`);
+  assert.match(source, /uses: gradle\/actions\/setup-gradle@[0-9a-f]{40} # v6\n        with:\n          cache-disabled: \$\{\{ inputs\.isolated \}\}\n/, `${name} must build without the Gradle cache when isolated`);
   assert.doesNotMatch(release, /out\/debug\//, `${name} release upload must not carry the debug installer`);
   assert.doesNotMatch(debug, /out\/production\//, `${name} debug upload must not carry the production input tree`);
 }
@@ -613,6 +631,10 @@ function mutateProducer(source, label, platform) {
     'version job env': (text) => text.replace('        env:\n          VELES_INSTALLER_VERSION: ${{ inputs.version }}\n', '').replace('    steps:', '    env:\n      VELES_INSTALLER_VERSION: ${{ inputs.version }}\n    steps:'),
     'version inline': (text) => text.replace('        env:\n          VELES_INSTALLER_VERSION: ${{ inputs.version }}\n', '').replace('bridgeInstallerUnsigned\n', 'bridgeInstallerUnsigned -PinstallerVersion=${{ inputs.version }}\n'),
     'version required': (text) => text.replace('      version:\n        required: false', '      version:\n        required: true'),
+    'cache-disabled removed': (text) => text.replace('        with:\n          cache-disabled: ${{ inputs.isolated }}\n', ''),
+    'isolated input removed': (text) => text.replace('      isolated:\n        required: false\n        type: boolean\n        default: false\n', ''),
+    'unbounded retention default': (text) => text.replace('        type: number\n        default: 14\n', '        type: number\n'),
+    'retention not from the caller': (text) => text.replace('retention-days: ${{ inputs.retention-days }}', 'retention-days: ${{ github.run_number }}'),
   };
   return mutations[label](source);
 }
@@ -626,6 +648,7 @@ test('native producer contract names every invariant it enforces (negative mutat
     'defaulted build kind', 'unvalidated build kind', 'config-file probe', 'unactivated installer toolchain',
     'silent upload', 'offline wrapper', 'write permission', 'version dropped', 'version to debug',
     'version job env', 'version inline', 'version required',
+    'cache-disabled removed', 'isolated input removed', 'unbounded retention default', 'retention not from the caller',
   ];
   for (const platform of Object.keys(NATIVE_PRODUCERS)) {
     const source = await workflow(NATIVE_PRODUCERS[platform].file);
@@ -1530,7 +1553,7 @@ test('complexity runs its tests and the full check on the full history', async (
 const PUBLISH_FILE = 'publish-release.yml';
 const PUBLISH_JOBS = [
   'guard', 'plan', 'supply-chain', 'build-android', 'sign-android', 'build-web-extension',
-  'build-windows', 'build-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos',
+  'build-windows', 'build-macos', 'rebuild-windows', 'rebuild-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos',
   'gate-installer', 'carry', 'ready', 'draft', 'publish',
 ];
 const PUBLISH_CALLERS = {
@@ -1539,6 +1562,8 @@ const PUBLISH_CALLERS = {
   'build-web-extension': 'build-web-extension.yml',
   'build-windows': 'build-native-windows.yml',
   'build-macos': 'build-native-macos.yml',
+  'rebuild-windows': 'build-native-windows.yml',
+  'rebuild-macos': 'build-native-macos.yml',
 };
 // Component gate of every component job; jobs not listed run for every plan.
 const PUBLISH_COMPONENT_OF = {
@@ -1547,6 +1572,8 @@ const PUBLISH_COMPONENT_OF = {
   'build-web-extension': 'web-extension',
   'build-windows': 'installer',
   'build-macos': 'installer',
+  'rebuild-windows': 'installer',
+  'rebuild-macos': 'installer',
   'verify-windows': 'installer',
   'verify-macos': 'installer',
   'sign-windows': 'installer',
@@ -1554,8 +1581,8 @@ const PUBLISH_COMPONENT_OF = {
   'gate-installer': 'installer',
 };
 const INSTALLER_PLATFORM_JOBS = {
-  windows: ['build-windows', 'verify-windows', 'sign-windows'],
-  macos: ['build-macos', 'verify-macos', 'sign-macos'],
+  windows: ['build-windows', 'rebuild-windows', 'verify-windows', 'sign-windows'],
+  macos: ['build-macos', 'rebuild-macos', 'verify-macos', 'sign-macos'],
 };
 const SIGN_ENVIRONMENTS = { 'sign-android': 'android-release', 'sign-windows': 'native-release', 'sign-macos': 'native-release' };
 const PUBLISH_ENVIRONMENTS = { ...SIGN_ENVIRONMENTS, publish: 'release-publish' };
@@ -1765,7 +1792,9 @@ function assertPublishBuildCaller(source, job) {
   }
   assert.match(block, /^      commit-sha: \$\{\{ github\.sha \}\}$/m, `${job} must build this run's master commit`);
   assert.doesNotMatch(block, /github\.event\.pull_request|github\.head_ref|^    secrets:/m, `${job} must not accept another source or secrets`);
-  assert.equal((source.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(PUBLISH_CALLERS[job])}`, 'g')) ?? []).length, 1, `${name} must build ${PUBLISH_CALLERS[job]} exactly once`);
+  // One call per job of this graph that names the builder: two for a native builder, else one.
+  const callers = Object.values(PUBLISH_CALLERS).filter((file) => file === PUBLISH_CALLERS[job]).length;
+  assert.equal((source.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(PUBLISH_CALLERS[job])}`, 'g')) ?? []).length, callers, `${name} must build ${PUBLISH_CALLERS[job]} exactly ${callers} time(s)`);
 }
 
 function assertPublishBuilds(source) {
@@ -1782,10 +1811,36 @@ function assertPublishBuilds(source) {
     const artifact = block.match(/^      artifact-name: (.+)$/m);
     assert.ok(artifact, `build-${platform} must name its artifact`);
     assert.equal(artifact[1].trim(), RELEASE_ARTIFACTS[platform], `build-${platform} must name a per-run artifact`);
+    assert.doesNotMatch(block, /^      isolated:/m, `build-${platform} is the cached first build`);
+    assertPublishRebuild(source, platform, builder);
   }
   assert.doesNotMatch(executable, /\bgh run view\b/, `${name} must not query an external run`);
   assert.doesNotMatch(executable, /\brun-id:/, `${name} must download only same-run artifacts`);
   assert.doesNotMatch(executable, /unsigned_run|native-unsigned-windows|native-unsigned-macos/, `${name} must not consume another run's producer artifact`);
+}
+
+// The second build of a platform: the same inputs on another runner, without a cache, under its own name.
+function assertPublishRebuild(source, platform, builder) {
+  const job = `rebuild-${platform}`;
+  const block = releaseJobBlock(source, job);
+  assert.match(block, new RegExp(`^    uses: \\./\\.github/workflows/${escapeRegexp(builder)}$`, 'm'), `${job} must reuse ${builder}`);
+  for (const line of [
+    'build-kind: release', 'commit-sha: ${{ github.sha }}', 'version: ${{ needs.plan.outputs.installer-version }}', 'isolated: true',
+    `artifact-name: ${REBUILD_ARTIFACTS[platform]}`,
+  ]) {
+    assert.ok(block.split('\n').includes(`      ${line}`), `${job} must pass ${line}`);
+  }
+}
+
+// verify-<os> takes both builds and hands the second one to the gate.
+function assertPublishVerifiesBothBuilds(source, platform) {
+  const verify = releaseJobBlock(source, `verify-${platform}`);
+  assert.match(verify, new RegExp(`^    needs: \\[guard, plan, build-${platform}, rebuild-${platform}\\]$`, 'm'), `verify-${platform} must wait for both builds`);
+  assert.ok(jobCondition(verify, `verify-${platform}`).includes(`needs.rebuild-${platform}.result == 'success'`), `verify-${platform} must require the second build`);
+  assert.ok(verify.includes(`name: ${REBUILD_ARTIFACTS[platform]}\n          path: \${{ runner.temp }}/second-producer\n`), `verify-${platform} must download the second build`);
+  assert.ok(verify.includes('(cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)'), `verify-${platform} must check the second build's digests`);
+  assert.ok(verify.includes('tar -xpf "$RUNNER_TEMP/second-producer/tree.tar" -C "$work/second-tree"'), `verify-${platform} must unpack the second build apart`);
+  assert.match(verify, /--second-tree "\$work\/second-tree" --second-provenance "\$RUNNER_TEMP\/second-producer\/provenance\.json"/, `verify-${platform} must give the gate the second build`);
 }
 
 // Whether the job runs for the plan, with the results of its ancestors.
@@ -1868,6 +1923,7 @@ function assertPublishPlatformChains(source) {
     assert.match(verify, new RegExp(`name: ${escapeRegexp(RELEASE_ARTIFACTS[platform])}`), `verify-${platform} must download its same-run artifact`);
     assert.ok(verify.includes('sha256sum -c SHA256SUMS'), `verify-${platform} must check the same-run artifact digest manifest`);
     assert.ok(!verify.includes(RELEASE_ARTIFACTS[other]), `verify-${platform} must not download the other platform`);
+    assertPublishVerifiesBothBuilds(source, platform);
   }
 }
 
@@ -1944,13 +2000,16 @@ function assertPublishInstallerGate(source) {
   assert.match(gate, /release_gate\.py/, 'gate-installer must run release_gate.py');
   assert.doesNotMatch(gate, /--descriptor-digest/, 'the gate must not take an external descriptor digest');
   assert.doesNotMatch(gate, /descriptor-set-digest/, 'the gate must not recompute an owner-approved digest');
-  for (const result of ['RESULT_GUARD', 'RESULT_BUILD_WINDOWS', 'RESULT_BUILD_MACOS', 'RESULT_VERIFY_WINDOWS', 'RESULT_VERIFY_MACOS', 'RESULT_SIGN_WINDOWS', 'RESULT_SIGN_MACOS']) {
+  for (const result of ['RESULT_GUARD', 'RESULT_BUILD_WINDOWS', 'RESULT_BUILD_MACOS', 'RESULT_REBUILD_WINDOWS', 'RESULT_REBUILD_MACOS', 'RESULT_VERIFY_WINDOWS', 'RESULT_VERIFY_MACOS', 'RESULT_SIGN_WINDOWS', 'RESULT_SIGN_MACOS']) {
     assert.ok(gate.includes(result), `gate-installer must report ${result}`);
   }
   const gateNeeds = gate.match(/^    needs: \[([^\]]+)\]$/m)[1].split(',').map((value) => value.trim());
-  for (const job of ['guard', 'build-windows', 'build-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos']) {
+  for (const job of ['guard', 'build-windows', 'build-macos', 'rebuild-windows', 'rebuild-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos']) {
     assert.ok(gateNeeds.includes(job), `gate-installer must depend directly on ${job}`);
   }
+  // Only what `validate` checked leaves the gate: the hashes of the two signed installers.
+  assert.match(gate, /validate --bundle "\$bundle" --commit "\$COMMIT" --platform "\$PLATFORM" \\\n\s+--approved-containers "\$RUNNER_TEMP\/approved-containers\.json"/, 'the gate must hand over the checked hashes');
+  assert.match(gate, /name: approved-containers\n          path: \$\{\{ runner\.temp \}\}\/approved-containers\.json\n          if-no-files-found: error\n/, 'the gate must upload the checked hashes');
   for (const platform of ['windows', 'macos']) {
     const download = steps(gate).map((step) => step.join('\n')).find((text) => text.includes(`name: verified-${platform}\n`));
     assert.ok(download, `gate-installer must download verified-${platform}`);
@@ -2006,6 +2065,19 @@ function assertPublishReadyJob(source) {
   for (const job of expectedReadyNeeds) assert.ok(PUBLISH_JOBS.includes(job), `release_ready.py job ${job} must exist`);
 }
 
+// The owner sees the open gates before the publication is approved: in the release notes that `plan`
+// renders and in the summary of the draft job, which `publish` waits for.
+function assertPublishOpenGates(source) {
+  const plan = releaseJobBlock(source, 'plan');
+  const gates = plan.indexOf('python3 -I scripts/open_gates.py --matrix docs/gate-d/matrix.json --output "$out/gates.md"');
+  const planCommand = plan.indexOf('python3 -I scripts/release_plan.py plan ');
+  assert.ok(gates !== -1 && gates < planCommand, 'plan must list the open gates before it renders the notes');
+  assert.match(plan, /release_plan\.py plan [^\n]*\\\n(?:[^\n]*\\\n)*?[^\n]*--gates "\$out\/gates\.md"/, 'the notes must carry the open gates');
+  assert.doesNotMatch(plan, /open_gates\.py[^\n]*\|\|/, 'an unreadable matrix must fail the plan');
+  assert.match(releaseJobBlock(source, 'draft'), /run: cat "\$RUNNER_TEMP\/release-plan\/gates\.md" >> "\$GITHUB_STEP_SUMMARY"/, 'draft must show the open gates in its summary');
+  assert.match(releaseJobBlock(source, 'publish'), /^    needs: \[guard, plan, draft\]$/m, 'publish must wait for the summary of the draft');
+}
+
 // draft: after ready, version checks, staging, attestation, draft creation; never pushes.
 function assertPublishDraftJob(source) {
   const draft = releaseJobBlock(source, 'draft');
@@ -2022,6 +2094,14 @@ function assertPublishDraftJob(source) {
   assert.match(draft, /uses: actions\/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/new\/\*/, 'draft must attest the new assets');
   assert.match(draft, /gh release create "\$TAG" --draft --target "\$GITHUB_SHA" --title "Veles \$TAG" \\\n\s+--notes-file "\$RUNNER_TEMP\/release-plan\/notes\.md" "\$RUNNER_TEMP"\/assets\/\*/, 'draft must create a draft at the release commit with the staged assets');
   assert.match(draft, /name: expected-digests\n/, 'draft must upload the recorded digests');
+  assertPublishDraftTakesCheckedInstallers(draft);
+}
+
+// The installers are compared with the gate's hashes while staging, before anything is attested.
+function assertPublishDraftTakesCheckedInstallers(draft) {
+  assert.match(draft, /if: \$\{\{ needs\.plan\.outputs\.installer == 'RELEASE' \}\}\n        with:\n          name: approved-containers\n          path: \$\{\{ runner\.temp \}\}\/approved-containers\n/, 'draft must take the checked hashes of an installer release');
+  assert.match(draft, /if \[ "\$INSTALLER" = RELEASE \]; then(?:(?!\n          fi\n)[\s\S])*inputs\+=\(--approved-containers "\$RUNNER_TEMP\/approved-containers\/approved-containers\.json"\)/, 'draft must stage an installer only against the checked hashes');
+  assert.ok(draft.indexOf('release_assets.py stage') < draft.indexOf('uses: actions/attest-build-provenance@'), 'draft must compare before it attests');
 }
 
 // publish: approval, draft digest check, atomic RELEASE tags, date-tag re-check, then publication.
@@ -2071,6 +2151,7 @@ function assertPublishReleaseCaller(source) {
   assertPublishCarryJob(source);
   assertPublishReadyJob(source);
   assertPublishDraftJob(source);
+  assertPublishOpenGates(source);
   assertPublishPublishJob(source);
 }
 
@@ -2177,6 +2258,10 @@ test('the publish workflow builds RELEASE components in the same owner-master ru
 });
 
 const RELEASE_BUILDERS = { windows: 'build-native-windows.yml', macos: 'build-native-macos.yml' };
+const REBUILD_ARTIFACTS = {
+  windows: 'native-rebuild-windows-${{ github.run_id }}-${{ github.run_attempt }}',
+  macos: 'native-rebuild-macos-${{ github.run_id }}-${{ github.run_attempt }}',
+};
 const RELEASE_ARTIFACTS = {
   windows: 'native-release-windows-${{ github.run_id }}-${{ github.run_attempt }}',
   macos: 'native-release-macos-${{ github.run_id }}-${{ github.run_attempt }}',
@@ -2249,11 +2334,19 @@ test('the publish caller contract rejects trigger, guard, selection, credential,
     'sign-android as a caller': (text) => text.replace('    runs-on: ubuntu-latest\n    environment: android-release\n', '    uses: ./.github/workflows/build-android.yml\n    environment: android-release\n'),
     'unpinned build-tools': (text) => text.replace('BUILD_TOOLS_VERSION: 36.0.0', 'BUILD_TOOLS_VERSION: 35.0.0'),
     'gate result not in direct needs': (text) => text.replace(
-      '    needs: [guard, plan, build-windows, build-macos, verify-windows, verify-macos, sign-windows, sign-macos]\n',
-      '    needs: [guard, plan, build-windows, build-macos, verify-windows, verify-macos, sign-windows]\n',
+      '    needs: [guard, plan, build-windows, build-macos, rebuild-windows, rebuild-macos, verify-windows, verify-macos, sign-windows, sign-macos]\n',
+      '    needs: [guard, plan, build-windows, build-macos, rebuild-windows, rebuild-macos, verify-windows, verify-macos, sign-windows]\n',
     ),
     'gate one platform': (text) => text.replace('      PLATFORM: both\n', '      PLATFORM: windows\n'),
     'gate conditional download': (text) => text.replace('      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7\n        with:\n          name: verified-macos\n          path: ${{ runner.temp }}/verified-macos\n', "      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7\n        if: ${{ needs.plan.outputs.installer == 'MACOS' }}\n        with:\n          name: verified-macos\n          path: ${{ runner.temp }}/verified-macos\n"),
+    'rebuild not isolated': (text) => text.replace('      isolated: true\n', ''),
+    'rebuild isolation off': (text) => text.replace('      isolated: true\n', '      isolated: false\n'),
+    'rebuild without the version': (text) => text.replace(/(  rebuild-windows:\n(?:.*\n)*?)      version: .*\n/, '$1'),
+    'rebuild without the commit': (text) => text.replace(/(  rebuild-macos:\n(?:.*\n)*?)      commit-sha: .*\n/, '$1'),
+    'one artifact name for both builds': (text) => text.replace('      artifact-name: native-rebuild-windows-', '      artifact-name: native-release-windows-'),
+    'verify without the rebuild': (text) => text.replace('    needs: [guard, plan, build-windows, rebuild-windows]\n', '    needs: [guard, plan, build-windows]\n'),
+    'verify ignores a failed rebuild': (text) => text.replace(" && needs.rebuild-windows.result == 'success' }}", ' }}'),
+    'second tree is the first': (text) => text.replace('--second-tree "$work/second-tree"', '--second-tree "$work/tree"'),
     'windows job needs macOS': (text) => text.replace('    needs: [guard, plan, verify-windows]\n', '    needs: [guard, plan, verify-windows, verify-macos]\n'),
     'gate external digest': (text) => text.replace('--platform "$PLATFORM" "${descriptors[@]}"', '--platform "$PLATFORM" --descriptor-digest "$DIGEST" "${descriptors[@]}"'),
     'gate publishes': (text) => text.replace('          python3 -I "$gate" validate --bundle', '          gh release create x\n          python3 -I "$gate" validate --bundle'),
@@ -2265,10 +2358,20 @@ test('the publish caller contract rejects trigger, guard, selection, credential,
     'plan swallows a missing manifest': (text) => text.replace('--pattern SHA256SUMS --dir "$out/previous"', '--pattern SHA256SUMS --dir "$out/previous" || true'),
     'carry without checksums': (text) => text.replace(' --sha256sums "$plan/previous/SHA256SUMS"', ''),
     'ready without always': (text) => text.replace('if: ${{ always() && github.event_name', 'if: ${{ github.event_name'),
-    'ready misses a component job': (text) => text.replace('build-macos, verify-macos, sign-macos, gate-installer, carry]', 'build-macos, verify-macos, sign-macos, carry]'),
+    'ready misses a component job': (text) => text.replace('build-macos, rebuild-macos, verify-macos, sign-macos, gate-installer, carry]', 'build-macos, rebuild-macos, verify-macos, sign-macos, carry]'),
     'draft before ready': (text) => text.replace('    needs: [guard, plan, ready]\n', '    needs: [guard, plan]\n'),
     'draft pushes tags': (text) => text.replace('          echo "release-id=$id" >> "$GITHUB_OUTPUT"\n', '          echo "release-id=$id" >> "$GITHUB_OUTPUT"\n          git push origin --tags\n'),
     'draft skips the installer version': (text) => text.replace('"$embedded" != "$INSTALLER_VERSION"', '"$embedded" = "$INSTALLER_VERSION"'),
+    'draft stages without the checked hashes': (text) => text.replace('              inputs+=(--approved-containers "$RUNNER_TEMP/approved-containers/approved-containers.json")\n', '').replace('            inputs+=(--approved-containers "$RUNNER_TEMP/approved-containers/approved-containers.json")\n', ''),
+    'attestation before staging': (text) => {
+      const attest = text.match(/      - name: Attest build provenance of the new assets\n[\s\S]*?subject-path: [^\n]*\n/)[0];
+      return text.replace(attest, '').replace('      - name: Check the built artifacts and their embedded versions', `${attest}      - name: Check the built artifacts and their embedded versions`);
+    },
+    'gate hands over nothing': (text) => text.replace(' \\\n            --approved-containers "$RUNNER_TEMP/approved-containers.json"', ''),
+    'open gates not listed': (text) => text.replace('python3 -I scripts/open_gates.py --matrix docs/gate-d/matrix.json --output "$out/gates.md"', ': > "$out/gates.md"'),
+    'notes without the gates': (text) => text.replace(' --gates "$out/gates.md"', ''),
+    'unreadable matrix ignored': (text) => text.replace('--output "$out/gates.md"', '--output "$out/gates.md" || true'),
+    'draft summary without the gates': (text) => text.replace('run: cat "$RUNNER_TEMP/release-plan/gates.md" >> "$GITHUB_STEP_SUMMARY"', 'run: true'),
     'draft without attestation': (text) => text.replace('uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3\n', 'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n'),
     'publish before digest check': (text) => text.replace('python3 -I scripts/release_assets.py verify-draft', 'echo skipped verify'),
     'publish pushes CARRY tags': (text) => text.replace('refs="$(python3 -I scripts/release_plan.py tags --plan-json "$RUNNER_TEMP/release-plan/plan.json")"', 'refs="$(jq -r \'.components[] | select(.action == "CARRY") | "refs/tags/" + .tag\' "$RUNNER_TEMP/release-plan/plan.json")"'),
@@ -2299,7 +2402,7 @@ test('the installer gate reports both platforms\' status before artifact downloa
   // need cannot make the gate succeed for a failed platform.
   const needs = gate.match(/^    needs: \[([^\]]+)\]$/m);
   assert.ok(needs, 'the gate must declare its dependencies inline');
-  for (const job of ['guard', 'build-windows', 'build-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos']) {
+  for (const job of ['guard', 'build-windows', 'build-macos', 'rebuild-windows', 'rebuild-macos', 'verify-windows', 'verify-macos', 'sign-windows', 'sign-macos']) {
     assert.ok(needs[1].split(',').map((value) => value.trim()).includes(job), `the gate must depend directly on ${job}`);
   }
 
@@ -2314,8 +2417,8 @@ test('the installer gate reports both platforms\' status before artifact downloa
   const script = jobStepRun(gate, 'Report the selected platform build/sign status');
   const success = {
     RESULT_GUARD: 'success',
-    RESULT_BUILD_WINDOWS: 'success', RESULT_VERIFY_WINDOWS: 'success', RESULT_SIGN_WINDOWS: 'success',
-    RESULT_BUILD_MACOS: 'success', RESULT_VERIFY_MACOS: 'success', RESULT_SIGN_MACOS: 'success',
+    RESULT_BUILD_WINDOWS: 'success', RESULT_REBUILD_WINDOWS: 'success', RESULT_VERIFY_WINDOWS: 'success', RESULT_SIGN_WINDOWS: 'success',
+    RESULT_BUILD_MACOS: 'success', RESULT_REBUILD_MACOS: 'success', RESULT_VERIFY_MACOS: 'success', RESULT_SIGN_MACOS: 'success',
   };
   const run = (overrides) => spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
@@ -2340,6 +2443,10 @@ test('the installer gate reports both platforms\' status before artifact downloa
   const verifyBlocked = run({ RESULT_VERIFY_WINDOWS: 'failure' });
   assert.notEqual(verifyBlocked.status, 0);
   assert.match(verifyBlocked.stdout, /windows: BLOCKED/);
+
+  const rebuildBlocked = run({ RESULT_REBUILD_MACOS: 'skipped' });
+  assert.notEqual(rebuildBlocked.status, 0);
+  assert.match(rebuildBlocked.stdout, /macos: BLOCKED/);
 
   // The guard still fails closed before any platform verdict.
   const guardBlocked = run({ RESULT_GUARD: 'failure' });
@@ -2928,16 +3035,22 @@ test('retired build labels appear in no workflow', async () => {
   }
 });
 
-test('publish-release publishes from one build per component with provenance, checksums, and draft digest integrity intact', async () => {
+test('publish-release publishes from one build per component, twice for the installer, with provenance, checksums, and draft digest integrity intact', async () => {
   const source = await workflow(PUBLISH_FILE);
   const executable = executableYaml(source);
   // Manual dispatch only (no tag trigger) and collision-safe concurrency that never cancels a publication.
   assert.doesNotMatch(prWorkflowOnBlock(source), /tags:|push:/, 'publish-release must not trigger on tag or branch pushes');
   assert.match(source, /^concurrency:\n  group: publish-release\n  cancel-in-progress: false$/m, 'publish concurrency must never cancel an in-flight publication');
-  // One build per component in this run: no reproducibility rebuild, no verify-only artifact, no rebuild in signing.
-  for (const builder of ['build-android.yml', 'build-web-extension.yml', 'build-native-windows.yml', 'build-native-macos.yml']) {
-    assert.equal((executable.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(builder)}`, 'g')) ?? []).length, 1, `publish-release must build ${builder} exactly once`);
+  // One build per component in this run, two for each installer platform (the second only to be compared): no verify-only
+  // artifact, no rebuild in signing.
+  const calls = (builder) => (executable.match(new RegExp(`uses: \\./\\.github/workflows/${escapeRegexp(builder)}`, 'g')) ?? []).length;
+  for (const builder of ['build-android.yml', 'build-web-extension.yml']) {
+    assert.equal(calls(builder), 1, `publish-release must build ${builder} exactly once`);
   }
+  for (const builder of ['build-native-windows.yml', 'build-native-macos.yml']) {
+    assert.equal(calls(builder), 2, `publish-release must build ${builder} exactly twice`);
+  }
+  assert.equal((executable.match(/^      isolated: true$/gm) ?? []).length, 2, 'the second call of each native builder is isolated');
   assert.doesNotMatch(source, /\n  verify:\s*$/m, 'publish-release must not run an independent reproducibility rebuild');
   assert.doesNotMatch(source, /name: release-apk/, 'publish-release must not upload a verify-only APK artifact');
   assert.doesNotMatch(source, /Rebuild from source/, 'publish-release must not rebuild from source in CI');
@@ -3077,6 +3190,99 @@ test('every workflow script invoked directly is committed executable in git', as
     assert.equal(result.status, 0, `git ls-tree HEAD ${path} failed: ${result.stderr}`);
     const [mode] = result.stdout.trim().split(/\s+/);
     assert.equal(mode, '100755', `directly-invoked workflow script ${path} must be committed with mode 100755, found ${mode}`);
+  }
+});
+
+// compare-installer-builds.yml: the label `compare-installer-builds` builds the unsigned release inputs of
+// both installers twice on separate runners, behind the debug approval, and compares them as the release
+// does. It builds the pull request's head, so it holds no secret, signs nothing and publishes nothing.
+const COMPARE_FILE = 'compare-installer-builds.yml';
+const COMPARE_BUILDS = ['windows', 'macos'].flatMap((os) => ['first', 'second'].map((order) => ({ job: `${os}-${order}`, os, order })));
+const COMPARE_ARTIFACT = (os, order) => `compare-${os}-${order}-` + '${{ github.run_id }}-${{ github.run_attempt }}';
+
+function assertCompareApproval(source) {
+  const approve = releaseJobBlock(source, 'approve');
+  assert.match(approve, /^    environment: native-installer-debug$/m, 'approve must enter the debug approval environment');
+  assert.equal(jobCondition(approve, 'approve'), "github.event.label.name == 'compare-installer-builds'", 'only the added label starts it, on drafts too');
+  assert.doesNotMatch(approve, /actions\/checkout|^    (?:uses|needs):/m, 'approve runs nothing of the pull request');
+}
+
+function assertCompareBuild(source, { job, os, order }) {
+  const block = releaseJobBlock(source, job);
+  assert.match(block, /^    needs: approve$/m, `${job} must wait for the approval`);
+  assert.doesNotMatch(block, /^    (?:if|environment):/m, `${job} must be skipped with the approval`);
+  const lines = block.split('\n');
+  for (const line of [
+    `    uses: ./.github/workflows/build-native-${os}.yml`, '      build-kind: release',
+    '      commit-sha: ${{ github.event.pull_request.head.sha }}', `      artifact-name: ${COMPARE_ARTIFACT(os, order)}`,
+    '      retention-days: 1',
+  ]) {
+    assert.ok(lines.includes(line), `${job} must declare "${line.trim()}"`);
+  }
+  assert.equal(lines.includes('      isolated: true'), order === 'second', `only the second build of ${os} is isolated`);
+  assert.doesNotMatch(block, /^      version:/m, `${job} must build the two inputs alike`);
+}
+
+function assertCompareJob(source) {
+  const compare = releaseJobBlock(source, 'compare');
+  assert.match(compare, /^    needs: \[windows-first, windows-second, macos-first, macos-second\]$/m, 'compare needs every build');
+  assert.doesNotMatch(compare, /^    (?:if|environment):|continue-on-error|\|\| /m, 'a difference must fail the run');
+  assert.match(compare, /^        os: \[windows, macos\]$/m, 'compare runs for both platforms');
+  for (const order of ['first', 'second']) {
+    assert.ok(compare.includes(`name: compare-\${{ matrix.os }}-${order}-\${{ github.run_id }}-\${{ github.run_attempt }}\n          path: \${{ runner.temp }}/${order}-producer\n`), `compare downloads the ${order} build of this run`);
+    assert.ok(compare.includes(`(cd "$RUNNER_TEMP/${order}-producer" && sha256sum -c SHA256SUMS)`), `compare checks the ${order} digests`);
+    assert.ok(compare.includes(`tar -xpf "$RUNNER_TEMP/${order}-producer/tree.tar" -C "$RUNNER_TEMP/${order}"`), `compare unpacks the ${order} build`);
+  }
+  assert.match(compare, /release_gate\.py compare-builds --platform "\$PLATFORM" \\\n\s+--first "\$RUNNER_TEMP\/first" --second "\$RUNNER_TEMP\/second" --output "\$RUNNER_TEMP\/compare-report\.json"/, 'compare uses the release comparison');
+  assert.match(compare, /^      PLATFORM: \$\{\{ matrix\.os \}\}$/m, 'the platform of the comparison is the matrix leg');
+  assert.match(compare, /retention-days: 14\b/, 'the reports are kept');
+}
+
+function assertCompareBuildsCaller(source) {
+  const executable = executableYaml(source);
+  assert.equal(prWorkflowOnBlock(executable).trim(), 'pull_request:\n    types: [labeled]', `${COMPARE_FILE} runs only when a label is added`);
+  assert.deepEqual(Object.keys(callerJobKeys(executable)).sort(), ['approve', 'compare', ...COMPARE_BUILDS.map((build) => build.job)].sort());
+  assert.match(executable, /^permissions:\n  contents: read\n/m, 'read-only by default');
+  assert.doesNotMatch(executable, /:\s*write\b|secrets|run-id:|github-token:|^\s+repository:/m, 'no write token, secret or foreign artifact');
+  assert.doesNotMatch(executable, /release_gate\.py"?\s+(?:sign|assemble|bundle)\b|sign-(?:windows|macos)|signtool|codesign|attest|\bgh |git (?:push|tag)/, 'nothing is signed or published');
+  assertCompareApproval(executable);
+  for (const build of COMPARE_BUILDS) assertCompareBuild(executable, build);
+  assertCompareJob(executable);
+}
+
+test('the comparison label builds both installers twice and compares them as the release does', async () => {
+  assertCompareBuildsCaller(await workflow(COMPARE_FILE));
+  assertActionsPinned(await workflow(COMPARE_FILE), COMPARE_FILE);
+});
+
+test('the comparison contract rejects trigger, approval, permission, source and comparison regressions', async () => {
+  const source = await workflow(COMPARE_FILE);
+  const mutations = {
+    'also on push to the branch': (text) => text.replace('types: [labeled]', 'types: [labeled, synchronize]'),
+    'another label': (text) => text.replace("== 'compare-installer-builds'", "== 'build-windows-installer'"),
+    'drafts excluded': (text) => text.replace("== 'compare-installer-builds'", "== 'compare-installer-builds' && github.event.pull_request.draft == false"),
+    'no approval environment': (text) => text.replace('    environment: native-installer-debug\n', ''),
+    'approve checks out': (text) => text.replace('    steps:\n', '    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n'),
+    'build without approval': (text) => text.replace('    needs: approve\n', ''),
+    'build despite a skipped approval': (text) => text.replace('    needs: approve\n', '    needs: approve\n    if: ${{ always() }}\n'),
+    'second build cached': (text) => text.replace('      isolated: true\n', ''),
+    'debug build': (text) => text.replace('build-kind: release', 'build-kind: debug'),
+    'another commit': (text) => text.replace('commit-sha: ${{ github.event.pull_request.head.sha }}', 'commit-sha: ${{ github.sha }}'),
+    'long retention': (text) => text.replace('retention-days: 1\n', 'retention-days: 14\n'),
+    'one name for both builds': (text) => text.replace('artifact-name: compare-windows-second-', 'artifact-name: compare-windows-first-'),
+    'write token': (text) => text.replace('contents: read', 'contents: write'),
+    'a secret': (text) => text.replace('      PLATFORM:', '      TOKEN: ${{ secrets.TOKEN }}\n      PLATFORM:'),
+    'another run': (text) => text.replace('          path: ${{ runner.temp }}/first-producer\n', '          path: ${{ runner.temp }}/first-producer\n          run-id: 1\n'),
+    'signs': (text) => text.replace('release_gate.py compare-builds', 'release_gate.py sign'),
+    'second compared with first': (text) => text.replace('--second "$RUNNER_TEMP/second"', '--second "$RUNNER_TEMP/first"'),
+    'difference ignored': (text) => text.replace('--output "$RUNNER_TEMP/compare-report.json"', '--output "$RUNNER_TEMP/compare-report.json" || true'),
+    'one platform': (text) => text.replace('os: [windows, macos]', 'os: [windows]'),
+    'digests unchecked': (text) => text.replace('(cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)', 'true'),
+  };
+  for (const [label, mutate] of Object.entries(mutations)) {
+    const mutated = mutate(source);
+    assert.notEqual(mutated, source, `mutation "${label}" must change the workflow`);
+    assert.throws(() => assertCompareBuildsCaller(mutated), `the contract must reject "${label}"`);
   }
 });
 
@@ -4031,4 +4237,33 @@ test('every Java setup tries Azul Zulu first and Temurin only when Zulu fails', 
     pairs += found;
   }
   assert.ok(pairs > 0, 'the workflows must set up Java');
+});
+
+// Gate D rows D.sbom, D.licences, D.abi and D.network: CI runs each check and its tests.
+test('CI runs the Android licence, release APK and network checks and their tests', async () => {
+  const script = await readFile(new URL('verify/verify-supply-chain.sh', root), 'utf8');
+  for (const check of ['check-android-licenses.mjs', 'check-network.mjs']) assert.match(script, new RegExp(`^node verify/${check}$`, 'm'));
+  assert.match(await readFile(new URL('verify/generate-sboms.sh', root), 'utf8'), /^"\$root\/android\/gradlew" .* :app:releaseSbom$/m);
+  const tests = ['android-licenses', 'release-apk', 'network'].map((name) => `verify/test/${name}.test.mjs`);
+  const tooling = executedShellCommands(await workflow('check-tooling.yml'));
+  assert.ok(tooling.includes(`node --test ${tests.join(' ')}`), 'tooling must run the tests of the checks');
+  const apk = 'node verify/check-release-apk.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk';
+  for (const name of ['check-android.yml', 'build-android.yml']) {
+    const source = await workflow(name);
+    assert.ok(executedShellCommands(source).some((run) => run.includes(apk)), `${name} must check the release APK`);
+    // `import.meta.main` needs this Node; an older one would run nothing and pass.
+    assert.ok(source.indexOf("node-version: '26.8.1'") < source.indexOf(apk) && source.includes("node-version: '26.8.1'"), `${name} must set up Node before the check`);
+  }
+});
+
+test('a Tauri crate in the lock file of the host or the installer is found', async (t) => {
+  const { tauriCrates } = await import(new URL('verify/verify-sboms.mjs', root));
+  assert.deepEqual(await tauriCrates(repository), []);
+  const copy = mkdtempSync(join(tmpdir(), 'veles-tauri-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  for (const [folder, name] of [['host', 'serde'], ['installer', 'tauri-utils']]) {
+    mkdirSync(join(copy, 'native-bridge', folder), { recursive: true });
+    writeFileSync(join(copy, 'native-bridge', folder, 'Cargo.lock'), `[[package]]\nname = "${name}"\nversion = "1.0.0"\n`);
+  }
+  assert.deepEqual(await tauriCrates(copy), [`${join('native-bridge', 'installer', 'Cargo.lock')} holds the Tauri crate tauri-utils`]);
 });

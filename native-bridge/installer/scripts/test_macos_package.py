@@ -521,6 +521,18 @@ def snapshot(root: Path) -> dict[str, tuple]:
     return result
 
 
+class UnsafePathText(unittest.TestCase):
+    """The same refusal covers a link and a folder or file that is not private and the user's own."""
+
+    def test_names_both_causes_and_claims_no_untouched_state(self):
+        source = strip_swift_comments(APP_SWIFT.read_text(encoding="utf-8"))
+        case = source[source.index("case .unsafePath:"):source.index("case .unsupportedState:")]
+        self.assertIn(
+            "Something in the Veles folder or in Chrome's settings is a link, or is not a private folder or file of "
+            "yours. Veles does not use it. Remove or correct it, then try again.", case)
+        self.assertNotIn("nothing was changed", case.lower())
+
+
 class PackageScriptContract(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="macos-package-"))

@@ -13,8 +13,18 @@ const HOST = 'me.nagaev.veles.bridge';
 /** How long one wait may take. */
 export const BOUND = 30_000;
 
-/** Builds the host once, and copies the built extension, for all parts. */
-export async function prepare(folder) {
+/**
+ * A release has no `trust.js`, which the check stores its phones with: it takes the one of
+ * `dist/`, with the chunks it imports, into its own copy.
+ */
+async function addSeedModule(extension) {
+    await cp(join(root, 'dist/trust.js'), join(extension, 'trust.js'));
+    const chunks = join(extension, 'chunks');
+    await cp(join(root, 'dist/chunks'), chunks, { recursive: true, force: false });
+}
+
+/** Builds the host once, and copies a built extension (`dist` by default), for all parts. */
+export async function prepare(folder, extensionSource = 'dist') {
     await build({
         configFile: false,
         logLevel: 'error',
@@ -28,7 +38,8 @@ export async function prepare(folder) {
         },
     });
     const extension = join(folder, 'extension');
-    await cp(join(root, 'dist'), extension, { recursive: true });
+    await cp(resolve(root, extensionSource), extension, { recursive: true });
+    if (extensionSource !== 'dist') await addSeedModule(extension);
     return { host: join(folder, 'host/host.mjs'), extension };
 }
 
@@ -98,16 +109,18 @@ export class Stage {
     #server;
     #context = null;
 
-    constructor(built, folder) {
+    constructor(built, folder, hostVersions) {
+        /** The API versions of the hosts that are registered from now on, as `1,2`. */
+        this.hostVersions = hostVersions;
         this.built = built;
         this.folder = folder;
         this.profile = join(folder, 'profile');
         this.socket = join(folder, 's');
     }
 
-    static async create(built, parent) {
+    static async create(built, parent, { hostVersions = '1' } = {}) {
         // A Unix socket path has a short bound, so the folder's name is short.
-        const stage = new Stage(built, await mkdtemp(join(parent, 'p-')));
+        const stage = new Stage(built, await mkdtemp(join(parent, 'p-')), hostVersions);
         await stage.#listen();
         return stage;
     }
@@ -175,7 +188,7 @@ export class Stage {
         const launcher = join(this.folder, `${name}.sh`);
         await writeFile(
             launcher,
-            `#!/bin/sh\nexec "${process.execPath}" "${this.built.host}" "${this.socket}" "${name}"\n`,
+            `#!/bin/sh\nexec "${process.execPath}" "${this.built.host}" "${this.socket}" "${name}" "api=${this.hostVersions}"\n`,
         );
         await chmod(launcher, 0o755);
         await mkdir(join(this.profile, 'NativeMessagingHosts'), { recursive: true });

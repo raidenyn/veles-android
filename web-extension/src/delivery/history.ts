@@ -30,6 +30,13 @@ interface Entry {
     wallExpiry: number;
 }
 
+export interface EventDeadline {
+    /** Wall clock, milliseconds. */
+    expiresAt: number;
+    /** What is left, counted on both clocks of the history. */
+    remainingMillis: number;
+}
+
 export interface LiveEvent {
     event: OtpEventRecord;
     remainingMillis: number;
@@ -112,6 +119,22 @@ export class OtpHistory {
     /** True while the event is held, also before the next purge of an expired one. */
     has(event: OtpEventRecord): boolean {
         return this.stored.has(eventKey(event));
+    }
+
+    /**
+     * What is left of the event on the shorter of its two clocks, and the wall time at which that
+     * ends, for a context that can read only the wall clock; null when it is not held or its time
+     * is over.
+     */
+    deadline(event: OtpEventRecord): EventDeadline | null {
+        const entry = this.stored.get(eventKey(event));
+        if (entry === undefined) return null;
+        const wall = this.deps.wall();
+        const left = Math.min(
+            entry.monotonicExpiry - this.deps.monotonic(),
+            entry.wallExpiry - wall,
+        );
+        return left > 0 ? { expiresAt: wall + left, remainingMillis: left } : null;
     }
 
     /** True while the lifetime that counts from [anchor] is not over on either clock. */

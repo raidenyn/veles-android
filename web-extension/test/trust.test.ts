@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { IndexedDbIdentityStore, validateIdentity } from '../src/trust/identity';
 import { ChromeTrustRepository } from '../src/trust/repository';
-import { TrustStoreError, type TrustSnapshot } from '../src/trust/model';
+import { TrustError, TrustStoreError, type TrustSnapshot } from '../src/trust/model';
 import { ChromeLocalStore, TRUST_STORAGE_KEY } from '../src/trust/storage';
 import { vi } from 'vitest';
 
@@ -264,6 +264,53 @@ describe('Chrome trust repository', () => {
         ).rejects.toThrow();
         await owner.confirm(peer.installationId, 'complete', new Uint8Array([1]));
         expect((await observer.peers())[0].state).toBe('active_activation_pending');
+    });
+
+    /** A store with `active` phones and, with `pending`, one record that still waits. */
+    async function filled(active: number, pending: number) {
+        const s = setup();
+        const repo = s.make();
+        await repo.addPending(await candidate());
+        const [waiting] = s.get().peers;
+        const stored = (n: number) => ({
+            ...waiting,
+            installationId: n.toString(16).padStart(32, '0'),
+            state: 'active' as const,
+            pendingContext: null,
+            pendingSince: null,
+        });
+        const peers = Array.from({ length: active }, (_, n) => stored(n));
+        s.corrupt({ ...s.get(), peers: [...peers, ...(pending === 0 ? [] : [waiting])] });
+        return { s, repo, waiting };
+    }
+
+    it('refuses one phone more than the store holds, and keeps the store', async () => {
+        const { s, repo } = await filled(256, 0);
+        const before = JSON.stringify(s.get());
+
+        const refused = await repo.addPending(await candidate()).then(
+            () => null,
+            (error: unknown) => error,
+        );
+
+        // As for a duplicate id: the phone is refused, the store did not fail.
+        expect(refused).toBeInstanceOf(TrustError);
+        expect(refused).not.toBeInstanceOf(TrustStoreError);
+        expect(JSON.stringify(s.get())).toBe(before);
+        expect(await repo.peers()).toHaveLength(256);
+    });
+
+    it('takes a new phone when the only pending record is past its time', async () => {
+        const { s, repo, waiting } = await filled(255, 1);
+        s.tick(86_400_000);
+        const added = await candidate();
+
+        await repo.addPending(added);
+
+        const ids = s.get().peers.map((peer) => peer.installationId);
+        expect(ids).toHaveLength(256);
+        expect(ids).toContain(added.installationId);
+        expect(ids).not.toContain(waiting.installationId);
     });
 
     it('rejects duplicate IDs, malformed keys, overlong UTF-8 labels and corrupt snapshots', async () => {

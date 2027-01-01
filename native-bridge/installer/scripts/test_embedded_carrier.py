@@ -48,7 +48,7 @@ def config(platform="windows", channel="production"):
         "version": "1.2.3",
         "target": "windows-x86_64" if platform == "windows" else "macos-arm64",
         "minimum_os": "10" if platform == "windows" else "26.0",
-        "extension_id": EXTENSION_ALIAS,
+        "extension_id": "fixture" if channel == "fixture" else EXTENSION_ALIAS,
         "host_name": identity,
         "bundle_id": identity,
         "api_min": 1,

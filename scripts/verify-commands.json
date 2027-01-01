@@ -880,6 +880,14 @@
           "inputs": [{"path": "protocol/conformance/gate-b-journeys.json"}]
         },
         {
+          "id": "docs.gate-d-matrix",
+          "kind": "check",
+          "cwd": ".",
+          "run": ["python3", "docs/checks/check_gate_d_matrix.py"],
+          "requires": ["python"],
+          "inputs": []
+        },
+        {
           "id": "docs.site-check",
           "kind": "check",
           "cwd": ".",

@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: '26.8.1'
       - run: node --test verify/test/workflow-contracts.test.mjs
+      - name: Test the Android licence, release APK and network checks
+        run: node --test verify/test/android-licenses.test.mjs verify/test/release-apk.test.mjs verify/test/network.test.mjs
       - id: zulu
         continue-on-error: true
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5

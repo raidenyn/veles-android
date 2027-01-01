@@ -5,6 +5,7 @@ import {
     COPY_TIMEOUT_MS,
     type AutomaticCopyPorts,
 } from '../../src/connector/automatic-copy';
+import type { OtpEventRecord } from '../../src/delivery/records';
 
 interface Deferred<T> {
     promise: Promise<T>;
@@ -26,13 +27,31 @@ const flush = async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve(undefined);
 };
 
-const PHONE = { phoneInstallationId: 'aa', code: '00A1B2' };
-const OTHER = { phoneInstallationId: 'bb', code: '123456' };
+function event(phone: string, code: string): OtpEventRecord {
+    return {
+        phoneInstallationId: phone,
+        eventId: `event-${code}`,
+        receiptEpochSeconds: 0n,
+        remainingLifetime: 600,
+        code,
+        merchant: '',
+        amountMagnitude: 0n,
+        amountScale: 0,
+        currency: 'THB',
+    };
+}
+
+const PHONE = event('aa', '00A1B2');
+const OTHER = event('bb', '123456');
 
 function rig() {
     const loads = deferred<boolean>();
     const saves: (Deferred<undefined> & { on: boolean })[] = [];
-    const copies: (Deferred<boolean> & { code: string })[] = [];
+    const copies: (Deferred<boolean> & { code: string; copyId: string; expiresAt: number })[] = [];
+    const cancelled: string[] = [];
+    /** The events that left the history. */
+    const gone = new Set<OtpEventRecord>();
+    let ids = 0;
     const failedSaves: boolean[] = [];
     let changes = 0;
     let now = 0;
@@ -45,11 +64,12 @@ function rig() {
             saves.push(save);
             return save.promise;
         },
-        copy: (code) => {
-            const copy = { ...deferred<boolean>(), code };
+        copy: (code, limit) => {
+            const copy = { ...deferred<boolean>(), code, ...limit };
             copies.push(copy);
             return copy.promise;
         },
+        cancel: (copyId) => cancelled.push(copyId),
     };
     const automatic = new AutomaticCopy({
         ports,
@@ -57,6 +77,8 @@ function rig() {
             changes++;
         },
         onSaveFailed: (on) => failedSaves.push(on),
+        held: (event) => (gone.has(event) ? null : { expiresAt: 99_000, remainingMillis: 60_000 }),
+        newId: () => `copy-${++ids}`,
         setTimeout: (fn, ms) => {
             timers.set(next, { at: now + ms, fn });
             return next++;
@@ -69,6 +91,12 @@ function rig() {
         saves,
         copies,
         failedSaves,
+        cancelled,
+        /** The event leaves the history, as by expiry, removal, reset or newer events. */
+        leave: (event: OtpEventRecord) => {
+            gone.add(event);
+            automatic.retain();
+        },
         timers,
         changes: () => changes,
         advance: async (ms: number) => {
@@ -376,5 +404,155 @@ describe('a result that is shown', () => {
         await flush();
 
         expect(automatic.result?.attempt).toBe(first + 1);
+    });
+});
+
+describe('a copy whose code is gone', () => {
+    it('is sent with an id and the end time of its event', async () => {
+        const r = await loadedOn();
+
+        void r.automatic.offer(PHONE);
+        await flush();
+
+        expect(r.copies[0]).toMatchObject({
+            copyId: 'copy-1',
+            expiresAt: 99_000,
+            remainingMillis: 60_000,
+        });
+    });
+
+    it('is not sent when the event is already gone', async () => {
+        const r = await loadedOn();
+        r.leave(PHONE);
+
+        await r.automatic.offer(PHONE);
+
+        expect(r.copies).toEqual([]);
+    });
+
+    it('is cancelled once, and its refusal is no result', async () => {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        await flush();
+        const changes = r.changes();
+
+        r.leave(PHONE);
+        r.automatic.retain();
+        r.copies[0].resolve(false);
+        await flush();
+
+        expect(r.cancelled).toEqual(['copy-1']);
+        expect(r.automatic.result).toBeNull();
+        expect(r.changes()).toBe(changes);
+    });
+
+    it('cancels only the copy of the event that left', async () => {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        void r.automatic.offer(OTHER);
+        await flush();
+
+        r.leave(PHONE);
+
+        expect(r.cancelled).toEqual(['copy-1']);
+    });
+
+    it('is not cancelled after its answer', async () => {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        await flush();
+        r.copies[0].resolve(true);
+        await flush();
+
+        r.leave(PHONE);
+
+        expect(r.cancelled).toEqual([]);
+    });
+
+    it('still shows a failure while its event is held', async () => {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        await flush();
+        r.copies[0].resolve(false);
+        await flush();
+
+        expect(r.automatic.result).toMatchObject({ outcome: 'failed' });
+    });
+
+    it('is a failure without an answer for 10 seconds, and is still cancelled later', async () => {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        await flush();
+
+        await r.advance(COPY_TIMEOUT_MS);
+        expect(r.automatic.result).toMatchObject({ outcome: 'failed' });
+        r.leave(PHONE);
+
+        expect(r.cancelled).toEqual(['copy-1']);
+    });
+});
+
+describe('a newer copy that is dropped', () => {
+    async function twoWaiting() {
+        const r = await loadedOn();
+        void r.automatic.offer(PHONE);
+        void r.automatic.offer(OTHER);
+        await flush();
+        return r;
+    }
+
+    it.each(['before', 'after'])(
+        'does not supersede a failure that was answered %s it was dropped',
+        async (when) => {
+            const r = await twoWaiting();
+            if (when === 'before') r.copies[0].resolve(false);
+            await flush();
+
+            r.leave(OTHER);
+            r.copies[1].resolve(false);
+            await flush();
+            if (when === 'after') r.copies[0].resolve(false);
+            await flush();
+
+            expect(r.automatic.result).toEqual({ peerId: 'aa', outcome: 'failed', attempt: 1 });
+        },
+    );
+
+    it('still supersedes the older one while it waits and when it is written', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+        expect(r.automatic.result).toBeNull();
+
+        r.copies[1].resolve(true);
+        await flush();
+
+        expect(r.automatic.result).toEqual({ peerId: 'bb', outcome: 'copied', attempt: 1 });
+    });
+
+    it('shows no older failure that the user answered with a copy by hand', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+
+        r.automatic.copiedByHand();
+        r.leave(OTHER);
+        r.copies[1].resolve(false);
+        await flush();
+
+        expect(r.automatic.result).toBeNull();
+    });
+
+    it('shows no older failure whose own event is gone too', async () => {
+        const r = await twoWaiting();
+        r.copies[0].resolve(false);
+        await flush();
+
+        r.leave(PHONE);
+        r.leave(OTHER);
+        r.copies[1].resolve(false);
+        await flush();
+
+        expect(r.automatic.result).toBeNull();
     });
 });

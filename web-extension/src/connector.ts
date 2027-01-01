@@ -19,7 +19,6 @@ import { searchDevices, usedBy } from './connector/search-devices';
 import { SearchTrials } from './connector/search-trials';
 import { gateNativePort } from './connector/lifecycle';
 import { BootstrapLifecycle, activateGeneration } from './connector/bootstrap-lifecycle';
-import { wireSyntheticCopy } from './connector/synthetic-copy';
 import {
     synthesizeAuthenticationFailed,
     synthesizeMissingHost,
@@ -519,6 +518,7 @@ const NO_AUTOMATIC_COPY: AutomaticCopyPorts = {
     load: () => Promise.resolve(false),
     save: () => Promise.resolve(),
     copy: () => Promise.resolve(false),
+    cancel: () => undefined,
 };
 
 /** How a full session ends when a record or its acknowledgement was lost on the way. */
@@ -700,6 +700,8 @@ export class ConnectorApp {
         this.system = deps.system ?? 'other';
         this.automaticCopy = new AutomaticCopy({
             ports: deps.automaticCopy ?? NO_AUTOMATIC_COPY,
+            held: (event) => this.history.deadline(event),
+            newId: () => crypto.randomUUID(),
             onChange: () => this.render(),
             onSaveFailed: (on) => this.showNotice({ kind: 'setting_not_saved', on }),
             ...pullTimers,
@@ -1089,6 +1091,7 @@ export class ConnectorApp {
     }
 
     private historyChanged(): void {
+        this.automaticCopy.retain();
         this.render();
         this.mirror?.changed();
         this.armAgeTick();
@@ -3103,13 +3106,22 @@ function automaticCopyPorts(token: string): AutomaticCopyPorts {
     return {
         load: () => readAutomaticCopy(chrome.storage.local),
         save: (on) => writeAutomaticCopy(chrome.storage.local, on),
-        copy: async (code) => {
+        copy: async (code, { copyId, expiresAt, remainingMillis }) => {
             const result: unknown = await chrome.runtime.sendMessage({
                 type: 'veles.clipboard.auto-copy',
                 token,
                 code,
+                copyId,
+                expiresAt,
+                // A wall clock set back before the request arrives does not add to this.
+                remainingMillis,
             });
             return (result as { ok?: unknown } | null | undefined)?.ok === true;
+        },
+        cancel: (copyId) => {
+            void chrome.runtime
+                .sendMessage({ type: 'veles.clipboard.cancel', token, copyId })
+                .catch(() => undefined);
         },
     };
 }
@@ -3398,12 +3410,16 @@ async function bootstrapOwnedConnector(): Promise<ConnectorApp | null> {
             onChange: (listener: () => void) => controller.onChange(() => listener()),
         });
     }
-    const stopRecords = wireSyntheticCopy({
-        document,
-        token,
-        onRecord: (listener) => controller.onRecord(listener),
-        ended: () => ended,
-    });
+    let stopRecords: () => void = () => undefined;
+    if (__VELES_CHANNEL__ === 'development') {
+        const { installSyntheticCopy } = await import('./debug/synthetic-copy');
+        stopRecords = installSyntheticCopy({
+            document,
+            token,
+            onRecord: (listener) => controller.onRecord(listener),
+            ended: () => ended,
+        });
+    }
     const stopPurge = purgeOnVisible(document, app);
     const onPageHide = (): void => {
         if (ended) return;

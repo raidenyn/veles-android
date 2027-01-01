@@ -24,7 +24,7 @@ export async function deriveLockComponents(lockfile, ecosystem) {
   if (ecosystem === 'npm') {
     const lock = JSON.parse(text);
     return Object.entries(lock.packages ?? {}).filter(([path, entry]) => path.startsWith('node_modules/') && entry.version)
-      .map(([path, entry]) => `pkg:npm/${path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length).replace('@', '%40')}@${entry.version}`);
+      .map(([path, entry]) => `pkg:npm/${path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length).replaceAll('@', '%40')}@${entry.version}`);
   }
   return parseCargoLock(text).map(cargoPurl);
 }
@@ -296,6 +296,8 @@ export async function validateSboms(root, expectedRoots, lockComponents = {}) {
 // list it (see check-vendored-patches.mjs for the patch provenance obligations).
 export const PRODUCTION_SBOM_ROOTS = {
   'web-extension': '@veles/web-extension@0.1.0',
+  // The Android app; check-android-licenses.mjs compares it with the libraries that the app declares.
+  android: 'veles-android@release',
   protocol: 'veles-protocol-contract-checks@1.0.0',
   rust: 'veles-crypto@0.1.0',
   'native-bridge': 'veles-native-bridge@0.1.0',
@@ -312,6 +314,14 @@ export const PRODUCTION_LOCKFILES = {
   'native-host': { path: ['native-bridge', 'host', 'Cargo.lock'], ecosystem: 'cargo' },
   'native-installer': { path: ['native-bridge', 'installer', 'Cargo.lock'], ecosystem: 'cargo' },
 };
+
+// The shipped host and installer are plain Rust: a Tauri crate in one of their lock files is a failure.
+export async function tauriCrates(root) {
+  const lockfiles = ['native-host', 'native-installer'].map((name) => join(...PRODUCTION_LOCKFILES[name].path));
+  const found = await Promise.all(lockfiles.map(async (lockfile) => parseCargoLock(await readFile(join(root, lockfile), 'utf8'))
+    .filter(({ name }) => /^tauri(-|$)/.test(name)).map(({ name }) => `${lockfile} holds the Tauri crate ${name}`)));
+  return found.flat();
+}
 
 // OTP-25: the installer ships more than Rust. The SwiftPM frontend and the NSIS compiler have no SBOM
 // generator in this repository, so their coverage is proven by what they are allowed to depend on:
@@ -350,6 +360,8 @@ if (import.meta.main) {
     .then(async () => {
       const problems = await verifyInstallerToolchainCoverage(root);
       if (problems.length > 0) throw failure(`Installer toolchain coverage gap: ${problems.join('; ')}`);
+      const tauri = await tauriCrates(root);
+      if (tauri.length > 0) throw failure(tauri.join('; '));
     }).catch((error) => {
       console.error(error.message);
       process.exitCode = error.exitCode ?? 2;

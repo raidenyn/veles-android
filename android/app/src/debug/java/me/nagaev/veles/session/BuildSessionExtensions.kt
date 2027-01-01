@@ -183,7 +183,7 @@ object BuildSessionExtensions {
 
     /** OTP-10 D5: expose the production window and its cancel to the debug surface. */
     internal fun attachPairing(pairing: PairingEndpoint, onCancel: () -> Unit) {
-        PairingDebugHooks.attach(pairing.window, onCancel)
+        PairingDebugHooks.attach(pairing.window, pairing.control::start, onCancel)
     }
 
     /** OTP2-REC-011: publish the public pair fingerprint to the debug screen. */

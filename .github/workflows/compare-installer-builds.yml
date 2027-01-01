@@ -1,0 +1,119 @@
+name: compare-installer-builds
+
+# Do two separate builds of the installer inputs give the same bytes? A release asks this in
+# publish-release.yml; this workflow asks it for a pull request, before the branch is ready.
+#
+# It starts only when the label `compare-installer-builds` is added, on a draft too; a later push
+# starts nothing. Add the label again to repeat it. It has its own workflow so that the contract of
+# build-pr-installers.yml stays as reviewed.
+#
+# The approve job enters the secret-free native-installer-debug environment before any build and runs
+# nothing of the pull request. The builds compile the pull request's head without a signing step, each
+# on its own runner, the second one without the Gradle cache. Nothing is signed or published, no
+# secret or write token is involved and no artifact of another run is used. As for the debug
+# installers, the approval is a convenience gate: a pull request can edit its own workflow.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  approve:
+    if: github.event.label.name == 'compare-installer-builds'
+    runs-on: ubuntu-latest
+    environment: native-installer-debug
+    permissions:
+      contents: read
+    steps:
+      - name: Record the approved comparison request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "Approved secret-free comparison of the installer inputs for PR #$PR_NUMBER at $PR_HEAD_SHA."
+
+  windows-first:
+    needs: approve
+    uses: ./.github/workflows/build-native-windows.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.event.pull_request.head.sha }}
+      artifact-name: compare-windows-first-${{ github.run_id }}-${{ github.run_attempt }}
+      retention-days: 1
+
+  windows-second:
+    needs: approve
+    uses: ./.github/workflows/build-native-windows.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.event.pull_request.head.sha }}
+      artifact-name: compare-windows-second-${{ github.run_id }}-${{ github.run_attempt }}
+      retention-days: 1
+      isolated: true
+
+  macos-first:
+    needs: approve
+    uses: ./.github/workflows/build-native-macos.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.event.pull_request.head.sha }}
+      artifact-name: compare-macos-first-${{ github.run_id }}-${{ github.run_attempt }}
+      retention-days: 1
+
+  macos-second:
+    needs: approve
+    uses: ./.github/workflows/build-native-macos.yml
+    with:
+      build-kind: release
+      commit-sha: ${{ github.event.pull_request.head.sha }}
+      artifact-name: compare-macos-second-${{ github.run_id }}-${{ github.run_attempt }}
+      retention-days: 1
+      isolated: true
+
+  compare:
+    needs: [windows-first, windows-second, macos-first, macos-second]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compare-${{ matrix.os }}-first-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/first-producer
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compare-${{ matrix.os }}-second-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/second-producer
+      - name: Compare the two builds
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/first-producer" && sha256sum -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/second-producer" && sha256sum -c SHA256SUMS)
+          mkdir -p "$RUNNER_TEMP/first" "$RUNNER_TEMP/second"
+          tar -xpf "$RUNNER_TEMP/first-producer/tree.tar" -C "$RUNNER_TEMP/first"
+          tar -xpf "$RUNNER_TEMP/second-producer/tree.tar" -C "$RUNNER_TEMP/second"
+          python3 -I native-bridge/installer/scripts/release_gate.py compare-builds --platform "$PLATFORM" \
+            --first "$RUNNER_TEMP/first" --second "$RUNNER_TEMP/second" --output "$RUNNER_TEMP/compare-report.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: compare-report-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/compare-report.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,9 +1,17 @@
 package me.nagaev.veles.pairing
 
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 
 /** One admitted GATT generation, unique per connection for the process lifetime. */
 typealias ConnId = Long
+
+/** The source of [ConnId]s: one counter for the process, because the admission outlives a server. */
+object ConnectionSerials {
+    private val last = AtomicLong()
+
+    fun next(): Long = last.incrementAndGet()
+}
 
 /** The answer to one admission question; neither branch carries a reason on the wire. */
 sealed interface Decision {
@@ -31,6 +39,10 @@ sealed interface Outgoing {
  * `0x01`-`0x05` frames here), so the pairing budgets cannot be spent by a reconnect
  * handshake.
  *
+ * There is one instance for the process. The rolling budget of charged attempts is also kept in
+ * [log], so that it holds when the process ends; the other budgets protect against load, not
+ * guesses, and live in memory only.
+ *
  * The rolling deques are pruned on every use and capped at one entry past their
  * ceiling, so a flood inside one rolling window cannot grow them without bound. The
  * per-`pairing_id` counter and the per-connection `pA` counter are dropped when the window
@@ -39,6 +51,7 @@ sealed interface Outgoing {
 class PairingAdmission(
     val limits: PairingLimits = PairingLimits(),
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val log: AttemptLog = NoAttemptLog,
 ) {
     private val lock = Any()
     private val attempts = HashMap<PairingKey, Int>()
@@ -48,6 +61,7 @@ class PairingAdmission(
     private val malformedConnections = LinkedHashMap<ConnId, Long>()
     private val requests = ArrayDeque<Long>()
     private var operations = 0
+    private var loaded = false
 
     /**
      * Admits one `pairing_request`. Every request counts, including the ones refused
@@ -89,21 +103,38 @@ class PairingAdmission(
      * there is no refund path (cancel, disconnect, deadline and confirmation failure
      * all keep a consumed attempt consumed). The per-id ceiling is evaluated before the
      * rolling one, so an over-limit attempt is attributed to the id that exhausted it.
+     * The charge is stored before the answer is [Decision.Allow]; when it cannot be
+     * stored the attempt is refused.
      */
     fun chargeAttempt(pairingId: ByteArray): Decision = synchronized(lock) {
         val now = clock()
+        loadOnce(now)
         prune(rollingAttempts, now - limits.rollingAttemptsIntervalMillis, limits.rollingAttemptsMax)
         val key = PairingKey.of(pairingId)
         val consumed = attempts[key] ?: 0
         when {
             consumed >= limits.attemptsPerPairingId -> Decision.Reject
             rollingAttempts.size >= limits.rollingAttemptsMax -> Decision.Reject
+            !stored(now) -> Decision.Reject
             else -> {
                 attempts[key] = consumed + 1
-                rollingAttempts.addLast(now)
                 Decision.Allow
             }
         }
+    }
+
+    private fun loadOnce(now: Long) {
+        if (loaded) return
+        rollingAttempts.addAll(log.load(now))
+        loaded = true
+    }
+
+    /** Adds a charge at [now] to the rolling budget, and takes it back when it cannot be stored. */
+    private fun stored(now: Long): Boolean {
+        rollingAttempts.addLast(now)
+        val saved = log.save(rollingAttempts.toList())
+        if (!saved) rollingAttempts.removeLast()
+        return saved
     }
 
     /**

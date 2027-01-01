@@ -1,10 +1,13 @@
 package me.nagaev.veles.otp
 
+import android.app.Application
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
+import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -14,10 +17,12 @@ import me.nagaev.veles.common.VelesLog
 import me.nagaev.veles.otp.CopyDataReceiver.Companion.EXTRA_COPY_TEXT
 import me.nagaev.veles.otp.CopyDataReceiver.Companion.EXTRA_NOTIFICATION_ID
 import me.nagaev.veles.otp.handlers.OtpNotificationBuilder
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,7 +54,7 @@ class CopyDataReceiverTest {
         every { NotificationManagerCompat.from(context) } returns notificationManager
 
         every {
-            notificationBuilder.build(any(), any(), any(), any(), any(), any())
+            notificationBuilder.build(any(), any(), any(), any(), any(), any(), any())
         } returns mockNotification
     }
 
@@ -125,5 +130,30 @@ class CopyDataReceiverTest {
         CopyDataReceiver(logger, notificationBuilder, otpClipboard).onReceive(context, intent)
 
         verify { notificationManager.notify(42, mockNotification) }
+    }
+
+    @Test
+    fun `the re-posted notification keeps a secret source secret`() {
+        assertEquals(Notification.VISIBILITY_SECRET, repostedVisibility(Notification.VISIBILITY_SECRET))
+    }
+
+    @Test
+    fun `an intent posted before the update gives a private notification`() {
+        assertEquals(Notification.VISIBILITY_PRIVATE, repostedVisibility(null))
+    }
+
+    /** The visibility of the notification that the receiver posts, with the real builder. */
+    private fun repostedVisibility(extra: Int?): Int {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val copy = Intent().putExtra(EXTRA_COPY_TEXT, testText).putExtra(EXTRA_NOTIFICATION_ID, REPOSTED_ID)
+        extra?.let { copy.putExtra(CopyDataReceiver.EXTRA_VISIBILITY, it) }
+
+        CopyDataReceiver(logger, otpClipboardOverride = otpClipboard).onReceive(app, copy)
+
+        return shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(REPOSTED_ID).visibility
+    }
+
+    private companion object {
+        const val REPOSTED_ID = 7
     }
 }

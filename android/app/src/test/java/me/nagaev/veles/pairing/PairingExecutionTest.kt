@@ -1,8 +1,10 @@
 package me.nagaev.veles.pairing
 
 import me.nagaev.veles.session.Role
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PairingExecutionTest : PairingTestBase() {
@@ -37,6 +39,41 @@ class PairingExecutionTest : PairingTestBase() {
         assertThrows(IllegalStateException::class.java) { execution.finish() }
     }
 
+    @Test
+    fun the_wrapper_erases_every_command_response_and_the_code() {
+        val kept = ArrayList<ByteArray>()
+        var answer = byteArrayOf()
+        val wrapper = VelesPairingCore { command ->
+            kept.add(command)
+            answer.also { kept.add(it) }
+        }
+
+        answer = ok(HANDLE + ByteArray(POINT_BYTES) { 5 })
+        val code = SIX_ZEROES.copyOf()
+        val started = wrapper.start(Role.PHONE, code, byteArrayOf(9))
+        assertAllZero(listOf(code))
+        answer = ok(ByteArray(KEY_BYTES) { 7 })
+        val key = wrapper.finish(started.handle)
+        assertArrayEquals(ByteArray(KEY_BYTES) { 7 }, key)
+
+        for (status in listOf(1, 2, 4)) {
+            answer = byteArrayOf(status.toByte(), 3, 3)
+            val refused = SIX_ZEROES.copyOf()
+            assertThrows(PairingCoreException::class.java) { wrapper.start(Role.PHONE, refused, byteArrayOf(9)) }
+            assertAllZero(listOf(refused))
+        }
+        answer = ok(HANDLE + ByteArray(3) { 5 })
+        assertThrows(PairingCoreException::class.java) { wrapper.start(Role.PHONE, SIX_ZEROES.copyOf(), byteArrayOf()) }
+
+        assertAllZero(kept)
+    }
+
+    private fun ok(payload: ByteArray): ByteArray = byteArrayOf(0) + payload
+
+    private fun assertAllZero(arrays: List<ByteArray>) {
+        arrays.forEach { bytes -> assertTrue(bytes.joinToString(), bytes.all { it == 0.toByte() }) }
+    }
+
     private class FakePairingCore : PairingCore {
         private val handles = HashSet<Long>()
         var closeCalls = 0
@@ -69,6 +106,7 @@ class PairingExecutionTest : PairingTestBase() {
         const val POINT_BYTES = 65
         const val CONFIRMATION_BYTES = 32
         const val KEY_BYTES = 16
+        val HANDLE = byteArrayOf(0, 0, 0, 0, 0, 0, 0, 1)
         val SIX_ZEROES = byteArrayOf(0x30, 0x30, 0x30, 0x30, 0x30, 0x30)
     }
 }

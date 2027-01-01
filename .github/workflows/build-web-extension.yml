@@ -22,10 +22,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # The ref is the commit that both callers pass. Reading it from the event, not from the input, keeps
+      # this job from checking out an arbitrary ref where it can write the default branch's caches.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.commit-sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+      - name: Require the requested commit
+        env:
+          REQUESTED_SHA: ${{ inputs.commit-sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          test "$head" = "$REQUESTED_SHA"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26.8.1'
@@ -54,7 +62,7 @@ jobs:
       - run: ./gradlew rustWasm
       - run: npm ci --ignore-scripts
         working-directory: web-extension
-      - run: npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package
+      - run: npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:bundle && npm run package:release
         working-directory: web-extension
         env:
           VELES_EXTENSION_VERSION: ${{ inputs.version }}

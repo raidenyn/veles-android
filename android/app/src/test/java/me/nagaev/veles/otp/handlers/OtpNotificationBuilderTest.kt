@@ -1,5 +1,6 @@
 package me.nagaev.veles.otp.handlers
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -33,13 +34,17 @@ class OtpNotificationBuilderTest {
     private val testCurrency = "USD"
     private val testNotificationId = 42
 
-    private fun buildNotification(copied: Boolean) = OtpNotificationBuilder(context).build(
+    private fun buildNotification(
+        copied: Boolean,
+        sourceVisibility: Int = Notification.VISIBILITY_PRIVATE,
+    ) = OtpNotificationBuilder(context).build(
         notificationId = testNotificationId,
         merchant = testMerchant,
         otp = testOtp,
         amountText = testAmount,
         currencyCode = testCurrency,
         copied = copied,
+        sourceVisibility = sourceVisibility,
     )
 
     private fun buildNotification(
@@ -52,7 +57,31 @@ class OtpNotificationBuilderTest {
         amountText = testAmount,
         currencyCode = testCurrency,
         copied = copied,
+        sourceVisibility = Notification.VISIBILITY_PRIVATE,
     )
+
+    @Test
+    fun `a secret source gives a secret notification`() {
+        val notification = buildNotification(false, Notification.VISIBILITY_SECRET)
+
+        assertEquals(Notification.VISIBILITY_SECRET, notification.visibility)
+    }
+
+    @Test
+    fun `no source makes the notification more open than private`() {
+        for (source in listOf(Notification.VISIBILITY_PUBLIC, Notification.VISIBILITY_PRIVATE)) {
+            assertEquals(Notification.VISIBILITY_PRIVATE, buildNotification(false, source).visibility)
+        }
+    }
+
+    @Test
+    fun `the copy intent carries the source visibility`() {
+        val notification = buildNotification(false, Notification.VISIBILITY_SECRET)
+
+        val savedIntent = shadowOf(notification.actions.first().actionIntent).savedIntent
+
+        assertEquals(Notification.VISIBILITY_SECRET, savedIntent.getIntExtra(CopyDataReceiver.EXTRA_VISIBILITY, 1))
+    }
 
     @Test
     fun `Action label is Copy OTP when copied is false`() {

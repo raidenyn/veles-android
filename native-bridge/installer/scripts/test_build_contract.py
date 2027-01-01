@@ -204,6 +204,22 @@ def _cargo_check_errors(code):
     return errors
 
 
+def _fixture_trust_test_errors(code):
+    """2. The Windows tests behind the fixture trust run too: on Windows only, as part of bridgeInstallerTest."""
+    task = object_block(code, 'tasks.register<Exec>("bridgeInstallerFixtureTrustTest")')
+    suite = object_block(code, 'tasks.register<Exec>("bridgeInstallerTest")')
+    if task is None:
+        return ["no task runs the Windows installer tests with the fixture trust"]
+    errors = missing(task, (
+        ('enabled = installerPlatform == "windows"', "the fixture trust tests must run on Windows only"),
+        ('listOf("cargo", "test", "--locked") + installerDebugKind.cargoFeatures + listOf("--test", "native_windows")',
+         "the fixture trust tests must run locked, with the debug kind's one feature, over tests/native_windows.rs"),
+    ))
+    if suite is None or "bridgeInstallerFixtureTrustTest" not in suite:
+        errors.append("bridgeInstallerTest must depend on the fixture trust tests")
+    return errors
+
+
 def _output_root_errors(code):
     """3. All output under build/: every cargo target, swift scratch and output root derives from it."""
     errors = []
@@ -638,6 +654,7 @@ def check_gradle(gradle, clean_script):
         *_cargo_build_errors(code),
         *_cargo_flag_errors(code, debug_kind),
         *_cargo_check_errors(code),
+        *_fixture_trust_test_errors(code),
         *_output_root_errors(code),
         *_slot_errors(code),
         *_reproducible_link_errors(code),
@@ -849,6 +866,13 @@ def _version_input_errors(body):
     return errors
 
 
+def _retention_default_errors(body):
+    """The release upload's retention comes from the caller, so its default has to be a number."""
+    if re.search(r"\n      retention-days:\n        required: false\n        type: number\n        default: \d+\n", body):
+        return []
+    return ["the retention-days input must be an optional number with a numeric default"]
+
+
 def _upload_errors(source, spec):
     """Uploads: exactly the release input tree or the finished debug installer, exact files,
     caller-selected names, bounded."""
@@ -884,8 +908,8 @@ def _upload_bound_errors(release, debug):
         errors.append("the debug upload must be conditional on build-kind debug")
     if "out/debug/" in release or "out/production/" in debug:
         errors.append("a debug upload must never carry the production input tree")
-    for block in (release, debug):
-        if "if-no-files-found: error" not in block or not re.search(r"retention-days:\s*\d+", block):
+    for block, retention in ((release, r"\$\{\{ inputs\.retention-days \}\}"), (debug, r"\d+")):
+        if "if-no-files-found: error" not in block or not re.search(r"(?m)^\s*retention-days: %s\s*$" % retention, block):
             errors.append("every upload must fail on missing files and be retention-bounded")
         if re.search(r"path:[^\n]*\*|veles-native-host(?:\.exe)?\s*$", block, re.M):
             errors.append("uploads must name exact files, not globs or bare executables (exec bits are dropped)")
@@ -904,6 +928,7 @@ def check_producer_workflow(source, platform):
         *toolchain_errors(body),
         *_producer_trust_errors(body),
         *_version_input_errors(body),
+        *_retention_default_errors(body),
         *_upload_errors(source, spec),
     ]
 
@@ -919,8 +944,8 @@ def job_block(source, job):
 def check_release_build(source):
     errors = []
     executable = strip_yaml_comments(source)
-    # Native installers are built only by build-pr-installers.yml (debug) and the release
-    # publisher. This label/change-driven build caller must neither define native jobs nor
+    # Native installers are built only by build-pr-installers.yml (debug), the comparison of two
+    # builds and the release publisher. This label/change-driven build caller must neither define native jobs nor
     # select a native build kind.
     for job in ("native-windows", "native-macos", "windows", "macos"):
         if job_block(source, job):
@@ -954,7 +979,7 @@ PUBLISH_WORKFLOW = "publish-release.yml"
 TOOLING_OWNED_WORKFLOWS = ("check-docs.yml",)
 # The only credentialed jobs of the publisher, and the protected environment each one runs in.
 SIGNING_JOBS = {"sign-windows": "native-release", "sign-macos": "native-release", "sign-android": "android-release"}
-INSTALLER_JOBS = ("build-windows", "build-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos", "gate-installer")
+INSTALLER_JOBS = ("build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos", "gate-installer")
 
 
 def workflow_jobs(source):
@@ -993,12 +1018,12 @@ def _dispatch_errors(gate, body):
 def _release_input_errors(gate, body):
     """The release builds this run's own commit and reads nothing from another run or a pull request."""
     errors = []
-    for platform in ("windows", "macos"):
-        build = job_block(gate, "build-%s" % platform)
+    for name in ("build-windows", "build-macos", "rebuild-windows", "rebuild-macos"):
+        build = job_block(gate, name)
         if "build-kind: release" not in build:
-            errors.append("build-%s is not a release-profile build" % platform)
+            errors.append("%s is not a release-profile build" % name)
         if "commit-sha: ${{ github.sha }}" not in build:
-            errors.append("build-%s does not build this run's master commit" % platform)
+            errors.append("%s does not build this run's master commit" % name)
     if "gh run view" in body or "run-id:" in body or "unsigned_run_" in body:
         errors.append("the release caller still consumes another run's artifacts")
     if ".workflowName == \"release-build\"" in body or ".headSha == $sha" in body:
@@ -1072,7 +1097,7 @@ def _installer_plan_errors(jobs, body):
         errors.append("gate-installer does not check both platforms")
     # Every result the gate reads has a direct needs entry.
     needs = re.search(r"(?m)^    needs:\s*\[(.*?)\]\s*$", gate_job)
-    required = {"guard", "build-windows", "build-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"}
+    required = {"guard", "build-windows", "build-macos", "rebuild-windows", "rebuild-macos", "verify-windows", "verify-macos", "sign-windows", "sign-macos"}
     declared = {value.strip() for value in needs.group(1).split(",")} if needs else set()
     if not required <= declared:
         errors.append("the gate does not directly depend on every job whose result it reads: %s" % sorted(required - declared))
@@ -1259,6 +1284,17 @@ class GradleGraph(unittest.TestCase):
             block = producer_block(self.gradle)
             mutated = self.gradle.replace(block, block + "\n" + injected + "\n")
             self.assertNotEqual(self.violations(mutated), [], injected)
+
+    def test_the_fixture_trust_tests_of_windows_stay_in_the_installer_suite(self):
+        for name, old, new in (
+            ("not part of the suite", "dependsOn(bridgeInstallerToolchainCheck, bridgeInstallerFixtureTrustTest)", "dependsOn(bridgeInstallerToolchainCheck)"),
+            ("every platform", 'enabled = installerPlatform == "windows"', "enabled = true"),
+            ("without the feature", '+ installerDebugKind.cargoFeatures + listOf("--test"', '+ listOf("--test"'),
+            ("another suite", 'listOf("--test", "native_windows")', 'listOf("--test", "cleanup")'),
+        ):
+            with self.subTest(name):
+                found = self.violations(self.mutate(old, new))
+                self.assertTrue(any("fixture trust" in e for e in found), found)
 
     def test_an_unlocked_cargo_build_is_rejected(self):
         block = producer_block(self.gradle)
@@ -1814,8 +1850,8 @@ class Callers(unittest.TestCase):
             ("build-kind: release", "build-kind: debug"),
             ("github.actor == 'raidenyn'", "github.actor != ''"),
             (
-                "    needs: [guard, plan, build-windows, build-macos, verify-windows, verify-macos, sign-windows, sign-macos]\n",
-                "    needs: [guard, plan, build-windows, build-macos, verify-windows, verify-macos, sign-windows]\n",
+                "    needs: [guard, plan, build-windows, build-macos, rebuild-windows, rebuild-macos, verify-windows, verify-macos, sign-windows, sign-macos]\n",
+                "    needs: [guard, plan, build-windows, build-macos, rebuild-windows, rebuild-macos, verify-windows, verify-macos, sign-windows]\n",
             ),
             ("    environment: android-release\n", ""),
             ("    environment: release-publish\n", ""),

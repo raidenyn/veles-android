@@ -267,11 +267,9 @@ def check_config(config: dict, *, channel: str, platform: str) -> list[str]:
     if not (isinstance(config["version"], str) and VERSION_RE.match(config["version"])):
         problems.append("version must be three unsigned numeric components without leading zeros")
     problems += _minimum_os_problems(config["minimum_os"], platform)
-    extension = config["extension_id"]
-    if resolve_extension_id(extension) is None:
-        problems.append(
-            "extension_id must be an alias from config/extension-ids.json or a raw id listed there"
-        )
+    # The alias, not the id it resolves to: a package takes its channel's own entry and no other.
+    if config["extension_id"] != channel:
+        problems.append(f"extension_id must be the alias {channel!r} for the {channel} channel")
     api_min, api_max = config["api_min"], config["api_max"]
     if not (_is_int(api_min) and _is_int(api_max) and 1 <= api_min <= api_max <= 1000):
         problems.append("api_min/api_max must be integers with 1 <= api_min <= api_max <= 1000")

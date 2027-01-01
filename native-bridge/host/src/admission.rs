@@ -100,6 +100,18 @@ pub enum Push {
     Failed,
 }
 
+/// Lets a link's callbacks wake its worker once: each further rejected callback would only
+/// queue another command without a bound.
+#[derive(Debug, Default)]
+pub struct FailLatch(AtomicBool);
+
+impl FailLatch {
+    /// True exactly once.
+    pub fn first(&self) -> bool {
+        !self.0.swap(true, Ordering::SeqCst)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Pending,

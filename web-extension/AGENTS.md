@@ -12,6 +12,7 @@ cd web-extension
 npm ci                          # install deps from lockfile
 npm run build                   # vite build -> dist/ (test:bundle and test:browser read it)
 npm run package                 # vite build + deterministic zip + sha256 sidecar -> ../build/web-extension/
+npm run package:release         # production channel, release bundle test, zip, ZIP = checked folder
 ```
 
 ## Rules

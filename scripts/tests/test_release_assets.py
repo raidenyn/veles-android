@@ -212,6 +212,75 @@ class AssetsTest(unittest.TestCase):
         with self.assertRaises(AssetError):
             stage(self.plan(), {"android": android, "web-extension": web}, carried, self.tmp / "o", previous_manifest=previous)
 
+    def released_installer(self):
+        """A plan that builds a new installer, its build output and the hashes the gate checked."""
+        _, carried = self.carried_installer()
+        built = self.tmp / "in-installer"
+        approved = {
+            "schema": 1, "commit": "b" * 40,
+            "containers": {
+                "windows": self.write(built, "setup.exe", b"checked exe"),
+                "macos": self.write(built, "Veles Bridge Installer.dmg", b"checked dmg"),
+            },
+        }
+        plan = self.plan()
+        plan["components"] = {"installer": {"current": "0.1.0", "next": "0.2.0", "action": "RELEASE", "tag": "installer-v0.2.0"}}
+        return plan, {"installer": built}, carried, approved
+
+    def assert_refused(self, out, needle, *args, **kwargs):
+        with self.assertRaises(AssetError) as caught:
+            stage(*args, **kwargs)
+        self.assertIn(needle, str(caught.exception))
+        self.assertFalse(out.exists() and any(out.iterdir()), "nothing was staged")
+
+    def test_stage_takes_the_installers_that_the_gate_checked(self):
+        plan, inputs, carried, approved = self.released_installer()
+        out = self.tmp / "out"
+        stage(plan, inputs, carried, out, approved=approved)
+        self.assertEqual((out / "veles-installer-windows-0.2.0.exe").read_bytes(), b"checked exe")
+        self.assertEqual((out / "veles-installer-macos-0.2.0.dmg").read_bytes(), b"checked dmg")
+
+    def test_stage_refuses_a_changed_installer_and_names_it(self):
+        plan, inputs, carried, approved = self.released_installer()
+        (inputs["installer"] / "Veles Bridge Installer.dmg").write_bytes(b"other dmg")
+        out = self.tmp / "out"
+        self.assert_refused(out, "Veles Bridge Installer.dmg", plan, inputs, carried, out, approved=approved)
+
+    def test_stage_requires_the_checked_hashes_of_this_commit_for_both_platforms(self):
+        plan, inputs, carried, approved = self.released_installer()
+        for name, given in (
+            ("no file", None),
+            ("another commit", dict(approved, commit="c" * 40)),
+            ("another schema", dict(approved, schema=2)),
+            ("one platform missing", dict(approved, containers={"windows": approved["containers"]["windows"]})),
+        ):
+            with self.subTest(name):
+                out = self.tmp / "out"
+                self.assert_refused(out, "gate", plan, inputs, carried, out, approved=given)
+
+    def test_stage_refuses_checked_hashes_for_a_carried_installer(self):
+        previous, carried = self.carried_installer()
+        _, _, _, approved = self.released_installer()
+        android = self.tmp / "in-android"
+        self.write(android, "app.apk", b"1")
+        self.write(android, "mapping.txt", b"m")
+        web = self.tmp / "in-web"
+        self.write(web, "x.zip", b"z")
+        out = self.tmp / "out"
+        self.assert_refused(
+            out, "CARRY", self.plan(), {"android": android, "web-extension": web}, carried, out,
+            previous_manifest=previous, approved=approved,
+        )
+
+    def test_cli_reads_the_checked_hashes(self):
+        plan, inputs, carried, approved = self.released_installer()
+        (self.tmp / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (self.tmp / "approved.json").write_text(json.dumps(approved), encoding="utf-8")
+        args = ["stage", "--plan-json", str(self.tmp / "plan.json"), "--input", "installer=%s" % inputs["installer"],
+                "--carried", str(carried), "--out", str(self.tmp / "out"), "--digests-out", str(self.tmp / "digests.json")]
+        self.assertEqual(main(args), 1)
+        self.assertEqual(main(args + ["--approved-containers", str(self.tmp / "approved.json")]), 0)
+
     def test_verify_draft_detects_one_changed_byte(self):
         digests, out = self.staged()
         verify_draft(digests, out)

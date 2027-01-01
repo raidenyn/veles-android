@@ -79,10 +79,10 @@ use crate::paths::{
 use crate::platform::{
     AuthenticatedPackage, CarrierEntry, MAX_CARRIER_BYTES, MAX_CARRIER_ENTRIES, NativeManifest,
     OWNERSHIP_SCHEMA_VERSION, OwnedClaim, OwnedEntry, OwnedKind, OwnershipRecord, PackageSource,
-    PathKind, Platform, Registration, StateDocument, TrustProof, ValidatedPath, WindowsPreimage,
-    assess_host, claim_owned_entries, claim_owned_registration, is_accepted_assessment,
-    package_carrier_name, parse_manifest, read_no_follow, registration_is_owned, require_quiescent,
-    require_quiescent_within,
+    PathKind, Platform, Registration, RegistrationHalf, StateDocument, TrustProof, ValidatedPath,
+    WindowsPreimage, assess_host, claim_owned_entries, claim_owned_registration,
+    is_accepted_assessment, package_carrier_name, parse_manifest, read_no_follow,
+    registration_is_owned, require_quiescent, require_quiescent_within,
 };
 use crate::policy::{
     CarrierContents, authorize_package_policy, effective_policy, is_no_broader_than,
@@ -335,7 +335,8 @@ fn previous_release(
 /// its exact digest and to verify on disk through validated handles (a missing
 /// dependency or an altered executable is damage); the single inventory
 /// executable to be launchable; and, when a live registration is supplied, that
-/// registration to be the committed manifest selecting exactly that executable.
+/// registration to be the committed manifest selecting exactly that executable,
+/// with both of its halves owned.
 /// It performs no OS trust assessment: it never claims a release was newly
 /// security-certified, only that what the committed installation recorded is
 /// still whole.
@@ -409,7 +410,12 @@ fn release_is_usable_inner(
     let handle = ValidatedPath::new(paths, Path::new(&executable_relative), PathKind::File)?;
     platform.check_launch_permissions(&handle, true)?;
     if let Some(live) = live {
-        if live.manifest_digest() != receipt.manifest_sha256 {
+        // Both halves: without its pointer Chrome does not find the manifest.
+        let halves = platform.registration_halves(paths)?;
+        if live.manifest_digest() != receipt.manifest_sha256
+            || halves.manifest != RegistrationHalf::Owned
+            || halves.pointer != RegistrationHalf::Owned
+        {
             return Err(recovery_required());
         }
         let selected = fs::canonicalize(parse_manifest(live.manifest())?.executable()?)
@@ -937,6 +943,49 @@ fn load_retained(
         return Err(no_rollback());
     }
     RetainedInstall::parse(&bytes).map_err(|_| no_rollback())
+}
+
+/// The registration the committed release was published with, rebuilt from the descriptor and
+/// inventory its receipt claims. It proves what a registry pointer whose manifest file is gone
+/// stands for; anything unreadable, or another digest, is `RecoveryRequired`.
+pub(crate) fn committed_registration(
+    paths: &InstallPaths,
+    receipt: &Receipt,
+) -> InstallResult<Registration> {
+    let version = parse_version(&receipt.version)?;
+    let version_relative = paths.version_dir_relative(&version, receipt.payload_id);
+    let retained = load_retained(
+        paths,
+        &receipt.ownership,
+        &format!("{version_relative}/{RETAINED_FILE_NAME}"),
+    )
+    .map_err(|_| recovery_required())?;
+    let inventory = retained_document(
+        paths,
+        &receipt.ownership,
+        &format!("{version_relative}/{PACKAGE_INVENTORY_FILE}"),
+        receipt.payload_id,
+    )
+    .map_err(|_| recovery_required())?;
+    let entries = parse_inventory(&inventory).map_err(|_| recovery_required())?;
+    let executable = select_host(
+        paths.target(),
+        entries.iter(),
+        |entry| entry.path.as_str(),
+        |entry| entry.executable,
+    )
+    .map_err(|_| recovery_required())?;
+    let manifest = manifest_for(
+        paths,
+        &paths
+            .version_dir(&version, receipt.payload_id)
+            .join(&executable.path),
+        &retained.descriptor.extension_id,
+    )?;
+    if manifest.sha256() != receipt.manifest_sha256 {
+        return Err(recovery_required());
+    }
+    Registration::new(manifest.bytes().to_vec())
 }
 
 /// Read and verify the retained inventory of one immutable version.
@@ -2399,6 +2448,7 @@ fn run(
     package: &AuthenticatedPackage,
 ) -> InstallResult<()> {
     stage_payload(platform, paths, plan, package)?;
+    verify_staged(platform, paths, plan, package)?;
     // The persistent maintenance engine and uninstaller are published from the
     // staged (authenticated) artifacts. They are written while the journal is
     // still `Prepared`, so a crash leaves claims that are removable or restorable.
@@ -2569,6 +2619,34 @@ fn stage_payload(
     let target = ValidatedPath::new(paths, Path::new(&plan.carrier_relative), carrier_kind)?;
     platform.install_carrier(&carrier_source, &target)?;
     Ok(())
+}
+
+/// Ask the OS about the staged signed carrier before any program is taken from the version
+/// directory.
+///
+/// The package directory is user-writable, so the carrier copied by [`stage_payload`] may differ
+/// from the one [`Platform::verify_trust`] accepted. The signer and the carrier bytes of the staged
+/// copy must be those of that first proof; the claims the staged files are checked against then
+/// cover what was signed.
+fn verify_staged(
+    platform: &impl Platform,
+    paths: &InstallPaths,
+    plan: &Plan,
+    package: &AuthenticatedPackage,
+) -> InstallResult<()> {
+    let denied = || InstallFailure::new(FailureCode::TrustDenied);
+    let staged =
+        PackageSource::open(&paths.root().join(&plan.version_relative)).map_err(|_| denied())?;
+    let proof = platform
+        .verify_retained(&staged, package.descriptor())
+        .map_err(|failure| match failure.code {
+            FailureCode::TrustDenied | FailureCode::TrustUnavailable => failure,
+            _ => denied(),
+        })?;
+    let unchanged = proof.signer() == package.signer()
+        && is_accepted_assessment(proof.assessment(), paths.target())
+        && Digest::of(proof.carrier()) == Digest::of(package.proof().carrier());
+    if unchanged { Ok(()) } else { Err(denied()) }
 }
 
 /// Publish the persistent maintenance files the frontends invoke.

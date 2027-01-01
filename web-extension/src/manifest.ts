@@ -11,13 +11,6 @@ export const DEVELOPMENT_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 // Backwards-compatible alias; still the development placeholder, never a release ID.
 export const VELES_EXTENSION_ID = DEVELOPMENT_EXTENSION_ID;
 
-// Fixed, test-only production identity for the guard bundle (`VELES_GUARD_BUILD=1`).
-// It is one valid 32-character a-p id, so the guard build exercises the production
-// channel without a release config. It is never shipped: the release path still takes
-// its identity only from VELES_RELEASE_CONFIG, and the guard build exists solely to
-// prove the production bundle excludes the development modules.
-export const GUARD_PRODUCTION_EXTENSION_ID = 'ponmlkjihgfedcbaponmlkjihgfedcba';
-
 const PRODUCTION_HOST_NAME = 'me.nagaev.veles.bridge';
 const DEVELOPMENT_HOST_NAME = 'me.nagaev.veles.bridge.dev';
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
@@ -92,9 +85,35 @@ export function resolveReleaseIdentity(
     return identity(channel, extensionId);
 }
 
-/** The guard build's fixed production identity: a production channel with a test-only id. */
-export function guardProductionIdentity(): ReleaseIdentity {
-    return identity('production', GUARD_PRODUCTION_EXTENSION_ID);
+/** A production build that has no Web Store id yet: the channel is all that the build needs. */
+export function productionChannelIdentity(): { channel: 'production' } {
+    return { channel: 'production' };
+}
+
+/**
+ * The identity of a build from its environment. `VELES_RELEASE_CHANNEL=production` selects the
+ * production channel without an id; `VELES_RELEASE_CONFIG` names the approved release config for
+ * the time when the id exists. An empty value counts as unset.
+ */
+export function resolveBuildIdentity(
+    env: Readonly<Record<string, string | undefined>>,
+    read: (path: string) => string,
+): ReleaseIdentity | { channel: 'production' } {
+    const channel = env.VELES_RELEASE_CHANNEL || undefined;
+    const path = env.VELES_RELEASE_CONFIG || undefined;
+    if (channel !== undefined && channel !== 'production') {
+        throw new Error(
+            'release identity: VELES_RELEASE_CHANNEL can only name the production channel',
+        );
+    }
+    if (channel !== undefined && path !== undefined) {
+        throw new Error(
+            'release identity: VELES_RELEASE_CHANNEL and VELES_RELEASE_CONFIG are both set',
+        );
+    }
+    if (channel !== undefined) return productionChannelIdentity();
+    if (path === undefined) return resolveReleaseIdentity(undefined);
+    return resolveReleaseIdentity(JSON.parse(read(path)), { requireProduction: true });
 }
 
 export function buildExtensionManifest(): chrome.runtime.ManifestV3 {
@@ -114,13 +133,6 @@ export function buildExtensionManifest(): chrome.runtime.ManifestV3 {
         action: { default_title: 'Veles OTP' },
         options_ui: { page: 'options.html' },
         background: { service_worker: 'background.js', type: 'module' },
-        content_scripts: [
-            {
-                matches: ['https://*/*'],
-                js: ['content.js'],
-                run_at: 'document_idle',
-            },
-        ],
         content_security_policy: {
             extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
         },

@@ -1302,10 +1302,25 @@ val bridgeInstallerLint = tasks.register<Exec>("bridgeInstallerLint") {
     commandLine("cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings")
 }
 
+// Repair and uninstall through the engine on Windows run against an unsigned package, so their module is
+// compiled only with the debug fixture trust (a debug profile, which cargo test uses).
+val bridgeInstallerFixtureTrustTest = tasks.register<Exec>("bridgeInstallerFixtureTrustTest") {
+    group = "native-bridge"
+    description = "Runs the Windows installer tests that need the debug fixture trust (Windows only)."
+    enabled = installerPlatform == "windows"
+    dependsOn(bridgeInstallerToolchainCheck)
+    inputs.files(installerSources)
+    workingDir(installerDir)
+    environment("CARGO_TARGET_DIR", installerCheckTargetDir.get().asFile)
+    commandLine(
+        listOf("cargo", "test", "--locked") + installerDebugKind.cargoFeatures + listOf("--test", "native_windows"),
+    )
+}
+
 val bridgeInstallerTest = tasks.register<Exec>("bridgeInstallerTest") {
     group = "native-bridge"
     description = "Runs locked cargo test for the installer crate (portable plus current-OS adapter tests)."
-    dependsOn(bridgeInstallerToolchainCheck)
+    dependsOn(bridgeInstallerToolchainCheck, bridgeInstallerFixtureTrustTest)
     inputs.files(installerSources)
     workingDir(installerDir)
     environment("CARGO_TARGET_DIR", installerCheckTargetDir.get().asFile)

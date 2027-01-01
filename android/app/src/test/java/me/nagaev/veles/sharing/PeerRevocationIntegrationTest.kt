@@ -14,6 +14,7 @@ import me.nagaev.veles.pairing.EnrollmentRecords
 import me.nagaev.veles.pairing.EnrollmentSchedule
 import me.nagaev.veles.pairing.Handle
 import me.nagaev.veles.pairing.IdentityRole
+import me.nagaev.veles.pairing.PairingAdmission
 import me.nagaev.veles.pairing.PairingConnection
 import me.nagaev.veles.pairing.PairingCore
 import me.nagaev.veles.pairing.PairingFrameType
@@ -121,7 +122,9 @@ class PeerRevocationIntegrationTest {
             clock = { clock.now },
             trust = trust,
             proofs = proofs,
+            admission = PairingAdmission(clock = { clock.now }),
             coreFactory = { core },
+            scope = backgroundScope,
             onPairFingerprint = { fingerprints += it },
         )
         host = SessionHost(

@@ -1,6 +1,26 @@
 import { copyCode } from './background/clipboard';
 
-export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): void {
+/**
+ * The worker's answer lets the write run. Its end is checked here, where the write happens, as
+ * the answer may arrive after it: on the wall clock, and against the time that has passed since
+ * the request left, which a wall clock set back cannot shorten. Both null stand for a copy
+ * without an end time.
+ */
+function mayWrite(result: unknown, now: () => number, waited: number): boolean {
+    if (typeof result !== 'object' || result === null) return false;
+    const { ok, expiresAt, remainingMillis } = result as Record<string, unknown>;
+    if (ok !== true) return false;
+    if (expiresAt === null && remainingMillis === null) return true;
+    if (typeof expiresAt !== 'number' || typeof remainingMillis !== 'number') return false;
+    return now() < expiresAt && waited < remainingMillis;
+}
+
+export function setupOffscreen(
+    runtime: typeof chrome.runtime,
+    doc: Document,
+    now: () => number = () => Date.now(),
+    monotonic: () => number = () => performance.now(),
+): void {
     runtime.onMessage.addListener((message: unknown, sender, respond) => {
         if (
             sender.id !== runtime.id ||
@@ -20,16 +40,13 @@ export function setupOffscreen(runtime: typeof chrome.runtime, doc: Document): v
             return false;
         // The worker linearizes admission here, at execution rather than dispatch.
         // Revoked operations waiting in runtime messaging never reach the DOM copy.
+        const asked = monotonic();
         void runtime
             .sendMessage({ type: 'veles.clipboard.commit', operationId: value.operationId })
             .then(
                 (result: unknown) => {
-                    const admitted =
-                        typeof result === 'object' &&
-                        result !== null &&
-                        (result as { ok?: unknown }).ok === true;
                     respond({
-                        ok: admitted && copyCode(value.code, doc),
+                        ok: mayWrite(result, now, monotonic() - asked) && copyCode(value.code, doc),
                         operationId: value.operationId,
                     });
                 },
